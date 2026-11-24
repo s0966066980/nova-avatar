@@ -643,6 +643,11 @@ def _validate_step_prerequisites(step: str, cfg: TtsTrainingConfig, repo_root: P
             raise SettingsError("找不到 ONNX 匯出環境（.local/cosyvoice3/venv/bin/python）")
         if step == "export" and _pick_checkpoint(paths["ckpt_dir"]) is None:
             raise SettingsError("尚未找到訓練完成的 checkpoint（best.pt / last.pt / latest.pt），請先執行步驟 3")
+        if float(cfg.base_soup_alpha) < 1.0 and not paths["base_ckpt"].is_file():
+            raise SettingsError(
+                "啟用基座權重融合（base_soup_alpha < 1.0）時需要 Matcha 基礎權重"
+                "（.local/matcha-base/pytorch_model_sherpa.bin），請補齊基礎權重或將 base_soup_alpha 設為 1.0"
+            )
 
 
 def _run_subprocess(
@@ -776,7 +781,7 @@ def start_training_step(
                         f"anchor(enc={cfg.encoder_anchor}, dur={cfg.dur_anchor}) "
                         f"dur_bounds=[{cfg.dur_min_frames}, {cfg.dur_max_frames}] "
                         f"ode={cfg.num_ode_steps} base_soup_alpha={cfg.base_soup_alpha}；"
-                        f"可用 tools/tts-distill/eval_stability.py --model-dir {rel_export} 執行 40 句穩定度驗收"
+                        f"可用 tools/tts-distill/eval_stability.py --model {rel_export} 執行 40 句穩定度驗收"
                     )
 
                 job.step_states[cur] = "done"

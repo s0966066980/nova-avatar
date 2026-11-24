@@ -1,8 +1,17 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 HongXian0903
 # SPDX-License-Identifier: Apache-2.0
+#
+# Portions (`forward_with_base_mas_guide`) adapted from Matcha-TTS (`MatchaTTS.forward`).
+# Copyright (c) 2023 Shivam Mehta.
+# Licensed under the MIT License.
+# Modified by HongXian0903, 2026. See THIRD_PARTY_NOTICES.md.
 
-"""Fine-tune Matcha-TTS (Apache-2.0 base) on distilled zh-TW + en-US audio."""
+"""Fine-tune Matcha-TTS on distilled zh-TW + en-US audio.
+
+`forward_with_base_mas_guide` adapts `MatchaTTS.forward` from Matcha-TTS
+(Copyright (c) 2023 Shivam Mehta, MIT License; Modified by HongXian0903, 2026).
+"""
 
 from __future__ import annotations
 
@@ -249,7 +258,11 @@ def forward_with_base_mas_guide(
     cond: torch.Tensor | None = None,
     maximum_path_fn: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Compute MatchaTTS losses using MAS alignment `attn` derived from frozen `base_encoder`."""
+    """Compute MatchaTTS losses using MAS alignment `attn` derived from frozen `base_encoder`.
+
+    Adapted from `MatchaTTS.forward` in Matcha-TTS
+    (Copyright (c) 2023 Shivam Mehta, MIT License; Modified by HongXian0903, 2026).
+    """
     if getattr(model, "n_spks", 1) > 1 and spks is not None:
         spks = model.spk_emb(spks)
 

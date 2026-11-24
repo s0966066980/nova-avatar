@@ -250,6 +250,19 @@ def _normalize_spaced(text: str, *, converter=None) -> str:
     return re.sub(r"[^a-z0-9\u4e00-\u9fff]+", " ", converted.lower()).strip()
 
 
+def _excess_repeats(
+    expected_spans: Iterable[str],
+    recognized_spans: Iterable[str],
+) -> list[str]:
+    expected_counts = Counter(expected_spans)
+    recognized_counts = Counter(recognized_spans)
+    return [
+        span
+        for span, count in recognized_counts.items()
+        if count > expected_counts.get(span, 0)
+    ]
+
+
 def detect_stutters(expected: str, recognized: str, *, converter=None) -> list[str]:
     """Detect unexpected consecutive repeated CJK chars/bigrams or English words."""
     exp_compact = _normalize_compact(expected, converter=converter)
@@ -258,39 +271,35 @@ def detect_stutters(expected: str, recognized: str, *, converter=None) -> list[s
         return []
 
     stutters: list[str] = []
-
-    exp_single = Counter(m.group(0) for m in _CJK_SINGLE_REPEAT_RE.finditer(exp_compact))
-    rec_single = Counter(m.group(0) for m in _CJK_SINGLE_REPEAT_RE.finditer(rec_compact))
-    for span, count in rec_single.items():
-        if count > exp_single.get(span, 0):
-            stutters.append(span)
-
-    exp_bigram = Counter(
-        m.group(0)
-        for m in _CJK_BIGRAM_REPEAT_RE.finditer(exp_compact)
-        if m.group(1)[0] != m.group(1)[1]
+    stutters.extend(
+        _excess_repeats(
+            (m.group(0) for m in _CJK_SINGLE_REPEAT_RE.finditer(exp_compact)),
+            (m.group(0) for m in _CJK_SINGLE_REPEAT_RE.finditer(rec_compact)),
+        )
     )
-    rec_bigram = Counter(
-        m.group(0)
-        for m in _CJK_BIGRAM_REPEAT_RE.finditer(rec_compact)
-        if m.group(1)[0] != m.group(1)[1]
+    stutters.extend(
+        _excess_repeats(
+            (
+                m.group(0)
+                for m in _CJK_BIGRAM_REPEAT_RE.finditer(exp_compact)
+                if m.group(1)[0] != m.group(1)[1]
+            ),
+            (
+                m.group(0)
+                for m in _CJK_BIGRAM_REPEAT_RE.finditer(rec_compact)
+                if m.group(1)[0] != m.group(1)[1]
+            ),
+        )
     )
-    for span, count in rec_bigram.items():
-        if count > exp_bigram.get(span, 0):
-            stutters.append(span)
 
     exp_spaced = _normalize_spaced(expected, converter=converter)
     rec_spaced = _normalize_spaced(recognized, converter=converter)
-    exp_words = Counter(
-        re.sub(r"\s+", " ", m.group(0)) for m in _ASCII_WORD_REPEAT_RE.finditer(exp_spaced)
+    stutters.extend(
+        _excess_repeats(
+            (re.sub(r"\s+", " ", m.group(0)) for m in _ASCII_WORD_REPEAT_RE.finditer(exp_spaced)),
+            (re.sub(r"\s+", " ", m.group(0)) for m in _ASCII_WORD_REPEAT_RE.finditer(rec_spaced)),
+        )
     )
-    rec_words = Counter(
-        re.sub(r"\s+", " ", m.group(0)) for m in _ASCII_WORD_REPEAT_RE.finditer(rec_spaced)
-    )
-    for span, count in rec_words.items():
-        if count > exp_words.get(span, 0):
-            stutters.append(span)
-
     return stutters
 
 
@@ -627,6 +636,29 @@ def _can_import_torch_matcha() -> bool:
     return True
 
 
+def _load_normalize_matcha_text() -> Callable[..., str]:
+    """Import `normalize_matcha_text`, falling back to direct file load when optional `av` is absent."""
+    try:
+        from src.tts.engines.matcha import normalize_matcha_text
+
+        return normalize_matcha_text
+    except ModuleNotFoundError:
+        import importlib.util
+
+        mod_name = "_nova_matcha_text_normalizer"
+        existing = sys.modules.get(mod_name)
+        if existing is not None:
+            return existing.normalize_matcha_text
+        matcha_path = _REPO_ROOT / "src" / "tts" / "engines" / "matcha.py"
+        spec = importlib.util.spec_from_file_location(mod_name, matcha_path)
+        if spec is None or spec.loader is None:
+            raise
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[mod_name] = mod
+        spec.loader.exec_module(mod)
+        return mod.normalize_matcha_text
+
+
 def _inspect_checkpoint_durations_in_process(
     ckpt_path: Path,
     cases: Sequence[BenchmarkCase],
@@ -648,14 +680,21 @@ def _inspect_checkpoint_durations_in_process(
     tok_to_id = load_tokens(tokens_path)
     id_to_tok = {idx: tok for tok, idx in tok_to_id.items()}
     word_lexicon = load_lexicon_dict(lexicon_path)
+    lexicon_words = set(word_lexicon.keys())
     converter = _get_t2s_converter()
+    normalize_matcha_text = _load_normalize_matcha_text()
 
     model = load_sherpa_checkpoint(ckpt_path).eval().cpu()
     token_durations: list[tuple[str, float]] = []
 
     with torch.inference_mode():
         for case in cases:
-            ids = text_to_phoneme_ids(case.text, word_lexicon, tok_to_id, converter=converter)
+            normalized_text = normalize_matcha_text(
+                case.text,
+                lexicon_words=lexicon_words,
+                converter=converter,
+            )
+            ids = text_to_phoneme_ids(normalized_text, word_lexicon, tok_to_id, converter=converter)
             if not ids:
                 continue
             x = torch.tensor([ids], dtype=torch.long)

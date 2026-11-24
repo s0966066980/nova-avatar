@@ -202,6 +202,21 @@ def _record_oov(oov: list[str], seen: set[str], token: str) -> None:
         oov.append(token)
 
 
+def _append_phonemes_or_oov(
+    phonemes: list[str],
+    oov: list[str],
+    seen_oov: set[str],
+    phons: Iterable[str],
+    token: str,
+    tok_to_id: dict[str, int] | None,
+) -> None:
+    phon_list = list(phons)
+    if tok_to_id is not None and not all(p in tok_to_id for p in phon_list):
+        _record_oov(oov, seen_oov, token)
+    else:
+        phonemes.extend(phon_list)
+
+
 def phonemize_with_oov(
     text: str,
     word_lexicon: dict[str, list[str]],
@@ -233,11 +248,9 @@ def phonemize_with_oov(
             continue
         if _DIGIT_RE.fullmatch(chunk):
             if chunk in word_lexicon:
-                phons = word_lexicon[chunk]
-                if tok_to_id is not None and not all(p in tok_to_id for p in phons):
-                    _record_oov(oov, seen_oov, chunk)
-                else:
-                    phonemes.extend(phons)
+                _append_phonemes_or_oov(
+                    phonemes, oov, seen_oov, word_lexicon[chunk], chunk, tok_to_id
+                )
             else:
                 _record_oov(oov, seen_oov, chunk)
             continue
@@ -248,17 +261,14 @@ def phonemize_with_oov(
                 if phonemes and space_tok is not None and phonemes[-1] != space_tok:
                     phonemes.append(space_tok)
                 if low in word_lexicon:
-                    phons = word_lexicon[low]
-                    if tok_to_id is not None and not all(p in tok_to_id for p in phons):
-                        _record_oov(oov, seen_oov, piece)
-                    else:
-                        phonemes.extend(phons)
+                    _append_phonemes_or_oov(
+                        phonemes, oov, seen_oov, word_lexicon[low], piece, tok_to_id
+                    )
                 elif all(c in word_lexicon for c in low):
-                    piece_phons = [p for ch in low for p in word_lexicon[ch]]
-                    if tok_to_id is not None and not all(p in tok_to_id for p in piece_phons):
-                        _record_oov(oov, seen_oov, piece)
-                    else:
-                        phonemes.extend(piece_phons)
+                    piece_phons = (p for ch in low for p in word_lexicon[ch])
+                    _append_phonemes_or_oov(
+                        phonemes, oov, seen_oov, piece_phons, piece, tok_to_id
+                    )
                 else:
                     _record_oov(oov, seen_oov, piece)
             continue
@@ -270,11 +280,9 @@ def phonemize_with_oov(
             for end in range(min(n, i + cjk_max_len), i, -1):
                 sub = chunk[i:end]
                 if sub in word_lexicon:
-                    phons = word_lexicon[sub]
-                    if tok_to_id is not None and not all(p in tok_to_id for p in phons):
-                        _record_oov(oov, seen_oov, sub)
-                    else:
-                        phonemes.extend(phons)
+                    _append_phonemes_or_oov(
+                        phonemes, oov, seen_oov, word_lexicon[sub], sub, tok_to_id
+                    )
                     i = end
                     matched = True
                     break
