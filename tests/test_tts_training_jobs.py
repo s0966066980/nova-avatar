@@ -82,6 +82,61 @@ class TtsTrainingJobsTests(unittest.TestCase):
         self.assertIn("export_matcha_onnx.py", cmd_export[1])
         self.assertIn("--num-ode-steps", cmd_export)
 
+    def test_default_config_matches_validated_ticket04_recipe_and_validates_new_fields(self) -> None:
+        cfg = ttj.parse_training_config({})
+        self.assertAlmostEqual(cfg.min_asr_sim, 0.85)
+        self.assertEqual(cfg.epochs, 24)
+        self.assertEqual(cfg.batch_size, 8)
+        self.assertAlmostEqual(cfg.lr, 4e-5)
+        self.assertAlmostEqual(cfg.encoder_lr_scale, 0.25)
+        self.assertAlmostEqual(cfg.proj_lr_scale, 0.35)
+        self.assertTrue(cfg.freeze_emb)
+        self.assertFalse(cfg.freeze_encoder_body)
+        self.assertTrue(cfg.full_seq)
+        self.assertEqual(cfg.pad_silence_ms, 120)
+        self.assertAlmostEqual(cfg.encoder_anchor, 0.05)
+        self.assertAlmostEqual(cfg.dur_anchor, 0.05)
+        self.assertAlmostEqual(cfg.dur_bounds_weight, 1.0)
+        self.assertAlmostEqual(cfg.dur_min_frames, 4.0)
+        self.assertAlmostEqual(cfg.dur_max_frames, 28.0)
+        self.assertEqual(cfg.num_ode_steps, 4)
+        self.assertAlmostEqual(cfg.base_soup_alpha, 0.75)
+
+        # Validation of dur_anchor, dur_min_frames / dur_max_frames, and base_soup_alpha
+        with self.assertRaises(SettingsError):
+            ttj.parse_training_config({"dur_anchor": -0.01})
+        with self.assertRaises(SettingsError):
+            ttj.parse_training_config({"dur_min_frames": 0.5})
+        with self.assertRaises(SettingsError):
+            ttj.parse_training_config({"dur_min_frames": 20.0, "dur_max_frames": 20.0})
+        with self.assertRaises(SettingsError):
+            ttj.parse_training_config({"base_soup_alpha": 0.45})
+        with self.assertRaises(SettingsError):
+            ttj.parse_training_config({"base_soup_alpha": 1.05})
+
+        tmp = Path("/tmp/nova_test_tts_recipe")
+        cmd_train = ttj.build_step_command("train", cfg, repo_root=tmp)
+        self.assertIn("--dur-anchor", cmd_train)
+        self.assertEqual(cmd_train[cmd_train.index("--dur-anchor") + 1], "0.05")
+        self.assertIn("--dur-min-frames", cmd_train)
+        self.assertEqual(cmd_train[cmd_train.index("--dur-min-frames") + 1], "4.0")
+        self.assertIn("--dur-max-frames", cmd_train)
+        self.assertEqual(cmd_train[cmd_train.index("--dur-max-frames") + 1], "28.0")
+
+        cmd_export_soup = ttj.build_step_command("export", cfg, repo_root=tmp)
+        self.assertIn("--base-ckpt", cmd_export_soup)
+        self.assertEqual(
+            cmd_export_soup[cmd_export_soup.index("--base-ckpt") + 1],
+            str(tmp / ".local/matcha-base/pytorch_model_sherpa.bin"),
+        )
+        self.assertIn("--base-soup-alpha", cmd_export_soup)
+        self.assertEqual(cmd_export_soup[cmd_export_soup.index("--base-soup-alpha") + 1], "0.75")
+
+        cfg_no_soup = ttj.parse_training_config({"base_soup_alpha": 1.0})
+        cmd_export_plain = ttj.build_step_command("export", cfg_no_soup, repo_root=tmp)
+        self.assertNotIn("--base-ckpt", cmd_export_plain)
+        self.assertNotIn("--base-soup-alpha", cmd_export_plain)
+
     def test_prompt_path_traversal_rejected(self) -> None:
         tmp = Path("/tmp/nova_test_tts_sec")
         cfg = ttj.TtsTrainingConfig(
@@ -183,6 +238,80 @@ class TtsTrainingJobsTests(unittest.TestCase):
             corpus_path = ttj.workspace_paths(root, cfg.slug)["corpus"]
             lines = [ln for ln in corpus_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
             self.assertEqual(len(lines), 2)
+
+    def test_pick_checkpoint_checks_best_last_latest_in_order(self) -> None:
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as td:
+            root = Path(td)
+            paths = ttj.workspace_paths(root, "zh-tw-ckpt")
+            ckpt_dir = paths["ckpt_dir"]
+            ckpt_dir.mkdir(parents=True, exist_ok=True)
+
+            self.assertIsNone(ttj._pick_checkpoint(ckpt_dir))
+
+            (ckpt_dir / "latest.pt").write_bytes(b"latest")
+            self.assertEqual(ttj._pick_checkpoint(ckpt_dir), ckpt_dir / "latest.pt")
+
+            (ckpt_dir / "last.pt").write_bytes(b"last")
+            self.assertEqual(ttj._pick_checkpoint(ckpt_dir), ckpt_dir / "last.pt")
+            ws = ttj.inspect_workspace("zh-tw-ckpt", repo_root=root)
+            self.assertTrue(ws["ckpt_ready"])
+            self.assertEqual(ws["ckpt_file"], "last.pt")
+
+            (ckpt_dir / "best.pt").write_bytes(b"best")
+            self.assertEqual(ttj._pick_checkpoint(ckpt_dir), ckpt_dir / "best.pt")
+
+    def test_write_export_notices_records_stability_recipe_fields(self) -> None:
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as td:
+            export_dir = Path(td) / "models/tts/zh-tw-recipe"
+            cfg = ttj.TtsTrainingConfig(
+                slug="zh-tw-recipe",
+                teacher="edgetts",
+                dur_anchor=0.05,
+                dur_min_frames=4.0,
+                dur_max_frames=28.0,
+                base_soup_alpha=0.75,
+            )
+            ttj.write_export_notices(export_dir, cfg)
+            meta = json.loads((export_dir / "training_metadata.json").read_text(encoding="utf-8"))
+            self.assertAlmostEqual(meta["base_soup_alpha"], 0.75)
+            self.assertAlmostEqual(meta["dur_anchor"], 0.05)
+            self.assertAlmostEqual(meta["dur_min_frames"], 4.0)
+            self.assertAlmostEqual(meta["dur_max_frames"], 28.0)
+
+    def test_export_step_logs_stability_summary_with_eval_hint(self) -> None:
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as td:
+            root = Path(td)
+            cfg = ttj.TtsTrainingConfig(slug="zh-tw-export", teacher="edgetts", base_soup_alpha=0.75)
+            paths = ttj.workspace_paths(root, cfg.slug)
+            paths["cosy_python"].parent.mkdir(parents=True, exist_ok=True)
+            paths["cosy_python"].write_text("#!/bin/sh\n", encoding="utf-8")
+            paths["ckpt_dir"].mkdir(parents=True, exist_ok=True)
+            (paths["ckpt_dir"] / "last.pt").write_bytes(b"ckpt")
+
+            def _fake_export(cmd, *, cwd, job, step_label):
+                del cmd, cwd, step_label
+                paths["export_dir"].mkdir(parents=True, exist_ok=True)
+                (paths["export_dir"] / "model.onnx").write_bytes(b"onnx")
+                (paths["export_dir"] / "tokens.txt").write_text("sil 0\n", encoding="utf-8")
+                job.logs.append("Exported Matcha ONNX bundle")
+                return 0
+
+            with patch.object(ttj, "_run_subprocess", side_effect=_fake_export):
+                job = ttj.start_training_step(step="export", cfg=cfg, session_count=0, repo_root=root)
+                deadline = time.time() + 3.0
+                while job.status in {"queued", "running"} and time.time() < deadline:
+                    time.sleep(0.02)
+
+            self.assertEqual(job.status, "done")
+            joined_logs = "\n".join(job.logs)
+            self.assertIn("base_soup_alpha=0.75", joined_logs)
+            self.assertIn("eval_stability.py", joined_logs)
 
 
 class TtsTrainingRouteTests(unittest.IsolatedAsyncioTestCase):

@@ -392,6 +392,20 @@ SPDX-License-Identifier: Apache-2.0
               <span>Flow Matching ODE 步數</span>
               <input v-model.number="config.num_ode_steps" type="number" min="2" max="16" step="1" class="std-input" :disabled="isRunning">
             </label>
+            <label class="step-field">
+              <span>基座權重穩定融合比例 (WiSE-FT α)</span>
+              <input
+                id="tts-train-base-soup-alpha"
+                v-model.number="config.base_soup_alpha"
+                type="number"
+                min="0.5"
+                max="1"
+                step="0.05"
+                class="std-input"
+                :disabled="isRunning"
+              >
+              <small class="step-field-hint">建議 0.75：平衡台灣口音音色與發音穩定度（1.0 為不融合）</small>
+            </label>
           </div>
           <div class="step-actions">
             <button
@@ -471,14 +485,14 @@ const config = reactive({
   prompt_txt: 'data/tts/prompts/zh-TW-YunJheNeural.cosy24k.v2.txt',
   whisper_model: 'small',
   asr_device: 'cuda',
-  min_asr_sim: 0.65,
+  min_asr_sim: 0.85,
   delay_seconds: 0.15,
   distill_limit: 0,
   resume_distill: true,
   skip_asr: false,
-  epochs: 20,
-  batch_size: 6,
-  lr: 0.00003,
+  epochs: 24,
+  batch_size: 8,
+  lr: 0.00004,
   encoder_lr_scale: 0.25,
   proj_lr_scale: 0.35,
   freeze_emb: true,
@@ -486,8 +500,12 @@ const config = reactive({
   full_seq: true,
   pad_silence_ms: 120,
   encoder_anchor: 0.05,
+  dur_anchor: 0.05,
   dur_bounds_weight: 1.0,
-  num_ode_steps: 4
+  dur_min_frames: 4.0,
+  dur_max_frames: 28.0,
+  num_ode_steps: 4,
+  base_soup_alpha: 0.75
 })
 
 const prereq = reactive({
@@ -967,6 +985,12 @@ onBeforeUnmount(() => {
 
 .step-field.full-width {
   width: 100%;
+}
+
+.step-field-hint {
+  font-size: 11px;
+  color: var(--text-tertiary);
+  line-height: 1.4;
 }
 
 .voice-preview-combo {

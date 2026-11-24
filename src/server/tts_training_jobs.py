@@ -67,15 +67,15 @@ class TtsTrainingConfig:
     prompt_txt: str = "data/tts/prompts/zh-TW-YunJheNeural.cosy24k.v2.txt"
     whisper_model: str = "small"
     asr_device: str = "cuda"
-    min_asr_sim: float = 0.65
+    min_asr_sim: float = 0.85
     delay_seconds: float = 0.15
     distill_limit: int = 0
     resume_distill: bool = True
     skip_asr: bool = False
     # Step 3: Matcha fine-tune
-    epochs: int = 20
-    batch_size: int = 6
-    lr: float = 3e-5
+    epochs: int = 24
+    batch_size: int = 8
+    lr: float = 4e-5
     encoder_lr_scale: float = 0.25
     proj_lr_scale: float = 0.35
     freeze_emb: bool = True
@@ -83,9 +83,13 @@ class TtsTrainingConfig:
     full_seq: bool = True
     pad_silence_ms: int = 120
     encoder_anchor: float = 0.05
+    dur_anchor: float = 0.05
     dur_bounds_weight: float = 1.0
+    dur_min_frames: float = 4.0
+    dur_max_frames: float = 28.0
     # Step 4: ONNX export
     num_ode_steps: int = 4
+    base_soup_alpha: float = 0.75
 
     def validate(self) -> None:
         if not _SLUG_RE.match(self.slug):
@@ -108,8 +112,14 @@ class TtsTrainingConfig:
             raise SettingsError("Learning Rate 超出合理範圍（1e-6 ~ 1e-2）")
         if not (0 <= int(self.pad_silence_ms) <= 500):
             raise SettingsError("句末補靜音長度必須介於 0 與 500 毫秒之間")
+        if float(self.dur_anchor) < 0.0:
+            raise SettingsError("Duration Anchor 正則係數不可小於 0")
+        if float(self.dur_min_frames) < 1.0 or float(self.dur_max_frames) <= float(self.dur_min_frames):
+            raise SettingsError("音素時長上下界設定不正確（需滿足 dur_min_frames >= 1 且 dur_max_frames > dur_min_frames）")
         if not (2 <= int(self.num_ode_steps) <= 16):
             raise SettingsError("ONNX ODE 步數必須介於 2 與 16 之間")
+        if not (0.5 <= float(self.base_soup_alpha) <= 1.0):
+            raise SettingsError("基座權重穩定融合比例 (base_soup_alpha) 必須介於 0.5 與 1.0 之間")
 
 
 @dataclass
@@ -188,8 +198,12 @@ def parse_training_config(payload: dict[str, Any] | None) -> TtsTrainingConfig:
         full_seq=bool(raw.get("full_seq", defaults.full_seq)),
         pad_silence_ms=int(raw.get("pad_silence_ms", defaults.pad_silence_ms)),
         encoder_anchor=float(raw.get("encoder_anchor", defaults.encoder_anchor)),
+        dur_anchor=float(raw.get("dur_anchor", defaults.dur_anchor)),
         dur_bounds_weight=float(raw.get("dur_bounds_weight", defaults.dur_bounds_weight)),
+        dur_min_frames=float(raw.get("dur_min_frames", defaults.dur_min_frames)),
+        dur_max_frames=float(raw.get("dur_max_frames", defaults.dur_max_frames)),
         num_ode_steps=int(raw.get("num_ode_steps", defaults.num_ode_steps)),
+        base_soup_alpha=float(raw.get("base_soup_alpha", defaults.base_soup_alpha)),
     )
     cfg.validate()
     return cfg
@@ -247,12 +261,10 @@ def _jsonl_stats(path: Path) -> tuple[int, float]:
 
 
 def _pick_checkpoint(ckpt_dir: Path) -> Path | None:
-    best = ckpt_dir / "best.pt"
-    if best.is_file():
-        return best
-    latest = ckpt_dir / "latest.pt"
-    if latest.is_file():
-        return latest
+    for name in ("best.pt", "last.pt", "latest.pt"):
+        candidate = ckpt_dir / name
+        if candidate.is_file():
+            return candidate
     return None
 
 
@@ -516,8 +528,14 @@ def build_step_command(
             str(cfg.pad_silence_ms),
             "--encoder-anchor",
             str(cfg.encoder_anchor),
+            "--dur-anchor",
+            str(cfg.dur_anchor),
             "--dur-bounds-weight",
             str(cfg.dur_bounds_weight),
+            "--dur-min-frames",
+            str(cfg.dur_min_frames),
+            "--dur-max-frames",
+            str(cfg.dur_max_frames),
         ]
         if cfg.freeze_emb:
             cmd.append("--freeze-emb")
@@ -529,7 +547,7 @@ def build_step_command(
 
     if step == "export":
         ckpt = _pick_checkpoint(paths["ckpt_dir"]) or (paths["ckpt_dir"] / "best.pt")
-        return [
+        cmd = [
             str(paths["cosy_python"]),
             str(scripts_dir / "export_matcha_onnx.py"),
             "--ckpt",
@@ -539,6 +557,16 @@ def build_step_command(
             "--num-ode-steps",
             str(cfg.num_ode_steps),
         ]
+        if float(cfg.base_soup_alpha) < 1.0:
+            cmd.extend(
+                [
+                    "--base-ckpt",
+                    str(paths["base_ckpt"]),
+                    "--base-soup-alpha",
+                    str(cfg.base_soup_alpha),
+                ]
+            )
+        return cmd
 
     raise SettingsError(f"不支援的訓練步驟：{step}")
 
@@ -556,6 +584,10 @@ def write_export_notices(export_dir: Path, cfg: TtsTrainingConfig) -> None:
         "non_commercial": non_commercial,
         "epochs": cfg.epochs,
         "num_ode_steps": cfg.num_ode_steps,
+        "base_soup_alpha": float(cfg.base_soup_alpha),
+        "dur_anchor": float(cfg.dur_anchor),
+        "dur_min_frames": float(cfg.dur_min_frames),
+        "dur_max_frames": float(cfg.dur_max_frames),
         "created_at": time.time(),
     }
     (export_dir / "training_metadata.json").write_text(
@@ -610,7 +642,7 @@ def _validate_step_prerequisites(step: str, cfg: TtsTrainingConfig, repo_root: P
         if not paths["cosy_python"].is_file():
             raise SettingsError("找不到 ONNX 匯出環境（.local/cosyvoice3/venv/bin/python）")
         if step == "export" and _pick_checkpoint(paths["ckpt_dir"]) is None:
-            raise SettingsError("尚未找到訓練完成的 checkpoint（best.pt / latest.pt），請先執行步驟 3")
+            raise SettingsError("尚未找到訓練完成的 checkpoint（best.pt / last.pt / latest.pt），請先執行步驟 3")
 
 
 def _run_subprocess(
@@ -735,8 +767,16 @@ def start_training_step(
                         job.logs.append(f"[corpus] 已額外加入 {added} 筆自訂語料句")
                 elif cur == "export":
                     write_export_notices(paths["export_dir"], cfg)
+                    rel_export = paths["export_dir"].relative_to(root).as_posix()
                     job.logs.append(
                         f"[export] 已寫入授權與模型資訊（{job.license_tag}）至 {paths['export_dir']}"
+                    )
+                    job.logs.append(
+                        f"[export] 穩定配方摘要：epochs={cfg.epochs} lr={cfg.lr} pad={cfg.pad_silence_ms}ms "
+                        f"anchor(enc={cfg.encoder_anchor}, dur={cfg.dur_anchor}) "
+                        f"dur_bounds=[{cfg.dur_min_frames}, {cfg.dur_max_frames}] "
+                        f"ode={cfg.num_ode_steps} base_soup_alpha={cfg.base_soup_alpha}；"
+                        f"可用 tools/tts-distill/eval_stability.py --model-dir {rel_export} 執行 40 句穩定度驗收"
                     )
 
                 job.step_states[cur] = "done"
