@@ -56,6 +56,7 @@ AREA_BY_FILE = {
     "test_stage_idle_reset.py": "conversation",
     "test_stage_takeover.py": "runtime",
     "test_systemd_service.py": "runtime",
+    "test_tts_distill_pipeline.py": "speech",
     "test_tts_training_jobs.py": "speech",
     "test_vad.py": "speech",
     "test_voice_session.py": "conversation",

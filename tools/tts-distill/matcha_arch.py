@@ -15,6 +15,7 @@ import torchaudio
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_MEL_MEAN = -2.9522
 DEFAULT_MEL_STD = 5.4468
+DEFAULT_MEL_CLAMP_MIN = 1e-10
 
 
 def ensure_matcha_import_path() -> Path:
@@ -107,8 +108,9 @@ def load_sherpa_checkpoint(ckpt_path: Path, *, out_size: int | None = None):
 class VocosMelExtractor(torch.nn.Module):
     """16 kHz log-mel extractor aligned with vocos-16khz-univ.onnx."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, log_clamp_min: float = DEFAULT_MEL_CLAMP_MIN) -> None:
         super().__init__()
+        self.log_clamp_min = float(log_clamp_min)
         self.mel = torchaudio.transforms.MelSpectrogram(
             sample_rate=16000,
             n_fft=1024,
@@ -126,4 +128,4 @@ class VocosMelExtractor(torch.nn.Module):
     def forward(self, wav_16k: torch.Tensor) -> torch.Tensor:
         # Returns unnormalized log-mel shape (80, T) or (B, 80, T)
         spec = self.mel(wav_16k)
-        return torch.log(torch.clamp(spec, min=1e-7))
+        return torch.log(torch.clamp(spec, min=self.log_clamp_min))
