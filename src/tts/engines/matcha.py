@@ -26,9 +26,43 @@ _DEFAULT_MODEL_ROOTS = (
 )
 _FALLBACK_ZH_EN_DIR = "models/tts/matcha-icefall-zh-en"
 _FST_NAMES = ("phone-zh.fst", "date-zh.fst", "number-zh.fst")
-_ASCII_WORD_RE = re.compile(r"[A-Za-z]+(?:'[A-Za-z]+)?")
+MAX_SYNTHESIS_CHARS = 120
+_STRONG_SENTENCE_BOUNDARY_RE = re.compile(r"(?:[。！？!?]+|(?<!\d)\.(?!\d))\s*")
+_SECONDARY_CLAUSE_BOUNDARY_RE = re.compile(r"[；;，,：:]+\s*")
+_ASCII_WORD_RE = re.compile(r"[A-Za-z]+(?:[-'][A-Za-z]+)*")
 _CAMEL_BOUNDARY_RE = re.compile(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
+_ACRONYM_PLURAL_RE = re.compile(r"^([A-Z]{2,})s$")
+_VOWEL_RE = re.compile(r"[aeiouy]")
 _CJK_DUNHAO_RE = re.compile(r"(?<=[\u4e00-\u9fff])\s*、\s*(?=[\u4e00-\u9fff])")
+_SPEAKABLE_CHAR_RE = re.compile(r"[\u4e00-\u9fffA-Za-z0-9]")
+_FULLWIDTH_ASCII_TRANS = str.maketrans(
+    {
+        **{chr(0xFF10 + i): str(i) for i in range(10)},
+        **{chr(0xFF21 + i): chr(ord("A") + i) for i in range(26)},
+        **{chr(0xFF41 + i): chr(ord("a") + i) for i in range(26)},
+        "\u3000": " ",
+        "％": "%",
+        "．": ".",
+        "／": "/",
+        "－": "-",
+    }
+)
+_ZERO_BELOW_DUP_RE = re.compile(r"零下\s*-\s*(\d)")
+_NEG_CELSIUS_RE = re.compile(r"(?<![0-9A-Za-z])-\s*(\d+(?:\.\d+)?)\s*(?:℃|°\s*[Cc])")
+_CELSIUS_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:℃|°\s*[Cc])")
+_FAHRENHEIT_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:℉|°\s*[Ff])")
+_DEGREE_RE = re.compile(r"(\d+(?:\.\d+)?)\s*°")
+_PERCENT_RE = re.compile(r"(\d+(?:\.\d+)?)\s*%")
+_NUMERIC_RANGE_RE = re.compile(r"(\d+(?:\.\d+)?)\s*～\s*(\d+(?:\.\d+)?)")
+_SLASH_DATE_RE = re.compile(r"(?<!\d)(\d{4})/(\d{1,2})/(\d{1,2})(?!\d)")
+_PAUSE_SYMBOL_RE = re.compile(r"[—─–]+|…+|\.{2,}|～")
+_ALNUM_SEP_SYMBOL_RE = re.compile(
+    r"(?<=[A-Za-z0-9])[「」『』【】［］《》〈〉〔〕（）()\[\]“”‘’\"/]+(?=[A-Za-z0-9])"
+)
+_VISUAL_BRACKET_RE = re.compile(r"[「」『』【】［］《》〈〉〔〕（）()\[\]“”‘’\"]")
+_ALNUM_HYPHEN_RE = re.compile(r"(?<=[A-Za-z])-(?=\d)|(?<=\d)-(?=[A-Za-z])")
+_MULTI_COMMA_RE = re.compile(r"[，,]\s*[，,]+")
+_COMMA_BEFORE_TERMINAL_RE = re.compile(r"[，,]+\s*([。！？!?])")
 _SIMPLIFIED_LEXICON_REPLACEMENTS = {
     "軟體": "软件",
     "硬體": "硬件",
@@ -244,15 +278,28 @@ def _expand_ascii_word(word: str, lexicon_words: Optional[set[str]]) -> str:
     lower = word.lower()
     if lower in lexicon_words:
         return lower
+    if "-" in word:
+        hyphen_parts = [piece for piece in word.split("-") if piece]
+        if len(hyphen_parts) > 1:
+            return " ".join(
+                _expand_ascii_word(piece, lexicon_words) for piece in hyphen_parts
+            )
+    plural_match = _ACRONYM_PLURAL_RE.match(word)
+    if plural_match:
+        return _expand_ascii_word(plural_match.group(1), lexicon_words)
     parts = [piece for piece in _CAMEL_BOUNDARY_RE.split(word) if piece]
     if len(parts) > 1:
         expanded = [_expand_ascii_word(piece, lexicon_words) for piece in parts]
         return " ".join(expanded)
-    if (word.isupper() or "'" not in word) and all(
-        ch.lower() in lexicon_words for ch in lower
+    if word.isupper() and len(word) >= 2 and all(ch in lexicon_words for ch in lower):
+        return " ".join(lower)
+    if (
+        2 <= len(lower) <= 5
+        and lower.isalpha()
+        and not _VOWEL_RE.search(lower)
+        and all(ch in lexicon_words for ch in lower)
     ):
-        if word.isupper() and len(word) >= 2:
-            return " ".join(lower)
+        return " ".join(lower)
     return lower
 
 
@@ -266,6 +313,15 @@ def normalize_matcha_text(
     cleaned = sanitize_speech_text(text)
     if not cleaned:
         return ""
+    cleaned = cleaned.translate(_FULLWIDTH_ASCII_TRANS)
+    cleaned = _ZERO_BELOW_DUP_RE.sub(r"零下\1", cleaned)
+    cleaned = _NEG_CELSIUS_RE.sub(r"零下\1攝氏度", cleaned)
+    cleaned = _CELSIUS_RE.sub(r"\1攝氏度", cleaned)
+    cleaned = _FAHRENHEIT_RE.sub(r"\1華氏度", cleaned)
+    cleaned = _DEGREE_RE.sub(r"\1度", cleaned)
+    cleaned = _PERCENT_RE.sub(r"百分之\1", cleaned)
+    cleaned = _NUMERIC_RANGE_RE.sub(r"\1到\2", cleaned)
+    cleaned = _SLASH_DATE_RE.sub(r"\1年\2月\3日", cleaned)
     for src, dst in _SIMPLIFIED_LEXICON_REPLACEMENTS.items():
         if src in cleaned:
             cleaned = cleaned.replace(src, dst)
@@ -274,12 +330,112 @@ def normalize_matcha_text(
     # Remove enumeration dunhao between Chinese characters so sherpa-onnx does
     # not split phrases like "準確、有用" into isolated 5-char clauses.
     cleaned = _CJK_DUNHAO_RE.sub("", cleaned)
+    cleaned = cleaned.replace("、", "，")
+    cleaned = _PAUSE_SYMBOL_RE.sub("，", cleaned)
+    cleaned = _ALNUM_SEP_SYMBOL_RE.sub(" ", cleaned)
+    cleaned = _VISUAL_BRACKET_RE.sub("", cleaned)
+    cleaned = cleaned.replace("/", " ")
+    cleaned = _ALNUM_HYPHEN_RE.sub(" ", cleaned)
+    cleaned = _MULTI_COMMA_RE.sub("，", cleaned)
+    cleaned = _COMMA_BEFORE_TERMINAL_RE.sub(r"\1", cleaned)
     if lexicon_words:
         cleaned = _ASCII_WORD_RE.sub(
             lambda match: _expand_ascii_word(match.group(0), lexicon_words),
             cleaned,
         )
-    return re.sub(r"\s+", " ", cleaned).strip()
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" ，,、")
+    if not _SPEAKABLE_CHAR_RE.search(cleaned):
+        return ""
+    return cleaned
+
+
+def _split_keeping_delimiter(text: str, pattern: re.Pattern[str]) -> list[str]:
+    pieces: list[str] = []
+    start = 0
+    for match in pattern.finditer(text):
+        piece = text[start : match.end()].strip()
+        if piece:
+            pieces.append(piece)
+        start = match.end()
+    tail = text[start:].strip()
+    if tail:
+        pieces.append(tail)
+    return pieces
+
+
+def _join_segment_pieces(left: str, right: str) -> str:
+    if not left:
+        return right
+    if not right:
+        return left
+    if left[-1].isascii() and left[-1].isalnum() and right[0].isascii() and right[0].isalnum():
+        return f"{left} {right}"
+    if left[-1] in ".!?;,:" and right[0].isascii():
+        return f"{left} {right}"
+    return f"{left}{right}"
+
+
+def _hard_split_text(text: str, max_chars: int) -> list[str]:
+    chunks: list[str] = []
+    remaining = text.strip()
+    while len(remaining) > max_chars:
+        cut = remaining.rfind(" ", 1, max_chars + 1)
+        if cut <= 0:
+            cut = max_chars
+        chunk = remaining[:cut].strip()
+        if chunk:
+            chunks.append(chunk)
+        remaining = remaining[cut:].strip()
+    if remaining:
+        chunks.append(remaining)
+    return chunks
+
+
+def _pack_units(units: list[str], max_chars: int) -> list[str]:
+    packed: list[str] = []
+    current = ""
+    for unit in units:
+        if not unit:
+            continue
+        if len(unit) > max_chars:
+            if current:
+                packed.append(current)
+                current = ""
+            packed.extend(_hard_split_text(unit, max_chars))
+            continue
+        candidate = _join_segment_pieces(current, unit)
+        if len(candidate) <= max_chars:
+            current = candidate
+        else:
+            if current:
+                packed.append(current)
+            current = unit
+    if current:
+        packed.append(current)
+    return packed
+
+
+def split_matcha_segments(
+    text: str,
+    max_chars: int = MAX_SYNTHESIS_CHARS,
+) -> list[str]:
+    """Keep normal playable fragments intact; split overly long text at strong boundaries."""
+    cleaned = str(text or "").strip()
+    if not cleaned:
+        return []
+    limit = max(1, int(max_chars))
+    if len(cleaned) <= limit:
+        return [cleaned]
+
+    sentences = _split_keeping_delimiter(cleaned, _STRONG_SENTENCE_BOUNDARY_RE)
+    expanded_units: list[str] = []
+    for sentence in sentences:
+        if len(sentence) <= limit:
+            expanded_units.append(sentence)
+        else:
+            clauses = _split_keeping_delimiter(sentence, _SECONDARY_CLAUSE_BOUNDARY_RE)
+            expanded_units.extend(clauses if len(clauses) > 1 else [sentence])
+    return _pack_units(expanded_units, limit)
 
 
 class MatchaTTS(BaseTTS):
@@ -332,7 +488,7 @@ class MatchaTTS(BaseTTS):
                 debug=False,
             ),
             rule_fsts=",".join(str(p) for p in self.model_paths.rule_fsts),
-            max_num_sentences=1,
+            max_num_sentences=0,
         )
         return sherpa_onnx.OfflineTts(tts_config)
 
@@ -344,27 +500,46 @@ class MatchaTTS(BaseTTS):
         )
         if not normalized:
             return np.empty(0, dtype=np.float32), self.sample_rate
-        with self._synth_lock:
-            generated = self._tts.generate(
-                normalized,
-                sid=0,
-                speed=1.0,
-                callback=lambda _samples, _progress: 1 if self.state == State.RUNNING else 0,
-            )
-        samples = np.asarray(generated.samples, dtype=np.float32).reshape(-1)
-        out_sr = int(getattr(generated, "sample_rate", self.sample_rate) or self.sample_rate)
-        if samples.size and out_sr != self.sample_rate:
-            import resampy
+        segments = split_matcha_segments(normalized)
+        if not segments:
+            return np.empty(0, dtype=np.float32), self.sample_rate
 
-            samples = resampy.resample(samples, out_sr, self.sample_rate).astype(
-                np.float32, copy=False
+        chunks: list[np.ndarray] = []
+        for segment in segments:
+            if self.state != State.RUNNING:
+                return np.empty(0, dtype=np.float32), self.sample_rate
+            with self._synth_lock:
+                generated = self._tts.generate(
+                    segment,
+                    sid=0,
+                    speed=1.0,
+                    callback=lambda _samples, _progress: 1
+                    if self.state == State.RUNNING
+                    else 0,
+                )
+            if self.state != State.RUNNING:
+                return np.empty(0, dtype=np.float32), self.sample_rate
+            seg_samples = np.asarray(generated.samples, dtype=np.float32).reshape(-1)
+            out_sr = int(
+                getattr(generated, "sample_rate", self.sample_rate) or self.sample_rate
             )
-            out_sr = self.sample_rate
+            if seg_samples.size and out_sr != self.sample_rate:
+                import resampy
+
+                seg_samples = resampy.resample(
+                    seg_samples, out_sr, self.sample_rate
+                ).astype(np.float32, copy=False)
+            if seg_samples.size:
+                chunks.append(seg_samples)
+
+        if not chunks:
+            return np.empty(0, dtype=np.float32), self.sample_rate
+        samples = chunks[0] if len(chunks) == 1 else np.concatenate(chunks)
         if samples.size:
             peak = float(np.max(np.abs(samples)))
             if peak > 0.88:
                 samples = (samples * (0.88 / peak)).astype(np.float32, copy=False)
-        return samples, out_sr
+        return samples, self.sample_rate
 
     def _emit_synthesized(
         self,
