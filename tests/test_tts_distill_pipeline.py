@@ -414,7 +414,9 @@ def test_train_matcha_cli_defaults_and_dur_stabilization_controls():
 
     parser = train_matcha.build_arg_parser()
     defaults = parser.parse_args([])
-    assert defaults.pad_silence_ms == pytest.approx(40.0)
+    assert defaults.pad_silence_ms == pytest.approx(120.0)
+    assert defaults.dur_min_frames == pytest.approx(4.0)
+    assert defaults.dur_max_frames == pytest.approx(28.0)
     assert defaults.base_mas_guide is False
     assert defaults.dur_anchor == pytest.approx(0.0)
     assert defaults.freeze_dur_predictor is False
@@ -691,6 +693,84 @@ def test_export_matcha_onnx_write_metadata_and_verify_uses_max_num_sentences_zer
     export_matcha_onnx._verify_sherpa_onnx_bundle(edge_dir)
     assert len(captured_configs) == 1
     assert getattr(captured_configs[0], "max_num_sentences", None) == 0
+
+
+def test_export_matcha_onnx_wise_ft_soup_cli_interpolation_and_metadata(tmp_path: Path):
+    import json
+    import torch
+    import export_matcha_onnx
+
+    parser = export_matcha_onnx.build_arg_parser()
+    defaults = parser.parse_args([])
+    assert defaults.base_ckpt is None
+    assert defaults.base_soup_alpha == pytest.approx(1.0)
+
+    parsed = parser.parse_args(
+        [
+            "--base-ckpt",
+            str(tmp_path / "base.bin"),
+            "--base-soup-alpha",
+            "0.75",
+        ]
+    )
+    assert parsed.base_ckpt == tmp_path / "base.bin"
+    assert parsed.base_soup_alpha == pytest.approx(0.75)
+
+    class _TinyExportModel(torch.nn.Module):
+        def __init__(self, fill_val: float, step_count: int) -> None:
+            super().__init__()
+            self.weight = torch.nn.Parameter(torch.full((2, 3), fill_val, dtype=torch.float32))
+            self.bias = torch.nn.Parameter(torch.full((2,), fill_val * 2.0, dtype=torch.float32))
+            self.register_buffer("step_counter", torch.tensor(step_count, dtype=torch.long))
+            self.register_buffer("ft_only_buf", torch.tensor([9.0], dtype=torch.float32))
+
+    ft_model = _TinyExportModel(fill_val=4.0, step_count=100)
+    base_ckpt = tmp_path / "base.bin"
+    torch.save(
+        {
+            "model_state_dict": {
+                "model.weight": torch.full((2, 3), 0.0, dtype=torch.float32),
+                "model.bias": torch.full((2,), 0.0, dtype=torch.float32),
+                "model.step_counter": torch.tensor(1, dtype=torch.long),
+                "model.extra_unused": torch.tensor([123.0], dtype=torch.float32),
+            }
+        },
+        str(base_ckpt),
+    )
+
+    blended = export_matcha_onnx.apply_base_weight_soup(ft_model, base_ckpt, alpha=0.75)
+    assert blended == 2
+    assert torch.allclose(ft_model.weight, torch.full((2, 3), 3.0))
+    assert torch.allclose(ft_model.bias, torch.full((2,), 6.0))
+    # Integer buffer & ft-only buffer must remain untouched
+    assert int(ft_model.step_counter.item()) == 100
+    assert torch.allclose(ft_model.ft_only_buf, torch.tensor([9.0]))
+
+    # alpha=1.0 is a no-op
+    ft_noop = _TinyExportModel(fill_val=5.0, step_count=7)
+    assert export_matcha_onnx.apply_base_weight_soup(ft_noop, base_ckpt, alpha=1.0) == 0
+    assert torch.allclose(ft_noop.weight, torch.full((2, 3), 5.0))
+
+    # Invalid alpha raises ValueError
+    with pytest.raises(ValueError):
+        export_matcha_onnx.apply_base_weight_soup(ft_noop, base_ckpt, alpha=0.0)
+    with pytest.raises(ValueError):
+        export_matcha_onnx.apply_base_weight_soup(ft_noop, base_ckpt, alpha=1.2)
+
+    # Metadata records base_soup_alpha
+    out_dir = tmp_path / "soup-bundle"
+    meta = export_matcha_onnx.write_bundle_metadata(
+        out_dir,
+        ckpt=tmp_path / "best.pt",
+        num_ode_steps=4,
+        teacher="edgetts",
+        voice="zh-TW-HsiaoChenNeural",
+        base_soup_alpha=0.75,
+    )
+    assert meta["base_soup_alpha"] == pytest.approx(0.75)
+    saved = json.loads((out_dir / "training_metadata.json").read_text(encoding="utf-8"))
+    assert saved["base_soup_alpha"] == pytest.approx(0.75)
+
 
 
 

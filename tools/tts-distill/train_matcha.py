@@ -30,7 +30,7 @@ class DistilledMatchaDataset(Dataset):
         mel_mean: float,
         mel_std: float,
         target_rms: float = 0.11,
-        pad_silence_ms: float = 40.0,
+        pad_silence_ms: float = 120.0,
     ) -> None:
         self.items = [
             json.loads(line)
@@ -358,11 +358,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="L2-SP weight anchoring encoder.proj_w (duration predictor) to base checkpoint",
     )
     parser.add_argument("--full-seq", action="store_true", help="Train on full utterances instead of 172-frame random crops")
-    parser.add_argument("--pad-silence-ms", type=float, default=40.0, help="Digital silence padded at wav boundaries (ms)")
+    parser.add_argument("--pad-silence-ms", type=float, default=120.0, help="Digital silence padded at wav boundaries (ms)")
     parser.add_argument("--encoder-anchor", type=float, default=0.0, help="L2-SP weight anchoring encoder prenet/transformer to base checkpoint")
     parser.add_argument("--dur-bounds-weight", type=float, default=0.0, help="Hinge penalty weight keeping speech phoneme durations within [min, max] frames")
-    parser.add_argument("--dur-min-frames", type=float, default=4.5, help="Minimum target frames per non-punctuation phoneme when --dur-bounds-weight > 0")
-    parser.add_argument("--dur-max-frames", type=float, default=22.0, help="Maximum target frames per non-punctuation phoneme when --dur-bounds-weight > 0")
+    parser.add_argument("--dur-min-frames", type=float, default=4.0, help="Minimum target frames per non-punctuation phoneme when --dur-bounds-weight > 0")
+    parser.add_argument("--dur-max-frames", type=float, default=28.0, help="Maximum target frames per non-punctuation phoneme when --dur-bounds-weight > 0")
     parser.add_argument("--save-every", type=int, default=250)
     parser.add_argument("--num-workers", type=int, default=2)
     parser.add_argument("--dry-run", action="store_true", help="Verify strict load and 2 CUDA steps")

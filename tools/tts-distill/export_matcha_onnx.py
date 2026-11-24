@@ -105,6 +105,74 @@ def _verify_sherpa_onnx_bundle(out_dir: Path) -> None:
         print(f"[verify OK] {text!r} -> {len(audio.samples)/audio.sample_rate:.2f}s @ {audio.sample_rate}Hz")
 
 
+def _extract_state_dict(raw: Any) -> dict[str, torch.Tensor]:
+    if isinstance(raw, dict) and "model_state_dict" in raw:
+        state = raw["model_state_dict"]
+    elif isinstance(raw, dict) and "state_dict" in raw:
+        state = raw["state_dict"]
+    elif isinstance(raw, dict):
+        state = raw
+    else:
+        raise ValueError("Unsupported checkpoint format for WiSE-FT interpolation")
+    return {str(k).removeprefix("model."): v for k, v in state.items()}
+
+
+def interpolate_state_dict(
+    ft_state: dict[str, torch.Tensor],
+    base_state: dict[str, torch.Tensor],
+    alpha: float,
+) -> tuple[dict[str, torch.Tensor], int]:
+    """Uniform WiSE-FT linear interpolation: alpha * ft + (1 - alpha) * base on matching float tensors."""
+    alpha_f = float(alpha)
+    if not (0.0 < alpha_f <= 1.0):
+        raise ValueError(f"base_soup_alpha must be in (0, 1], got {alpha_f}")
+    if alpha_f >= 1.0:
+        return dict(ft_state), 0
+
+    merged: dict[str, torch.Tensor] = {}
+    blended = 0
+    for key, ft_val in ft_state.items():
+        base_val = base_state.get(key)
+        if (
+            torch.is_tensor(ft_val)
+            and torch.is_tensor(base_val)
+            and ft_val.is_floating_point()
+            and base_val.is_floating_point()
+            and ft_val.shape == base_val.shape
+        ):
+            mixed = alpha_f * ft_val.detach().float() + (1.0 - alpha_f) * base_val.detach().to(
+                device=ft_val.device, dtype=torch.float32
+            )
+            merged[key] = mixed.to(dtype=ft_val.dtype)
+            blended += 1
+        else:
+            merged[key] = ft_val
+    return merged, blended
+
+
+def apply_base_weight_soup(
+    model: torch.nn.Module,
+    base_ckpt: Path | None,
+    alpha: float,
+) -> int:
+    """Apply uniform WiSE-FT interpolation with `base_ckpt` in place on `model`."""
+    alpha_f = float(alpha)
+    if not (0.0 < alpha_f <= 1.0):
+        raise ValueError(f"base_soup_alpha must be in (0, 1], got {alpha_f}")
+    if alpha_f >= 1.0 or base_ckpt is None:
+        return 0
+    base_path = Path(base_ckpt)
+    if not base_path.is_file():
+        return 0
+
+    raw_base = torch.load(str(base_path), map_location="cpu")
+    base_state = _extract_state_dict(raw_base)
+    merged, blended = interpolate_state_dict(model.state_dict(), base_state, alpha_f)
+    if blended > 0:
+        model.load_state_dict(merged, strict=True)
+    return blended
+
+
 def write_bundle_metadata(
     output_dir: Path,
     *,
@@ -114,6 +182,7 @@ def write_bundle_metadata(
     voice: str = "",
     license_tag: str = "",
     non_commercial: bool = False,
+    base_soup_alpha: float = 1.0,
 ) -> dict[str, Any]:
     """Write training_metadata.json and optional NOTICE-NON-COMMERCIAL.txt into an exported bundle."""
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -133,6 +202,7 @@ def write_bundle_metadata(
         "license_tag": resolved_license,
         "non_commercial": is_non_commercial,
         "num_ode_steps": int(num_ode_steps),
+        "base_soup_alpha": float(base_soup_alpha),
         "ckpt": str(ckpt),
         "created_at": time.time(),
     }
@@ -175,6 +245,18 @@ def build_arg_parser() -> argparse.ArgumentParser:
         type=Path,
         default=Path("models/tts/zh-tw-custom"),
     )
+    parser.add_argument(
+        "--base-ckpt",
+        type=Path,
+        default=None,
+        help="Optional base Matcha checkpoint for uniform WiSE-FT interpolation before export",
+    )
+    parser.add_argument(
+        "--base-soup-alpha",
+        type=float,
+        default=1.0,
+        help="WiSE-FT weight on fine-tuned model in (0, 1]; 1.0 disables base blending",
+    )
     parser.add_argument("--num-ode-steps", type=int, default=3)
     parser.add_argument("--skip-verify", action="store_true")
     parser.add_argument(
@@ -196,9 +278,26 @@ def build_arg_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_arg_parser()
     args = parser.parse_args(argv)
+    if not (0.0 < float(args.base_soup_alpha) <= 1.0):
+        raise ValueError(f"--base-soup-alpha must be in (0, 1], got {args.base_soup_alpha}")
 
     ensure_matcha_import_path()
     model = load_sherpa_checkpoint(args.ckpt).eval().cpu()
+    effective_soup_alpha = 1.0
+    if float(args.base_soup_alpha) < 1.0:
+        if args.base_ckpt is not None and args.base_ckpt.is_file():
+            blended = apply_base_weight_soup(model, args.base_ckpt, args.base_soup_alpha)
+            if blended > 0:
+                effective_soup_alpha = float(args.base_soup_alpha)
+                print(
+                    f"[soup] Applied WiSE-FT interpolation (alpha={effective_soup_alpha:.2f}, "
+                    f"base={args.base_ckpt}, blended={blended} tensors)"
+                )
+        else:
+            print(
+                f"[warn] --base-soup-alpha={args.base_soup_alpha} requested without an existing --base-ckpt; "
+                "exporting unblended checkpoint"
+            )
     wrapper = _MatchaOnnxWrapper(model, num_ode_steps=args.num_ode_steps).eval()
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
@@ -247,6 +346,7 @@ def main(argv: list[str] | None = None) -> int:
             voice=args.voice,
             license_tag=args.license_tag,
             non_commercial=args.non_commercial,
+            base_soup_alpha=effective_soup_alpha,
         )
 
     print(f"Exported Matcha ONNX bundle -> {args.output_dir}")

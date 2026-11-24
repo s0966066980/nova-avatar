@@ -29,6 +29,7 @@ Tailscale VPN 內的其他電腦、平板與手機開啟使用。
 
 ## 最近更新紀錄
 
+- **2026-11-24**：修復離線 **Matcha-TTS** 台灣語音疊音與跳字問題，並將驗證通過的穩定訓練與匯出配方（Whisper QA `0.85`、`120ms` 靜音填充、Encoder／Duration 雙錨定、`4–28` frames 時長界線與 WiSE-FT `α=0.75` 基座權重融合）同步至控制台訓練工作台預設值與 ONNX 匯出工具。
 - **2026-11-23**：整合離線 **Matcha-TTS CPU 語音合成引擎**、中英雙語蒸餾微調流程（`tools/tts-distill/`）與控制台「**Matcha-TTS 語音蒸餾與微調工作台**」（含 Edge-TTS 教師聲線即時試聽、滿版卡片排版與自動 `Research / Non-commercial` 授權標註），並移除舊版高顯存本機 TTS 後端。
 
 ## 目前版本功能
@@ -362,7 +363,7 @@ npm run build                                                       # 前端 pro
 | `web/` | Vue 3 控制台（DOMPurify 安全過濾）、`stage.html`（純 DOM 看板）與建置輸出 `dist/` |
 | `config/` | `config_commercial.yaml`（Phase A 商用審查基線）與 `config_jetson*.yaml`（執行期覆蓋與金鑰 `.env` 不入 Git） |
 | `scripts/` | 建置、憑證（`create_ssl_certs.sh`）、單一入口（`start-server.sh`）、`systemd` 管理（`jetson-service.sh`）、Soak 壓測（`run_voice_soak.py`）、驗證與 RAGFlow 腳本 |
-| `tools/` | `tts-distill/`：Matcha-TTS 中英雙語語料建立、教師蒸餾與 Whisper QA、CUDA 微調及 ONNX 匯出工具 |
+| `tools/` | `tts-distill/`：Matcha-TTS 中英雙語語料建立、教師蒸餾與 Whisper QA、語料清洗、CUDA 微調、WiSE-FT ONNX 匯出與 40 句發音穩定度評測工具 |
 | `integrations/` | 整合設定檔：`systemd/nova-avatar.service`、RAGFlow Compose 與服務模板 |
 | `models/`、`llama/` | 模型權重與 GGUF（不入 Git） |
 | `data/avatars/` | 數位人角色素材 |
