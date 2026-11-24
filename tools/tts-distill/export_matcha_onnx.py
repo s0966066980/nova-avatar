@@ -7,8 +7,11 @@
 from __future__ import annotations
 
 import argparse
+import json
 import shutil
+import time
 from pathlib import Path
+from typing import Any
 
 import onnx
 import torch
@@ -89,6 +92,7 @@ def _verify_sherpa_onnx_bundle(out_dir: Path) -> None:
                 debug=False,
             ),
             rule_fsts=",".join(fsts),
+            max_num_sentences=0,
         )
     )
     for text in (
@@ -101,7 +105,64 @@ def _verify_sherpa_onnx_bundle(out_dir: Path) -> None:
         print(f"[verify OK] {text!r} -> {len(audio.samples)/audio.sample_rate:.2f}s @ {audio.sample_rate}Hz")
 
 
-def main() -> int:
+def write_bundle_metadata(
+    output_dir: Path,
+    *,
+    ckpt: Path,
+    num_ode_steps: int,
+    teacher: str = "",
+    voice: str = "",
+    license_tag: str = "",
+    non_commercial: bool = False,
+) -> dict[str, Any]:
+    """Write training_metadata.json and optional NOTICE-NON-COMMERCIAL.txt into an exported bundle."""
+    output_dir.mkdir(parents=True, exist_ok=True)
+    teacher_norm = str(teacher or "").strip().lower()
+    is_non_commercial = bool(non_commercial or teacher_norm == "edgetts")
+    if teacher_norm == "edgetts":
+        resolved_license = "Research / Non-commercial"
+    elif is_non_commercial:
+        resolved_license = str(license_tag or "").strip() or "Research / Non-commercial"
+    else:
+        resolved_license = str(license_tag or "").strip() or "Apache-2.0 Pipeline · Check Model Terms"
+
+    metadata: dict[str, Any] = {
+        "slug": output_dir.name,
+        "teacher": teacher_norm,
+        "voice": str(voice or "").strip(),
+        "license_tag": resolved_license,
+        "non_commercial": is_non_commercial,
+        "num_ode_steps": int(num_ode_steps),
+        "ckpt": str(ckpt),
+        "created_at": time.time(),
+    }
+    (output_dir / "training_metadata.json").write_text(
+        json.dumps(metadata, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+    notice_path = output_dir / "NOTICE-NON-COMMERCIAL.txt"
+    if is_non_commercial:
+        source_desc = (
+            f"Microsoft Edge-TTS ({metadata['voice'] or 'unspecified'})"
+            if teacher_norm == "edgetts"
+            else (metadata["voice"] or teacher_norm or "non-commercial teacher")
+        )
+        notice_path.write_text(
+            (
+                "Classification: Research / Non-commercial\n"
+                f"Teacher source: {source_desc}\n\n"
+                "This distilled Matcha-TTS checkpoint and ONNX bundle were trained using\n"
+                "non-commercial teacher audio and are restricted to Research / Non-commercial\n"
+                "use only. Commercial redistribution or production commercial deployment is prohibited.\n"
+            ),
+            encoding="utf-8",
+        )
+
+    return metadata
+
+
+def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--ckpt",
@@ -116,7 +177,25 @@ def main() -> int:
     )
     parser.add_argument("--num-ode-steps", type=int, default=3)
     parser.add_argument("--skip-verify", action="store_true")
-    args = parser.parse_args()
+    parser.add_argument(
+        "--write-metadata",
+        action="store_true",
+        help="Write training_metadata.json (and NOTICE-NON-COMMERCIAL.txt when non-commercial)",
+    )
+    parser.add_argument("--teacher", default="", help="Optional teacher tag (e.g. edgetts, cosyvoice)")
+    parser.add_argument("--voice", default="", help="Optional teacher voice or prompt identifier")
+    parser.add_argument("--license-tag", default="", help="Optional license classification tag")
+    parser.add_argument(
+        "--non-commercial",
+        action="store_true",
+        help="Mark bundle as Research / Non-commercial and write NOTICE-NON-COMMERCIAL.txt",
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_arg_parser()
+    args = parser.parse_args(argv)
 
     ensure_matcha_import_path()
     model = load_sherpa_checkpoint(args.ckpt).eval().cpu()
@@ -158,6 +237,17 @@ def main() -> int:
         args.output_dir / "tokens.txt",
         out_path=args.output_dir / "lexicon.txt",
     )
+
+    if args.write_metadata:
+        write_bundle_metadata(
+            args.output_dir,
+            ckpt=args.ckpt,
+            num_ode_steps=args.num_ode_steps,
+            teacher=args.teacher,
+            voice=args.voice,
+            license_tag=args.license_tag,
+            non_commercial=args.non_commercial,
+        )
 
     print(f"Exported Matcha ONNX bundle -> {args.output_dir}")
     if not args.skip_verify:
