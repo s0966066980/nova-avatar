@@ -29,7 +29,7 @@ Tailscale VPN 內的其他電腦、平板與手機開啟使用。
 
 ## 最近更新紀錄
 
-- **2026-11-24**：修復離線 **Matcha-TTS** 台灣語音疊音與跳字問題，並將驗證通過的穩定訓練與匯出配方（Whisper QA `0.85`、`120ms` 靜音填充、Encoder／Duration 雙錨定、`4–28` frames 時長界線與 WiSE-FT `α=0.75` 基座權重融合）同步至控制台訓練工作台預設值與 ONNX 匯出工具。
+- **2026-11-24**：修復離線 **Matcha-TTS** 台灣語音疊音與跳字問題，並將驗證通過的穩定訓練與匯出配方（Whisper QA `0.85`、`120ms` 靜音填充、Encoder／Duration 雙錨定、`4–28` frames 時長界線與 WiSE-FT `α=0.75` 基座權重融合）同步至控制台訓練工作台預設值與 ONNX 匯出工具；同時補齊 Matcha-TTS MIT 授權標註、匯出前基座權重檢查與 checkpoint 時長檢測文字正規化對齊。
 - **2026-11-23**：整合離線 **Matcha-TTS CPU 語音合成引擎**、中英雙語蒸餾微調流程（`tools/tts-distill/`）與控制台「**Matcha-TTS 語音蒸餾與微調工作台**」（含 Edge-TTS 教師聲線即時試聽、滿版卡片排版與自動 `Research / Non-commercial` 授權標註），並移除舊版高顯存本機 TTS 後端。
 
 ## 目前版本功能

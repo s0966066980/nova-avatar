@@ -345,3 +345,83 @@ def test_cli_help_exits_zero_and_lists_expected_flags():
     assert proc.returncode == 0, proc.stderr
     for flag in ("--model", "--ckpt", "--baseline-json", "--json-out", "--save-wavs"):
         assert flag in proc.stdout
+
+
+def test_inspect_checkpoint_durations_normalizes_text_like_onnx_inference(tmp_path, monkeypatch):
+    import math
+    import torch
+
+    mod = _load_eval_module()
+
+    tokens_path = tmp_path / "tokens.txt"
+    tokens_path.write_text(
+        "\n".join(
+            [
+                "<pad> 0",
+                ", 1",
+                ". 2",
+                "bai3 10",
+                "fen1 11",
+                "zhi1 12",
+                "she4 13",
+                "shi4 14",
+                "du4 15",
+                "zhun3 16",
+                "que4 17",
+                "you3 18",
+                "yong4 19",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    lexicon_path = tmp_path / "lexicon.txt"
+    lexicon_path.write_text(
+        "\n".join(
+            [
+                "百分之 bai3 fen1 zhi1",
+                "摄氏度 she4 shi4 du4",
+                "准确 zhun3 que4",
+                "有用 you3 yong4",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    seen_ids: list[list[int]] = []
+
+    class _FakeEncoder(torch.nn.Module):
+        def forward(self, x, x_lengths, spks=None):
+            del x_lengths, spks
+            seen_ids.append(x[0].tolist())
+            bsz, seq_len = x.shape
+            mu_x = torch.zeros(bsz, 80, seq_len)
+            logw = torch.full((bsz, 1, seq_len), math.log(8.0))
+            x_mask = torch.ones((bsz, 1, seq_len))
+            return mu_x, logw, x_mask
+
+    class _FakeModel(torch.nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.encoder = _FakeEncoder()
+
+    import matcha_arch
+
+    monkeypatch.setattr(matcha_arch, "load_sherpa_checkpoint", lambda _p: _FakeModel())
+
+    case = mod.BenchmarkCase("norm_01", "numbers_dates", "40%，26℃，準確、有用。")
+    stats = mod._inspect_checkpoint_durations_in_process(
+        tmp_path / "dummy.pt",
+        [case],
+        tokens_path=tokens_path,
+        lexicon_path=lexicon_path,
+    )
+
+    assert len(seen_ids) == 1
+    # % -> 百分之 (10, 11, 12), ℃ -> 摄氏度 (13, 14, 15), 準確、有用 -> 准确有用 (16, 17, 18, 19)
+    assert seen_ids[0] == [10, 11, 12, 1, 13, 14, 15, 1, 16, 17, 18, 19, 2]
+    assert stats["total_tokens"] == 13
+    assert stats["non_punct_tokens"] == 10
+    assert stats["over_max_count"] == 0
+    assert stats["under_min_non_punct_count"] == 0

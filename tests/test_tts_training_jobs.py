@@ -291,6 +291,8 @@ class TtsTrainingJobsTests(unittest.TestCase):
             paths = ttj.workspace_paths(root, cfg.slug)
             paths["cosy_python"].parent.mkdir(parents=True, exist_ok=True)
             paths["cosy_python"].write_text("#!/bin/sh\n", encoding="utf-8")
+            paths["base_ckpt"].parent.mkdir(parents=True, exist_ok=True)
+            paths["base_ckpt"].write_bytes(b"base-ckpt")
             paths["ckpt_dir"].mkdir(parents=True, exist_ok=True)
             (paths["ckpt_dir"] / "last.pt").write_bytes(b"ckpt")
 
@@ -311,7 +313,33 @@ class TtsTrainingJobsTests(unittest.TestCase):
             self.assertEqual(job.status, "done")
             joined_logs = "\n".join(job.logs)
             self.assertIn("base_soup_alpha=0.75", joined_logs)
-            self.assertIn("eval_stability.py", joined_logs)
+            self.assertIn(f"eval_stability.py --model models/tts/{cfg.slug}", joined_logs)
+            self.assertNotIn("--model-dir", joined_logs)
+
+    def test_export_requires_base_ckpt_when_base_soup_alpha_below_one(self) -> None:
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as td:
+            root = Path(td)
+            cfg_soup = ttj.TtsTrainingConfig(slug="zh-tw-soup", teacher="edgetts", base_soup_alpha=0.75)
+            paths = ttj.workspace_paths(root, cfg_soup.slug)
+            paths["cosy_python"].parent.mkdir(parents=True, exist_ok=True)
+            paths["cosy_python"].write_text("#!/bin/sh\n", encoding="utf-8")
+            paths["ckpt_dir"].mkdir(parents=True, exist_ok=True)
+            (paths["ckpt_dir"] / "last.pt").write_bytes(b"ckpt")
+
+            with self.assertRaises(SettingsError) as ctx:
+                ttj.start_training_step(step="export", cfg=cfg_soup, session_count=0, repo_root=root)
+            self.assertIn("基礎權重", str(ctx.exception))
+            self.assertIn("pytorch_model_sherpa.bin", str(ctx.exception))
+
+            cfg_plain = ttj.TtsTrainingConfig(slug="zh-tw-soup", teacher="edgetts", base_soup_alpha=1.0)
+            with patch.object(ttj, "_run_subprocess", return_value=0):
+                job = ttj.start_training_step(step="export", cfg=cfg_plain, session_count=0, repo_root=root)
+                deadline = time.time() + 3.0
+                while job.status in {"queued", "running"} and time.time() < deadline:
+                    time.sleep(0.02)
+            self.assertEqual(job.status, "done")
 
 
 class TtsTrainingRouteTests(unittest.IsolatedAsyncioTestCase):
