@@ -45,20 +45,23 @@ test('語系檔皆包含 ttsTraining 本地化鍵值', () => {
   }
 })
 
-test('TtsTrainingPanel 同步 Ticket 04 穩定預設配方並於步驟 4 提供 WiSE-FT α 控制', () => {
+test('TtsTrainingPanel 同步穩定預設配方並於步驟 4 提供 WiSE-FT α 控制', () => {
   assert.match(panel, /min_asr_sim:\s*0\.85\b/)
-  assert.match(panel, /epochs:\s*24\b/)
-  assert.match(panel, /batch_size:\s*8\b/)
-  assert.match(panel, /lr:\s*0\.00004\b/)
-  assert.match(panel, /dur_anchor:\s*0\.05\b/)
+  assert.match(panel, /epochs:\s*10\b/)
+  assert.match(panel, /batch_size:\s*16\b/)
+  assert.match(panel, /lr:\s*0\.00002\b/)
+  assert.match(panel, /pad_silence_ms:\s*0\b/)
+  assert.match(panel, /decoder_anchor:\s*0\.02\b/)
+  assert.match(panel, /non_cjk_mu_anchor:\s*0\.5\b/)
+  assert.match(panel, /dur_anchor:\s*0(?:\.0)?\b/)
   assert.match(panel, /dur_min_frames:\s*4(?:\.0)?\b/)
   assert.match(panel, /dur_max_frames:\s*28(?:\.0)?\b/)
-  assert.match(panel, /num_ode_steps:\s*4\b/)
-  assert.match(panel, /base_soup_alpha:\s*0\.75\b/)
+  assert.match(panel, /num_ode_steps:\s*3\b/)
+  assert.match(panel, /base_soup_alpha:\s*0\.65\b/)
 
   // Step 4 concise WiSE-FT α numeric input and hint
   assert.match(panel, /基座權重穩定融合比例\s*\(WiSE-FT α\)/)
   assert.match(panel, /v-model\.number="config\.base_soup_alpha"/)
   assert.match(panel, /min="0\.5"[\s\S]*max="1(?:\.0)?"[\s\S]*step="0\.05"/)
-  assert.match(panel, /0\.75.*台灣.*穩定|穩定.*0\.75/)
+  assert.match(panel, /0\.65.*台灣.*穩定|穩定.*0\.65/)
 })

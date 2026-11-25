@@ -73,23 +73,32 @@ class TtsTrainingConfig:
     resume_distill: bool = True
     skip_asr: bool = False
     # Step 3: Matcha fine-tune
-    epochs: int = 24
-    batch_size: int = 8
-    lr: float = 4e-5
-    encoder_lr_scale: float = 0.25
-    proj_lr_scale: float = 0.35
+    epochs: int = 10
+    max_steps: int = 1200
+    batch_size: int = 16
+    lr: float = 2e-5
+    encoder_lr_scale: float = 0.35
+    proj_lr_scale: float = 0.5
     freeze_emb: bool = True
     freeze_encoder_body: bool = False
-    full_seq: bool = True
-    pad_silence_ms: int = 120
-    encoder_anchor: float = 0.05
-    dur_anchor: float = 0.05
-    dur_bounds_weight: float = 1.0
+    freeze_dur_predictor: bool = True
+    freeze_decoder_down00: bool = True
+    eval_backbone: bool = True
+    bucket_batching: bool = True
+    full_seq: bool = False
+    pad_silence_ms: int = 0
+    encoder_anchor: float = 0.02
+    decoder_anchor: float = 0.02
+    non_cjk_mu_anchor: float = 0.5
+    cfm_t_max: float = 0.85
+    dur_anchor: float = 0.0
+    dur_bounds_weight: float = 0.0
     dur_min_frames: float = 4.0
     dur_max_frames: float = 28.0
     # Step 4: ONNX export
-    num_ode_steps: int = 4
-    base_soup_alpha: float = 0.75
+    num_ode_steps: int = 3
+    base_soup_alpha: float = 0.65
+    noise_scale_factor: float = 1.0
 
     def validate(self) -> None:
         if not _SLUG_RE.match(self.slug):
@@ -106,12 +115,18 @@ class TtsTrainingConfig:
             raise SettingsError("Whisper QA 裝置必須為 cuda 或 cpu")
         if not (1 <= int(self.epochs) <= 200):
             raise SettingsError("訓練 Epochs 必須介於 1 與 200 之間")
+        if int(self.max_steps) < 0:
+            raise SettingsError("最大訓練步數不可小於 0")
         if not (1 <= int(self.batch_size) <= 64):
             raise SettingsError("Batch Size 必須介於 1 與 64 之間")
         if not (1e-6 <= float(self.lr) <= 1e-2):
             raise SettingsError("Learning Rate 超出合理範圍（1e-6 ~ 1e-2）")
         if not (0 <= int(self.pad_silence_ms) <= 500):
             raise SettingsError("句末補靜音長度必須介於 0 與 500 毫秒之間")
+        if float(self.encoder_anchor) < 0.0 or float(self.decoder_anchor) < 0.0 or float(self.non_cjk_mu_anchor) < 0.0:
+            raise SettingsError("Anchor 正則係數不可小於 0")
+        if not (0.0 < float(self.cfm_t_max) <= 1.0):
+            raise SettingsError("CFM 取樣上限 (cfm_t_max) 必須介於 (0, 1.0]")
         if float(self.dur_anchor) < 0.0:
             raise SettingsError("Duration Anchor 正則係數不可小於 0")
         if float(self.dur_min_frames) < 1.0 or float(self.dur_max_frames) <= float(self.dur_min_frames):
@@ -120,6 +135,8 @@ class TtsTrainingConfig:
             raise SettingsError("ONNX ODE 步數必須介於 2 與 16 之間")
         if not (0.5 <= float(self.base_soup_alpha) <= 1.0):
             raise SettingsError("基座權重穩定融合比例 (base_soup_alpha) 必須介於 0.5 與 1.0 之間")
+        if not (0.0 < float(self.noise_scale_factor) <= 2.0):
+            raise SettingsError("noise_scale_factor 必須介於 (0, 2.0]")
 
 
 @dataclass
@@ -189,21 +206,30 @@ def parse_training_config(payload: dict[str, Any] | None) -> TtsTrainingConfig:
         resume_distill=bool(raw.get("resume_distill", defaults.resume_distill)),
         skip_asr=bool(raw.get("skip_asr", defaults.skip_asr)),
         epochs=int(raw.get("epochs", defaults.epochs)),
+        max_steps=int(raw.get("max_steps", defaults.max_steps)),
         batch_size=int(raw.get("batch_size", defaults.batch_size)),
         lr=float(raw.get("lr", defaults.lr)),
         encoder_lr_scale=float(raw.get("encoder_lr_scale", defaults.encoder_lr_scale)),
         proj_lr_scale=float(raw.get("proj_lr_scale", defaults.proj_lr_scale)),
         freeze_emb=bool(raw.get("freeze_emb", defaults.freeze_emb)),
         freeze_encoder_body=bool(raw.get("freeze_encoder_body", defaults.freeze_encoder_body)),
+        freeze_dur_predictor=bool(raw.get("freeze_dur_predictor", defaults.freeze_dur_predictor)),
+        freeze_decoder_down00=bool(raw.get("freeze_decoder_down00", defaults.freeze_decoder_down00)),
+        eval_backbone=bool(raw.get("eval_backbone", defaults.eval_backbone)),
+        bucket_batching=bool(raw.get("bucket_batching", defaults.bucket_batching)),
         full_seq=bool(raw.get("full_seq", defaults.full_seq)),
         pad_silence_ms=int(raw.get("pad_silence_ms", defaults.pad_silence_ms)),
         encoder_anchor=float(raw.get("encoder_anchor", defaults.encoder_anchor)),
+        decoder_anchor=float(raw.get("decoder_anchor", defaults.decoder_anchor)),
+        non_cjk_mu_anchor=float(raw.get("non_cjk_mu_anchor", defaults.non_cjk_mu_anchor)),
+        cfm_t_max=float(raw.get("cfm_t_max", defaults.cfm_t_max)),
         dur_anchor=float(raw.get("dur_anchor", defaults.dur_anchor)),
         dur_bounds_weight=float(raw.get("dur_bounds_weight", defaults.dur_bounds_weight)),
         dur_min_frames=float(raw.get("dur_min_frames", defaults.dur_min_frames)),
         dur_max_frames=float(raw.get("dur_max_frames", defaults.dur_max_frames)),
         num_ode_steps=int(raw.get("num_ode_steps", defaults.num_ode_steps)),
         base_soup_alpha=float(raw.get("base_soup_alpha", defaults.base_soup_alpha)),
+        noise_scale_factor=float(raw.get("noise_scale_factor", defaults.noise_scale_factor)),
     )
     cfg.validate()
     return cfg
@@ -518,6 +544,8 @@ def build_step_command(
             str(cfg.batch_size),
             "--epochs",
             str(cfg.epochs),
+            "--max-steps",
+            str(cfg.max_steps),
             "--lr",
             str(cfg.lr),
             "--encoder-lr-scale",
@@ -528,6 +556,12 @@ def build_step_command(
             str(cfg.pad_silence_ms),
             "--encoder-anchor",
             str(cfg.encoder_anchor),
+            "--decoder-anchor",
+            str(cfg.decoder_anchor),
+            "--non-cjk-mu-anchor",
+            str(cfg.non_cjk_mu_anchor),
+            "--cfm-t-max",
+            str(cfg.cfm_t_max),
             "--dur-anchor",
             str(cfg.dur_anchor),
             "--dur-bounds-weight",
@@ -536,9 +570,12 @@ def build_step_command(
             str(cfg.dur_min_frames),
             "--dur-max-frames",
             str(cfg.dur_max_frames),
+            "--freeze-emb" if cfg.freeze_emb else "--no-freeze-emb",
+            "--freeze-dur-predictor" if cfg.freeze_dur_predictor else "--no-freeze-dur-predictor",
+            "--freeze-decoder-down00" if cfg.freeze_decoder_down00 else "--no-freeze-decoder-down00",
+            "--eval-backbone" if cfg.eval_backbone else "--no-eval-backbone",
+            "--bucket-batching" if cfg.bucket_batching else "--no-bucket-batching",
         ]
-        if cfg.freeze_emb:
-            cmd.append("--freeze-emb")
         if cfg.freeze_encoder_body:
             cmd.append("--freeze-encoder-body")
         if cfg.full_seq:
@@ -556,6 +593,8 @@ def build_step_command(
             str(paths["export_dir"]),
             "--num-ode-steps",
             str(cfg.num_ode_steps),
+            "--noise-scale-factor",
+            str(cfg.noise_scale_factor),
         ]
         if float(cfg.base_soup_alpha) < 1.0:
             cmd.extend(
@@ -585,6 +624,10 @@ def write_export_notices(export_dir: Path, cfg: TtsTrainingConfig) -> None:
         "epochs": cfg.epochs,
         "num_ode_steps": cfg.num_ode_steps,
         "base_soup_alpha": float(cfg.base_soup_alpha),
+        "noise_scale_factor": float(cfg.noise_scale_factor),
+        "decoder_anchor": float(cfg.decoder_anchor),
+        "non_cjk_mu_anchor": float(cfg.non_cjk_mu_anchor),
+        "cfm_t_max": float(cfg.cfm_t_max),
         "dur_anchor": float(cfg.dur_anchor),
         "dur_min_frames": float(cfg.dur_min_frames),
         "dur_max_frames": float(cfg.dur_max_frames),

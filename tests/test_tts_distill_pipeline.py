@@ -414,43 +414,59 @@ def test_train_matcha_cli_defaults_and_dur_stabilization_controls():
 
     parser = train_matcha.build_arg_parser()
     defaults = parser.parse_args([])
-    assert defaults.pad_silence_ms == pytest.approx(120.0)
+    assert defaults.pad_silence_ms == pytest.approx(0.0)
     assert defaults.dur_min_frames == pytest.approx(4.0)
     assert defaults.dur_max_frames == pytest.approx(28.0)
     assert defaults.base_mas_guide is False
     assert defaults.dur_anchor == pytest.approx(0.0)
-    assert defaults.freeze_dur_predictor is False
+    assert defaults.decoder_anchor == pytest.approx(0.02)
+    assert defaults.non_cjk_mu_anchor == pytest.approx(0.5)
+    assert defaults.cfm_t_max == pytest.approx(0.85)
+    assert defaults.freeze_dur_predictor is True
+    assert defaults.freeze_decoder_down00 is True
+    assert defaults.eval_backbone is True
+    assert defaults.bucket_batching is True
 
     custom = parser.parse_args(
         [
             "--base-mas-guide",
             "--dur-anchor",
             "0.5",
-            "--freeze-dur-predictor",
+            "--decoder-anchor",
+            "0.05",
+            "--no-freeze-dur-predictor",
             "--freeze-emb",
             "--full-seq",
         ]
     )
     assert custom.base_mas_guide is True
     assert custom.dur_anchor == pytest.approx(0.5)
-    assert custom.freeze_dur_predictor is True
+    assert custom.decoder_anchor == pytest.approx(0.05)
+    assert custom.freeze_dur_predictor is False
     assert custom.freeze_emb is True
     assert custom.full_seq is True
 
-    # Freeze duration predictor composes with freeze_emb
+    # Freeze duration predictor & decoder down_blocks[0][0] compose with freeze_emb
     model = _build_tiny_matcha_like_module()
+    model.decoder = torch.nn.Module()
+    model.decoder.estimator = torch.nn.Module()
+    model.decoder.estimator.down_blocks = torch.nn.ModuleList(
+        [torch.nn.ModuleList([torch.nn.Linear(4, 4), torch.nn.Linear(4, 4)])]
+    )
     train_matcha.apply_freeze_policy(
         model,
         freeze_emb=True,
         freeze_dur_predictor=True,
+        freeze_decoder_down00=True,
     )
     assert all(not p.requires_grad for p in model.encoder.emb.parameters())
     assert all(not p.requires_grad for p in model.encoder.proj_w.parameters())
     assert all(p.requires_grad for p in model.encoder.proj_m.parameters())
     assert all(p.requires_grad for p in model.encoder.prenet.parameters())
-    assert all(p.requires_grad for p in model.decoder.parameters())
+    assert all(not p.requires_grad for p in model.decoder.estimator.down_blocks[0][0].parameters())
+    assert all(p.requires_grad for p in model.decoder.estimator.down_blocks[0][1].parameters())
 
-    # L2-SP dur-anchor anchors encoder.proj_w and disables AdamW weight_decay on proj_w
+    # L2-SP dur-anchor anchors encoder.proj_w and disables AdamW weight_decay on proj_w & decoder
     model2 = _build_tiny_matcha_like_module()
     groups = train_matcha.build_optimizer_param_groups(
         model2,
@@ -459,6 +475,7 @@ def test_train_matcha_cli_defaults_and_dur_stabilization_controls():
         proj_lr_scale=0.3,
         encoder_anchor=0.0,
         dur_anchor=0.5,
+        decoder_anchor=0.02,
     )
     proj_w_ids = {id(p) for p in model2.encoder.proj_w.parameters()}
     proj_w_groups = [
@@ -467,6 +484,14 @@ def test_train_matcha_cli_defaults_and_dur_stabilization_controls():
     assert len(proj_w_groups) == 1
     assert proj_w_groups[0]["weight_decay"] == 0.0
     assert proj_w_groups[0]["lr"] == pytest.approx(3e-5)
+    assert groups[0]["weight_decay"] == 0.0
+    assert len(train_matcha.collect_decoder_anchor_pairs(model2, 0.02)) > 0
+
+    # BucketBatchSampler groups similar lengths together cleanly
+    sampler = train_matcha.BucketBatchSampler([100, 300, 105, 305], batch_size=2, seed=7, jitter=0.0)
+    batches = list(sampler)
+    assert len(batches) == 2
+    assert {frozenset(b) for b in batches} == {frozenset({0, 2}), frozenset({1, 3})}
 
     enc_anchors, dur_anchors = train_matcha.collect_anchor_pairs(
         model2, encoder_anchor=0.0, dur_anchor=0.5
@@ -614,6 +639,7 @@ def test_export_matcha_onnx_write_metadata_and_verify_uses_max_num_sentences_zer
     defaults = parser.parse_args([])
     assert defaults.write_metadata is False
     assert defaults.num_ode_steps == 3
+    assert defaults.noise_scale_factor == pytest.approx(1.0)
     assert defaults.skip_verify is False
 
     parsed = parser.parse_args(
@@ -625,12 +651,15 @@ def test_export_matcha_onnx_write_metadata_and_verify_uses_max_num_sentences_zer
             "zh-TW-HsiaoChenNeural",
             "--num-ode-steps",
             "4",
+            "--noise-scale-factor",
+            "0.75",
         ]
     )
     assert parsed.write_metadata is True
     assert parsed.teacher == "edgetts"
     assert parsed.voice == "zh-TW-HsiaoChenNeural"
     assert parsed.num_ode_steps == 4
+    assert parsed.noise_scale_factor == pytest.approx(0.75)
 
     # Edge-TTS metadata must enforce Research / Non-commercial + NOTICE-NON-COMMERCIAL.txt
     edge_dir = tmp_path / "zh-tw-edge"

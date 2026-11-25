@@ -109,6 +109,21 @@ def test_detect_stutters_ignores_expected_repeats_and_english_double_letters():
         )
         == []
     )
+    # Numeric zero pairs in times ("09:00" -> "零九零零") must not false-positive, while true excess still triggers
+    assert (
+        mod.detect_stutters(
+            "接駁車從早上 09:00 營運至晚間 21:15。",
+            "接驳车从早上零九零零营运至晚间二十一十五。",
+        )
+        == []
+    )
+    assert len(
+        mod.detect_stutters(
+            "接駁車從早上 09:00 營運至晚間 21:15。",
+            "接驳车从早上零零九零零营运至晚间二十一十五。",
+        )
+    ) >= 1
+
     # Excessive repetition beyond expected (2 -> 3) must still be caught
     excess = mod.detect_stutters("謝謝您的幫忙", "謝謝謝您的幫忙")
     assert len(excess) >= 1

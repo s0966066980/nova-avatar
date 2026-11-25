@@ -404,7 +404,7 @@ SPDX-License-Identifier: Apache-2.0
                 class="std-input"
                 :disabled="isRunning"
               >
-              <small class="step-field-hint">建議 0.75：平衡台灣口音音色與發音穩定度（1.0 為不融合）</small>
+              <small class="step-field-hint">建議 0.65：平衡台灣口音音色與發音穩定度（1.0 為不融合）</small>
             </label>
           </div>
           <div class="step-actions">
@@ -490,22 +490,31 @@ const config = reactive({
   distill_limit: 0,
   resume_distill: true,
   skip_asr: false,
-  epochs: 24,
-  batch_size: 8,
-  lr: 0.00004,
-  encoder_lr_scale: 0.25,
-  proj_lr_scale: 0.35,
+  epochs: 10,
+  max_steps: 1200,
+  batch_size: 16,
+  lr: 0.00002,
+  encoder_lr_scale: 0.35,
+  proj_lr_scale: 0.5,
   freeze_emb: true,
   freeze_encoder_body: false,
-  full_seq: true,
-  pad_silence_ms: 120,
-  encoder_anchor: 0.05,
-  dur_anchor: 0.05,
-  dur_bounds_weight: 1.0,
+  freeze_dur_predictor: true,
+  freeze_decoder_down00: true,
+  eval_backbone: true,
+  bucket_batching: true,
+  full_seq: false,
+  pad_silence_ms: 0,
+  encoder_anchor: 0.02,
+  decoder_anchor: 0.02,
+  non_cjk_mu_anchor: 0.5,
+  cfm_t_max: 0.85,
+  dur_anchor: 0.0,
+  dur_bounds_weight: 0.0,
   dur_min_frames: 4.0,
   dur_max_frames: 28.0,
-  num_ode_steps: 4,
-  base_soup_alpha: 0.75
+  num_ode_steps: 3,
+  base_soup_alpha: 0.65,
+  noise_scale_factor: 1.0
 })
 
 const prereq = reactive({

@@ -47,10 +47,11 @@ class TtsTrainingJobsTests(unittest.TestCase):
             teacher="edgetts",
             corpus_hours=0.5,
             edge_voice="zh-TW-HsiaoChenNeural",
-            epochs=20,
-            pad_silence_ms=120,
-            encoder_anchor=0.05,
-            num_ode_steps=4,
+            epochs=10,
+            pad_silence_ms=0,
+            encoder_anchor=0.02,
+            full_seq=True,
+            num_ode_steps=3,
         )
         cmd_corpus = ttj.build_step_command("corpus", cfg_edge, repo_root=tmp)
         self.assertIn("build_corpus.py", cmd_corpus[1])
@@ -75,8 +76,11 @@ class TtsTrainingJobsTests(unittest.TestCase):
         cmd_train = ttj.build_step_command("train", cfg_edge, repo_root=tmp)
         self.assertIn("train_matcha.py", cmd_train[1])
         self.assertIn("--freeze-emb", cmd_train)
+        self.assertIn("--freeze-decoder-down00", cmd_train)
+        self.assertIn("--eval-backbone", cmd_train)
+        self.assertIn("--bucket-batching", cmd_train)
         self.assertIn("--full-seq", cmd_train)
-        self.assertIn("120", cmd_train)
+        self.assertIn("0", cmd_train)
 
         cmd_export = ttj.build_step_command("export", cfg_edge, repo_root=tmp)
         self.assertIn("export_matcha_onnx.py", cmd_export[1])
@@ -85,26 +89,39 @@ class TtsTrainingJobsTests(unittest.TestCase):
     def test_default_config_matches_validated_ticket04_recipe_and_validates_new_fields(self) -> None:
         cfg = ttj.parse_training_config({})
         self.assertAlmostEqual(cfg.min_asr_sim, 0.85)
-        self.assertEqual(cfg.epochs, 24)
-        self.assertEqual(cfg.batch_size, 8)
-        self.assertAlmostEqual(cfg.lr, 4e-5)
-        self.assertAlmostEqual(cfg.encoder_lr_scale, 0.25)
-        self.assertAlmostEqual(cfg.proj_lr_scale, 0.35)
+        self.assertEqual(cfg.epochs, 10)
+        self.assertEqual(cfg.max_steps, 1200)
+        self.assertEqual(cfg.batch_size, 16)
+        self.assertAlmostEqual(cfg.lr, 2e-5)
+        self.assertAlmostEqual(cfg.encoder_lr_scale, 0.35)
+        self.assertAlmostEqual(cfg.proj_lr_scale, 0.5)
         self.assertTrue(cfg.freeze_emb)
         self.assertFalse(cfg.freeze_encoder_body)
-        self.assertTrue(cfg.full_seq)
-        self.assertEqual(cfg.pad_silence_ms, 120)
-        self.assertAlmostEqual(cfg.encoder_anchor, 0.05)
-        self.assertAlmostEqual(cfg.dur_anchor, 0.05)
-        self.assertAlmostEqual(cfg.dur_bounds_weight, 1.0)
+        self.assertTrue(cfg.freeze_dur_predictor)
+        self.assertTrue(cfg.freeze_decoder_down00)
+        self.assertTrue(cfg.eval_backbone)
+        self.assertTrue(cfg.bucket_batching)
+        self.assertFalse(cfg.full_seq)
+        self.assertEqual(cfg.pad_silence_ms, 0)
+        self.assertAlmostEqual(cfg.encoder_anchor, 0.02)
+        self.assertAlmostEqual(cfg.decoder_anchor, 0.02)
+        self.assertAlmostEqual(cfg.non_cjk_mu_anchor, 0.5)
+        self.assertAlmostEqual(cfg.cfm_t_max, 0.85)
+        self.assertAlmostEqual(cfg.dur_anchor, 0.0)
+        self.assertAlmostEqual(cfg.dur_bounds_weight, 0.0)
         self.assertAlmostEqual(cfg.dur_min_frames, 4.0)
         self.assertAlmostEqual(cfg.dur_max_frames, 28.0)
-        self.assertEqual(cfg.num_ode_steps, 4)
-        self.assertAlmostEqual(cfg.base_soup_alpha, 0.75)
+        self.assertEqual(cfg.num_ode_steps, 3)
+        self.assertAlmostEqual(cfg.base_soup_alpha, 0.65)
+        self.assertAlmostEqual(cfg.noise_scale_factor, 1.0)
 
-        # Validation of dur_anchor, dur_min_frames / dur_max_frames, and base_soup_alpha
+        # Validation of dur_anchor, decoder/non_cjk anchors, cfm_t_max, dur bounds, and base_soup_alpha
         with self.assertRaises(SettingsError):
             ttj.parse_training_config({"dur_anchor": -0.01})
+        with self.assertRaises(SettingsError):
+            ttj.parse_training_config({"decoder_anchor": -0.01})
+        with self.assertRaises(SettingsError):
+            ttj.parse_training_config({"cfm_t_max": 0.0})
         with self.assertRaises(SettingsError):
             ttj.parse_training_config({"dur_min_frames": 0.5})
         with self.assertRaises(SettingsError):
@@ -117,7 +134,11 @@ class TtsTrainingJobsTests(unittest.TestCase):
         tmp = Path("/tmp/nova_test_tts_recipe")
         cmd_train = ttj.build_step_command("train", cfg, repo_root=tmp)
         self.assertIn("--dur-anchor", cmd_train)
-        self.assertEqual(cmd_train[cmd_train.index("--dur-anchor") + 1], "0.05")
+        self.assertEqual(cmd_train[cmd_train.index("--dur-anchor") + 1], "0.0")
+        self.assertIn("--decoder-anchor", cmd_train)
+        self.assertEqual(cmd_train[cmd_train.index("--decoder-anchor") + 1], "0.02")
+        self.assertIn("--non-cjk-mu-anchor", cmd_train)
+        self.assertEqual(cmd_train[cmd_train.index("--non-cjk-mu-anchor") + 1], "0.5")
         self.assertIn("--dur-min-frames", cmd_train)
         self.assertEqual(cmd_train[cmd_train.index("--dur-min-frames") + 1], "4.0")
         self.assertIn("--dur-max-frames", cmd_train)
@@ -130,7 +151,7 @@ class TtsTrainingJobsTests(unittest.TestCase):
             str(tmp / ".local/matcha-base/pytorch_model_sherpa.bin"),
         )
         self.assertIn("--base-soup-alpha", cmd_export_soup)
-        self.assertEqual(cmd_export_soup[cmd_export_soup.index("--base-soup-alpha") + 1], "0.75")
+        self.assertEqual(cmd_export_soup[cmd_export_soup.index("--base-soup-alpha") + 1], "0.65")
 
         cfg_no_soup = ttj.parse_training_config({"base_soup_alpha": 1.0})
         cmd_export_plain = ttj.build_step_command("export", cfg_no_soup, repo_root=tmp)
@@ -287,7 +308,7 @@ class TtsTrainingJobsTests(unittest.TestCase):
 
         with TemporaryDirectory() as td:
             root = Path(td)
-            cfg = ttj.TtsTrainingConfig(slug="zh-tw-export", teacher="edgetts", base_soup_alpha=0.75)
+            cfg = ttj.TtsTrainingConfig(slug="zh-tw-export", teacher="edgetts", base_soup_alpha=0.65)
             paths = ttj.workspace_paths(root, cfg.slug)
             paths["cosy_python"].parent.mkdir(parents=True, exist_ok=True)
             paths["cosy_python"].write_text("#!/bin/sh\n", encoding="utf-8")
@@ -312,7 +333,7 @@ class TtsTrainingJobsTests(unittest.TestCase):
 
             self.assertEqual(job.status, "done")
             joined_logs = "\n".join(job.logs)
-            self.assertIn("base_soup_alpha=0.75", joined_logs)
+            self.assertIn("base_soup_alpha=0.65", joined_logs)
             self.assertIn(f"eval_stability.py --model models/tts/{cfg.slug}", joined_logs)
             self.assertNotIn("--model-dir", joined_logs)
 

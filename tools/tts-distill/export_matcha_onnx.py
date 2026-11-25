@@ -23,10 +23,16 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 class _MatchaOnnxWrapper(torch.nn.Module):
-    def __init__(self, model: torch.nn.Module, num_ode_steps: int = 3) -> None:
+    def __init__(
+        self,
+        model: torch.nn.Module,
+        num_ode_steps: int = 3,
+        noise_scale_factor: float = 1.0,
+    ) -> None:
         super().__init__()
         self.model = model
         self.num_ode_steps = int(num_ode_steps)
+        self.noise_scale_factor = float(noise_scale_factor)
 
     def forward(
         self,
@@ -39,7 +45,7 @@ class _MatchaOnnxWrapper(torch.nn.Module):
             x=x,
             x_lengths=x_length,
             n_timesteps=self.num_ode_steps,
-            temperature=noise_scale.squeeze(0),
+            temperature=noise_scale.squeeze(0) * self.noise_scale_factor,
             length_scale=length_scale.squeeze(0),
         )
         return out["mel"]
@@ -183,6 +189,7 @@ def write_bundle_metadata(
     license_tag: str = "",
     non_commercial: bool = False,
     base_soup_alpha: float = 1.0,
+    noise_scale_factor: float = 1.0,
 ) -> dict[str, Any]:
     """Write training_metadata.json and optional NOTICE-NON-COMMERCIAL.txt into an exported bundle."""
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -203,6 +210,7 @@ def write_bundle_metadata(
         "non_commercial": is_non_commercial,
         "num_ode_steps": int(num_ode_steps),
         "base_soup_alpha": float(base_soup_alpha),
+        "noise_scale_factor": float(noise_scale_factor),
         "ckpt": str(ckpt),
         "created_at": time.time(),
     }
@@ -258,6 +266,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="WiSE-FT weight on fine-tuned model in (0, 1]; 1.0 disables base blending",
     )
     parser.add_argument("--num-ode-steps", type=int, default=3)
+    parser.add_argument(
+        "--noise-scale-factor",
+        type=float,
+        default=1.0,
+        help="Multiplier baked into ONNX noise_scale input before CFM sampling in (0, 2.0]",
+    )
     parser.add_argument("--skip-verify", action="store_true")
     parser.add_argument(
         "--write-metadata",
@@ -280,6 +294,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if not (0.0 < float(args.base_soup_alpha) <= 1.0):
         raise ValueError(f"--base-soup-alpha must be in (0, 1], got {args.base_soup_alpha}")
+    if not (0.0 < float(args.noise_scale_factor) <= 2.0):
+        raise ValueError(f"--noise-scale-factor must be in (0, 2.0], got {args.noise_scale_factor}")
 
     ensure_matcha_import_path()
     model = load_sherpa_checkpoint(args.ckpt).eval().cpu()
@@ -298,7 +314,11 @@ def main(argv: list[str] | None = None) -> int:
                 f"[warn] --base-soup-alpha={args.base_soup_alpha} requested without an existing --base-ckpt; "
                 "exporting unblended checkpoint"
             )
-    wrapper = _MatchaOnnxWrapper(model, num_ode_steps=args.num_ode_steps).eval()
+    wrapper = _MatchaOnnxWrapper(
+        model,
+        num_ode_steps=args.num_ode_steps,
+        noise_scale_factor=args.noise_scale_factor,
+    ).eval()
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
     onnx_path = args.output_dir / "model.onnx"
@@ -347,6 +367,7 @@ def main(argv: list[str] | None = None) -> int:
             license_tag=args.license_tag,
             non_commercial=args.non_commercial,
             base_soup_alpha=effective_soup_alpha,
+            noise_scale_factor=float(args.noise_scale_factor),
         )
 
     print(f"Exported Matcha ONNX bundle -> {args.output_dir}")

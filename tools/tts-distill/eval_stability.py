@@ -11,6 +11,7 @@ from collections import Counter
 from dataclasses import asdict, dataclass
 import difflib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -270,10 +271,15 @@ def detect_stutters(expected: str, recognized: str, *, converter=None) -> list[s
     if not rec_compact:
         return []
 
+    expected_single = [m.group(0) for m in _CJK_SINGLE_REPEAT_RE.finditer(exp_compact)]
+    # Time/code zero pairs like "09:00" normalize to "0900" while Whisper transcribes "零九零零"
+    for m in re.finditer(r"00+", exp_compact):
+        expected_single.append("零" * len(m.group(0)))
+
     stutters: list[str] = []
     stutters.extend(
         _excess_repeats(
-            (m.group(0) for m in _CJK_SINGLE_REPEAT_RE.finditer(exp_compact)),
+            expected_single,
             (m.group(0) for m in _CJK_SINGLE_REPEAT_RE.finditer(rec_compact)),
         )
     )
@@ -741,7 +747,7 @@ def inspect_checkpoint_durations(
         )
 
     py_bin = (
-        Path(torch_python).expanduser().resolve()
+        Path(os.path.abspath(str(Path(torch_python).expanduser())))
         if torch_python is not None
         else _resolve_repo_asset(".local/cosyvoice3/venv/bin/python")
     )
