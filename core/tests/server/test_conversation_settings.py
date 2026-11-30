@@ -580,3 +580,14 @@ def test_checked_stream_preserves_spacing_and_does_not_repeat_public_identity(mo
     assert answer.count('I am Museum information guide.') == 1
     assert ''.join(preview) == answer
     assert 'Another Provider' not in ' '.join(speech)
+
+
+def test_matcha_session_accepts_a_conversation_language_request(env):
+    # A Matcha role keeps its voice-model ID in `ref_file`; the stage offer's locale must pass validation.
+    config, create = env
+    config.tts.type, config.tts.ref_file = 'matcha', 'zh-tw-hsiaochen-edge'
+    session, _ = create(1)
+    assert session._conversation['voice_zh_tw'] == 'zh-tw-hsiaochen-edge'
+    values = conversations.validate({'locale': 'en-US'}, session._conversation, 'matcha')
+    assert values['locale'] == 'en-US'
+    assert values['voice_zh_tw'] == 'zh-tw-hsiaochen-edge'

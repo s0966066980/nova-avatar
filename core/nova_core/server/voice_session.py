@@ -497,7 +497,7 @@ class VoiceTurnSession:
     async def apply_conversation(self, values: dict) -> None:
         from nova_core.server.conversations import validate, check_language_support, configure_avatar, warm_voice
         async with self._settings_lock:
-            candidate = validate(values, self._conversation)
+            candidate = validate(values, self._conversation, self.config.tts.type)
             voice_change = any(candidate[key] != self._conversation[key] for key in ("voice_zh_tw", "voice_en_us"))
             language_change = any(candidate[key] != self._conversation[key]
                                   for key in ('locale', 'voice_zh_tw', 'voice_en_us'))

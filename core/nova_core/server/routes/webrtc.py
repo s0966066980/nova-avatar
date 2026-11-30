@@ -137,8 +137,14 @@ async def offer(request):
         )
         from nova_core.server.conversations import validate, check_language_support
         if 'locale' in params:
-            values = validate({'locale': params['locale']}, voice_session._conversation)
-            check_language_support(voice_session.config, values['locale'])
+            try:
+                values = validate({'locale': params['locale']}, voice_session._conversation,
+                                  voice_session.config.tts.type)
+                check_language_support(voice_session.config, values['locale'])
+            except ValueError as exc:
+                # The page asked for a language this role cannot speak: a refusal, not a server fault.
+                await cleanup()
+                return web.json_response({'code': -1, 'msg': str(exc)}, status=400)
             voice_session._conversation = values
             voice_session.bind_conversation()
         # No capture may start before an actual microphone track is prepared.

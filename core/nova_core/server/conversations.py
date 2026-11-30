@@ -33,7 +33,12 @@ def defaults(config) -> dict:
     return asdict(getattr(config, 'conversation', ConversationConfig()))
 
 
-def validate(values: dict, current: dict) -> dict:
+def validate(values: dict, current: dict, engine: str) -> dict:
+    """Check a conversation setting change for the TTS `engine` that speaks it.
+
+    Only an engine that speaks an Edge voice lets the conversation choose the zh-TW voice;
+    any other engine's zh-TW voice is the role's own voice ID, which the engine validates.
+    """
     if not isinstance(values, dict) or set(values) - set(current):
         raise ValueError('無效的對話設定欄位')
     candidate = {**current, **values}
@@ -42,7 +47,10 @@ def validate(values: dict, current: dict) -> dict:
     limit = candidate['history_max_messages']
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 2000:
         raise ValueError('歷史訊息上限須為 1–2000 的整數')
-    for locale, key in [('zh-TW', 'voice_zh_tw'), ('en-US', 'voice_en_us')]:
+    chosen = [('en-US', 'voice_en_us')]
+    if tts_section.ENGINE_META[engine]['voice_source'] == tts_section.VOICE_SOURCE_EDGE:
+        chosen.insert(0, ('zh-TW', 'voice_zh_tw'))
+    for locale, key in chosen:
         if candidate[key] not in {voice['id'] for voice in VOICES[locale]}:
             raise ValueError('聲音與語系不符，請從聲音清單選擇')
     return candidate
@@ -129,7 +137,7 @@ async def save_defaults(request):
     if state.config is None:
         return web.json_response({'code': -1, 'msg': '服務尚未就緒'}, status=503)
     try:
-        values = validate(await request.json(), defaults(state.config))
+        values = validate(await request.json(), defaults(state.config), state.config.tts.type)
         previous = getattr(state.config, 'conversation', ConversationConfig())
         state.config.conversation = ConversationConfig(**values)
         try:

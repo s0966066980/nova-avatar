@@ -476,3 +476,24 @@ def test_a_stage_connects_again_once_the_training_job_has_ended(rtc, tmp_path, k
     response = asyncio.run(webrtc.offer(rtc.request('stage', app=app)))
     assert response.status == 200
     assert list(state.session_roles.values()) == ['stage']
+
+
+def test_unsupported_locale_is_refused_with_400_and_releases_capacity(rtc, monkeypatch):
+    def voice(*args, **kwargs):
+        value = MagicMock(_conversation={'locale': 'zh-TW', 'history_max_messages': 20,
+                                         'voice_zh_tw': 'zh-TW-HsiaoChenNeural',
+                                         'voice_en_us': 'en-US-JennyNeural'})
+        value.config.tts.type = 'breezyvoice'
+        value.close = AsyncMock()
+        rtc.voices.append(value)
+        return value
+    monkeypatch.setattr(webrtc, 'VoiceTurnSession', voice)
+    async def run():
+        request = rtc.request()
+        request.json.return_value = {**request.json.return_value, 'locale': 'en-US'}
+        response = await webrtc.offer(request)
+        assert response.status == 400
+        assert json.loads(response.text)['msg'] == 'english_requires_edge_tts'
+        assert not state.voice_sessions and not state.avatar_streams
+        rtc.voices[0].close.assert_awaited_once()
+    asyncio.run(run())
