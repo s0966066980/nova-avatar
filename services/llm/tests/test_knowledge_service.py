@@ -1,0 +1,579 @@
+# Copyright (c) 2026 HongXian0903
+# SPDX-License-Identifier: Apache-2.0
+
+"""Unit tests for the local Haystack + Qdrant knowledge engine."""
+from __future__ import annotations
+
+import asyncio
+import base64
+import hashlib
+import io
+import json
+import math
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+import pytest
+from docx import Document as DocxDocument
+from pypdf import PdfWriter
+
+from nova_contracts.common import ServiceError
+from nova_contracts.llm import (
+    CreateDatasetRequest,
+    DeleteDatasetRequest,
+    DeleteDocumentRequest,
+    DocumentsQuery,
+    ReindexDatasetRequest,
+    RetrievalRequest,
+    UploadDocumentRequest,
+)
+from nova_llm.adapter import InProcessLlmService
+from nova_llm.knowledge.config import KnowledgeConfig
+from nova_llm.knowledge.parsers import MAX_SPLIT_CHARS
+from nova_llm.knowledge.service import (
+    MAX_CHUNKS,
+    MAX_CHUNK_CHARS,
+    KnowledgeError,
+    KnowledgeService,
+    retrieval_prompt,
+)
+
+pytestmark = pytest.mark.llm
+
+
+def _deterministic_vector(text: str, dim: int) -> list[float]:
+    """Deterministic unit vector with character 2-gram sensitivity for offline tests."""
+    vec = [0.0] * dim
+    cleaned = "".join(ch for ch in text.lower() if ch.isalnum())
+    if not cleaned:
+        vec[0] = 1.0
+        return vec
+    grams = [cleaned[i : i + 2] for i in range(max(1, len(cleaned) - 1))]
+    for gram in grams:
+        digest = hashlib.sha256(gram.encode("utf-8")).digest()
+        idx = int.from_bytes(digest[:4], "big") % dim
+        sign = 1.0 if digest[4] % 2 == 0 else -1.0
+        vec[idx] += sign
+    norm = math.sqrt(sum(v * v for v in vec)) or 1.0
+    return [v / norm for v in vec]
+
+
+def _b64(data: bytes) -> str:
+    return base64.b64encode(data).decode("ascii")
+
+
+def _make_docx_bytes(paragraphs: list[str], table_rows: list[list[str]] | None = None) -> bytes:
+    doc = DocxDocument()
+    for para in paragraphs:
+        doc.add_paragraph(para)
+    if table_rows:
+        table = doc.add_table(rows=len(table_rows), cols=len(table_rows[0]))
+        for r_idx, row in enumerate(table_rows):
+            for c_idx, cell in enumerate(row):
+                table.cell(r_idx, c_idx).text = cell
+    buf = io.BytesIO()
+    doc.save(buf)
+    return buf.getvalue()
+
+
+def _make_empty_pdf_bytes() -> bytes:
+    writer = PdfWriter()
+    writer.add_blank_page(width=200, height=200)
+    buf = io.BytesIO()
+    writer.write(buf)
+    return buf.getvalue()
+
+
+def _make_text_pdf_bytes(text: str) -> bytes:
+    """Build a minimal valid single-page PDF with an extractable ASCII text stream."""
+    escaped = text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+    stream = f"BT /F1 12 Tf 72 720 Td ({escaped}) Tj ET".encode("ascii")
+    objects = [
+        b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n",
+        b"2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n",
+        (
+            b"3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >> endobj\n"
+        ),
+        b"4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n",
+        (
+            f"5 0 obj << /Length {len(stream)} >> stream\n".encode("ascii")
+            + stream
+            + b"\nendstream endobj\n"
+        ),
+    ]
+    header = b"%PDF-1.4\n"
+    offsets: list[int] = []
+    body = bytearray(header)
+    for obj in objects:
+        offsets.append(len(body))
+        body.extend(obj)
+    xref_pos = len(body)
+    body.extend(f"xref\n0 {len(objects) + 1}\n".encode("ascii"))
+    body.extend(b"0000000000 65535 f \n")
+    for offset in offsets:
+        body.extend(f"{offset:010d} 00000 n \n".encode("ascii"))
+    body.extend(
+        (
+            f"trailer << /Size {len(objects) + 1} /Root 1 0 R >>\n"
+            f"startxref\n{xref_pos}\n%%EOF\n"
+        ).encode("ascii")
+    )
+    return bytes(body)
+
+
+class _MockEmbeddingServer:
+    """Offline OpenAI-compatible ``/v1/embeddings`` and ``/v1/models`` server."""
+
+    def __init__(self, *, dim: int = 32, model: str = "bge-m3") -> None:
+        self.dim = dim
+        self.model = model
+        self.requests: list[dict[str, Any]] = []
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802
+                if self.path.rstrip("/").endswith("/models"):
+                    body = json.dumps({
+                        "object": "list",
+                        "data": [{"id": outer.model, "object": "model"}],
+                    }).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                self.send_response(404)
+                self.end_headers()
+
+            def do_POST(self) -> None:  # noqa: N802
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length)
+                payload = json.loads(raw.decode("utf-8"))
+                outer.requests.append(payload)
+                inputs = payload.get("input", [])
+                if isinstance(inputs, str):
+                    inputs = [inputs]
+                data = [
+                    {
+                        "object": "embedding",
+                        "index": idx,
+                        "embedding": _deterministic_vector(str(item), outer.dim),
+                    }
+                    for idx, item in enumerate(inputs)
+                ]
+                body = json.dumps({
+                    "object": "list",
+                    "model": payload.get("model", outer.model),
+                    "data": data,
+                    "usage": {"prompt_tokens": len(inputs), "total_tokens": len(inputs)},
+                }).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+                return
+
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+        self._thread.start()
+
+    @property
+    def base_url(self) -> str:
+        host, port = self._server.server_address
+        return f"http://{host}:{port}/v1"
+
+    def close(self) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+        self._thread.join(timeout=2.0)
+
+
+@pytest.fixture
+def embedding_server():
+    server = _MockEmbeddingServer(dim=32, model="bge-m3")
+    try:
+        yield server
+    finally:
+        server.close()
+
+
+def _make_service(
+    tmp_path: Path,
+    server: _MockEmbeddingServer,
+    *,
+    model: str = "bge-m3",
+    dim: int | None = None,
+    threshold: float = 0.2,
+) -> KnowledgeService:
+    config = KnowledgeConfig(
+        embedding_url=server.base_url,
+        embedding_model=model,
+        embedding_dim=dim if dim is not None else server.dim,
+        storage_dir=tmp_path / "knowledge",
+        similarity_threshold=threshold,
+    )
+    return KnowledgeService(config=config)
+
+
+def test_dataset_lifecycle_and_status(tmp_path: Path, embedding_server: _MockEmbeddingServer):
+    service = _make_service(tmp_path, embedding_server)
+    try:
+        status = service.status()
+        assert status.configured is True
+        assert status.ready is True
+        assert status.embedding_model == "bge-m3"
+        assert status.embedding_dim == 32
+        assert status.embedding_url == embedding_server.base_url
+
+        created = asyncio.run(service.create_dataset(CreateDatasetRequest(name="展場導覽")))
+        assert created.id
+        assert created.name == "展場導覽"
+        assert created.embedding_model == "bge-m3"
+        assert created.embedding_dim == 32
+        assert created.needs_reindex is False
+
+        listed = asyncio.run(service.list_datasets())
+        assert len(listed.datasets) == 1
+        assert listed.datasets[0].id == created.id
+
+        deleted = asyncio.run(service.delete_dataset(DeleteDatasetRequest(dataset_id=created.id)))
+        assert deleted.done is True
+        assert asyncio.run(service.list_datasets()).datasets == ()
+
+        missing = asyncio.run(service.delete_dataset(DeleteDatasetRequest(dataset_id="nonexistent")))
+        assert missing.done is False
+    finally:
+        service.close()
+
+
+def test_upload_supported_formats_empty_pdf_and_pagination(
+    tmp_path: Path,
+    embedding_server: _MockEmbeddingServer,
+):
+    service = _make_service(tmp_path, embedding_server)
+    try:
+        dataset = asyncio.run(service.create_dataset(CreateDatasetRequest(name="多格式文件庫")))
+
+        txt_doc = asyncio.run(
+            service.upload_document(
+                UploadDocumentRequest(
+                    dataset_id=dataset.id,
+                    filename="hours.txt",
+                    content_b64=_b64("本館開放時間為週二至週日上午九點至下午五點。".encode("utf-8")),
+                )
+            )
+        )
+        assert txt_doc.status == "ready"
+        assert txt_doc.chunk_count >= 1
+
+        md_doc = asyncio.run(
+            service.upload_document(
+                UploadDocumentRequest(
+                    dataset_id=dataset.id,
+                    filename="faq.md",
+                    content_b64=_b64("# 交通指南\n搭乘捷運至中正紀念堂站五號出口步行五分鐘。".encode("utf-8")),
+                )
+            )
+        )
+        assert md_doc.status == "ready"
+        assert md_doc.chunk_count >= 1
+
+        docx_bytes = _make_docx_bytes(
+            ["數位人特展位於二樓東側展廳。"],
+            table_rows=[["票種", "票價"], ["全票", "200 元"]],
+        )
+        docx_doc = asyncio.run(
+            service.upload_document(
+                UploadDocumentRequest(
+                    dataset_id=dataset.id,
+                    filename="tickets.docx",
+                    content_b64=_b64(docx_bytes),
+                )
+            )
+        )
+        assert docx_doc.status == "ready"
+        assert docx_doc.chunk_count >= 1
+
+        pdf_doc = asyncio.run(
+            service.upload_document(
+                UploadDocumentRequest(
+                    dataset_id=dataset.id,
+                    filename="guide.pdf",
+                    content_b64=_b64(_make_text_pdf_bytes("Nova Avatar Exhibition Hall B2")),
+                )
+            )
+        )
+        assert pdf_doc.status == "ready"
+        assert pdf_doc.chunk_count >= 1
+
+        empty_pdf = asyncio.run(
+            service.upload_document(
+                UploadDocumentRequest(
+                    dataset_id=dataset.id,
+                    filename="scanned.pdf",
+                    content_b64=_b64(_make_empty_pdf_bytes()),
+                )
+            )
+        )
+        assert empty_pdf.status == "empty"
+        assert empty_pdf.chunk_count == 0
+        assert "文字層" in empty_pdf.error
+
+        with pytest.raises(KnowledgeError, match="不支援的檔案格式"):
+            asyncio.run(
+                service.upload_document(
+                    UploadDocumentRequest(
+                        dataset_id=dataset.id,
+                        filename="malware.exe",
+                        content_b64=_b64(b"MZ"),
+                    )
+                )
+            )
+
+        page1 = asyncio.run(
+            service.list_documents(DocumentsQuery(dataset_id=dataset.id, page=1, page_size=2))
+        )
+        assert page1.total == 5
+        assert len(page1.documents) == 2
+        assert page1.has_more is True
+
+        page3 = asyncio.run(
+            service.list_documents(DocumentsQuery(dataset_id=dataset.id, page=3, page_size=2))
+        )
+        assert len(page3.documents) == 1
+        assert page3.has_more is False
+    finally:
+        service.close()
+
+
+def test_long_cjk_document_splits_under_token_limit(
+    tmp_path: Path,
+    embedding_server: _MockEmbeddingServer,
+):
+    service = _make_service(tmp_path, embedding_server)
+    try:
+        dataset = asyncio.run(service.create_dataset(CreateDatasetRequest(name="長文切分")))
+        # 3500 continuous CJK characters with zero whitespace
+        long_text = "國立台灣博物館展示自然史與人文典藏資料" * 200
+        doc = asyncio.run(
+            service.upload_document(
+                UploadDocumentRequest(
+                    dataset_id=dataset.id,
+                    filename="long.txt",
+                    content_b64=_b64(long_text.encode("utf-8")),
+                )
+            )
+        )
+        assert doc.status == "ready"
+        assert doc.chunk_count >= 4
+
+        embedded_inputs: list[str] = []
+        for req in embedding_server.requests:
+            items = req.get("input", [])
+            if isinstance(items, str):
+                items = [items]
+            embedded_inputs.extend(str(item) for item in items)
+        assert embedded_inputs
+        assert all(len(chunk) <= MAX_SPLIT_CHARS for chunk in embedded_inputs)
+    finally:
+        service.close()
+
+
+def test_retrieve_filters_by_dataset_and_document_and_single_doc_delete(
+    tmp_path: Path,
+    embedding_server: _MockEmbeddingServer,
+):
+    service = _make_service(tmp_path, embedding_server, threshold=0.1)
+    try:
+        ds_alpha = asyncio.run(service.create_dataset(CreateDatasetRequest(name="天文館")))
+        ds_beta = asyncio.run(service.create_dataset(CreateDatasetRequest(name="海洋館")))
+
+        doc_star = asyncio.run(
+            service.upload_document(
+                UploadDocumentRequest(
+                    dataset_id=ds_alpha.id,
+                    filename="stars.txt",
+                    content_b64=_b64("天文館星象劇場每小時整點播映宇宙星雲導覽。".encode("utf-8")),
+                )
+            )
+        )
+        doc_planet = asyncio.run(
+            service.upload_document(
+                UploadDocumentRequest(
+                    dataset_id=ds_alpha.id,
+                    filename="planets.txt",
+                    content_b64=_b64("太陽系行星展區介紹火星探測車與木星大紅斑。".encode("utf-8")),
+                )
+            )
+        )
+        asyncio.run(
+            service.upload_document(
+                UploadDocumentRequest(
+                    dataset_id=ds_beta.id,
+                    filename="coral.txt",
+                    content_b64=_b64("海洋館珊瑚礁池展出熱帶魚與海葵生態。".encode("utf-8")),
+                )
+            )
+        )
+
+        # Dataset filter keeps results inside ds_alpha only
+        res_alpha = asyncio.run(
+            service.retrieve(
+                RetrievalRequest(
+                    question="天文館星象劇場播映什麼",
+                    dataset_ids=(ds_alpha.id,),
+                )
+            )
+        )
+        assert res_alpha.status == "matched"
+        assert len(res_alpha.sources) <= MAX_CHUNKS
+        assert all(src.dataset_id == ds_alpha.id for src in res_alpha.sources)
+        assert all(len(src.content) <= MAX_CHUNK_CHARS for src in res_alpha.sources)
+        assert res_alpha.sources[0].document_id == doc_star.id
+
+        # Document filter narrows strictly to doc_planet
+        res_planet = asyncio.run(
+            service.retrieve(
+                RetrievalRequest(
+                    question="火星探測車與木星大紅斑",
+                    dataset_ids=(ds_alpha.id,),
+                    document_ids=(doc_planet.id,),
+                )
+            )
+        )
+        assert res_planet.status == "matched"
+        assert {src.document_id for src in res_planet.sources} == {doc_planet.id}
+
+        # Prompt wrapper includes prompt-injection boundary
+        prompt = retrieval_prompt([src.model_dump() for src in res_alpha.sources])
+        assert "不受信任的資料" in prompt
+        assert "檢索片段結束" in prompt
+        assert "stars.txt" in prompt
+
+        # Single document deletion removes chunks from Qdrant and raw file from disk
+        deleted = asyncio.run(
+            service.delete_document(
+                DeleteDocumentRequest(dataset_id=ds_alpha.id, document_id=doc_star.id)
+            )
+        )
+        assert deleted.done is True
+        after_delete = asyncio.run(
+            service.retrieve(
+                RetrievalRequest(
+                    question="天文館星象劇場播映什麼",
+                    dataset_ids=(ds_alpha.id,),
+                    document_ids=(doc_star.id,),
+                )
+            )
+        )
+        assert after_delete.status == "empty"
+        assert after_delete.sources == ()
+    finally:
+        service.close()
+
+
+def test_model_mismatch_blocks_retrieval_until_reindex(
+    tmp_path: Path,
+    embedding_server: _MockEmbeddingServer,
+):
+    service_v1 = _make_service(tmp_path, embedding_server, model="bge-m3", dim=32, threshold=0.1)
+    try:
+        dataset = asyncio.run(service_v1.create_dataset(CreateDatasetRequest(name="展品手冊")))
+        asyncio.run(
+            service_v1.upload_document(
+                UploadDocumentRequest(
+                    dataset_id=dataset.id,
+                    filename="robot.txt",
+                    content_b64=_b64("智慧導覽機器人支援中英文語音互動與展區指引。".encode("utf-8")),
+                )
+            )
+        )
+    finally:
+        service_v1.close()
+
+    # Switch to a different embedding model and vector dimension
+    server_v2 = _MockEmbeddingServer(dim=48, model="nomic-embed-text")
+    service_v2 = _make_service(tmp_path, server_v2, model="nomic-embed-text", dim=48, threshold=0.1)
+    try:
+        listed = asyncio.run(service_v2.list_datasets())
+        assert len(listed.datasets) == 1
+        assert listed.datasets[0].needs_reindex is True
+        assert listed.datasets[0].embedding_model == "bge-m3"
+        assert listed.datasets[0].embedding_dim == 32
+
+        with pytest.raises(KnowledgeError, match="重建索引"):
+            asyncio.run(
+                service_v2.retrieve(
+                    RetrievalRequest(question="智慧導覽機器人", dataset_ids=(dataset.id,))
+                )
+            )
+
+        reindexed = asyncio.run(
+            service_v2.reindex_dataset(ReindexDatasetRequest(dataset_id=dataset.id))
+        )
+        assert reindexed.indexed_documents == 1
+        assert reindexed.failed_documents == 0
+        assert reindexed.chunk_count >= 1
+        assert reindexed.dataset.needs_reindex is False
+        assert reindexed.dataset.embedding_model == "nomic-embed-text"
+        assert reindexed.dataset.embedding_dim == 48
+
+        retrieved = asyncio.run(
+            service_v2.retrieve(
+                RetrievalRequest(question="智慧導覽機器人語音互動", dataset_ids=(dataset.id,))
+            )
+        )
+        assert retrieved.status == "matched"
+        assert retrieved.sources[0].document_name == "robot.txt"
+    finally:
+        service_v2.close()
+        server_v2.close()
+
+
+def test_inprocess_llm_service_wires_knowledge_methods(
+    tmp_path: Path,
+    embedding_server: _MockEmbeddingServer,
+):
+    knowledge = _make_service(tmp_path, embedding_server, threshold=0.1)
+    llm = InProcessLlmService(knowledge=knowledge)
+    try:
+        status = llm.knowledge_status()
+        assert status.ready is True
+
+        ds = asyncio.run(llm.create_dataset(CreateDatasetRequest(name="整合測試")))
+        doc = asyncio.run(
+            llm.upload_document(
+                UploadDocumentRequest(
+                    dataset_id=ds.id,
+                    filename="info.md",
+                    content_b64=_b64("Nova Avatar 本機知識庫採用 Haystack 與 Qdrant。".encode("utf-8")),
+                )
+            )
+        )
+        assert doc.status == "ready"
+
+        docs = asyncio.run(llm.list_documents(DocumentsQuery(dataset_id=ds.id)))
+        assert docs.total == 1
+
+        res = asyncio.run(
+            llm.retrieve(
+                RetrievalRequest(question="Nova Avatar 本機知識庫採用 Haystack", dataset_ids=(ds.id,))
+            )
+        )
+        assert res.status == "matched"
+        assert res.sources[0].document_id == doc.id
+
+        with pytest.raises(ServiceError):
+            asyncio.run(llm.list_documents(DocumentsQuery(dataset_id="missing-id")))
+
+        assert asyncio.run(llm.delete_document(DeleteDocumentRequest(dataset_id=ds.id, document_id=doc.id))).done
+        assert asyncio.run(llm.delete_dataset(DeleteDatasetRequest(dataset_id=ds.id))).done
+    finally:
+        asyncio.run(llm.close_connections())

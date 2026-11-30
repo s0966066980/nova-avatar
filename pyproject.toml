@@ -282,6 +282,7 @@ protected_modules = [
     "nova_llm.text_normalizer",
     "nova_llm.tools",
     "nova_llm.web_reply",
+    "nova_llm.knowledge",
     "nova_llm.ragflow",
     "nova_llm.web_search",
 ]

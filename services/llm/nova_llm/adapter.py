@@ -25,6 +25,11 @@ from nova_contracts.llm import (
     ContextCapacity,
     ContextCapacityExceeded,
     ContextCapacityQuery,
+    CreateDatasetRequest,
+    DatasetSummary,
+    DeleteDatasetRequest,
+    DeleteDocumentRequest,
+    DocumentSummary,
     DocumentsQuery,
     FragmentReviewRequest,
     FragmentVerdict,
@@ -36,6 +41,9 @@ from nova_contracts.llm import (
     HandoffRequest,
     HistoryLimit,
     BoardReceipt,
+    KnowledgeDatasets,
+    KnowledgeDocuments,
+    KnowledgeStatus,
     LlmEngineSettings,
     LlmService,
     LlmSession,
@@ -54,6 +62,8 @@ from nova_contracts.llm import (
     RagFlowDatasets,
     RagFlowDocuments,
     RagFlowStatus,
+    ReindexDatasetRequest,
+    ReindexResult,
     ReplyEvent,
     ReplyRequest,
     ReplyRules,
@@ -67,6 +77,7 @@ from nova_contracts.llm import (
     SpokenTurn,
     TurnCommit,
     TurnRef,
+    UploadDocumentRequest,
     WeatherQuery,
     WeatherReport,
     WeatherTool,
@@ -86,8 +97,9 @@ from nova_llm.reply_events import review_fragment
 from nova_llm.request_context import RequestQuestion
 from nova_llm.service import EngineFactory, LlmSessions
 from nova_llm.engines import DEFAULT_ENGINE, ENGINES
+from nova_llm.knowledge.service import KnowledgeError, KnowledgeService, retrieval_prompt
 from nova_llm.tools.weather import CwaWeather, WeatherQuery as CwaQuery, weather_prompt
-from nova_llm.ragflow.client import MANAGEMENT_URL, RagFlowClient, RagFlowError, close_shared_session, retrieval_prompt
+from nova_llm.ragflow.client import MANAGEMENT_URL, RagFlowClient, RagFlowError, close_shared_session
 from nova_core.utils.logging import logger
 from nova_llm.web_search import planner, synthesis
 from nova_llm.web_search import service as web
@@ -103,6 +115,7 @@ class InProcessLlmService:
         routing_client_factory: Callable[..., Any] = OpenAI,
         weather: Optional[CwaWeather] = None,
         generate_greeting: Optional[Callable] = None,
+        knowledge: Optional[KnowledgeService] = None,
     ) -> None:
         # By default each conversation's engine is the one its settings select.
         self._sessions = LlmSessions(create_engine or _create_selected_engine)
@@ -112,6 +125,7 @@ class InProcessLlmService:
         self._weather = weather or CwaWeather()
         # Replaces the greeting's model call (``generate(config, messages)``).
         self._generate_greeting = generate_greeting
+        self._knowledge = knowledge or KnowledgeService()
 
     def health(self) -> ServiceHealth:
         return ServiceHealth(contract_version=CONTRACT_VERSION, engine="openai-compatible",
@@ -251,30 +265,56 @@ class InProcessLlmService:
 
     # ------------------------------------------------------------ knowledge
 
-    # Temporary stubs implemented in ticket 02
-    def knowledge_status(self):
-        raise ServiceError("本機知識庫服務尚未實作")
+    def knowledge_status(self) -> KnowledgeStatus:
+        return self._knowledge.status()
 
-    async def list_datasets(self):
-        raise ServiceError("本機知識庫服務尚未實作")
+    async def list_datasets(self) -> KnowledgeDatasets:
+        try:
+            return await self._knowledge.list_datasets()
+        except KnowledgeError as exc:
+            raise ServiceError(str(exc)) from exc
 
-    async def create_dataset(self, request):
-        raise ServiceError("本機知識庫服務尚未實作")
+    async def create_dataset(self, request: CreateDatasetRequest) -> DatasetSummary:
+        try:
+            return await self._knowledge.create_dataset(request)
+        except KnowledgeError as exc:
+            raise ServiceError(str(exc)) from exc
 
-    async def delete_dataset(self, request):
-        raise ServiceError("本機知識庫服務尚未實作")
+    async def delete_dataset(self, request: DeleteDatasetRequest) -> Outcome:
+        try:
+            return await self._knowledge.delete_dataset(request)
+        except KnowledgeError as exc:
+            raise ServiceError(str(exc)) from exc
 
-    async def reindex_dataset(self, request):
-        raise ServiceError("本機知識庫服務尚未實作")
+    async def reindex_dataset(self, request: ReindexDatasetRequest) -> ReindexResult:
+        try:
+            return await self._knowledge.reindex_dataset(request)
+        except KnowledgeError as exc:
+            raise ServiceError(str(exc)) from exc
 
-    async def list_documents(self, query):
-        raise ServiceError("本機知識庫服務尚未實作")
+    async def list_documents(self, query: DocumentsQuery) -> KnowledgeDocuments:
+        try:
+            return await self._knowledge.list_documents(query)
+        except KnowledgeError as exc:
+            raise ServiceError(str(exc)) from exc
 
-    async def upload_document(self, request):
-        raise ServiceError("本機知識庫服務尚未實作")
+    async def upload_document(self, request: UploadDocumentRequest) -> DocumentSummary:
+        try:
+            return await self._knowledge.upload_document(request)
+        except KnowledgeError as exc:
+            raise ServiceError(str(exc)) from exc
 
-    async def delete_document(self, request):
-        raise ServiceError("本機知識庫服務尚未實作")
+    async def delete_document(self, request: DeleteDocumentRequest) -> Outcome:
+        try:
+            return await self._knowledge.delete_document(request)
+        except KnowledgeError as exc:
+            raise ServiceError(str(exc)) from exc
+
+    async def retrieve(self, request: RetrievalRequest) -> Retrieval:
+        try:
+            return await self._knowledge.retrieve(request)
+        except KnowledgeError as exc:
+            raise ServiceError(str(exc)) from exc
 
     # ------------------------------------------------------------ RAGFlow
 
@@ -294,15 +334,6 @@ class InProcessLlmService:
                 query.dataset_id, page=query.page))
         except RagFlowError as exc:
             raise ServiceError(str(exc)) from exc
-
-    async def retrieve(self, request: RetrievalRequest) -> Retrieval:
-        try:
-            result = await RagFlowClient().retrieve(
-                request.question, list(request.dataset_ids),
-                **({"document_ids": list(request.document_ids)} if request.document_ids else {}))
-        except RagFlowError as exc:
-            raise ServiceError(str(exc)) from exc
-        return Retrieval.model_validate(result)
 
     # ------------------------------------------------------------ web search
 
@@ -361,6 +392,7 @@ class InProcessLlmService:
     async def close_connections(self) -> None:
         # Turns have ended; release the connections retrieval reused across them.
         await close_shared_session()
+        self._knowledge.close()
         self._routing_clients.close()
 
 
