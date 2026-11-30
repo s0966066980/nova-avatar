@@ -8,15 +8,27 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-DEFAULT_EMBEDDING_URL = "http://127.0.0.1:11437/v1"
+DEFAULT_EMBEDDING_HOST = "127.0.0.1"
+DEFAULT_EMBEDDING_PORT = 11437
+DEFAULT_EMBEDDING_URL = f"http://{DEFAULT_EMBEDDING_HOST}:{DEFAULT_EMBEDDING_PORT}/v1"
 DEFAULT_EMBEDDING_MODEL = "bge-m3"
 DEFAULT_EMBEDDING_DIM = 1024
+DEFAULT_EMBEDDING_POOLING = "cls"
 DEFAULT_EMBEDDING_API_KEY = "local"
 DEFAULT_SIMILARITY_THRESHOLD = 0.2
 DEFAULT_MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 DEFAULT_STORAGE_DIR = _REPO_ROOT / "data" / "knowledge"
+DEFAULT_MODELS_DIR = _REPO_ROOT / "models" / "knowledge"
+
+
+class KnowledgeError(RuntimeError):
+    """Safe, operator-facing failure description for knowledge operations."""
+
+    def __init__(self, message: str, *, status_code: int = 400) -> None:
+        super().__init__(message)
+        self.status_code = int(status_code)
 
 
 def _env_int(name: str, default: int, *, minimum: int = 1) -> int:

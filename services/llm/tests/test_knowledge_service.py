@@ -21,16 +21,25 @@ from pypdf import PdfWriter
 
 from nova_contracts.common import ServiceError
 from nova_contracts.llm import (
+    ActivateEmbeddingModelRequest,
     CreateDatasetRequest,
+    CreateTextDocumentRequest,
     DeleteDatasetRequest,
     DeleteDocumentRequest,
+    DeleteEmbeddingWeightRequest,
+    DocumentChunksQuery,
+    DocumentContentQuery,
     DocumentsQuery,
+    DownloadEmbeddingModelRequest,
     ReindexDatasetRequest,
     RetrievalRequest,
+    UpdateDatasetRequest,
+    UpdateDocumentRequest,
     UploadDocumentRequest,
 )
 from nova_llm.adapter import InProcessLlmService
 from nova_llm.knowledge.config import KnowledgeConfig
+from nova_llm.knowledge.embedding_supervisor import EmbeddingSupervisor
 from nova_llm.knowledge.parsers import MAX_SPLIT_CHARS
 from nova_llm.knowledge.service import (
     MAX_CHUNKS,
@@ -672,3 +681,356 @@ def test_failed_reindex_preserves_needs_reindex_and_previous_model_metadata(
     finally:
         service_v2.close()
         server_v2.close()
+
+
+def test_update_dataset_and_enriched_status_and_retrieval_score(
+    tmp_path: Path,
+    embedding_server: _MockEmbeddingServer,
+):
+    service = _make_service(tmp_path, embedding_server, threshold=0.1)
+    try:
+        ds = asyncio.run(service.create_dataset(CreateDatasetRequest(name="舊名稱")))
+        renamed = asyncio.run(
+            service.update_dataset(UpdateDatasetRequest(dataset_id=ds.id, name="新展場知識庫"))
+        )
+        assert renamed.id == ds.id
+        assert renamed.name == "新展場知識庫"
+
+        with pytest.raises(KnowledgeError, match="找不到"):
+            asyncio.run(
+                service.update_dataset(UpdateDatasetRequest(dataset_id="missing", name="其他"))
+            )
+
+        doc = asyncio.run(
+            service.create_text_document(
+                CreateTextDocumentRequest(
+                    dataset_id=ds.id,
+                    name="導覽須知",
+                    content="場館提供免費語音導覽與無障礙坡道服務。",
+                )
+            )
+        )
+        assert doc.name == "導覽須知.md"
+        assert doc.status == "ready"
+        assert doc.chunk_count >= 1
+
+        status = service.status()
+        assert status.engine == "Haystack + Qdrant"
+        assert status.dataset_count == 1
+        assert status.document_count == 1
+        assert status.chunk_count == doc.chunk_count
+
+        retrieved = asyncio.run(
+            service.retrieve(
+                RetrievalRequest(question="免費語音導覽與無障礙坡道", dataset_ids=(ds.id,))
+            )
+        )
+        assert retrieved.status == "matched"
+        assert retrieved.sources[0].score is not None
+        assert isinstance(retrieved.sources[0].score, float)
+        assert round(retrieved.sources[0].score, 4) == retrieved.sources[0].score
+    finally:
+        service.close()
+
+
+def test_text_document_crud_content_chunks_and_file_replacement(
+    tmp_path: Path,
+    embedding_server: _MockEmbeddingServer,
+):
+    service = _make_service(tmp_path, embedding_server, threshold=0.1)
+    try:
+        ds = asyncio.run(service.create_dataset(CreateDatasetRequest(name="筆記與文件")))
+
+        # Reject non-text suffix in create_text_document
+        with pytest.raises(KnowledgeError, match=".txt"):
+            asyncio.run(
+                service.create_text_document(
+                    CreateTextDocumentRequest(dataset_id=ds.id, name="bad.pdf", content="hi")
+                )
+            )
+
+        # Create multi-chunk markdown note
+        long_note = ("第一段介紹展館歷史沿革與建築特色。\n\n" * 60).strip()
+        note = asyncio.run(
+            service.create_text_document(
+                CreateTextDocumentRequest(dataset_id=ds.id, name="history.md", content=long_note)
+            )
+        )
+        assert note.status == "ready"
+        assert note.chunk_count >= 2
+
+        # Read editable raw content
+        content = asyncio.run(
+            service.get_document_content(
+                DocumentContentQuery(dataset_id=ds.id, document_id=note.id)
+            )
+        )
+        assert content.editable is True
+        assert content.name == "history.md"
+        assert content.content == long_note
+
+        # Read-only chunk preview sorted by index
+        chunks_resp = asyncio.run(
+            service.get_document_chunks(DocumentChunksQuery(dataset_id=ds.id, document_id=note.id))
+        )
+        assert chunks_resp.name == "history.md"
+        assert len(chunks_resp.chunks) == note.chunk_count
+        assert [c.index for c in chunks_resp.chunks] == list(range(note.chunk_count))
+        assert all(c.char_count == len(c.content) and c.char_count > 0 for c in chunks_resp.chunks)
+
+        # Edit text content and rename at the same time
+        updated = asyncio.run(
+            service.update_document(
+                UpdateDocumentRequest(
+                    dataset_id=ds.id,
+                    document_id=note.id,
+                    name="history_v2.md",
+                    content="新版內容：二樓數位互動區將於週六開放。",
+                )
+            )
+        )
+        assert updated.name == "history_v2.md"
+        assert updated.chunk_count == 1
+        updated_content = asyncio.run(
+            service.get_document_content(
+                DocumentContentQuery(dataset_id=ds.id, document_id=note.id)
+            )
+        )
+        assert updated_content.content == "新版內容：二樓數位互動區將於週六開放。"
+        updated_chunks = asyncio.run(
+            service.get_document_chunks(DocumentChunksQuery(dataset_id=ds.id, document_id=note.id))
+        )
+        assert len(updated_chunks.chunks) == 1
+        assert "二樓數位互動區" in updated_chunks.chunks[0].content
+
+        # Upload PDF -> editable=False, content=""
+        pdf_doc = asyncio.run(
+            service.upload_document(
+                UploadDocumentRequest(
+                    dataset_id=ds.id,
+                    filename="brochure.pdf",
+                    content_b64=_b64(_make_text_pdf_bytes("Old Brochure Version One")),
+                )
+            )
+        )
+        pdf_content = asyncio.run(
+            service.get_document_content(
+                DocumentContentQuery(dataset_id=ds.id, document_id=pdf_doc.id)
+            )
+        )
+        assert pdf_content.editable is False
+        assert pdf_content.content == ""
+
+        # Cannot text-edit a PDF directly
+        with pytest.raises(KnowledgeError, match=".txt"):
+            asyncio.run(
+                service.update_document(
+                    UpdateDocumentRequest(
+                        dataset_id=ds.id, document_id=pdf_doc.id, content="nope"
+                    )
+                )
+            )
+
+        # Rename PDF only -> updates Qdrant metadata without losing chunks
+        renamed_pdf = asyncio.run(
+            service.update_document(
+                UpdateDocumentRequest(
+                    dataset_id=ds.id, document_id=pdf_doc.id, name="brochure_2026.pdf"
+                )
+            )
+        )
+        assert renamed_pdf.name == "brochure_2026.pdf"
+        res_renamed = asyncio.run(
+            service.retrieve(
+                RetrievalRequest(
+                    question="Old Brochure Version One",
+                    dataset_ids=(ds.id,),
+                    document_ids=(pdf_doc.id,),
+                )
+            )
+        )
+        assert res_renamed.status == "matched"
+        assert res_renamed.sources[0].document_name == "brochure_2026.pdf"
+
+        # Replace PDF file with new PDF -> old file moved to .deleted, chunks replaced
+        replaced_pdf = asyncio.run(
+            service.update_document(
+                UpdateDocumentRequest(
+                    dataset_id=ds.id,
+                    document_id=pdf_doc.id,
+                    filename="brochure_final.pdf",
+                    content_b64=_b64(_make_text_pdf_bytes("New Quantum Exhibition Guide")),
+                )
+            )
+        )
+        assert replaced_pdf.name == "brochure_final.pdf"
+        assert replaced_pdf.status == "ready"
+        trash_dir = tmp_path / "knowledge" / ".deleted"
+        assert any(pdf_doc.id in p.name for p in trash_dir.iterdir())
+        replaced_chunks = asyncio.run(
+            service.get_document_chunks(
+                DocumentChunksQuery(dataset_id=ds.id, document_id=pdf_doc.id)
+            )
+        )
+        assert len(replaced_chunks.chunks) == 1
+        assert "Quantum Exhibition Guide" in replaced_chunks.chunks[0].content
+    finally:
+        service.close()
+
+
+def test_reindex_all_and_supervisor_adapter_integration(tmp_path: Path):
+    server_v1 = _MockEmbeddingServer(dim=32, model="bge-m3")
+    server_v2 = _MockEmbeddingServer(dim=48, model="bge-small-zh-v1.5")
+
+    models_dir = tmp_path / "models" / "knowledge"
+    models_dir.mkdir(parents=True, exist_ok=True)
+    (models_dir / "bge-m3-f16.gguf").write_bytes(b"GGUF-v1")
+    (models_dir / "bge-small-zh-v1.5-q8_0.gguf").write_bytes(b"GGUF-v2")
+
+    # Point supervisor at server_v1 first, then switch active URL/dim via mock supervisor
+    active_server = {"srv": server_v1}
+    spawned: list[Any] = []
+
+    class _MockProc:
+        def __init__(self, cmd: list[str], **_kwargs: Any) -> None:
+            self.cmd = cmd
+            self.pid = 9000 + len(spawned)
+            self._rc: int | None = None
+
+        def poll(self) -> int | None:
+            return self._rc
+
+        def terminate(self) -> None:
+            self._rc = 0
+
+        def kill(self) -> None:
+            self._rc = -9
+
+        def wait(self, timeout: float | None = None) -> int:
+            return 0
+
+    def fake_popen(cmd: list[str], **kwargs: Any) -> _MockProc:
+        proc = _MockProc(cmd, **kwargs)
+        spawned.append(proc)
+        if "bge-small-zh-v1.5" in cmd:
+            active_server["srv"] = server_v2
+        else:
+            active_server["srv"] = server_v1
+        return proc
+
+    fake_bin = tmp_path / "bin" / "llama-server"
+    fake_bin.parent.mkdir(parents=True, exist_ok=True)
+    fake_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+
+    # Use local_base_url overridden dynamically by subclassing or patching supervisor port
+    port_v1 = server_v1._server.server_address[1]
+    sup = EmbeddingSupervisor(
+        models_dir=models_dir,
+        settings_path=tmp_path / "config" / "knowledge_settings.yaml",
+        log_path=tmp_path / "logs" / "embedding-server.log",
+        host="127.0.0.1",
+        port=port_v1,
+        env={},
+        health_probe=lambda _url: (True, ""),
+        popen_factory=fake_popen,
+        binary_finder=lambda: fake_bin,
+        startup_timeout=2.0,
+        poll_interval=0.01,
+    )
+    # Persist initial 32-dim matching mock server_v1
+    sup._save_embedding_section(model_id="bge-m3", dim=32, pooling="cls", context_size=2048)
+
+    knowledge = KnowledgeService(
+        config=KnowledgeConfig(
+            storage_dir=tmp_path / "knowledge",
+            similarity_threshold=0.1,
+        ),
+        supervisor=sup,
+    )
+    llm = InProcessLlmService(knowledge=knowledge)
+    try:
+        llm.ensure_embedding_server()
+        models_resp = asyncio.run(llm.list_embedding_models())
+        assert models_resp.active_model_id == "bge-m3"
+
+        ds1 = asyncio.run(llm.create_dataset(CreateDatasetRequest(name="館務一")))
+        ds2 = asyncio.run(llm.create_dataset(CreateDatasetRequest(name="館務二")))
+        asyncio.run(
+            llm.create_text_document(
+                CreateTextDocumentRequest(
+                    dataset_id=ds1.id, name="a.md", content="館務一開放時間為上午九點。"
+                )
+            )
+        )
+        asyncio.run(
+            llm.create_text_document(
+                CreateTextDocumentRequest(
+                    dataset_id=ds2.id, name="b.md", content="館務二位於地下一樓特展室。"
+                )
+            )
+        )
+
+        # No stale datasets -> reindex_all does 0 work
+        noop = asyncio.run(llm.reindex_all())
+        assert noop.reindexed_datasets == 0
+        assert len(noop.datasets) == 2
+
+        # Activate bge-small-zh-v1.5 (with dim=48 to match server_v2) and point port to server_v2
+        sup._port = server_v2._server.server_address[1]
+        activated = asyncio.run(
+            llm.activate_embedding_model(
+                ActivateEmbeddingModelRequest(
+                    model_id="bge-small-zh-v1.5", dim=48, pooling="cls"
+                )
+            )
+        )
+        assert activated.active_model_id == "bge-small-zh-v1.5"
+        assert activated.embedding_owned is True
+
+        status = llm.knowledge_status()
+        assert status.embedding_model == "bge-small-zh-v1.5"
+        assert status.embedding_dim == 48
+        assert status.embedding_pooling == "cls"
+        assert status.embedding_owned is True
+        assert status.embedding_pid is not None
+        assert status.dataset_count == 2
+        assert status.document_count == 2
+
+        # Both datasets now need reindex
+        listed = asyncio.run(llm.list_datasets())
+        assert all(ds.needs_reindex for ds in listed.datasets)
+
+        # reindex_all rebuilds both datasets
+        rebuilt = asyncio.run(llm.reindex_all())
+        assert rebuilt.reindexed_datasets == 2
+        assert rebuilt.indexed_documents == 2
+        assert rebuilt.failed_documents == 0
+        assert rebuilt.chunk_count >= 2
+        assert all(not ds.needs_reindex for ds in rebuilt.datasets)
+
+        # Old inactive weight can now be deleted through adapter
+        deleted_weight = asyncio.run(
+            llm.delete_embedding_weight(DeleteEmbeddingWeightRequest(model_id="bge-m3"))
+        )
+        assert deleted_weight.done is True
+
+        # Active weight deletion raises ServiceError through adapter
+        with pytest.raises(ServiceError, match="啟用中"):
+            asyncio.run(
+                llm.delete_embedding_weight(
+                    DeleteEmbeddingWeightRequest(model_id="bge-small-zh-v1.5")
+                )
+            )
+
+        # Disallowed download raises ServiceError through adapter
+        with pytest.raises(ServiceError):
+            asyncio.run(
+                llm.download_embedding_model(
+                    DownloadEmbeddingModelRequest(model_id="https://evil.example/a.gguf")
+                )
+            )
+    finally:
+        asyncio.run(llm.close_connections())
+        server_v1.close()
+        server_v2.close()
+    assert spawned[-1].poll() == 0

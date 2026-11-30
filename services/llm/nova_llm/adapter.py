@@ -290,7 +290,10 @@ class InProcessLlmService:
             raise ServiceError(str(exc)) from exc
 
     async def update_dataset(self, request: UpdateDatasetRequest) -> DatasetSummary:
-        raise NotImplementedError("Implemented in ticket 02")
+        try:
+            return await self._knowledge.update_dataset(request)
+        except KnowledgeError as exc:
+            raise ServiceError(str(exc)) from exc
 
     async def delete_dataset(self, request: DeleteDatasetRequest) -> Outcome:
         try:
@@ -305,7 +308,10 @@ class InProcessLlmService:
             raise ServiceError(str(exc)) from exc
 
     async def reindex_all(self) -> ReindexAllResult:
-        raise NotImplementedError("Implemented in ticket 02")
+        try:
+            return await self._knowledge.reindex_all()
+        except KnowledgeError as exc:
+            raise ServiceError(str(exc)) from exc
 
     async def list_documents(self, query: DocumentsQuery) -> KnowledgeDocuments:
         try:
@@ -320,16 +326,28 @@ class InProcessLlmService:
             raise ServiceError(str(exc)) from exc
 
     async def create_text_document(self, request: CreateTextDocumentRequest) -> DocumentSummary:
-        raise NotImplementedError("Implemented in ticket 02")
+        try:
+            return await self._knowledge.create_text_document(request)
+        except KnowledgeError as exc:
+            raise ServiceError(str(exc)) from exc
 
     async def get_document_content(self, query: DocumentContentQuery) -> DocumentContent:
-        raise NotImplementedError("Implemented in ticket 02")
+        try:
+            return await self._knowledge.get_document_content(query)
+        except KnowledgeError as exc:
+            raise ServiceError(str(exc)) from exc
 
     async def update_document(self, request: UpdateDocumentRequest) -> DocumentSummary:
-        raise NotImplementedError("Implemented in ticket 02")
+        try:
+            return await self._knowledge.update_document(request)
+        except KnowledgeError as exc:
+            raise ServiceError(str(exc)) from exc
 
     async def get_document_chunks(self, query: DocumentChunksQuery) -> DocumentChunks:
-        raise NotImplementedError("Implemented in ticket 02")
+        try:
+            return await self._knowledge.get_document_chunks(query)
+        except KnowledgeError as exc:
+            raise ServiceError(str(exc)) from exc
 
     async def delete_document(self, request: DeleteDocumentRequest) -> Outcome:
         try:
@@ -344,23 +362,38 @@ class InProcessLlmService:
             raise ServiceError(str(exc)) from exc
 
     async def list_embedding_models(self) -> EmbeddingModelsResponse:
-        raise NotImplementedError("Implemented in ticket 02")
+        try:
+            return await self._knowledge.list_embedding_models()
+        except KnowledgeError as exc:
+            raise ServiceError(str(exc)) from exc
 
     async def download_embedding_model(
         self, request: DownloadEmbeddingModelRequest
     ) -> EmbeddingModelInfo:
-        raise NotImplementedError("Implemented in ticket 02")
+        try:
+            return await self._knowledge.download_embedding_model(request)
+        except KnowledgeError as exc:
+            raise ServiceError(str(exc)) from exc
 
     async def activate_embedding_model(
         self, request: ActivateEmbeddingModelRequest
     ) -> EmbeddingModelsResponse:
-        raise NotImplementedError("Implemented in ticket 02")
+        try:
+            return await self._knowledge.activate_embedding_model(request)
+        except KnowledgeError as exc:
+            raise ServiceError(str(exc)) from exc
 
     async def delete_embedding_weight(self, request: DeleteEmbeddingWeightRequest) -> Outcome:
-        raise NotImplementedError("Implemented in ticket 02")
+        try:
+            return await self._knowledge.delete_embedding_weight(request)
+        except KnowledgeError as exc:
+            raise ServiceError(str(exc)) from exc
 
     def ensure_embedding_server(self) -> None:
-        return None
+        try:
+            self._knowledge.ensure_embedding_server()
+        except KnowledgeError as exc:
+            raise ServiceError(str(exc)) from exc
 
     # ------------------------------------------------------------ web search
 
