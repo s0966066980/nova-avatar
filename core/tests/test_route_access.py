@@ -82,6 +82,21 @@ def test_spec_route_classes():
     assert ROUTE_ACCESS[("POST", "/api/stage")] is Access.ADMIN
     assert ROUTE_ACCESS[("GET", "/api/conversations")] is Access.ADMIN
     assert ROUTE_ACCESS[("POST", "/api/conversations/{sessionid}/clear")] is Access.ADMIN
+    for route in (
+        ("GET", "/api/knowledge/status"),
+        ("GET", "/api/knowledge/settings"),
+        ("PUT", "/api/knowledge/settings"),
+        ("GET", "/api/knowledge/datasets"),
+        ("POST", "/api/knowledge/datasets"),
+        ("DELETE", "/api/knowledge/datasets/{dataset_id}"),
+        ("POST", "/api/knowledge/datasets/{dataset_id}/reindex"),
+        ("GET", "/api/knowledge/datasets/{dataset_id}/documents"),
+        ("POST", "/api/knowledge/datasets/{dataset_id}/documents"),
+        ("DELETE", "/api/knowledge/datasets/{dataset_id}/documents/{document_id}"),
+        ("POST", "/api/knowledge/test"),
+    ):
+        assert ROUTE_ACCESS[route] is Access.ADMIN
+    assert not [path for _, path in ROUTE_ACCESS if path.startswith("/api/ragflow")]
 
 
 def test_admin_routes_reject_requests_without_login_even_from_loopback():

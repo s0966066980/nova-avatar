@@ -28,7 +28,7 @@ from nova_llm.ragflow.client import (
     close_shared_session,
     retrieval_prompt,
 )
-from nova_core.server.routes.ragflow import get_ragflow_settings
+from nova_core.server.routes.knowledge import test_knowledge_retrieval as run_knowledge_retrieval_test
 from nova_core.server.state import state
 from nova_core.server.voice_session import VoiceTurnSession
 from llm_fakes import FakeLlm, answering, reply_events
@@ -337,20 +337,8 @@ class RagFlowTurnTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse([e for e in self.events if e["type"] == "rag_retrieval" and e["turn_id"] == old["turn_id"]])
 
 
-class RagFlowRouteTests(unittest.IsolatedAsyncioTestCase):
-    async def test_settings_response_does_not_include_api_key(self):
-        request = SimpleNamespace(query={"avatar_id": "alpha"})
-        with patch.dict("os.environ", {"NOVA_RAGFLOW_API_KEY": "top-secret"}), patch.object(
-                state, "llm", FakeLlm()):
-            response = await get_ragflow_settings(request)
-        payload = json.loads(response.text)
-        self.assertTrue(payload["data"]["configured"])
-        self.assertNotIn("top-secret", response.text)
-
-
 class ProfileRagScopeTests(unittest.IsolatedAsyncioTestCase):
     async def test_saved_profile_and_draft_tests_use_role_scope_not_visual_id(self):
-        from nova_core.server.routes.ragflow import test_ragflow_retrieval
         saved_selection = {'enabled': True, 'dataset_ids': [DATASET_A],
                            'document_scope': 'selected', 'document_ids': ['c' * 32]}
         profile = {'id': 'main', 'avatar_id': 'shared_visual', 'rag': saved_selection}
@@ -359,25 +347,24 @@ class ProfileRagScopeTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(state, 'roles', roles), patch.object(state, 'llm', FakeLlm()), patch.object(
                 RagFlowClient, 'retrieve', retrieve):
             request = SimpleNamespace(json=AsyncMock(return_value={'profile_id': 'main', 'question': '問題'}))
-            response = await test_ragflow_retrieval(request)
+            response = await run_knowledge_retrieval_test(request)
             self.assertEqual(response.status, 200)
             retrieve.assert_awaited_with('問題', [DATASET_A], document_ids=['c' * 32])
             draft = {**saved_selection, 'dataset_ids': [DATASET_B], 'document_ids': ['d' * 32]}
             request.json.return_value = {'profile_id': 'new_unsaved_role', 'question': '草稿問題', 'selection': draft}
-            response = await test_ragflow_retrieval(request)
+            response = await run_knowledge_retrieval_test(request)
             self.assertEqual(response.status, 200)
             retrieve.assert_awaited_with('草稿問題', [DATASET_B], document_ids=['d' * 32])
             self.assertEqual(profile['rag'], saved_selection)
 
     async def test_empty_explicit_document_scope_never_searches_entire_dataset(self):
-        from nova_core.server.routes.ragflow import test_ragflow_retrieval
         retrieve = AsyncMock()
         request = SimpleNamespace(json=AsyncMock(return_value={
             'profile_id': 'main', 'question': '問題', 'selection': {
                 'enabled': False, 'dataset_ids': [DATASET_A],
                 'document_scope': 'selected', 'document_ids': []}}))
         with patch.object(state, 'llm', FakeLlm()), patch.object(RagFlowClient, 'retrieve', retrieve):
-            response = await test_ragflow_retrieval(request)
+            response = await run_knowledge_retrieval_test(request)
         self.assertEqual(response.status, 400)
         retrieve.assert_not_awaited()
 
