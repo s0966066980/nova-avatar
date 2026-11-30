@@ -53,7 +53,7 @@ test('舊角色設定預設不搜尋，編輯開關與網域保留為角色自�
   const { h } = await import('vue')
   const { useRuntimeSettings } = await import('../src/composables/useRuntimeSettings.js')
   const Editor = await loadComponent(new URL('../src/components/AvatarProfileEditor.vue', import.meta.url), {
-    './RagFlowSettings.vue': { default: { setup: () => () => h('div') } },
+    './KnowledgeSettings.vue': { default: { setup: () => () => h('div') } },
     '../composables/useRuntimeSettings': { useRuntimeSettings }
   })
   const profile = reactive({ id: 'main', name: '接待員', engine: 'musetalk', avatar_id: '',

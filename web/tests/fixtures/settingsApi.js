@@ -133,7 +133,8 @@ const responses = {
     defaults: { locale: 'zh-TW', history_max_messages: 20, voice_zh_tw: 'zh-TW-HsiaoChenNeural', voice_en_us: 'en-US-JennyNeural' },
     model_context: { capacity: 8192 }
   } },
-  '/api/ragflow/status': { code: 0, configured: false },
+  '/api/knowledge/status': { code: 0, data: { configured: true, ready: true, embedding_model: 'bge-m3', embedding_dim: 1024, error: '' } },
+  '/api/knowledge/datasets': { code: 0, data: { status: 'ready', datasets: [] } },
   '/api/tts/corpora': { code: 0, data: { corpora: [
     { slug: 'upload-20261124-101500-a1b2', source: 'self-recorded', counts: { pending: 3, confirmed: 35, excluded: 0, total: 38 }, usage_label: 'Research / Non-commercial' },
     { slug: 'edge-20261120-093000-c3d4', source: 'edge-test-teacher', counts: { pending: 0, confirmed: 220, excluded: 0, total: 220 }, usage_label: 'Development only' }
