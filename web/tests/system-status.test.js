@@ -60,3 +60,33 @@ test('舞台場次與語音辨識引擎', () => {
   assert.match(row(systemStatusRows(base), 'stt').text, /Whisper/)
   assert.match(row(systemStatusRows(base), 'stt').text, /small/)
 })
+
+test('知識庫檢索狀態列反映 Haystack + Qdrant 與嵌入模型狀態', () => {
+  const idle = row(systemStatusRows(base), 'knowledge')
+  assert.equal(idle.tone, 'idle')
+  assert.match(idle.name, /知識庫檢索/)
+
+  const loading = row(systemStatusRows({ ...base, knowledge: { loading: true } }), 'knowledge')
+  assert.equal(loading.tone, 'busy')
+
+  const ready = row(systemStatusRows({
+    ...base,
+    knowledge: { configured: true, ready: true, engine: 'Haystack + Qdrant', embedding_model: 'bge-m3', error: '' }
+  }), 'knowledge')
+  assert.equal(ready.tone, 'ok')
+  assert.match(ready.text, /Haystack \+ Qdrant/)
+  assert.match(ready.text, /bge-m3/)
+
+  const warn = row(systemStatusRows({
+    ...base,
+    knowledge: { configured: true, ready: false, engine: 'Haystack + Qdrant', embedding_model: 'bge-m3', error: '無法連線' }
+  }), 'knowledge')
+  assert.equal(warn.tone, 'warn')
+  assert.match(warn.text, /未啟動|不可用/)
+
+  const unconfigured = row(systemStatusRows({
+    ...base,
+    knowledge: { configured: false, ready: false, error: '' }
+  }), 'knowledge')
+  assert.equal(unconfigured.tone, 'idle')
+})

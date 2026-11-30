@@ -47,13 +47,34 @@ function stageRow(runtime) {
     : { tone: 'idle', icon: 'bi bi-display', name: '舞台場次', text: '目前沒有場次' }
 }
 
-export function systemStatusRows({ connectionStatus, sessionId, llmPartialGpu, loading, error, runtime, stt }) {
+function knowledgeRow(knowledge) {
+  const name = '知識庫檢索'
+  if (!knowledge) {
+    return { tone: 'idle', icon: 'bi bi-database', name, text: '尚未檢查本機檢索' }
+  }
+  if (knowledge.loading) {
+    return { tone: 'busy', icon: 'bi bi-arrow-repeat', name, text: '檢查 Haystack + Qdrant…' }
+  }
+  if (knowledge.configured === false) {
+    return { tone: 'idle', icon: 'bi bi-database', name, text: '尚未啟用本機知識庫' }
+  }
+  if (knowledge.ready) {
+    const engine = knowledge.engine || 'Haystack + Qdrant'
+    const text = [engine, knowledge.embedding_model].filter(Boolean).join(' · ')
+    return { tone: 'ok', icon: 'bi bi-database-check', name, text }
+  }
+  const detail = knowledge.embedding_model ? `嵌入服務未啟動（${knowledge.embedding_model}）` : '嵌入服務未啟動'
+  return { tone: 'warn', icon: 'bi bi-database-exclamation', name, text: detail }
+}
+
+export function systemStatusRows({ connectionStatus, sessionId, llmPartialGpu, loading, error, runtime, stt, knowledge }) {
   const rows = [
     { id: 'console', ...consoleRow(connectionStatus, sessionId) },
     { id: 'stage', ...stageRow(runtime) },
     { id: 'backend', ...backendRow({ loading, error, runtime }) },
     { id: 'llm', ...llmRow(llmPartialGpu, runtime) },
-    { id: 'stt', ...sttRow(stt) }
+    { id: 'stt', ...sttRow(stt) },
+    { id: 'knowledge', ...knowledgeRow(knowledge) }
   ]
   const pending = runtime?.pending_settings?.items || []
   if (pending.length) {

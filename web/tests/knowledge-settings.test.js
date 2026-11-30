@@ -7,22 +7,34 @@ import test from 'node:test'
 
 const panel = readFileSync(new URL('../src/components/SettingsPanel.vue', import.meta.url), 'utf8')
 const knowledge = readFileSync(new URL('../src/components/KnowledgeSettings.vue', import.meta.url), 'utf8')
+const workbench = readFileSync(new URL('../src/components/KnowledgeWorkbench.vue', import.meta.url), 'utf8')
 const editor = readFileSync(new URL('../src/components/AvatarProfileEditor.vue', import.meta.url), 'utf8')
+const profiles = readFileSync(new URL('../src/components/AvatarProfiles.vue', import.meta.url), 'utf8')
 const app = readFileSync(new URL('../src/App.vue', import.meta.url), 'utf8')
 
-test('知識庫與 AI 編輯整合進數位人設定檔，使用新知識庫端點且無 RAGFlow 殘留', () => {
+test('知識庫工作台與角色知識範圍分工清楚，使用新知識庫端點且無 RAGFlow 殘留', () => {
   assert.match(panel, /AvatarProfiles/)
+  assert.match(panel, /KnowledgeWorkbench/)
+  assert.match(panel, /id: 'knowledge'/)
+  assert.match(panel, /@open-knowledge-workbench="selectSettingsTab\('knowledge'\)"/)
   assert.doesNotMatch(panel, /id: 'ai'|id: 'rag'/)
   assert.ok(panel.includes("tabId === 'ai' || tabId === 'rag'"))
+  assert.match(profiles, /@open-knowledge-workbench/)
   assert.match(editor, /KnowledgeSettings/)
+  assert.match(editor, /@open-workbench/)
   assert.doesNotMatch(editor, /RagFlow/i)
   assert.match(knowledge, /profile_id: props.profileId, selection: selection.value/)
   assert.match(knowledge, /只使用指定文本/)
+  assert.match(knowledge, /open-workbench/)
   assert.match(knowledge, /\/api\/knowledge\/status/)
   assert.match(knowledge, /\/api\/knowledge\/datasets/)
   assert.match(knowledge, /\/api\/knowledge\/test/)
   assert.doesNotMatch(knowledge, /ragflow/i)
   assert.doesNotMatch(knowledge, /NOVA_RAGFLOW_API_KEY|Authorization.*Bearer/)
+  assert.match(workbench, /Haystack \+ Qdrant/)
+  assert.match(workbench, /\/api\/knowledge\/models/)
+  assert.match(workbench, /\/api\/knowledge\/reindex-all/)
+  assert.doesNotMatch(workbench, /ragflow/i)
 })
 
 test('檢索參考與故障可顯示，但空結果不混入對話', () => {

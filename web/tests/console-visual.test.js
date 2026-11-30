@@ -210,7 +210,7 @@ test('鍵盤焦點有品牌色焦點框，減少動態時停止動畫與轉場',
     const style = getComputedStyle(document.activeElement)
     return { id: document.activeElement.id, outline: style.outlineStyle, width: parseFloat(style.outlineWidth) }
   })
-  assert.equal(focus.id, 'railTab-greeting')
+  assert.equal(focus.id, 'railTab-knowledge')
   assert.equal(focus.outline, 'solid')
   assert.ok(focus.width >= 2, `outline ${focus.width}px`)
 
