@@ -24,6 +24,7 @@ from nova_core.utils.paths import get_config_dir
 SETTINGS_FILE = get_config_dir() / "knowledge_settings.yaml"
 _LOCK = RLock()
 _KNOWLEDGE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
+_MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 MAX_DATASETS = 8
 
 
@@ -32,8 +33,12 @@ def _load() -> dict[str, Any]:
         return {"avatars": {}}
     try:
         payload = yaml.safe_load(SETTINGS_FILE.read_text(encoding="utf-8")) or {}
-        avatars = payload.get("avatars", {}) if isinstance(payload, dict) else {}
-        return {"avatars": avatars if isinstance(avatars, dict) else {}}
+        if not isinstance(payload, dict):
+            return {"avatars": {}}
+        result = dict(payload)
+        avatars = result.get("avatars")
+        result["avatars"] = dict(avatars) if isinstance(avatars, dict) else {}
+        return result
     except Exception as exc:
         logger.warning(f"讀取知識範圍設定失敗: {type(exc).__name__}")
         return {"avatars": {}}
@@ -123,6 +128,12 @@ def referencing_avatars(dataset_id: str) -> list[str]:
 def knowledge_id(value: Any) -> str:
     if not isinstance(value, str) or not _KNOWLEDGE_ID.fullmatch(value):
         raise ValueError("知識庫或文件識別碼不正確")
+    return value
+
+
+def model_id(value: Any) -> str:
+    if not isinstance(value, str) or not _MODEL_ID.fullmatch(value) or ".." in value:
+        raise ValueError("嵌入模型識別碼不正確")
     return value
 
 

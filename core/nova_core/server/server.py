@@ -33,6 +33,7 @@ HTTP_SHUTDOWN_TIMEOUT_SECONDS = 5.0
 # The Vite build (`npm run build`). Only this directory is public; the web/
 # source tree (configs, logs, prototypes) is never served.
 FRONTEND_DIST = WEB_DIR / "dist"
+_EMBEDDING_STARTUP_TASK = web.AppKey("embedding_startup_task", asyncio.Task)
 
 
 class FrontendNotBuilt(RuntimeError):
@@ -70,6 +71,13 @@ async def profile_settings_guard(request, handler):
 async def on_shutdown(app):
     """伺服器關閉時的清理操作"""
     state.shutting_down = True
+    embedding_task = app.get(_EMBEDDING_STARTUP_TASK)
+    if embedding_task is not None and not embedding_task.done():
+        embedding_task.cancel()
+        try:
+            await embedding_task
+        except asyncio.CancelledError:
+            pass
     if state.roles is not None:
         await state.roles.close()
     coros = [pc.close() for pc in state.pcs]
@@ -126,6 +134,25 @@ def create_app(*, admin_env_path: Path | None = None, frontend_dir: Path | None 
             await apply_pending()
             await initialize_roles(state)
     app.on_startup.append(prepare_roles)
+
+    async def start_embedding_server(app):
+        llm = state.llm
+        ensure = getattr(llm, "ensure_embedding_server", None)
+        if not callable(ensure):
+            return
+
+        async def _ensure():
+            try:
+                await asyncio.to_thread(ensure)
+            except asyncio.CancelledError:
+                return
+            except Exception as exc:
+                logger.warning("背景啟動嵌入服務失敗（不影響後端啟動）：%s", exc)
+
+        app[_EMBEDDING_STARTUP_TASK] = asyncio.create_task(
+            _ensure(), name="ensure-embedding-server"
+        )
+    app.on_startup.append(start_embedding_server)
     register_profile_routes(app)
     routes.register_tts_corpus_routes(app)
     from nova_core.server.routes.tts_training import register as register_tts_training
@@ -149,15 +176,34 @@ def create_app(*, admin_env_path: Path | None = None, frontend_dir: Path | None 
     app.router.add_put("/api/knowledge/settings", routes.put_knowledge_settings)
     app.router.add_get("/api/knowledge/datasets", routes.list_knowledge_datasets)
     app.router.add_post("/api/knowledge/datasets", routes.create_knowledge_dataset)
+    app.router.add_patch("/api/knowledge/datasets/{dataset_id}", routes.update_knowledge_dataset)
     app.router.add_delete("/api/knowledge/datasets/{dataset_id}", routes.delete_knowledge_dataset)
     app.router.add_post("/api/knowledge/datasets/{dataset_id}/reindex", routes.reindex_knowledge_dataset)
+    app.router.add_post("/api/knowledge/reindex-all", routes.reindex_all_knowledge_datasets)
     app.router.add_get("/api/knowledge/datasets/{dataset_id}/documents", routes.list_knowledge_documents)
     app.router.add_post("/api/knowledge/datasets/{dataset_id}/documents", routes.upload_knowledge_document)
+    app.router.add_post("/api/knowledge/datasets/{dataset_id}/notes", routes.create_knowledge_note)
+    app.router.add_get(
+        "/api/knowledge/datasets/{dataset_id}/documents/{document_id}/content",
+        routes.get_knowledge_document_content,
+    )
+    app.router.add_put(
+        "/api/knowledge/datasets/{dataset_id}/documents/{document_id}",
+        routes.update_knowledge_document,
+    )
+    app.router.add_get(
+        "/api/knowledge/datasets/{dataset_id}/documents/{document_id}/chunks",
+        routes.get_knowledge_document_chunks,
+    )
     app.router.add_delete(
         "/api/knowledge/datasets/{dataset_id}/documents/{document_id}",
         routes.delete_knowledge_document,
     )
     app.router.add_post("/api/knowledge/test", routes.test_knowledge_retrieval)
+    app.router.add_get("/api/knowledge/models", routes.list_knowledge_models)
+    app.router.add_post("/api/knowledge/models/download", routes.download_knowledge_model)
+    app.router.add_post("/api/knowledge/models/activate", routes.activate_knowledge_model)
+    app.router.add_delete("/api/knowledge/models/{model_id}", routes.delete_knowledge_model)
     app.router.add_get("/api/llm/models", routes.list_llm_models)
     app.router.add_post("/api/llm/model", routes.set_llm_model)
     app.router.add_put("/api/llm/behavior", routes.set_llm_behavior)
