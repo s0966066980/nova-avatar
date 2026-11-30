@@ -22,6 +22,15 @@ pytestmark = pytest.mark.conversation
 
 
 @pytest.fixture(autouse=True)
+def no_brave_key(monkeypatch, tmp_path):
+    # A developer's real key must never change which engines these tests exercise.
+    from nova_llm.web_search import brave_api
+    for name in brave_api.KEY_NAMES:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(brave_api, 'CONFIG_DIR', tmp_path)
+
+
+@pytest.fixture(autouse=True)
 def offline_evidence_model(monkeypatch):
     # Network inference is exercised by the live probes, never by CI fixtures.
     async def selected(config, question, result):
@@ -620,3 +629,62 @@ def test_interrupt_while_organizing_never_speaks_or_commits_stale_quotes():
         finally:
             await voice.close()
     asyncio.run(run())
+
+
+def test_brave_key_comes_from_environment_or_the_ignored_env_file(monkeypatch, tmp_path):
+    from nova_llm.web_search import brave_api
+    assert brave_api.brave_key() == ''
+    (tmp_path / 'brave.env').write_text('NOVA_BRAVE_API_KEY="FILE-KEY"\n', 'utf-8')
+    assert brave_api.brave_key() == 'FILE-KEY'
+    monkeypatch.setenv('BRAVE_API_KEY', ' ENV-KEY ')
+    assert brave_api.brave_key() == 'ENV-KEY'
+
+
+def test_a_configured_key_selects_the_licensed_api_alone_with_no_scraping_fallback(monkeypatch):
+    async def run():
+        assert service.engines() == ('duckduckgo', 'brave')
+        monkeypatch.setenv('NOVA_BRAVE_API_KEY', 'KEY')
+        assert service.engines() == ('brave_api',)
+        with patch.object(service, 'search_engine', return_value=[]) as engines:
+            result = await service.search('活動')
+        assert result['status'] == 'empty'
+        assert [c.args[1] for c in engines.call_args_list] == ['brave_api']
+        with patch.object(service, 'search_engine', side_effect=OSError()):
+            assert (await service.search('活動'))['status'] == 'unavailable'
+    asyncio.run(run())
+
+
+def test_brave_api_request_shape_parsing_and_key_never_leaks(monkeypatch):
+    import io
+    import json
+    from urllib import error
+    from nova_llm.web_search import brave_api
+    from nova_llm.web_search.ddgs_adapter import SearchUnavailable
+    seen = {}
+    def respond(body):
+        def urlopen(call, timeout):
+            seen['url'], seen['headers'], seen['timeout'] = call.full_url, dict(call.header_items()), timeout
+            class Response(io.BytesIO):
+                def __enter__(self): return self
+                def __exit__(self, *_): pass
+            return Response(json.dumps(body).encode())
+        return urlopen
+    monkeypatch.setattr(brave_api.request, 'urlopen', respond({'web': {'results': [
+        {'url': 'https://example.com/a', 'title': 'A', 'description': 'x <strong>bold</strong> y'}]}}))
+    assert brave_api.search('q' * 500, 3, key='SECRET') == [
+        {'href': 'https://example.com/a', 'title': 'A', 'body': 'x bold y'}]
+    assert seen['url'].startswith(brave_api.ENDPOINT + '?q=' + 'q' * 400 + '&')
+    assert 'count=5' in seen['url'] and seen['headers']['X-subscription-token'] == 'SECRET'
+    monkeypatch.setattr(brave_api.request, 'urlopen', respond({'unexpected': 1}))
+    assert brave_api.search('q', 3, key='SECRET') == []
+    with pytest.raises(SearchUnavailable) as missing:
+        brave_api.search('q', 3, key='')
+    assert missing.value.reason == 'no_key'
+    for code, reason in ((401, 'unauthorized'), (403, 'unauthorized'), (429, 'rate_limited'), (500, 'request_failed')):
+        def refuse(call, timeout, code=code):
+            raise error.HTTPError(call.full_url, code, 'x', {}, None)
+        monkeypatch.setattr(brave_api.request, 'urlopen', refuse)
+        with pytest.raises(SearchUnavailable) as caught:
+            brave_api.search('q', 3, key='SECRET')
+        assert caught.value.reason == reason
+        assert 'SECRET' not in repr(caught.value) and caught.value.__cause__ is None

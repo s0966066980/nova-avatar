@@ -56,7 +56,7 @@
       <label class="profile-check"><input type="checkbox" :checked="profile.web_search?.enabled || false" :disabled="disabled" @change="updateWeb({ enabled: $event.target.checked })">允許此數位人依問題搜尋公開網頁</label>
       <p>搜尋會將必要關鍵字送往外部搜尋引擎；附件內容與內部知識庫不自動外送。每輪最多五筆結果、讀取三頁，搜尋與讀頁合計最多八秒。</p>
       <label>允許讀取的網域（留空為公開網站，每行一個）<textarea :value="(profile.web_search?.allowed_domains || []).join('\n')" :disabled="disabled" rows="4" placeholder="例如 gov.tw" @input="updateWeb({ allowed_domains: $event.target.value.split(/[\n,，]/).map(x => x.trim()).filter(Boolean) })"></textarea></label>
-      <p>先查 DuckDuckGo，沒有可用結果時再查 Brave。來源會另外顯示；實際回答時間另含模型處理與語音合成。</p>
+      <p>搜尋來源由服務端決定。設定 Brave Search API 金鑰（<code>config/brave.env</code>）後，只使用該付費 API，可用於商用；未設定時改用免金鑰搜尋（先查 DuckDuckGo，沒有可用結果時再查 Brave），<strong>僅限開發與研究，不得商用</strong>。來源會另外顯示；實際回答時間另含模型處理與語音合成。</p>
     </section>
     <section v-show="section === 'voice'" class="profile-section">
       <h3>聲音</h3><p>每位角色可選擇自己的聲線；當次角色組合共用同一語音合成引擎。主數位人的聲音也是尚未套用設定檔時的預設聲音。天氣等工具改在「角色組合與交接」中指定給一位成員。</p>

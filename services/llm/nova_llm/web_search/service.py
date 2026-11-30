@@ -17,7 +17,14 @@ from aiohttp.abc import AbstractResolver
 
 BUDGET = 8.0
 MAX_BYTES = 2_000_000
-ENGINES = ('duckduckgo', 'brave')
+# Keyless engines, for development and research only; see THIRD_PARTY_NOTICES.md.
+KEYLESS_ENGINES = ('duckduckgo', 'brave')
+
+
+def engines():
+    """The Brave Search API alone once a key is configured, so a licensed deployment never scrapes."""
+    from nova_llm.web_search import brave_api
+    return (brave_api.ENGINE,) if brave_api.brave_key() else KEYLESS_ENGINES
 
 
 def public_url(value, domains=()):
@@ -102,6 +109,9 @@ async def read_page(client, url, domains):
 
 
 def search_engine(query, engine, timeout):
+    from nova_llm.web_search import brave_api
+    if engine == brave_api.ENGINE:
+        return brave_api.search(query, timeout)
     from nova_llm.web_search.ddgs_adapter import search as ddgs_search
     return ddgs_search(query, engine, timeout)
 
@@ -116,7 +126,8 @@ async def search(query, domains=()):
         if domains:
             effective += ' (' + ' OR '.join('site:' + d for d in domains) + ')'
         failed_engines = 0
-        for engine in ENGINES:
+        chosen = engines()
+        for engine in chosen:
             try:
                 hits = await asyncio.to_thread(search_engine, effective, engine,
                                                max(.1, deadline - time.monotonic()))
@@ -137,7 +148,7 @@ async def search(query, domains=()):
             if sources:
                 break
         if not sources:
-            result['status'] = 'unavailable' if failed_engines == len(ENGINES) else 'empty'
+            result['status'] = 'unavailable' if failed_engines == len(chosen) else 'empty'
             return
         result['status'] = 'snippets'
         connector = aiohttp.TCPConnector(resolver=PublicResolver(), use_dns_cache=False)

@@ -51,6 +51,7 @@ config/runtime_overrides.yaml
 config/ragflow_settings.yaml
 config/ragflow.env
 config/cwa.env
+config/brave.env
 config/admin.env
 config/avatar_profiles.yaml
 config/avatar_profiles.yaml.*.bak

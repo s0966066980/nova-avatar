@@ -387,7 +387,13 @@ git diff --cached
 重新連線建立新對話。預設關閉，各角色獨立；控制台與舞台都適用。
 模型會判斷是否需要查詢最新公開資訊，一般知識、寒暄或附件摘要不必搜尋。
 
-- 使用 DDGS：先 DuckDuckGo，沒有可用結果再嘗試 Brave；不需 API 金鑰。
+- **商用請設定 Brave Search API 付費金鑰**：金鑰只從服務端的 `NOVA_BRAVE_API_KEY`（亦支援
+  `BRAVE_API_KEY`）或已排除 Git 的 `config/brave.env` 載入；可執行
+  `uv run python services/llm/scripts/configure-brave.py` 隱藏輸入，下次搜尋即生效，無需重啟。
+  設定後只使用該 API，不會退回免金鑰搜尋；金鑰錯誤或額度用盡時明確告知搜尋不可用。
+  Brave 的方案條款限制快取、轉售與訓練模型用途，請依所購方案（例如含資料儲存權的方案）確認。
+- 未設定金鑰時使用 DDGS 免金鑰搜尋：先 DuckDuckGo，沒有可用結果再嘗試 Brave 搜尋頁。
+  它是非官方的抓取路徑，**僅限開發與研究，不得商用**（Research / Non-commercial）。
 - 每輪最多五筆結果、讀取三頁，搜尋與讀頁共用八秒預算；另含模型規劃、回答與
   語音合成時間，因此不是八秒內必定發聲。搜尋期間可插話取消。
 - 取得來源後顯示「正在整理資料」，以目前 LLM 在四秒內選取可回查原文的短引文；

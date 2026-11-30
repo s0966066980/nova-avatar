@@ -55,5 +55,6 @@ uv run --no-sync pytest services/llm
 | `ragflow_llamacpp_embedding.sh` | CPU-only llama.cpp 的 BGE-M3 嵌入服務（systemd 單元在 `integrations/ragflow/`） |
 | `ragflow_embedding.sh` | 舊的 GPU Ollama 嵌入服務，僅供還原 |
 | `configure-cwa.py` | 寫入中央氣象署金鑰到 `config/cwa.env` |
+| `configure-brave.py` | 寫入 Brave Search API 金鑰到 `config/brave.env`；設定後網頁搜尋只用該付費 API |
 
 `scripts/start-all.sh` 會在 RAGFlow 已準備好的主機上呼叫 `services/llm/scripts/ragflow.sh`。

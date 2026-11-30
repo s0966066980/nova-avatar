@@ -350,6 +350,9 @@ reviewing the exact artifacts they ship.
 ## DDGS (public web search)
 
 - Role: optional-at-use public search for role-owned web search, pinned to `ddgs==9.14.4`
+- Usage classification: **Research / Non-commercial** for the keyless search path. It scrapes
+  the DuckDuckGo and Brave search pages rather than calling a licensed API, so the MIT
+  license of the package gives no right to use those services commercially.
 - License: MIT
 - Source: <https://github.com/deedy5/ddgs>
 - Installed package metadata and license remain in the Python distribution.
@@ -357,5 +360,11 @@ reviewing the exact artifacts they ship.
   leave the deployment host; search providers and retrieved websites retain their
   own terms. The package license does not grant rights over retrieved web content
   or guarantee availability of search services.
+- For commercial use, configure a Brave Search API key (`NOVA_BRAVE_API_KEY` or
+  `config/brave.env`). With a key set, web search calls only the paid Brave Search API
+  (`https://api.search.brave.com/res/v1/web/search`) and never falls back to the keyless
+  path. The operator must hold a plan whose terms cover the intended use, including any
+  limits on storing or caching results; Nova Avatar ships no key and does not relicense the
+  service or the retrieved content.
 - Unsloth Studio was consulted as an architectural reference; no AGPL Studio code
   was copied into this integration.
