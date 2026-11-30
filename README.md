@@ -9,7 +9,22 @@ Nova Avatar 是即時對話數位人系統。瀏覽器透過 WebRTC 傳送麥克
 > 上游與第三方來源見 [NOTICE](NOTICE) 和
 > [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
-## 目前版本提供什麼
+## 目錄
+
+- [功能](#功能)
+- [快速開始](#快速開始)
+- [安裝](#安裝)
+- [套件說明](#套件說明)
+- [首次設定](#首次設定)
+- [啟動與使用](#啟動與使用)
+- [使用控制台](#使用控制台)
+- [RAGFlow 文件檢索（選用）](#ragflow-文件檢索選用)
+- [網頁搜尋輔助回答（選用）](#網頁搜尋輔助回答選用)
+- [專案資料夾架構](#專案資料夾架構)
+- [開發與檢查](#開發與檢查)
+- [授權與來源](#授權與來源)
+
+## 功能
 
 - **對話鏈路**：服務端 Silero VAD、免按對話、按住說話與插話；faster-whisper small
   辨識（中英文自動偵測）；llama.cpp 回答（預設
@@ -18,8 +33,7 @@ Nova Avatar 是即時對話數位人系統。瀏覽器透過 WebRTC 傳送麥克
   MuseTalk，其他引擎的支援與授權見文末。
 - **首音延遲**：角色路由、知識庫檢索與主回答同時開始。2026-10-30 以真實 WebRTC
   量測（Edge TTS），一般輪次從人聲結束到送出第一個可聽回覆音訊 P50 1.99 s、
-  P95 2.37 s，P95 達第一階段目標、P50 尚未達到；起訖定義、各段組成與下一步見
-  [目前專案基線](docs/project/project-status.md#首音延遲實測2026-10-30)。
+  P95 2.37 s，P95 達第一階段目標、P50 尚未達到。
 - **輪次隔離與串流**：語音、字幕和畫面依對話輪次隔離，取消或斷線後不再交付
   舊內容。可選語意片段串流回覆，完整回答產生前即開始合成；預設仍一次交付完整
   回答，Edge TTS＋MuseTalk 串流組合已實機驗證。
@@ -34,41 +48,81 @@ Nova Avatar 是即時對話數位人系統。瀏覽器透過 WebRTC 傳送麥克
 - **存取控制**：控制台需管理者登入；舞台只在場域主機本機開啟；LLM 端點、
   參考音訊與模型只能從伺服器管理的清單選擇。
 
-架構與已驗證的執行邊界見 [目前專案基線](docs/project/project-status.md)、
-[軟體組合](docs/project/software-stack.md) 和 [架構決策紀錄](docs/adr/)；信任邊界見
-[ADR 0021](docs/adr/0021-stage-local-console-login.md)，綠幕數位人與背景合成見
-[ADR 0014](docs/adr/0014-compose-green-screen-avatars-on-server.md)。
+## 快速開始
+
+已備妥 NVIDIA GPU、CUDA Toolkit 12.4 與 Node.js 22+ 的 Linux x86_64 主機：
+
+```bash
+git clone https://github.com/s0966066980/nova-avatar.git
+cd nova-avatar
+bash scripts/setup-env.sh musetalk               # Python、MuseTalk、前端依賴
+bash avatar/scripts/download_musetalk_weights.sh # 權重（固定版本、SHA-256 核對）
+bash scripts/create_ssl_certs.sh                 # HTTPS 憑證
+uv run python scripts/configure-admin.py         # 管理者密碼（必要）
+bash scripts/start-all.sh                        # 建置前端並啟動後端
+```
+
+開啟 `https://localhost:8010` 登入控制台；訪客舞台在主機本機開
+`https://localhost:8010/stage.html`。細節見以下各節。
 
 ## 安裝
 
-以下以 Linux x86_64、NVIDIA GPU、MuseTalk 為例。先備妥：
+以下以 Linux x86_64、NVIDIA GPU、MuseTalk 為例。
+
+### 需求
 
 | 項目 | 需求 |
 | --- | --- |
 | GPU | NVIDIA GPU、可用的 `nvidia-smi`；顯存需同時容納數位人與本機 LLM |
-| Python | 安裝腳本以 uv 管理 Python 3.10.19，保留既有 `.venv` |
+| Python | 安裝腳本以 uv 管理 Python 3.10.19，保留既有 `.venv`；不需 `source .venv/bin/activate`，一律用 `uv run` |
 | 系統工具 | Git、FFmpeg、OpenSSL、Node.js 22+／npm、C++ 編譯工具 |
-| CUDA | PyTorch 固定 cu124；首次編譯 mmcv 需 CUDA Toolkit 12.4／`nvcc` |
+| CUDA | PyTorch 固定 2.5.0／cu124，不要另外升級 Torch；首次編譯 mmcv 需 CUDA Toolkit 12.4／`nvcc` |
 | LLM | 預設 llama.cpp（後端自行啟動 llama-server，Gemma 4 E2B 全部層數放進 GPU，放不下即啟動失敗並說明）；Ollama 為可選端點，可加其他服務 |
 
-在專案根目錄依序執行：
+Ubuntu 的基礎套件：
+
+```bash
+sudo apt-get update
+sudo apt-get install git ffmpeg openssl build-essential python3-dev
+```
+
+Node.js 22+、NVIDIA driver 與 CUDA Toolkit 需依主機環境另行安裝。
+`nvidia-smi` 顯示的是 driver 支援的 CUDA 上限，不能代替 `nvcc --version`。
+
+### 安裝步驟
 
 ```bash
 git clone https://github.com/s0966066980/nova-avatar.git
 cd nova-avatar
 bash scripts/setup-env.sh musetalk
 bash avatar/scripts/download_musetalk_weights.sh
+bash avatar/scripts/download_musetalk_weights.sh --check
 bash scripts/create_ssl_certs.sh
 ```
 
-- 安裝腳本準備 Python、MuseTalk／OpenMMLab 與前端依賴；重跑會保留既有環境。
+- `setup-env.sh` 以 uv 安裝 Python 3.10.19、建立或沿用 `.venv`，同步 MuseTalk／VAD
+  依賴，再準備 OpenMMLab 與前端；重跑會保留既有環境。
+- 找不到 CUDA Toolkit 時先指定路徑（也支援專案內的 `.cuda-toolkit/`）：
+
+  ```bash
+  export CUDA_HOME=/usr/local/cuda-12.4
+  export PATH="$CUDA_HOME/bin:$PATH"
+  nvcc --version
+  bash scripts/setup-env.sh musetalk
+  ```
+
+  Torch 2.5／cu124 的 mmcv 可能從原始碼編譯，需預留時間與 RAM；失敗時先確認 CUDA、
+  編譯器與 Torch 版本，不要用升級全部依賴處理。
+- 權重腳本使用目前環境的 `huggingface-hub`，可重跑；預設從官方 Hugging Face 下載，
+  只有自行設定 `HF_ENDPOINT` 才用鏡像。每個來源固定在 `scripts/musetalk_weights.py`
+  記錄的 commit，每個檔案以 SHA-256 驗證，不符即失敗。`--check` 不下載，只檢查 UNet、
+  完整 SD VAE、Whisper、DWPose 與臉部分割的必要檔案。權重與來源影片的授權另行核對，
+  見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 - uv、MuseTalk 權重、RAGFlow 映像與 BGE-M3 均固定版本並驗證 checksum／digest，
   不符即中止。Python 依賴以版控中的 `uv.lock` 鎖定。
 - 控制台的 Bootstrap 與圖示由 npm 套件打包，場域斷網時仍可顯示。
-- SSL 腳本不需互動輸入，已有憑證時會保留；預設服務使用 HTTPS。
-
-系統套件、CUDA 編譯排錯、權重檢查與依賴更新見
-[完整安裝流程](docs/guides/installation.md)。
+- SSL 腳本不需互動輸入，已有憑證時保留；預設服務使用 HTTPS。正式前端建置不需要
+  SSL 私鑰。
 
 ### 讓管理者裝置信任本機 CA（只需一次）
 
@@ -93,9 +147,11 @@ uv run python avatar/nova_render/musetalk/genavatar_musetalk.py \
   --avatar_id musetalk_avatar1 --file /path/to/silent_video.mp4
 ```
 
-覆寫既有數位人時，舊素材會先移入回收桶；使用中或被設定檔引用的數位人不能覆寫。
+生成的 `data/avatars/<avatar_id>/` 包含幀、臉框、遮罩與 latent 快取。素材不齊時服務
+仍可啟動，但尚不能建立該數位人的影音會話。覆寫既有數位人時，舊素材會先移入回收桶；
+使用中或被設定檔引用的數位人不能覆寫。
 
-### 啟用 TensorRT GPU 加速（選用）
+### TensorRT GPU 加速（選用）
 
 完成 MuseTalk 安裝與權重下載後，在目標 GPU 上執行：
 
@@ -104,15 +160,89 @@ bash avatar/scripts/setup-tensorrt.sh
 uv run python avatar/scripts/verify-musetalk-tensorrt.py
 ```
 
-第一行安裝固定的 CUDA 12 TensorRT 10、建立 UNet／VAE FP16 引擎，比較 batch 1、
-4、8 的速度與誤差，通過後才把引擎路徑寫入 `config/runtime_overrides.yaml`。
-第二行以目前角色 latent 與 Whisper 特徵驗證合併推論及畫面誤差。
+第一行安裝固定的 CUDA 12 TensorRT 10、建立 UNet／VAE FP16 引擎並比較速度與誤差，
+通過後才把引擎路徑寫入 `config/runtime_overrides.yaml`；第二行以目前數位人驗證合併
+推論與畫面誤差。本機 RTX 4090 的 batch 8 合併推論實測為 **96.19 → 38.49 ms，約
+2.50 倍**，只涵蓋 UNet＋完整 VAE＋CPU 像素交付，不代表整體對話加速倍率。
+重建、回退與效能調整見 [avatar/README.md](avatar/README.md#效能與-tensorrt)。
 
-本機 RTX 4090 的 batch 8 合併推論實測為 **96.19 → 38.49 ms，約 2.50 倍**，
-輸出 PSNR 57.72 dB；此數字只涵蓋 UNet＋完整 VAE＋CPU 像素交付，不代表整體
-對話或 WebRTC 加速倍率。重驗引擎可用 `bash avatar/scripts/setup-tensorrt.sh --verify-only`。
-細節見 [TensorRT 安裝與驗證](docs/guides/installation.md#tensorrt-安裝與驗證) 和
-[x86 效能紀錄](docs/guides/x86-performance.md)。
+### 停用預設 Ollama（11434）
+
+預設設定選 `llamacpp` 端點，後端啟動時自行拉起 llama-server（`127.0.0.1:8080`），
+不需要系統的 Ollama 服務（`ollama.service`，`127.0.0.1:11434`）。`ollama` 仍是
+`llm.endpoints` 裡的可選端點，明確選用它的設定照舊連 11434。
+
+1. 確認沒有設定在用 Ollama：`config/runtime_overrides.yaml` 的 `llm.endpoint`／
+   `base_url` 與 `config/avatar_profiles.yaml` 每個數位人的 `llm.endpoint` 都不是
+   `ollama`／`11434`（或在控制台「AI 模型」逐一檢查）。
+2. 停用並關閉服務：`sudo systemctl disable --now ollama`；
+   恢復：`sudo systemctl enable --now ollama`。
+
+不要移除 Ollama 程式或模型目錄：llama-server 可能從 `/usr/local/lib/ollama/cuda_v12`
+載入 CUDA 函式庫，還原用的舊 GPU 嵌入服務也沿用它。RAGFlow 的 `pull-model`、
+`connect-chat`、`unify-models`、`sync-models` 會連 11434，執行前先
+`sudo systemctl start ollama`，完成後再停止；已啟用共用模式
+（`.local/ragflow/shared-ollama` 存在）時不要停用。見
+[integrations/README.md](integrations/README.md#ragflow-本機檢索)。
+
+### 更新依賴
+
+```bash
+uv sync --inexact --group dev --extra vad --extra musetalk   # 用 TensorRT 時加 --extra tensorrt
+cd web && npm ci && npm run build
+```
+
+- 核心與各處理層是根專案的 path 依賴，`uv sync` 以 editable 方式一併安裝；從舊版
+  升級後第一次啟動前先執行一次 `uv sync --inexact`。
+- `uv sync` 預設會移除未選依賴，OpenMMLab 等手動安裝的套件要用 `--inexact` 保留；
+  不要對此環境執行 `uv run --exact`。
+
+## 套件說明
+
+### 本專案的 Python 套件
+
+根目錄 `pyproject.toml`（`nova-avatar`）以 path 依賴引用下列六個套件，共用同一份
+`uv.lock`；各套件在自己的 `pyproject.toml` 宣告第三方依賴。
+
+| 套件 | 資料夾 | 用途 | 主要第三方依賴 |
+| --- | --- | --- | --- |
+| `nova-contracts` | [`contracts/`](contracts/README.md) | 跨層共用的 Pydantic 模型與 Protocol、OpenAPI | pydantic |
+| `nova-core` | [`core/`](core/README.md) | 伺服器、路由、輪次編排、VAD、數位人設定檔、設定 | aiohttp、aiortc、av、openai、pypdfium2、silero-vad（`vad` extra） |
+| `nova-stt` | [`services/stt/`](services/stt/README.md) | 語音轉文字 | faster-whisper |
+| `nova-llm` | [`services/llm/`](services/llm/README.md) | 回答模型、交接、天氣、RAGFlow、網頁搜尋 | openai、ddgs、opencc |
+| `nova-tts` | [`services/tts/`](services/tts/README.md) | 語音合成、音訊庫、聲線模型與訓練 | edge-tts、sherpa-onnx、faster-whisper |
+| `nova-render` | [`avatar/`](avatar/README.md) | MuseTalk 渲染與舞台場景 | librosa、omegaconf；`musetalk`、`tensorrt` extra |
+
+全環境固定的依賴：`torch==2.5.0`（cu124）、`transformers==4.46.0`、
+`setuptools==69.5.1`（mmengine／mmpose 仍需要 `pkg_resources`）。
+
+選用安裝（extra）：
+
+| Extra | 內容 |
+| --- | --- |
+| `vad` | 服務端 Silero VAD |
+| `musetalk` | MuseTalk 執行環境（OpenMMLab 等） |
+| `tensorrt` | `tensorrt-cu12==10.16.1.11`、`onnx==1.17.0`，僅 Linux x86_64 |
+
+開發群組：`dev`（ruff、pyright、pytest、import-linter）、`ci`（CI 的離線匯入檢查）。
+
+### 前端套件（`web/`）
+
+Vue 3、Vite 5、Bootstrap 5 與 Bootstrap Icons、marked＋DOMPurify（Markdown 顯示）；
+開發用 ESLint、jsdom 與 playwright-core（前端測試）。見 [web/README.md](web/README.md)。
+
+### 外部引擎與服務
+
+| 類別 | 預設 | 可選 | 授權注意 |
+| --- | --- | --- | --- |
+| 數位人 | MuseTalk | — | 程式 MIT，權重另有條款 |
+| 語音辨識 | faster-whisper small | 其他 Whisper 大小 | MIT |
+| 回答模型 | llama.cpp＋Gemma 4 E2B | Qwen3.5-9B、Ollama、OpenAI 相容端點 | 依模型條款 |
+| 語音合成 | Edge TTS | BreezyVoice、Matcha 聲線模型 | Edge TTS **Development only**；Matcha 聲線模型沒有可商用者 |
+| 知識檢索 | 關閉 | RAGFlow＋BGE-M3 | 各自條款 |
+| 網頁搜尋 | 關閉 | Brave Search API（付費）；未設定金鑰時 DDGS | DDGS 路徑 **Research / Non-commercial** |
+
+完整授權分類與散布邊界見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ## 首次設定
 
@@ -129,7 +259,7 @@ uv run python scripts/configure-admin.py
 `api_key`。金鑰只會送往該端點自己的網址；控制台與數位人設定檔只能選端點名稱。
 預設提供 `llamacpp`（`127.0.0.1:8080`，預設選用，後端自行啟動 llama-server）與
 `ollama`（`localhost:11434`，選用時才需要 Ollama 與其模型）。預設不需要 11434 的
-Ollama，停用方式見[安裝流程](docs/guides/installation.md#停用預設-ollama11434)。
+Ollama，停用方式見上方「停用預設 Ollama」。
 
 **以主機名稱連入**：除 `localhost` 與 IP 外，其他 `Host` 一律拒絕（防 DNS
 rebinding）。管理者要用 `venue-pc.lan` 這類名稱連入時，先加入 `app.allowed_hosts`。
@@ -167,7 +297,7 @@ BreezyVoice 的設定檔時會自動啟動 BreezyVoice 服務。模型目錄只�
 Edge TTS。數位人設定檔把引擎選為 Matcha 後，再選一個已安裝的聲線模型，中英文都由它
 負責，不需要參考音訊。聲線模型放在 `models/tts/<id>/`，不進版本庫、不自動下載，換機器時
 手動複製並核對 SHA-256；目錄結構、`voice.json` 使用限制標示與檔案清單見
-[聲線模型安裝](docs/guides/voice-models.md)。沒有任何聲線模型可商用：`zh-tw-hsiaochen-edge`
+[services/tts/README.md](services/tts/README.md#聲線模型)。沒有任何聲線模型可商用：`zh-tw-hsiaochen-edge`
 以 Edge 輸出蒸餾，標示 **Development only**；從 base 模型微調的聲線模型標示
 **Research / Non-commercial**。系統只標示，不阻擋使用。
 
@@ -210,7 +340,7 @@ HTTPS，區網連入請保持開啟。
 - **公開**：`/health` 與前端靜態檔。
 
 後端只提供 `web/dist`，缺少時啟動失敗並提示先執行 `npm run build`；不提供 CORS。
-設計理由見 [ADR 0021](docs/adr/0021-stage-local-console-login.md)。
+設計理由記在 ADR 0021（架構決策紀錄由維護者在本機保存）。
 
 ### RAGFlow 與程序管理
 
@@ -290,8 +420,7 @@ LLM 端點、模型與語音合成引擎，聲線可不同；不相容的成員�
 負責開場與兜底；舞台及控制台可返回主數位人，WebRTC 連線與各角色記憶會保留。
 
 - 延續上一題的追問留在目前角色；明確換到另一位專長的主題才交接。一句話同時包含屬於
-  不同角色的主題時，應先確認優先主題（Gemma 4 E2B 在這類題目常直接交給第一個主題，
-  見 [`docs/project/project-status.md`](docs/project/project-status.md)）。
+  不同角色的主題時，應先確認優先主題（Gemma 4 E2B 在這類題目常直接交給第一個主題）。
 - 「角色組合與交接」頁的交接試算以已儲存的組合實際詢問路由，顯示由誰回答與原因，
   不播報、不寫入對話。
 - 轉場有一份預設，任一方向可另設覆寫；可選淡入淡出、左右滑動、縮放，或上傳
@@ -321,9 +450,95 @@ uv run python scripts/run_role_soak.py --turns 50 --output .scratch/live-avatar-
 - 舞台完全空場後等待 30 秒才準備閒置招呼；招呼、舞台文字輸入與 RAGFlow 模型統一
   服務都須明確啟用。
 
-詳見 [附件操作、模型與生命週期](docs/guides/conversation-attachments.md)、
-[閒置招呼](docs/guides/idle-greetings.md) 和
-本次 PC 實測與驗證範圍。
+### 閒置招呼
+
+在「系統設定中心」側欄選 **閒置招呼**，同一頁管理開關、間隔、內容模式、Prompt、
+字數範圍、預覽、試播與執行狀態，按 **儲存並套用招呼設定** 生效。功能預設關閉，
+間隔預設 30 秒。
+
+- **內容來源**：
+  - **AI 自動生成（Prompt）**：填寫招呼 Prompt 與最少／最多字數（預設 20～60 字）。
+    AI 沿用主數位人的身分與限制，依當場語系生成，不讀取訪客對話、知識庫或交接工具；
+    最多生成兩次、共用 15 秒預算，失敗則略過本次。
+  - **隨機預寫文案**：分別新增中文與英文文案；缺少當場語系的文案時略過並提示，不翻譯。
+    有多篇時不連續播同一篇；只有表情符號的文案會略過。
+- **何時播放**：間隔代表「開始準備」的時間，只在沒有進行中的互動，且該場所有數位人
+  記憶、問答／看板、附件與草稿都清空時才起算。依預設，最後互動後 15 秒清畫面、
+  60 秒完整重置並返回主數位人，再等 30 秒，所以最早第 90 秒開始準備（生成與合成另計）。
+  控制台本身、純觀看、靜音或手動暫停舞台互動時不招呼；控制台也不播放閒置招呼。
+- **試播**：可在已連線的控制台試播草稿，不必先儲存；試播只在控制台播放，不影響舞台。
+- **取消與追問**：準備期間訪客發話會取消招呼；只保留最近一次實際播出的招呼文字供追問，
+  不新增假提問、不堆疊對話歷史。字數以 Unicode 字素計算，包含標點、忽略空白。
+- **生效時機**：內容、模式與字數由下一場舞台對話採用（60 秒完整重置或重新連線時）；
+  開關與間隔直接更新。停用、舞台斷線或切換數位人會取消招呼，之後重新等待完整間隔，
+  不補播。
+- **保存位置**：內容在 `config/avatar_profiles.yaml` 各設定檔的 `greeting`；開關與秒數在
+  舞台設定的 `idle_greeting_enabled`、`idle_greeting_seconds`。
+
+清場時間在「訪客互動與語音辨識」設定，舞台排版在「舞台與看板排版」；各頁的儲存
+互不影響。
+
+### 對話附件與舞台文字輸入
+
+控制台聊天可附加 PDF、JPG／JPEG、PNG、WebP：選檔、檢查預覽、輸入問題後送出；可拖放
+或貼上圖片，只有檔案時預設摘要文件或說明圖片。舞台的文字與附件輸入預設關閉，在
+「舞台與看板排版」開啟「舞台文字與附件輸入」並套用；可調位置、寬度、高度
+（120–480px，以 405×720 舞台為基準等比縮放）、字級、背景與中英文提示文字。
+
+- PDF 可在附件清單指定頁碼（例如 `1-3,5`，空白為整份）。「本輪參考附件」勾選的是這一題
+  與語音追問使用的檔案；取消全部即回到一般對話。附件不會加入 RAGFlow 永久知識庫。
+- 所有新附件通過檢查後才接受新問題、停止舊回答；驗證失敗保留草稿。上一題仍在傳送時
+  可直接送出新問題取代它。可取消上傳、讀取、分析與回答。
+- 個別刪除附件會刪原檔並停止後續引用，先前回覆仍在；要遺忘整場內容請完整清空。
+- 桌面 Enter 送出、Shift+Enter 換行，中文輸入法選字不送出。編輯與選檔時暫停收音。
+- 附件屬於該場對話；交接沿用本輪選取的附件，目的數位人不支援看圖時在交接前提示並留在
+  原數位人。
+
+| 限制 | 值 |
+| --- | --- |
+| 單檔原始大小 | 20 MB（20,000,000 bytes） |
+| 單輪新舊參考附件 | 合計最多四個 |
+| 整場保留附件 | 最多 20 個，原始檔合計 200 MB |
+| 單輪 PDF 頁面／圖片 | 合計最多 40 頁／張 |
+| 原始圖片 | 最多 2,400 萬像素 |
+| PDF 上傳可檢查頁數 | 最多 1,000 頁 |
+| 本機頁面視覺輸入 | 長邊最多 1,024 像素，逐頁處理 |
+| OCR 輸入 | 長邊最多 1,536 像素，單次最多 20 秒 |
+
+加密 PDF 須先解密。原始檔配額不等於模型 Context，最終請求仍須符合模型實際 Context。
+同頁短斷線保留未送草稿；重連建立新場次時，已送附件須重傳；刷新或關頁不復原草稿。
+
+**本機處理**：PDFium（pypdfium2）擷取 PDF 文字並渲染頁面；Tesseract 在本機補充圖片與
+掃描頁的繁中／英文 OCR；圖片與頁面由 llama.cpp（libmtmd）、配對的 `mmproj` 投影權重與
+語言模型分析。OCR 缺失或失敗時會標示限制，視覺仍嘗試理解。解析與 LLM 分析在本機，
+但 Edge TTS 是線上服務，朗讀文字可能包含附件摘錄。
+
+```bash
+sudo apt-get install tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-tra
+```
+
+內建已驗證的看圖配對（沒有描述檔時使用）：文字模型 `llama/gemma-4-E2B_q4_0-it.gguf`，
+投影權重為同目錄的 `gemma-4-E2B-it-mmproj.gguf`，來源為
+[Google 固定版本](https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf/tree/675cff42a74c774d6cb76f76d8eacb49b48c9b93)，
+Projector SHA-256 `021059cce659fe7f9170d5599761d7bbaf644b798dab9503aca30dc43e6beb14`。
+
+**換成其他能看圖的模型**：投影權重只附掛到明確宣告配對的模型，不從檔名猜測。把語言模型
+與它的投影權重放進同一個模型目錄，並在語言模型旁建立
+`<模型檔名去掉 .gguf>.model.json`，例如 `{"mmproj": "Qwen3.5-VL-9B-mmproj.gguf"}`。
+
+- `mmproj` 必須是同目錄的 `.gguf` 檔名；寫 `null` 表示不附掛（可關閉內建配對）。
+- 描述檔有未知欄位、不是 JSON 物件、檔名含路徑或檔案不存在時不採用，模型以純文字執行並
+  留下警告。沒有描述檔的模型一律是純文字模型。
+- 換模型後重跑實機契約測試（`NOVA_AVATAR_LIVE_LLM_CONTRACT=1 uv run --no-sync pytest -m live`），
+  確認回覆字數、看板協定與交接判斷；這些規則是依 Gemma 4 E2B 調校的。
+
+**已知限制**：長文件分批彙整，並以原文與欄位核對降低數字混淆，但不保證任意文件的所有
+細節或計算正確；需要精確查核時請縮小頁碼範圍並對照原檔。文字 tokenizer 無法計量影像
+特徵，模型回報用量前，控制台只顯示文字估算。
+
+設定遷移可執行 `uv run python scripts/migrate-pc-conversations.py`：先保留權限 0600 的
+原設定備份，再套用 15／60／30 秒與 Whisper small／auto；不會啟用招呼、舞台文字或
+RAGFlow 模型統一服務。
 
 ## RAGFlow 文件檢索（選用）
 
@@ -379,7 +594,7 @@ git diff --cached
 `config/ragflow.env` 必須顯示為 ignored；暫存區不得出現金鑰、管理密碼或
 `.local/ragflow/`。`config/ragflow.env.example` 只保留空白欄位。若金鑰曾進入版本庫，
 先在 RAGFlow 撤銷並重建，再從 Git 歷史移除。建置步驟、隔離、故障說明與驗證清單見
-[RAGFlow 本機檢索整合](docs/guides/ragflow.md)。
+[integrations/README.md](integrations/README.md#ragflow-本機檢索)。
 
 ## 網頁搜尋輔助回答（選用）
 
@@ -413,45 +628,60 @@ git diff --cached
 已通過中英文真實搜尋、網頁讀取與本機模型回答驗證；Brave 仍可能限流。
 細節見修復驗證紀錄。
 
-## 資料夾結構
+## 專案資料夾架構
 
-程式依處理層分資料夾（[ADR 0027](docs/adr/0027-split-code-by-processing-layer.md)、
-[ADR 0028](docs/adr/0028-monorepo-with-contracts-package.md)）。每個資料夾有自己的
-`pyproject.toml`、`tests/` 和 `README.md`，說明職責、對外介面、引擎清單與測試方式。
+程式依處理層分資料夾。每個 Python 套件資料夾有自己的 `pyproject.toml`、`tests/` 與
+`README.md`，說明用途、安裝、套件、資料夾架構、對外介面與測試。
 
-| 資料夾 | Python 套件 | 內容 |
-| --- | --- | --- |
-| [`contracts/`](contracts/README.md) | `nova_contracts` | 核心與各層之間唯一共用的型別（Pydantic 模型與 Protocol）、由它產生的 OpenAPI |
-| [`core/`](core/README.md) | `nova_core` | 伺服器與路由、輪次編排、VAD、角色、設定、閒置招呼，以及各層共用的 `utils` |
-| [`services/stt/`](services/stt/README.md) | `nova_stt` | 語音轉文字（faster-whisper） |
-| [`services/llm/`](services/llm/README.md) | `nova_llm` | 回答模型、交接判斷、天氣、AI 招呼，內含 `ragflow` 與 `web_search` |
-| [`services/tts/`](services/tts/README.md) | `nova_tts` | 語音合成引擎、音訊庫、聲線模型與聲線訓練 |
-| [`avatar/`](avatar/README.md) | `nova_render` | 數位人渲染（MuseTalk）與舞台場景，內含 `scene` |
-| `web/` | | 控制台與舞台前端；`src/` 依功能分資料夾：`settings/`（語音、LLM、舞台、數位人各自的設定狀態與請求，由 `composables/useRuntimeSettings.js` 組合）、`stage/`、`roles/`、`console/`、`voiceTraining/`、`components/`，語系文字在 `locales/`（單一功能的文字放在 `locales/<功能>/<語言>.js`） |
-| `scripts/` | | 跨層的啟動、設定、量測與 CI 腳本 |
-| `integrations/` | | 外部服務與獨立環境的部署檔：`ragflow/`（Compose 與 systemd 服務）、`matcha-train/`（聲線訓練的依賴清單與訓練腳本） |
-| [`docs/`](docs/README.md) | | 持續維護的文件：`guides/`（安裝與操作指南）、`project/`（專案狀態、流程、測試基準、授權稽核）、`adr/`（架構決策）、`agents/` |
-| `config/` · `third_party/` · `ssl_certs/` | | 設定檔範本、第三方授權聲明、本機憑證存放處 |
-| `tests/` | | 橫跨整個 repo、不屬於任何一層的測試：授權與品牌稽核、依賴鎖、啟動與權重腳本、ruff 安全規則、層邊界設定 |
+```text
+nova-avatar/
+├── contracts/        nova_contracts：跨層共用型別與 OpenAPI
+├── core/             nova_core：伺服器、路由、輪次編排、VAD、設定檔、設定
+├── services/
+│   ├── stt/          nova_stt：語音轉文字
+│   ├── llm/          nova_llm：回答模型、交接、天氣、RAGFlow、網頁搜尋
+│   └── tts/          nova_tts：語音合成、音訊庫、聲線模型與訓練
+├── avatar/           nova_render：MuseTalk 渲染與舞台場景
+├── web/              控制台與舞台前端（Vue 3＋Vite）
+├── config/           設定檔與本機機密（機密檔不進 git）
+├── scripts/          跨層的安裝、啟動、設定、量測與 CI 腳本
+├── integrations/     外部服務與獨立環境的部署檔（RAGFlow、Matcha 訓練）
+├── tests/            整個 repo 層級的測試（授權、依賴鎖、啟動腳本、層邊界）
+├── third_party/      第三方授權全文
+├── ssl_certs/        本機 HTTPS 憑證（產生後不進 git）
+├── data/、models/    數位人素材與模型權重（執行時產生，不進 git）
+├── LICENSE、NOTICE、THIRD_PARTY_NOTICES.md   授權與來源聲明
+├── CONTEXT.md        領域詞彙表
+├── CODING_STANDARDS.md  程式碼審查規則
+└── AGENTS.md         給 coding agent 的工作規則
+```
 
-- 各層的 setup 與權重腳本在該層的 `scripts/`（`services/tts/scripts/`、
-  `services/llm/scripts/`、`avatar/scripts/`）；`scripts/` 只放跨層的腳本。
-- 根目錄的 `pyproject.toml` 以 path 依賴引用上述六個套件，共用同一份 `uv.lock`；
-  `uv sync` 會一併安裝它們。處理層 import `nova_core.utils`，核心 import 各層的
-  `adapter`，所以各層不互相宣告依賴。
-- 邊界由 `lint-imports` 守住：處理層不得 import 核心、彼此不得 import，核心只能經由
-  各層的 `adapter` 與 `config_section`。
-- `.scratch/` 是本機的規格、工單與量測輸出資料夾，已列入 `.gitignore`，不進 git、不會推上 GitHub；
-  之前版本的內容可用 `git show b2b610b:.scratch/<路徑>` 查閱。
-- 測試：`uv run --no-sync pytest` 跑全部；`uv run --no-sync pytest services/tts`
-  只跑一層。需要核心設定或伺服器的測試放在 `core/tests/`，所以大部分跨層測試在那裡。
+| 資料夾 | 說明文件 |
+| --- | --- |
+| `contracts/` | [contracts/README.md](contracts/README.md) |
+| `core/` | [core/README.md](core/README.md) |
+| `services/stt/` | [services/stt/README.md](services/stt/README.md) |
+| `services/llm/` | [services/llm/README.md](services/llm/README.md) |
+| `services/tts/` | [services/tts/README.md](services/tts/README.md)（含聲線模型安裝） |
+| `avatar/` | [avatar/README.md](avatar/README.md)（含 TensorRT 與效能） |
+| `web/` | [web/README.md](web/README.md) |
+| `config/` | [config/README.md](config/README.md) |
+| `scripts/` | [scripts/README.md](scripts/README.md) |
+| `integrations/` | [integrations/README.md](integrations/README.md)（含 RAGFlow 部署） |
+| `tests/` | [tests/README.md](tests/README.md)（含目前版本測試基準） |
 
-## 設定與檢查
+- 各層的 setup 與權重腳本在該層的 `scripts/`；根目錄 `scripts/` 只放跨層腳本。
+- 層邊界由 `lint-imports` 守住：處理層不得 import 核心、彼此不得 import，核心只能經由
+  各層的 `adapter` 與 `config_section`。處理層只 import `nova_core.utils`。
+- `docs/`（架構決策紀錄、專案狀態、agent 筆記）與 `.scratch/`（規格、工單、量測輸出）
+  只留在維護者本機，已列入 `.gitignore`，不會推上 GitHub。
+
+## 開發與檢查
 
 `config/config.yaml` 設定服務埠、SSL、允許的主機名稱、Avatar、VAD、STT、LLM 端點、
 TTS、字幕與回覆模式；控制台可調整常用選項，並寫入 `config/runtime_overrides.yaml`
-（優先於 `config.yaml`，聲音除外，見上方「預設聲音」）。切換 Avatar、STT 或 TTS
-引擎前，先中斷目前 WebRTC 會話。
+（優先於 `config.yaml`，聲音除外，見「首次設定」的「預設聲音」）。切換 Avatar、STT 或
+TTS 引擎前，先中斷目前 WebRTC 會話。
 
 開發與交付檢查與 [CI](.github/workflows/ci.yml) 相同：
 
@@ -476,19 +706,18 @@ npm run build
   阻塞）；pyright 檢查 `core/nova_core/server` 的未綁定變數。
 - ESLint 禁止新增 `v-html`，並涵蓋 `stage.html`。
 - `core/tests/test_route_access.py` 要求每條路由都在 `core/nova_core/server/access.py` 分類。
-- 測試不得寫入專案的 `data/`。
+- 測試不得寫入專案的 `data/`。測試放置原則與目前版本基準見 [tests/README.md](tests/README.md)。
 
 `check-integration.py` 預設執行離線檢查；備妥設定檔指定的 LLM 與 Edge TTS 後，可用
 `--smoke` 檢查實際服務。真實 WebRTC 語音回合的首音延遲以
-`scripts/measure_first_audio.py` 量測（需關閉舞台頁，只在場域主機本機執行），
-驗證方式見[目前專案基線](docs/project/project-status.md)；x86 影音排程與效能見
-[x86 即時效能優化](docs/guides/x86-performance.md)。審查規則見
-[CODING_STANDARDS.md](CODING_STANDARDS.md)。
+`scripts/measure_first_audio.py` 量測（需關閉舞台頁，只在場域主機本機執行）。
+審查規則見 [CODING_STANDARDS.md](CODING_STANDARDS.md)。
 
 ## 授權與來源
 
 Nova Avatar 自行撰寫的程式採 [Apache-2.0](LICENSE)。MuseTalk 程式採 MIT 授權；
 模型、權重與依賴另有條款。Wav2Lip 整合已於 2026-11-24 移除；早期版本中的 Wav2Lip
-整合僅供 **Research / Non-commercial** 使用，不得視為可商用。RAGFlow、BGE-M3、語音、資料集與外部服務也須各自核對條款；
-根目錄授權不會擴及它們。詳見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)、
-[NOTICE](NOTICE) 和 [軟體組合](docs/project/software-stack.md)。
+整合僅供 **Research / Non-commercial** 使用，不得視為可商用。RAGFlow、BGE-M3、語音、
+資料集與外部服務也須各自核對條款；根目錄授權不會擴及它們。詳見
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)（含軟體組合與來源歸屬稽核）與
+[NOTICE](NOTICE)。

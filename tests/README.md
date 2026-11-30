@@ -5,7 +5,7 @@
 
 本目錄與各層的 `tests/` 共同構成目前版本的測試基準。發行範圍與驗收規則定義在
 [`current-version-baseline.json`](current-version-baseline.json)，說明（必要基準、`gpu` 與 `live` 標記、
-本機完整執行方式）見[目前版本的主要測試基準](../docs/project/current-version-testing.md)。
+本機完整執行方式）見下方〈[目前版本測試基準](#目前版本測試基準)〉。
 本機基準以 `scripts/check-current-version.py` 在已準備好的 CUDA 環境執行；GitHub 的 GPU runner 另行設定中。
 
 主要回歸（`not live`）維持離線、可重現、自足；每個測試模組必須屬於且只屬於一個產品領域，
@@ -71,3 +71,112 @@ NOVA_AVATAR_LIVE_LLM_CONTRACT=1 uv run --no-sync pytest -v -ra -m live   # 已�
 
 已過時的產品契約不必留成選用的 skip。仍支援的通用行為，用自足的 fixture 取代已退役模型的依賴。
 刪除測試時，要記下現行契約或已接受的 ADR 作為理由；不要因為遷移、安全或聲明相關的測試含有舊名稱就刪掉。
+
+## 目前版本測試基準
+
+本版基準定義在 [`current-version-baseline.json`](current-version-baseline.json)，執行入口是
+[`scripts/check-current-version.py`](../scripts/check-current-version.py)。這是已可在本機重現的基準；
+GitHub GPU runner 尚未接上，現有 workflow 不能因為本機通過而宣稱已符合本版 CUDA-only 設計。
+
+### 範圍來源
+
+以目前 `pyproject.toml` 的版本、`config/config.yaml` 的出廠預設、README 的支援能力，以及已接受 ADR 的行為為依據。
+基準會核對出廠設定與版本；改動這些值時需一併審查測試基準，不能容許「新舊預設都算通過」的過渡斷言一直留著。
+
+| 類別 | 本版範圍 |
+| --- | --- |
+| 驗證環境 | Python 3.11、lock frozen、PyTorch 2.5.0+cu124、CUDA 12.4 與實際 NVIDIA GPU；Node 22 |
+| 出廠預設 | MuseTalk、Whisper small、Silero、Edge TTS、llama.cpp／Gemma 4 E2B |
+| 現行可選能力 | Qwen3.5-9B、BreezyVoice、Matcha 聲線模型、Ollama／已配置的 OpenAI-compatible 端點 |
+| 對話能力 | 目前的回覆規則、看板、串流、輪次隔離、角色交接、控制台與舞台隔離 |
+| 安全與維護 | 路由權限、來源與限制標示、資產回收、舊設定拒絕／安全遷移、依賴契約 |
+
+Edge 的出廠設定不等於商用或離線場域的正式聲音選擇；各模型、聲音與服務的適用限制仍須依現有 notices
+（`NOTICE`、[`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md)）和實際用途處理。
+
+### 必要基準
+
+1. `uv lock --check` 與 `uv sync --frozen --check`；已安裝環境必須與選定 lock 群組一致。
+2. 真實 CUDA tensor 運算，不只檢查套件名稱；沒有 CUDA 時直接失敗。
+3. Ruff、Pyright、ESLint；保留各工具實際已啟用的範圍限制。
+4. 品牌／來源聲明與離線整合稽核。
+5. 七個產品領域的主要 Python 回歸，使用 `-m "not live"`，要求 **0 failure、0 skip**。
+6. 前端測試使用 `CI=1`，缺 Chrome 必須失敗；要求 **0 failure、0 skip**。
+7. 前端正式建置。
+
+正式依賴 `npm audit --omit=dev` 仍是 advisory，結果會保存，尚未變更已決定前的阻擋政策。開發依賴審計問題另有紀錄，
+安裝成功不代表安全審查完成。
+
+不把固定案例總數當作成功定義：案例新增／刪除必須有行為與範圍理由。每次都保存 collection、JUnit、日誌、實際版本、
+來源差異與 hash，供追查基準是否變動。
+
+### 實機發行驗收
+
+仍適用的真實環境檢查使用 `live` 標記，由主要回歸明確 deselect，不是執行後以 skip 當成通過。目前有真
+`llama-server -h` 環境檢查、兩個已配置模型的看板契約，以及綠幕合成在本機 CPU 上的每幀時間預算；執行 live 時
+缺少 binary 應失敗，模型路徑從設定取得（指令見〈常用指令〉的 `-m live` 一行）。
+
+這些 live 檢查屬於當前版本，不足以取代實際選定模型的 CUDA 推理、WebRTC、插話／角色交接、感知首音延遲與視聽驗收。
+這些發布門檻要另外保存實機證據，不能由本機主要基準的綠燈代替。
+
+### `gpu` 標記與各層的 fake 引擎
+
+需要 GPU、真實模型權重或本機模型伺服器的測試，統一標上 pytest marker `gpu`（在測試檔或測試函式上標
+`@pytest.mark.gpu`，標記註冊在 `pyproject.toml`）。`pyproject.toml` 的 `addopts = '-m "not gpu"'` 讓預設的
+`uv run --no-sync pytest`，以及 GitHub CI 的 pytest 步驟，都不執行它們；沒有 GPU、沒有模型權重的機器因此可以跑完整個
+預設測試。目前標記的有兩個已配置模型的看板契約，以及真 `llama-server -h` 環境檢查，它們同時也是 `live`。
+
+```bash
+NOVA_AVATAR_LIVE_LLM_CONTRACT=1 uv run --no-sync pytest -m gpu   # 維護者在有 GPU 的機器執行
+```
+
+命令列的 `-m` 會取代 `addopts` 的選擇，所以 `-m gpu` 只跑這些測試，`-m "not live"` 仍不含它們（`gpu` 案例都屬於
+`live`）。新增需要 GPU 或權重的測試時，直接在該測試（或整個模組的 `pytestmark`）標上 `gpu`，不要用 skip 當作通過。
+
+核心的輪次、插話、角色交接與舞台閒置測試不依賴 GPU：它們經真正的 adapter 使用各層的 `fake` 引擎（STT
+`asr.type: fake`、LLM `llm.engine: fake`、TTS `tts.type: fake`、數位人 `model.type: fake`），共用的測試輔助放在
+`core/tests/session_fakes.py`（`FakeAvatar`、`fake_stt()`）、`core/tests/llm_fakes.py`、
+`services/tts/tests/tts_fakes.py` 與 `core/tests/clock_fakes.py`。
+
+### 本機執行
+
+在 repository root 使用獨立環境，避免覆蓋場域正在使用的 `.venv`：
+
+```bash
+export UV_PROJECT_ENVIRONMENT="$PWD/.cache/ci-current-cu124"
+uv lock --check
+uv sync --frozen --python 3.11 --group dev --group ci --extra vad
+
+# 已有 Node 22 時可直接執行；此命令也可明確選用 Node 22。
+npm exec --yes --package=node@22 -- \
+  uv run --no-sync python scripts/check-current-version.py
+```
+
+第一次需下載鎖定套件與 CUDA 函式庫。`playwright-core` 不附 Chrome，前端畫面測試需已安裝 Chrome，或透過
+`CHROME_PATH` 指向可用執行檔。
+
+逐步執行可加 `--stage environment|static|integration|python|web|build`，每次仍先核對來源、版本與 CUDA 前置，
+再只執行指定階段；不把單階段成功當完整基準通過。也可用 `--output` 指定尚不存在的紀錄目錄，避免覆寫既有結果。
+
+預設結果保存在本機的 `.scratch/current-version-baseline/<run>/`，含 `result.json`、`source-sha256.json`、
+來源 HEAD／差異、各命令與日誌、Python JUnit 和 `sha256.json`。目前工作若尚未提交，以 HEAD 加 diff 及檔案 hash 表達，
+不冒充乾淨 commit。
+
+### 清理時必須保留的測試
+
+- 舊模型名稱若只是 catalog／程序所有權的假資料，改為中性 fixture 名稱並保留行為驗證；不再把特定模型實體檔當依賴
+  （例如層數檢查改用最小 GGUF fixture 驗證通用 `block_count` parser），也不列成 optional skip。
+- 舊設定遷移／拒絕、適用來源 notices、Wav2Lip **Research / Non-commercial** 限制紀錄，以及現行 CPU 子元件的契約仍然相關；
+  不能只按字串或檔案年齡刪除。
+- 安全、資料安全、授權標示、設定遷移、供應鏈固定版本相關測試，綁定歷史 bug 修正的回歸測試，以及天氣關鍵字、
+  數字讀法、corpus 路徑攻擊、SSRF 等參數表都保留；這些參數表的每一列都對應不同的規則、邊界或攻擊方式。
+- 需要主機 binary 的檢查列為 `live` 前置，不混入自足主要回歸，也不用 mock 冒充可執行性；依硬體而定的時間預算同樣列
+  `live`。缺少 ffmpeg、ruff、uv 是失敗，不是 skip。
+- 預設值測試斷言「寫出的預設值必須等於 `StageConfig`」這類行為關係；YAML、TOML、prompt 片語只斷言行為相關的部分，
+  版本號交給基準 JSON。
+- 歷史測試結果原樣保留，包含舊模型 skip；它們是當時證據，不是本版允許清單。
+
+已移除、不在本版範圍的引擎與元件（舊路由器、舊看板標記、LFM 2.5 路徑、reply_streaming 未接線元件、UltraLight、
+ER-NeRF、TalkingGaussian、Wav2Lip、FunASR）連同測試一併刪除。Wav2Lip 的非商用限制紀錄保留在
+[`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) 與 `third_party/licenses/`；舊設定仍可載入，仍選 `funasr` 時改用
+faster-whisper `small`，兩者都有測試涵蓋。

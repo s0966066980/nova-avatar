@@ -55,3 +55,94 @@ uv run --no-sync pytest avatar
 | `post_musetalk_install.sh` | 安裝 MuseTalk 之後修補專案 venv 的 mmdet 版本檢查 |
 | `setup-tensorrt.sh`、`build-musetalk-tensorrt.py`、`verify-musetalk-tensorrt.py` | 建置與驗證 TensorRT 引擎 |
 | `benchmark-compositor.py` | 綠幕合成的效能比較 |
+
+## 效能與 TensorRT
+
+預設使用素材原解析度與完整 VAE；TensorRT 與輸出縮圖由部署者另行選用。TensorRT 只加速 MuseTalk 的 UNet／VAE 模型階段，不會直接加速 STT、LLM、TTS、合成、編碼或網路。
+
+### 啟動預熱
+
+`app.prewarm: true`（預設）在服務開放前完成預熱：Edge TTS 連線與 MP3→PCM 解碼（與模型載入重疊）、本機 llama.cpp 以實際角色 Prompt 短生成、STT 以一秒靜音實際推理、VAD 載入與試跑，以及 MuseTalk 的 Whisper 特徵抽取與首批 `min(batch_size, 4)`／穩態 batch 的 UNet＋完整 VAE。預熱輸出不進入會話、字幕或對話歷史；外部 LLM provider 不做 Prompt 預熱。
+
+- Edge 預熱最多兩次、共用一個總期限；握手被拒時切換 endpoint，HTTP 429 時退避再試。
+- 預熱失敗只記錄警告，正式回覆保留原有恢復流程；STT 預熱失敗會在下一次會話準備時重試。
+- `/health` 的 `prewarm` 分別回報 Avatar、Edge、本機 LLM 與語音輸入是否成功；`null` 表示未選用或已關閉。
+- 只對目前程序切換（不改寫管理者儲存的設定）：
+
+  ```bash
+  NOVA_AVATAR_PREWARM_ENABLED=0 uv run python -m nova_core.server.app
+  NOVA_AVATAR_PREWARM_ENABLED=1 uv run python -m nova_core.server.app
+  ```
+
+在 RTX 4090 的冷啟動 A/B（每組僅兩次，非 P95 或 50 輪 soak 驗收）中，開啟預熱讓首輪首音約減半，但程序啟動至 ready 多約 4.6–4.8 秒，WebRTC 連線至 listening 少約 3.9–4.4 秒。首音改善必須連同增加的啟動成本一起看；預熱不能取代嘴型上下文與播放時序的同步修正，也不能以加長音訊緩衝代替。
+
+### 可選輸出尺寸
+
+```yaml
+video:
+  max_height: 1280
+```
+
+這會讓 1080×1920 角色輸出為 720×1280；`0` 保持素材尺寸。只縮小、不放大、不拉伸；嘴型貼回與轉場使用原始座標，之後才縮圖、合成與編碼。它減少輸出像素也降低畫面解析度，不會加速 UNet／VAE，也不會提高模型產生的嘴部細節。
+
+### TensorRT 安裝與驗證
+
+需要 NVIDIA CUDA GPU，並先完成 MuseTalk 環境與權重。套件固定為 `tensorrt-cu12==10.16.1.11` 與 `onnx==1.17.0`，沿用現有 Torch／cu124，不安裝 CUDA 13 變體；安裝只動專案 `.venv`，無須系統 TensorRT 或 root 權限。CUDA 12 套件選擇與 driver 需求見 NVIDIA 的 [Python 安裝文件](https://docs.nvidia.com/deeplearning/tensorrt/10.x.x/installing-tensorrt/install-pip.html)與[先決條件](https://docs.nvidia.com/deeplearning/tensorrt/10.x.x/installing-tensorrt/prerequisites.html)。
+
+```bash
+bash avatar/scripts/setup-tensorrt.sh
+uv run python avatar/scripts/verify-musetalk-tensorrt.py
+```
+
+`setup-tensorrt.sh` 依序：
+
+1. 以 `uv sync --inexact --extra vad --extra musetalk --extra tensorrt` 安裝固定依賴，保留手動編譯的 mmcv 與已安裝的辨識引擎。
+2. 檢查 CUDA、TensorRT import 與 Builder。
+3. 匯出目前權重的 UNet／完整 VAE（不引入近似解碼器），建立 batch 1–8 的動態 FP16 引擎。
+4. 在 batch 1、4、8 各暖機五次、交替量測 PyTorch／TensorRT 各二十次；UNet 相對 L2 誤差須 ≤2%、VAE 樣本 PSNR 須 ≥35 dB，回退即失敗。
+5. 只有目前設定的 batch 已量得加速、且引擎 SHA-256 與驗證結果相符時，才更新本機 `config/runtime_overrides.yaml`；保留其他設定，原檔備份在引擎目錄，備份與覆蓋檔權限皆為 600。
+
+`verify-musetalk-tensorrt.py` 經正式 `prepare_avatar_model` 載入兩個引擎，用目前角色的 latent 與實際 Whisper 特徵比較 UNet＋VAE＋CPU 像素交付，並檢查畫面 PSNR ≥35 dB、無執行回退。輸入為固定合成音訊，不需要麥克風、外部 TTS 或 LLM。
+
+產物都在未納入 Git 的 `.local/tensorrt/musetalk/`：
+
+| 產物 | 用途 |
+| --- | --- |
+| `unet-fp16.engine`、`vae-fp16.engine` | 正式推論引擎 |
+| `comparison.json` | 各元件數值誤差、速度與環境版本 |
+| `avatar-verification.json` | 正式載入與角色合併推論驗證 |
+| `avatar-batch*-comparison.png` | 左 PyTorch、右 TensorRT 的臉部對照，只供離線檢查 |
+| `*.onnx` | 建置中介模型，引擎完成後可移除 |
+
+- 重驗不重建：`bash avatar/scripts/setup-tensorrt.sh --verify-only`，再跑 `verify-musetalk-tensorrt.py`。
+- 預設最大 batch 為 8；`model.batch_size` 更大時需重建，例如 `bash avatar/scripts/setup-tensorrt.sh --batch-size 16`。其他選項見 `uv run python avatar/scripts/build-musetalk-tensorrt.py --help`。
+- 以一般的 `scripts/start-all.sh`／`scripts/start-backend.sh` 啟動即套用，不需臨時 `--with` 環境。日誌中的 `Using optional TensorRT` 只表示引擎載入成功；仍應跑驗證，確認執行時沒有 `using original` 回退警告。
+- 更換 GPU、模型權重或 TensorRT 版本後必須重建與重測；引擎不可跨機搬用（例如 Jetson Orin 引擎不能用在 RTX 4090）。
+- adapter 保留原 PyTorch 模型供載入／執行失敗時回退，因此額外占用顯存，需與本機 LLM 共跑確認容量。RTX 4090 24 GB 同時載入兩個引擎與本機 Qwen3.5 9B 時，總顯存約 18.4 GB（含桌面等既有程序）。
+- 同一台 RTX 4090 上，batch 8 的 UNet＋完整 VAE＋CPU 像素交付約加速 2.5×（模型階段時間降低約 60%，輸出 PSNR 約 57 dB）；這不是整體 WebRTC FPS、首音延遲或 LLM 加速倍率。引擎與數值檢查也不能取代實際角色動態與 A/V 播放驗收。
+
+回復 PyTorch：在 `config/runtime_overrides.yaml` 把兩個路徑設為空字串並重啟後端；控制台儲存其他設定時會保留這些部署欄位。
+
+```yaml
+model:
+  musetalk:
+    unet_engine_path: ""
+    vae_engine_path: ""
+```
+
+更新已啟用 TensorRT 的環境（未使用 TensorRT 時略過該 extra；不要對此環境執行 `uv run --exact`，否則會移除手動安裝的 OpenMMLab 套件）：
+
+```bash
+uv sync --inexact --group dev --extra vad --extra musetalk --extra tensorrt
+```
+
+### 量測工具
+
+| 指令 | 量測內容 |
+| --- | --- |
+| `uv run python avatar/scripts/benchmark-compositor.py --output logs/x86-compositor.json` | CPU 綠幕合成微基準：交替量測目前實作與固定 Git 基準，並檢查輸出像素一致；`--baseline-ref` 會載入該版本的程式，只能給部署者信任的本機版本 |
+| `uv run python scripts/benchmark-prewarm.py --client-role stage --output <報告.json>` | 預熱開／關冷啟動 A/B；要求後端與所選 llama-server 都尚未啟動，工具只啟停自己建立的程序，報告只存純量 |
+| `uv run python scripts/run_voice_soak.py --client-role stage --turns 6 ...` | 實際 WebRTC／STT／LLM／TTS 會話；`--client-role` 可選 `stage`、`console`，少於 50 輪的報告會把完整 soak gate 標為未通過 |
+| `uv run python scripts/measure_first_audio.py` | 首音延遲（舞台身分、真實 WebRTC，需先關閉舞台頁），列出感知首音、首音與伺服器接受 Prompt 起算等起點及各段時間 |
+
+目標機 A/B 應固定角色、解析度、背景、模型、聲音與問題集，分別記錄首音延遲 P50／P95、PCM 完整性與釋放間隔、嘴型配對／凍結、CPU／GPU 負載與顯存。合成或模型的微基準加速不能直接當成整體 FPS 或首音改善倍率；收音、辨識、生成與播放的重疊時間也不能相加。這些工具不涵蓋瀏覽器喇叭播放與人物口型的人工視聽驗收。

@@ -20,7 +20,7 @@ SPDX-License-Identifier: Apache-2.0
 
 ## 對外介面
 
-- **HTTP**：每條路由屬於 public、stage（僅限 loopback）、admin（需登入）三類之一，分類見 `nova_core/server/access.py` 與 [ADR 0021](../docs/adr/0021-stage-local-console-login.md)。新增或修改路由前先讀 ADR 0021。
+- **HTTP**：每條路由屬於 public、stage（僅限 loopback）、admin（需登入）三類之一，分類見 `nova_core/server/access.py` 與 `AGENTS.md` 的 Trust boundary（ADR 0021）。新增或修改路由前先讀這兩處。
 - **回答前的階段**：附件、知識庫檢索與網頁搜尋是 `nova_core/server/answer_stages/` 下各自獨立的階段模組，`voice_session` 只照 `INPUT_STAGES`（路由前，可與路由並行）與 `ANSWER_STAGES`（路由後）兩份清單執行。新增這類功能就寫一個階段模組並加進清單，拿掉就從清單移除；階段只透過 `StageContext` 取用 LLM 服務、角色設定、事件與計時，不直接碰 `VoiceTurnSession`。天氣仍由角色路由的計畫帶入，尚未改成階段。
 - **啟動入口**：`uv run python core/nova_core/server/app.py --config config/config.yaml`（`scripts/start-backend.sh`、`scripts/start-all.sh` 都這樣啟動）。
 - **對處理層**：核心只經由各層的 `adapter` 與 `config_section` 使用該層（import-linter 契約 `*-internals-private`），型別來自 [`nova_contracts`](../contracts/README.md)。

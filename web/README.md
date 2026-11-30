@@ -1,0 +1,65 @@
+<!--
+Copyright (c) 2026 HongXian0903
+SPDX-License-Identifier: Apache-2.0
+-->
+
+# web
+
+Nova Avatar 的前端：**控制台**（管理者對話與設定）與**數位人舞台**（`stage.html`，訪客畫面）。
+Vue 3＋Vite 5；正式使用由後端（埠 8010）同源提供建置後的 `web/dist`，沒有獨立的前端服務。
+
+## 用途
+
+- 不負責：任何業務邏輯與資料保存。對話輪次、角色、設定與存取控制都在後端（`core/`）；
+  前端只呈現狀態並送出請求。
+- 控制台入口 `index.html`＋`src/main.js`，舞台入口 `stage.html`（獨立頁，不載入控制台程式）。
+
+## 安裝
+
+需要 Node.js 22+ 與 npm。`bash scripts/setup-env.sh musetalk` 會一併安裝前端依賴；單獨安裝：
+
+```bash
+cd web
+npm ci
+```
+
+## 套件說明
+
+| 類別 | 套件 | 用途 |
+| --- | --- | --- |
+| 框架 | `vue` 3、`vite` 5、`@vitejs/plugin-vue` | 介面與建置 |
+| 樣式 | `bootstrap` 5、`bootstrap-icons`、`@fontsource/*` | 由 npm 打包，場域斷網時仍可顯示 |
+| 內容 | `marked`、`dompurify` | Markdown 回答顯示與消毒（ESLint 禁止新增 `v-html`） |
+| 開發 | `eslint`（含 vue、html 外掛）、`jsdom`、`playwright-core`、`js-yaml` | 檢查、前端測試（需 Chrome 或 `CHROME_PATH`）、讀取 `config/` |
+
+## 資料夾架構
+
+```text
+web/
+├── index.html、stage.html   控制台與舞台的入口頁
+├── vite.config.js           讀取 config/ 的埠與 SSL；開發伺服器代理 API 到後端
+├── eslint.config.js
+├── src/
+│   ├── main.js、App.vue、ConsoleRoot.vue   控制台進入點與根元件
+│   ├── components/          Vue 元件（設定面板、角色、對話、語音訓練…）
+│   ├── composables/         useRuntimeSettings、useWebRTC、useI18n 等組合函式
+│   ├── settings/            語音、LLM、舞台、數位人各自的設定狀態與請求
+│   ├── stage/               舞台的字幕、看板、連線與 kiosk 邏輯
+│   ├── roles/               角色組合與交接的狀態
+│   ├── console/             控制台的主題、看板與輪次提交狀態
+│   ├── voiceTraining/       聲線訓練工作區的狀態與 API
+│   ├── locales/             zh-TW、zh-CN、en-US 文字；單一功能的文字在 locales/<功能>/
+│   └── *.js                 單一用途的輔助模組（markdown、ragScope、greeting…）
+└── tests/                   node --test 的前端測試，fixtures/ 與 helpers/ 為共用輔助
+```
+
+## 開發與測試
+
+```bash
+npm run lint          # ESLint，--max-warnings 0
+CI=1 npm test         # node --test tests/*.test.js；CI=1 時缺 Chrome 會失敗
+npm run build         # 產生 web/dist；後端只提供 web/dist，缺少時啟動失敗
+npm run dev           # Vite 開發伺服器，只綁 127.0.0.1:3000，不作正式入口
+```
+
+使用者看得到的文字一律是繁體中文（`locales/zh-TW.js` 為準）。

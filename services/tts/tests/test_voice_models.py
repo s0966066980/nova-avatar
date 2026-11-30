@@ -27,7 +27,7 @@ from nova_tts.voice_models import (
 
 pytestmark = pytest.mark.speech
 
-INSTALL_DOC = Path(__file__).resolve().parents[3] / "docs/guides/voice-models.md"
+INSTALL_DOC = Path(__file__).resolve().parents[1] / "README.md"
 
 LABEL = {
     "name": "曉臻（測試）",

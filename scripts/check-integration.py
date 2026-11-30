@@ -35,13 +35,13 @@ REQUIRED_FILES = {
         "dengcunqin/matcha_tts_zh_en_20251010",
         "zh-tw-hsiaochen-edge",
         "Development only",
+        "Software stack",
+        "Source attribution audit",
     ),
     "third_party/licenses/MuseTalk-LICENSE.txt": (),
     "third_party/licenses/Wav2Lip-NON-COMMERCIAL-NOTICE.txt": (),
-    "docs/project/software-stack.md": ("Nova Avatar 軟體組合",),
-    "docs/guides/voice-models.md": ("voice.json", "SHA-256", "Development only"),
-    "docs/project/source-attribution-audit.md": ("來源歸屬稽核",),
-    "docs/project/current-project-workflow.md": ("目前專案工作流程", "清除過往工作項目"),
+    "services/tts/README.md": ("voice.json", "SHA-256", "Development only"),
+    "AGENTS.md": ("Workflow", "Clearing past work items"),
 }
 REQUIRED_MODULES = ("openai", "edge_tts", "yaml")
 RUNTIME_MODULES = {

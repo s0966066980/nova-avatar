@@ -4,6 +4,130 @@ Nova Avatar is distributed under the Apache License 2.0 as described in the
 root [`LICENSE`](LICENSE). That project license does not replace the licenses or
 usage restrictions of the components listed below.
 
+## Software stack
+
+The Nova Avatar software stack (updated 2026-11-28). Nova Avatar is a real-time
+conversational avatar application: browser microphone audio travels over WebRTC
+to server-side turn orchestration, passes through VAD, STT, LLM, TTS and avatar
+rendering in turn, and is played back over WebRTC. That a component can be
+selected does not mean its code, models, voices, services or weights fall under
+the root Apache-2.0 license.
+
+### Nova Avatar core
+
+| Scope | Current implementation |
+| --- | --- |
+| Transport and API | `aiohttp`, `aiortc`, `av`, WebRTC media and event channels |
+| Conversation control | Server-owned current turn, barge-in, generation isolation, playback commit |
+| Speech boundary | Server-side Silero VAD |
+| Web console | Vue 3, Vite, Bootstrap, browser media APIs |
+| Configuration | YAML configuration files plus persisted runtime settings |
+
+### Optional engines
+
+| Layer | Engine | Project status | Distribution boundary |
+| --- | --- | --- | --- |
+| STT | faster-whisper | Supported and the only STT engine; default `small`. Speech turns auto-detect only between Chinese and English, beam 1, audio kept in memory only | Review the selected Whisper model files. |
+| LLM | llama.cpp | Supported; default Gemma 4 E2B (`gemma-4-E2B_q4_0-it`; attachment image analysis needs its mmproj), all layers on the GPU; Qwen3.5-9B optional | Gemma 4 is Apache-2.0 (see [Gemma 4 language model](#gemma-4-language-model)); review any other model yourself. |
+| LLM | Ollama | Optional local OpenAI-compatible endpoint; not needed by default | Review the terms of the selected model and endpoint. |
+| TTS | Edge TTS | **Development only** | Still the development default. A non-public Microsoft endpoint with no formal commercial license, and it needs Internet access. Must not be used in a commercial deployment. |
+| TTS | BreezyVoice (MediaTek Research) with g2pW | Optional, local Taiwanese Mandarin; synthesizes whole segments inside the owned CosyVoice process (CosyVoice v1 upstream code from `~/CosyVoice`, Apache-2.0). On the RTX 4090 shared with MuseTalk and the LLM, the first chunk takes about 2.5 s (P50), so it is not yet the default | Code and weights are Apache-2.0 (revisions pinned in `services/tts/scripts/breezyvoice_weights.py`); reference voices need separate consent. See [BreezyVoice and g2pW](#breezyvoice-and-g2pw-optional-tts). |
+| TTS | Matcha-TTS voice models (`matcha` engine, sherpa-onnx, CPU) | Optional; Edge TTS remains the default. Each voice model under `models/tts/<id>/` speaks zh-TW and en-US in one voice; voice models are copied by hand only and never downloaded ([services/tts/README.md](services/tts/README.md)). `zh-tw-hsiaochen-edge` measured 2026-11-23 on 4 CPU threads without MuseTalk loaded: warm first-audio P50 0.050 s, P95 0.067 s; Chinese CER 13.2%, English WER 5.6% | sherpa-onnx is Apache-2.0. No voice model is cleared for commercial use: `zh-tw-hsiaochen-edge` is **Development only** (distilled from Edge output, MSA §14(s)(iv)); the base model and voice models fine-tuned from it are **Research / Non-commercial** (training data undocumented). See [Matcha voice models](#matcha-voice-models). |
+| Avatar | MuseTalk | Supported; the path recommended by the review profile | Code is MIT; models and dependencies carry their own terms. |
+| Scene | Server-side green-screen compositing (`avatar/nova_render/scene/`) | Supported for MuseTalk green-screen avatars | Background images, videos, GIFs and source assets need a separate rights review. |
+| Retrieval | RAGFlow `v0.27.2` with BGE-M3 served by a dedicated Ollama process | Optional, disabled by default | A separate Docker Compose project; review RAGFlow, BGE-M3 and document rights. See [integrations/README.md](integrations/README.md). |
+
+Not supported and not bundled: Qwen3-TTS (evaluated and removed: voice cloning
+produced runaway audio); the ER-NeRF, TalkingGaussian and UltraLight avatar
+engines and the LFM 2.5 model path; Wav2Lip (**Research / Non-commercial**;
+earlier revisions that still contain it keep that restriction); the
+Fun-ASR-Nano-2512 STT engine (`funasr`). A stored `asr.type: funasr` loads
+faster-whisper `small` instead, and the old `asr.output_script` field is
+ignored.
+
+Measured first-audio latency of this stack (Edge TTS, 2026-10-30): ordinary
+speech turns P50 2.00 s, P95 2.22 s, from end of speech to the first audible
+WebRTC reply frame sent.
+
+### External runtime requirements
+
+- Python 3.10–3.11 and `uv` (backend dependencies).
+- Node.js and npm (Vue console).
+- FFmpeg (media processing).
+- A browser, and a secure origin (HTTPS certificate) for browser media permissions.
+- An NVIDIA driver and a CUDA-compatible runtime, depending on the selected
+  avatar or machine-learning engine; CUDA requirements differ per engine.
+- The default LLM needs llama.cpp (`llama-server` with CUDA); the backend starts
+  it itself and fails with an explanation when the model cannot fit entirely on
+  the GPU. Ollama is needed only when the optional Ollama endpoint is selected.
+- Docker and Compose are needed only when the optional RAGFlow retrieval is enabled.
+
+### Commercial review profile
+
+[`config/config_commercial.yaml`](config/config_commercial.yaml) is a complete,
+ready-to-select configuration combining MuseTalk, faster-whisper, Silero, a local
+OpenAI-compatible LLM endpoint and Edge TTS. Edge TTS is for development only and
+must be replaced before a commercial deployment. Start it with:
+
+```bash
+bash scripts/start-all.sh config/config_commercial.yaml
+```
+
+The console still shows the ordinary runtime options. Before commercial
+distribution, the deployer must verify every selected model, voice, service,
+weight, dataset and optional engine against this file and the
+[Source attribution audit](#source-attribution-audit) below.
+
+## Source attribution audit
+
+Classification of Nova Avatar's source roots (updated 2026-11-28). It does not
+relicense any code, model, weight, voice, dataset or service; where applicable,
+the root [`LICENSE`](LICENSE), [`NOTICE`](NOTICE) and this file govern.
+
+### Classification
+
+| Source root | Classification | Required handling | Current action |
+| --- | --- | --- | --- |
+| `core/nova_core/server/`, `core/nova_core/config/`, `services/llm/nova_llm/`, `services/tts/nova_tts/`, `core/nova_core/vad/`, `services/stt/nova_stt/`, `web/`, `scripts/` | Inherited and substantially modified Nova Avatar application code | Retain the applicable Linly-Talker-Stream / LiveTalking attribution and add a prominent modification notice. | Audit each file's header before changing it; never replace headers in bulk. |
+| `avatar/nova_render/musetalk/` | Integration derived from MuseTalk plus Nova Avatar orchestration | Derived code retains the Tencent Music Entertainment Group copyright and MIT attribution. Models and dependencies need a separate review. | The local MuseTalk license copy is kept. The per-file provenance review is not yet complete. |
+| `third_party/licenses/` | Third-party license notices | Keep as is; do not rename or rebrand. | Holds the MuseTalk MIT notice and the Wav2Lip non-commercial restriction record (for the removed integration). |
+| `avatar/nova_render/scene/`, `services/llm/nova_llm/ragflow/`, `integrations/ragflow/` | Integration code independently authored by Nova Avatar | Use the Nova Avatar Apache-2.0 SPDX header; RAGFlow itself is an external service, not bundled source. | All files carry the Nova Avatar header. |
+| `tests/`, each layer's `tests/` and `scripts/`, each layer's `pyproject.toml` and `README.md`, and new Nova Avatar-specific files | Independently authored by Nova Avatar unless a file states another source | Use the Nova Avatar Apache-2.0 SPDX header only after confirming no third-party source was copied. Moved or modified inherited files keep their upstream notices. | New audit, workflow, software-stack, profile, layer manifest and README files use Nova Avatar attribution. |
+
+### Processing-layer folders
+
+The former `src/` tree was moved with `git mv`, headers unchanged, into one
+folder per processing layer (ADR 0027):
+
+| Former path | Current path |
+| --- | --- |
+| `src/server`, `src/vad`, `src/profiles`, `src/config`, `src/greetings`, `src/utils` | `core/nova_core/` |
+| `src/asr` | `services/stt/nova_stt/` |
+| `src/llm`, `src/ragflow`, `src/web_search` | `services/llm/nova_llm/` (`ragflow/`, `web_search/`) |
+| `src/tts` | `services/tts/nova_tts/` |
+| `src/avatars`, `src/scene` | `avatar/nova_render/` (`musetalk/`, `scene/`) |
+
+A classification recorded under a former path applies to those files at their
+current path.
+
+### Evidence and boundaries
+
+- `NOTICE` retains the Kedreamix, Linly-Talker-Stream and LiveTalking attribution.
+- This file records the MuseTalk MIT boundary and the Wav2Lip non-commercial
+  restriction; the Wav2Lip integration itself was removed on 2026-11-24.
+- `config/config_commercial.yaml` uses MuseTalk. It is a starting point for a
+  deployment and grants no right to distribute any artifact.
+
+### Ongoing provenance handling
+
+Do not add an identical header across third-party (vendor) trees in bulk. Before
+changing a source file, classify it as inherited and modified, independently
+authored by Nova Avatar, derived from MuseTalk, derived from Wav2Lip, or other
+third-party / generated code, then retain or add the matching provenance notice.
+
+Per-file provenance review is ongoing maintenance; this root-level audit does not
+mean it is complete.
+
 ## Linly-Talker-Stream
 
 - Role: upstream project from which Nova Avatar was originally derived
@@ -236,8 +360,8 @@ classification in its label.
   voice model (聲線模型) under `models/tts/<id>/` speaks one voice for zh-TW and
   en-US. Voice models are not bundled in this repository and are never
   downloaded; they are copied by hand. Installation, the `voice.json` usage
-  label and SHA-256 file lists: [docs/guides/voice-models.md](docs/guides/voice-models.md).
-  Design: [ADR 0025](docs/adr/0025-matcha-voice-models-without-edge-distillation.md).
+  label and SHA-256 file lists: [services/tts/README.md](services/tts/README.md).
+  Design: ADR 0025.
 - No voice model is cleared for commercial use. The usage label is shown in
   the Console; the system does not block use.
 - Information verified 2026-11-24.
@@ -305,7 +429,7 @@ classification in its label.
   voice models, in a separate virtual environment under
   `.local/matcha-train/` (created by `services/tts/scripts/setup-matcha-train.sh`). It is
   development tooling for the operator's own machine and is not shipped as part
-  of a deployment. Design: [ADR 0026](docs/adr/0026-edge-as-test-only-matcha-teacher.md).
+  of a deployment. Design: ADR 0026.
 - Matcha-TTS (`matcha-tts==0.0.7.2`, Shivam Mehta): MIT,
   <https://github.com/shivammehta25/Matcha-TTS>. It is installed with
   `--no-deps --require-hashes`; the packages it would pull in beyond the
