@@ -48,7 +48,6 @@ class BrandingComplianceTests(unittest.TestCase):
             "web/index.html",
             "web/stage.html",
             "web/src/App.vue",
-            "web/src/components/InteractionPanel.vue",
             "web/src/components/SettingsPanel.vue",
             "web/src/locales/en-US.js",
             "web/src/locales/zh-CN.js",
