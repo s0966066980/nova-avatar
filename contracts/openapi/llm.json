@@ -876,6 +876,42 @@
           }
         }
       },
+      "put": {
+        "operationId": "update_dataset",
+        "summary": "Rename a knowledge base",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDatasetRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetSummary"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused or failed; `detail` is shown to operators",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
       "delete": {
         "operationId": "delete_dataset",
         "summary": "Delete a knowledge base",
@@ -935,6 +971,34 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ReindexResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused or failed; `detail` is shown to operators",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/knowledge/reindex-all": {
+      "post": {
+        "operationId": "reindex_all",
+        "summary": "Rebuild every dataset needing reindex",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReindexAllResult"
                 }
               }
             }
@@ -1046,6 +1110,42 @@
           }
         }
       },
+      "put": {
+        "operationId": "update_document",
+        "summary": "Rename, edit, or replace a document",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDocumentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentSummary"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused or failed; `detail` is shown to operators",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
       "delete": {
         "operationId": "delete_document",
         "summary": "Delete a document",
@@ -1093,6 +1193,140 @@
         }
       }
     },
+    "/knowledge/documents/text": {
+      "post": {
+        "operationId": "create_text_document",
+        "summary": "Create and index a plain-text or Markdown note",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTextDocumentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentSummary"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused or failed; `detail` is shown to operators",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/knowledge/documents/content": {
+      "get": {
+        "operationId": "get_document_content",
+        "summary": "Read raw content of an editable document",
+        "parameters": [
+          {
+            "name": "dataset_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          },
+          {
+            "name": "document_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentContent"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused or failed; `detail` is shown to operators",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/knowledge/documents/chunks": {
+      "get": {
+        "operationId": "get_document_chunks",
+        "summary": "Read-only preview of indexed document chunks",
+        "parameters": [
+          {
+            "name": "dataset_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          },
+          {
+            "name": "document_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentChunks"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused or failed; `detail` is shown to operators",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/knowledge/retrieval": {
       "post": {
         "operationId": "retrieve",
@@ -1117,6 +1351,168 @@
                 }
               }
             }
+          },
+          "default": {
+            "description": "Refused or failed; `detail` is shown to operators",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/knowledge/models": {
+      "get": {
+        "operationId": "list_embedding_models",
+        "summary": "List curated and local embedding models",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddingModelsResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused or failed; `detail` is shown to operators",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_embedding_weight",
+        "summary": "Move an unused embedding weight to the recycle bin",
+        "parameters": [
+          {
+            "name": "model_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "title": "Model Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outcome"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused or failed; `detail` is shown to operators",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/knowledge/models/download": {
+      "post": {
+        "operationId": "download_embedding_model",
+        "summary": "Download an allowlisted embedding model",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DownloadEmbeddingModelRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddingModelInfo"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused or failed; `detail` is shown to operators",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/knowledge/models/activate": {
+      "post": {
+        "operationId": "activate_embedding_model",
+        "summary": "Activate an embedding model and restart the owned server",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivateEmbeddingModelRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddingModelsResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused or failed; `detail` is shown to operators",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/knowledge/embedding-server": {
+      "post": {
+        "operationId": "ensure_embedding_server",
+        "summary": "Ensure the owned embedding server is running",
+        "responses": {
+          "204": {
+            "description": "Done"
           },
           "default": {
             "description": "Refused or failed; `detail` is shown to operators",
@@ -1519,6 +1915,44 @@
   },
   "components": {
     "schemas": {
+      "ActivateEmbeddingModelRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "dim": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Dim"
+          },
+          "pooling": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Pooling"
+          }
+        },
+        "required": [
+          "model_id"
+        ],
+        "title": "ActivateEmbeddingModelRequest",
+        "type": "object"
+      },
       "AssistantProfile": {
         "additionalProperties": false,
         "description": "The console's assistant identity and output preferences.",
@@ -1817,6 +2251,32 @@
         "title": "CreateDatasetRequest",
         "type": "object"
       },
+      "CreateTextDocumentRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "dataset_id": {
+            "title": "Dataset Id",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dataset_id",
+          "name",
+          "content"
+        ],
+        "title": "CreateTextDocumentRequest",
+        "type": "object"
+      },
       "DatasetSummary": {
         "additionalProperties": false,
         "description": "One local knowledge base and the embedding model that indexed it.",
@@ -1900,6 +2360,148 @@
         "title": "DeleteDocumentRequest",
         "type": "object"
       },
+      "DeleteEmbeddingWeightRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model_id"
+        ],
+        "title": "DeleteEmbeddingWeightRequest",
+        "type": "object"
+      },
+      "DocumentChunk": {
+        "additionalProperties": false,
+        "properties": {
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "char_count": {
+            "title": "Char Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "index",
+          "content",
+          "char_count"
+        ],
+        "title": "DocumentChunk",
+        "type": "object"
+      },
+      "DocumentChunks": {
+        "additionalProperties": false,
+        "properties": {
+          "dataset_id": {
+            "title": "Dataset Id",
+            "type": "string"
+          },
+          "document_id": {
+            "title": "Document Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "chunks": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DocumentChunk"
+            },
+            "title": "Chunks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "dataset_id",
+          "document_id",
+          "name"
+        ],
+        "title": "DocumentChunks",
+        "type": "object"
+      },
+      "DocumentChunksQuery": {
+        "additionalProperties": false,
+        "properties": {
+          "dataset_id": {
+            "title": "Dataset Id",
+            "type": "string"
+          },
+          "document_id": {
+            "title": "Document Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dataset_id",
+          "document_id"
+        ],
+        "title": "DocumentChunksQuery",
+        "type": "object"
+      },
+      "DocumentContent": {
+        "additionalProperties": false,
+        "properties": {
+          "dataset_id": {
+            "title": "Dataset Id",
+            "type": "string"
+          },
+          "document_id": {
+            "title": "Document Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "editable": {
+            "default": true,
+            "title": "Editable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "dataset_id",
+          "document_id",
+          "name",
+          "content"
+        ],
+        "title": "DocumentContent",
+        "type": "object"
+      },
+      "DocumentContentQuery": {
+        "additionalProperties": false,
+        "properties": {
+          "dataset_id": {
+            "title": "Dataset Id",
+            "type": "string"
+          },
+          "document_id": {
+            "title": "Document Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dataset_id",
+          "document_id"
+        ],
+        "title": "DocumentContentQuery",
+        "type": "object"
+      },
       "DocumentSummary": {
         "additionalProperties": false,
         "description": "One uploaded document inside a knowledge base.",
@@ -1977,6 +2579,178 @@
           "dataset_id"
         ],
         "title": "DocumentsQuery",
+        "type": "object"
+      },
+      "DownloadEmbeddingModelRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model_id"
+        ],
+        "title": "DownloadEmbeddingModelRequest",
+        "type": "object"
+      },
+      "EmbeddingModelInfo": {
+        "additionalProperties": false,
+        "description": "One curated or local GGUF embedding model weight and its status.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "dim": {
+            "title": "Dim",
+            "type": "integer"
+          },
+          "pooling": {
+            "title": "Pooling",
+            "type": "string"
+          },
+          "context_size": {
+            "default": 2048,
+            "title": "Context Size",
+            "type": "integer"
+          },
+          "languages": {
+            "default": "",
+            "title": "Languages",
+            "type": "string"
+          },
+          "license": {
+            "default": "",
+            "title": "License",
+            "type": "string"
+          },
+          "size_label": {
+            "default": "",
+            "title": "Size Label",
+            "type": "string"
+          },
+          "source": {
+            "default": "curated",
+            "enum": [
+              "curated",
+              "local"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "downloaded": {
+            "default": false,
+            "title": "Downloaded",
+            "type": "boolean"
+          },
+          "active": {
+            "default": false,
+            "title": "Active",
+            "type": "boolean"
+          },
+          "download_status": {
+            "default": "idle",
+            "enum": [
+              "idle",
+              "downloading",
+              "ready",
+              "failed"
+            ],
+            "title": "Download Status",
+            "type": "string"
+          },
+          "downloaded_bytes": {
+            "default": 0,
+            "title": "Downloaded Bytes",
+            "type": "integer"
+          },
+          "total_bytes": {
+            "default": 0,
+            "title": "Total Bytes",
+            "type": "integer"
+          },
+          "error": {
+            "default": "",
+            "title": "Error",
+            "type": "string"
+          },
+          "repo_id": {
+            "default": "",
+            "title": "Repo Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "filename",
+          "dim",
+          "pooling"
+        ],
+        "title": "EmbeddingModelInfo",
+        "type": "object"
+      },
+      "EmbeddingModelsResponse": {
+        "additionalProperties": false,
+        "description": "Catalog of curated and local embedding weights plus server status.",
+        "properties": {
+          "active_model_id": {
+            "default": "",
+            "title": "Active Model Id",
+            "type": "string"
+          },
+          "embedding_url": {
+            "default": "",
+            "title": "Embedding Url",
+            "type": "string"
+          },
+          "embedding_owned": {
+            "default": false,
+            "title": "Embedding Owned",
+            "type": "boolean"
+          },
+          "embedding_pid": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Embedding Pid"
+          },
+          "ready": {
+            "default": false,
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "error": {
+            "default": "",
+            "title": "Error",
+            "type": "string"
+          },
+          "models": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/EmbeddingModelInfo"
+            },
+            "title": "Models",
+            "type": "array"
+          }
+        },
+        "title": "EmbeddingModelsResponse",
         "type": "object"
       },
       "ErrorBody": {
@@ -2412,6 +3186,26 @@
             "title": "Ready",
             "type": "boolean"
           },
+          "engine": {
+            "default": "Haystack + Qdrant",
+            "title": "Engine",
+            "type": "string"
+          },
+          "dataset_count": {
+            "default": 0,
+            "title": "Dataset Count",
+            "type": "integer"
+          },
+          "document_count": {
+            "default": 0,
+            "title": "Document Count",
+            "type": "integer"
+          },
+          "chunk_count": {
+            "default": 0,
+            "title": "Chunk Count",
+            "type": "integer"
+          },
           "embedding_model": {
             "default": "",
             "title": "Embedding Model",
@@ -2422,10 +3216,32 @@
             "title": "Embedding Dim",
             "type": "integer"
           },
+          "embedding_pooling": {
+            "default": "",
+            "title": "Embedding Pooling",
+            "type": "string"
+          },
           "embedding_url": {
             "default": "",
             "title": "Embedding Url",
             "type": "string"
+          },
+          "embedding_owned": {
+            "default": false,
+            "title": "Embedding Owned",
+            "type": "boolean"
+          },
+          "embedding_pid": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Embedding Pid"
           },
           "storage_path": {
             "default": "",
@@ -2946,6 +3762,41 @@
         "title": "Question",
         "type": "object"
       },
+      "ReindexAllResult": {
+        "additionalProperties": false,
+        "properties": {
+          "reindexed_datasets": {
+            "default": 0,
+            "title": "Reindexed Datasets",
+            "type": "integer"
+          },
+          "indexed_documents": {
+            "default": 0,
+            "title": "Indexed Documents",
+            "type": "integer"
+          },
+          "failed_documents": {
+            "default": 0,
+            "title": "Failed Documents",
+            "type": "integer"
+          },
+          "chunk_count": {
+            "default": 0,
+            "title": "Chunk Count",
+            "type": "integer"
+          },
+          "datasets": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DatasetSummary"
+            },
+            "title": "Datasets",
+            "type": "array"
+          }
+        },
+        "title": "ReindexAllResult",
+        "type": "object"
+      },
       "ReindexDatasetRequest": {
         "additionalProperties": false,
         "properties": {
@@ -3321,6 +4172,18 @@
             "default": "",
             "title": "Dataset Id",
             "type": "string"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Score"
           }
         },
         "required": [
@@ -3700,6 +4563,94 @@
           "turn_id"
         ],
         "title": "TurnRef",
+        "type": "object"
+      },
+      "UpdateDatasetRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "dataset_id": {
+            "title": "Dataset Id",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dataset_id",
+          "name"
+        ],
+        "title": "UpdateDatasetRequest",
+        "type": "object"
+      },
+      "UpdateDocumentRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "dataset_id": {
+            "title": "Dataset Id",
+            "type": "string"
+          },
+          "document_id": {
+            "title": "Document Id",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Name"
+          },
+          "content": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Content"
+          },
+          "filename": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Filename"
+          },
+          "content_b64": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Content B64"
+          }
+        },
+        "required": [
+          "dataset_id",
+          "document_id"
+        ],
+        "title": "UpdateDocumentRequest",
         "type": "object"
       },
       "UploadDocumentRequest": {

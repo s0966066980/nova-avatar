@@ -74,6 +74,131 @@ def test_avatar_settings_round_trip_with_generic_knowledge_ids(tmp_path, monkeyp
     assert "RAGFlow" not in settings_path.read_text(encoding="utf-8")
 
 
+def test_save_avatar_settings_preserves_other_top_level_keys(tmp_path, monkeypatch):
+    import yaml
+
+    settings_path = tmp_path / "knowledge_settings.yaml"
+    settings_path.write_text(
+        yaml.safe_dump(
+            {
+                "embedding": {
+                    "model_id": "bge-m3",
+                    "filename": "bge-m3-q8_0.gguf",
+                    "dim": 1024,
+                    "pooling": "cls",
+                },
+                "avatars": {
+                    "existing": {"enabled": True, "dataset_ids": ["kb_old"]},
+                },
+            },
+            allow_unicode=True,
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(knowledge_scope, "SETTINGS_FILE", settings_path)
+
+    knowledge_scope.save_avatar_settings("guide", enabled=True, dataset_ids=["kb_new"])
+
+    loaded = yaml.safe_load(settings_path.read_text(encoding="utf-8"))
+    assert loaded["embedding"] == {
+        "model_id": "bge-m3",
+        "filename": "bge-m3-q8_0.gguf",
+        "dim": 1024,
+        "pooling": "cls",
+    }
+    assert loaded["avatars"]["existing"] == {"enabled": True, "dataset_ids": ["kb_old"]}
+    assert loaded["avatars"]["guide"] == {"enabled": True, "dataset_ids": ["kb_new"]}
+
+
+def test_save_avatar_settings_serializes_with_sibling_flock(tmp_path, monkeypatch):
+    import fcntl
+    import threading
+    import yaml
+
+    settings_path = tmp_path / "knowledge_settings.yaml"
+    lock_path = settings_path.with_name(f".{settings_path.name}.lock")
+    monkeypatch.setattr(knowledge_scope, "SETTINGS_FILE", settings_path)
+
+    finished = threading.Event()
+    errors: list[BaseException] = []
+
+    def writer() -> None:
+        try:
+            knowledge_scope.save_avatar_settings("guide", enabled=True, dataset_ids=["kb_1"])
+        except BaseException as exc:  # pragma: no cover
+            errors.append(exc)
+        finally:
+            finished.set()
+
+    with lock_path.open("a+b") as handle:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            thread = threading.Thread(target=writer)
+            thread.start()
+            # Must block while another writer holds .knowledge_settings.yaml.lock
+            assert not finished.wait(timeout=0.15)
+            settings_path.write_text(
+                yaml.safe_dump(
+                    {"embedding": {"model_id": "qwen3-embedding-0.6b", "dim": 1024, "pooling": "last"}},
+                    allow_unicode=True,
+                    sort_keys=False,
+                ),
+                encoding="utf-8",
+            )
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        thread.join(timeout=2.0)
+
+    assert not errors
+    assert finished.is_set()
+    loaded = yaml.safe_load(settings_path.read_text(encoding="utf-8"))
+    assert loaded["embedding"] == {
+        "model_id": "qwen3-embedding-0.6b",
+        "dim": 1024,
+        "pooling": "last",
+    }
+    assert loaded["avatars"]["guide"] == {"enabled": True, "dataset_ids": ["kb_1"]}
+
+
+@pytest.mark.parametrize(
+    "valid_model_id",
+    [
+        "bge-m3",
+        "nomic-embed-text-v1.5",
+        "local_custom.gguf",
+        "Qwen3-Embedding-0.6B_Q8_0",
+        "A" * 128,
+    ],
+)
+def test_model_id_accepts_safe_identifiers(valid_model_id):
+    assert knowledge_scope.model_id(valid_model_id) == valid_model_id
+
+
+@pytest.mark.parametrize(
+    "invalid_model_id",
+    [
+        "",
+        "..",
+        "../secret.gguf",
+        "foo..bar",
+        "dir/model.gguf",
+        "dir\\model.gguf",
+        ".hidden.gguf",
+        "-leading-dash",
+        "_leading_underscore",
+        "has space.gguf",
+        "bad!char",
+        "a" * 129,
+        123,
+        None,
+    ],
+)
+def test_model_id_rejects_path_traversal_and_unsafe_values(invalid_model_id):
+    with pytest.raises(ValueError):
+        knowledge_scope.model_id(invalid_model_id)
+
+
 def test_validate_selection_accepts_generic_dataset_and_document_ids():
     selection = knowledge_scope.validate_selection(
         {

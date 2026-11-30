@@ -95,7 +95,7 @@
             </div>
           </header>
           <div v-show="roleSegment === 'profiles'" class="role-seg-panel" id="roleSeg-profiles" role="tabpanel" aria-labelledby="roleSegTab-profiles">
-            <AvatarProfiles ref="profilesRef" :initial-section="roleInitialSection" />
+            <AvatarProfiles ref="profilesRef" :initial-section="roleInitialSection" @open-knowledge-workbench="selectSettingsTab('knowledge')" />
           </div>
           <div v-show="roleSegment === 'compose'" class="role-seg-panel" id="roleSeg-compose" role="tabpanel" aria-labelledby="roleSegTab-compose">
             <RoleComposition v-if="composeVisited" ref="compositionRef" @edit-profile="editRoleProfile" @notification="(message, type) => emit('notification', message, type)" />
@@ -272,6 +272,10 @@
             <VoiceModelCatalog />
 
           </div>
+        </div>
+
+        <div v-show="activeSettingsTab === 'knowledge'" class="settings-category-panel unified-role-panel" id="catPanel-knowledge" role="tabpanel" aria-labelledby="railTab-knowledge">
+          <KnowledgeWorkbench v-if="knowledgeVisited" :active="activeSettingsTab === 'knowledge'" @status-updated="updateKnowledgeStatus" @notification="(message, type) => emit('notification', message, type)" />
         </div>
 
         <div v-show="activeSettingsTab === 'greeting'" class="settings-category-panel unified-role-panel" id="catPanel-greeting" role="tabpanel" aria-labelledby="railTab-greeting">
@@ -997,7 +1001,7 @@
       </div>
 
       <!-- 滿板固定底部動作條 -->
-      <footer v-show="!['roles', 'greeting', 'conversation', 'voiceTraining'].includes(activePage)" class="settings-fixed-footer">
+      <footer v-show="!['roles', 'knowledge', 'greeting', 'conversation', 'voiceTraining'].includes(activePage)" class="settings-fixed-footer">
         <button v-if="activeSettingsTab === 'experience'" type="button" class="btn-restore-gray" @click="confirmKind = 'reset'">
           <i class="bi bi-arrow-counterclockwise"></i> 還原系統偏好預設
         </button>
@@ -1064,6 +1068,7 @@ import { LEGACY_STORAGE_KEYS, STORAGE_KEYS, readMigratedStorage } from '../stora
 import { normalizeThemePreference } from '../console/consoleTheme.js'
 import { systemStatusRows } from '../systemStatus.js'
 
+const KnowledgeWorkbench = defineAsyncComponent(() => import('./KnowledgeWorkbench.vue'))
 const VoiceTrainingWorkbench = defineAsyncComponent(() => import('./voice-training/VoiceTrainingWorkbench.vue'))
 
 const { t, setLocale } = useI18n()
@@ -1117,8 +1122,10 @@ const activePage = computed(() => activeSettingsTab.value === 'roles' && roleSeg
 const compositionDirtyCount = computed(() => compositionRef.value?.dirtyCount || 0)
 const profilesRef = ref(null)
 const greetingRef = ref(null)
+const knowledgeVisited = ref(props.initialTab === 'knowledge')
 const greetingVisited = ref(props.initialTab === 'greeting')
 const trainingVisited = ref(props.initialTab === 'voiceTraining')
+const knowledgeStatus = ref({ loading: true })
 const roleInitialSection = ref(props.initialTab === 'rag' ? 'rag' : props.initialTab === 'ai' ? 'model' : 'identity')
 const settingsContentRef = ref(null)
 const confirmKind = ref('')
@@ -1239,6 +1246,7 @@ const {
 const settingsTabs = computed(() => [
   { id: 'conversation', icon: 'bi bi-chat-square-text', label: '對話記憶與語系' },
   { id: 'roles', icon: 'bi bi-people-fill', label: '數位人、AI 與知識設定' },
+  { id: 'knowledge', icon: 'bi bi-database-fill-gear', label: '知識庫與檢索' },
   { id: 'greeting', icon: 'bi bi-chat-heart', label: '閒置招呼' },
   { id: 'avatar', icon: 'bi bi-person-video3', label: '數位人與畫質' },
   { id: 'voiceTraining', icon: 'bi bi-soundwave', label: t('settings.voiceTraining.tab') },
@@ -1410,8 +1418,29 @@ const systemStatus = computed(() => systemStatusRows({
   loading: loadingSettings.value,
   error: settingsError.value,
   runtime,
-  stt: speech.stt
+  stt: speech.stt,
+  knowledge: knowledgeStatus.value
 }))
+
+const updateKnowledgeStatus = (nextStatus) => {
+  if (nextStatus && typeof nextStatus === 'object') {
+    knowledgeStatus.value = { ...nextStatus, loading: false }
+  }
+}
+
+const loadKnowledgeStatus = async () => {
+  try {
+    const response = await fetch('/api/knowledge/status')
+    const body = await response.json()
+    if (response.ok && body?.code === 0 && body.data) {
+      knowledgeStatus.value = { ...body.data, loading: false }
+    } else {
+      knowledgeStatus.value = { configured: true, ready: false, error: body?.msg || '', loading: false }
+    }
+  } catch {
+    knowledgeStatus.value = { configured: true, ready: false, error: '無法讀取狀態', loading: false }
+  }
+}
 
 const selectRoleSegment = (segment) => {
   roleSegment.value = segment
@@ -1440,6 +1469,7 @@ const openProfilesForVoice = () => {
 }
 
 const selectSettingsTab = (tabId) => {
+  if (tabId === 'knowledge') knowledgeVisited.value = true
   if (tabId === 'greeting') greetingVisited.value = true
   if (tabId === 'voiceTraining') trainingVisited.value = true
   if (tabId === 'interaction') {
@@ -1756,6 +1786,7 @@ const confirmAction = () => {
 }
 
 const loadRuntimePanel = async () => {
+  loadKnowledgeStatus()
   const [runtimeResult] = await Promise.allSettled([
     loadRuntimeSettings(),
     loadOllamaModels()
@@ -1841,6 +1872,7 @@ defineExpose({
   .unified-role-panel { display: flex; flex-direction: column; }
   .unified-role-panel > .conversation-panel { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
   .unified-role-panel > .role-settings,
+  .unified-role-panel > .kw-root,
   .unified-role-panel > .idle-greeting-settings,
   .unified-role-panel > .vt-root { flex: 1 1 0; min-height: 0; }
   .role-workspace > .role-page-head { flex: none; }

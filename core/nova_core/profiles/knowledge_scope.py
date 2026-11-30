@@ -9,11 +9,14 @@ Per-avatar knowledge choices are stored independently for each avatar.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
+import fcntl
 import os
+from pathlib import Path
 import re
 import tempfile
 from threading import RLock
-from typing import Any
+from typing import Any, Iterator
 
 import yaml
 
@@ -24,7 +27,21 @@ from nova_core.utils.paths import get_config_dir
 SETTINGS_FILE = get_config_dir() / "knowledge_settings.yaml"
 _LOCK = RLock()
 _KNOWLEDGE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
+_MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 MAX_DATASETS = 8
+
+
+@contextmanager
+def _settings_file_lock(settings_path: Path) -> Iterator[None]:
+    """Serialize read-modify-write access to knowledge_settings.yaml across writers."""
+    lock_path = settings_path.with_name(f".{settings_path.name}.lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a+b") as lock_handle:
+        fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock_handle.fileno(), fcntl.LOCK_UN)
 
 
 def _load() -> dict[str, Any]:
@@ -32,8 +49,12 @@ def _load() -> dict[str, Any]:
         return {"avatars": {}}
     try:
         payload = yaml.safe_load(SETTINGS_FILE.read_text(encoding="utf-8")) or {}
-        avatars = payload.get("avatars", {}) if isinstance(payload, dict) else {}
-        return {"avatars": avatars if isinstance(avatars, dict) else {}}
+        if not isinstance(payload, dict):
+            return {"avatars": {}}
+        result = dict(payload)
+        avatars = result.get("avatars")
+        result["avatars"] = dict(avatars) if isinstance(avatars, dict) else {}
+        return result
     except Exception as exc:
         logger.warning(f"讀取知識範圍設定失敗: {type(exc).__name__}")
         return {"avatars": {}}
@@ -73,7 +94,7 @@ def save_avatar_settings(avatar_id: str, *, enabled: Any, dataset_ids: Any) -> d
     if enabled and not dataset_ids:
         raise ValueError("啟用檢索前請先選擇知識庫")
 
-    with _LOCK:
+    with _LOCK, _settings_file_lock(SETTINGS_FILE):
         payload = _load()
         payload["avatars"][avatar_id] = {
             "enabled": enabled,
@@ -123,6 +144,12 @@ def referencing_avatars(dataset_id: str) -> list[str]:
 def knowledge_id(value: Any) -> str:
     if not isinstance(value, str) or not _KNOWLEDGE_ID.fullmatch(value):
         raise ValueError("知識庫或文件識別碼不正確")
+    return value
+
+
+def model_id(value: Any) -> str:
+    if not isinstance(value, str) or not _MODEL_ID.fullmatch(value) or ".." in value:
+        raise ValueError("嵌入模型識別碼不正確")
     return value
 
 
