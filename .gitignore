@@ -67,6 +67,9 @@ data/records/
 # Local working notes, specs, tickets and measurement output; never pushed
 .scratch/
 
+# Local-only ADRs, project status and agent notes; never pushed
+docs/
+
 # Certificates
 certs/
 *.pem
