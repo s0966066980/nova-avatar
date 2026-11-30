@@ -291,17 +291,6 @@
       align-items: center;
       gap: 8px;
     }
-    .nav-version-pill {
-      font-size: 10px;
-      font-weight: 700;
-      padding: 1px 6px;
-      border-radius: 4px;
-      background: var(--brand-surface);
-      color: var(--brand-ink);
-      border: 1px solid var(--border);
-      font-family: var(--font-mono);
-    }
-
     /* 主頁面 Tabs 切換：演播室 vs 獨立滿板設定中心 */
     .nav-main-tabs {
       display: flex;
@@ -983,16 +972,6 @@
     .rail-nav-item.active i {
       color: var(--brand-ink);
     }
-    .rail-item-badge {
-      font-size: 11px;
-      padding: 1px 6px;
-      border-radius: 5px;
-      background: var(--bg-sunken);
-      color: var(--text-3);
-      font-weight: 600;
-      white-space: nowrap;
-    }
-
     /* 左側系統狀態清單：圖示＋名稱＋說明，語氣色只是輔助 */
     .rail-status {
       flex: none;
@@ -1840,8 +1819,7 @@
         padding: 12px;
         gap: 12px;
       }
-      .sample-badges > span:not(.sample-tag),
-      .nav-version-pill {
+      .sample-badges > span:not(.sample-tag) {
         display: none;
       }
       .settings-content-scroll { padding: 18px; }
@@ -1885,7 +1863,6 @@
       .rail-header { display: none; }
       .rail-nav-list { flex-direction: row; overflow-x: auto; padding: 8px; }
       .rail-nav-item { flex: 0 0 auto; padding: 8px 10px; }
-      .rail-item-badge { display: none; }
       .settings-main-container { width: 100%; min-height: 0; }
       .settings-content-scroll { padding: 12px; }
       .settings-fixed-footer { position: sticky; bottom: 0; height: auto; min-height: 58px; padding: 9px 12px; gap: 8px; }

@@ -31,7 +31,6 @@
             <i :class="tab.icon"></i>
             <span>{{ tab.label }}</span>
           </div>
-          <span class="rail-item-badge" v-if="tab.badge">{{ tab.badge }}</span>
         </button>
       </nav>
       <section class="rail-status" aria-labelledby="railStatusTitle">
@@ -1237,18 +1236,13 @@ const {
   applySttSettings
 } = useRuntimeSettings()
 
-const currentBoardStyleLabel = computed(() => {
-  const s = stageBoardStyles.find(item => item.id === selectedBoardStyle.value)
-  return s ? s.label : '毛玻璃'
-})
-
 const settingsTabs = computed(() => [
   { id: 'conversation', icon: 'bi bi-chat-square-text', label: '對話記憶與語系' },
   { id: 'roles', icon: 'bi bi-people-fill', label: '數位人、AI 與知識設定' },
   { id: 'greeting', icon: 'bi bi-chat-heart', label: '閒置招呼' },
-  { id: 'avatar', icon: 'bi bi-person-video3', label: '數位人與畫質', badge: 'MuseTalk' },
+  { id: 'avatar', icon: 'bi bi-person-video3', label: '數位人與畫質' },
   { id: 'voiceTraining', icon: 'bi bi-soundwave', label: t('settings.voiceTraining.tab') },
-  { id: 'stage', icon: 'bi bi-badge-cc-fill', label: '舞台與看板排版', badge: currentBoardStyleLabel.value },
+  { id: 'stage', icon: 'bi bi-badge-cc-fill', label: '舞台與看板排版' },
   { id: 'experience', icon: 'bi bi-palette-fill', label: '系統偏好與自訂' }
 ])
 
