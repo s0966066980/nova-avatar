@@ -17,8 +17,9 @@ from nova_llm.base import BaseLLM, load_system_prompt
 from nova_llm.engines import OpenAILLM
 from nova_core.utils.logging import logger
 
-DEFAULT_BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
-DEFAULT_MODEL = "qwen-plus"
+# Where the managed llama-server listens unless the configuration says otherwise.
+DEFAULT_BASE_URL = "http://127.0.0.1:8080/v1"
+DEFAULT_MODEL = "gemma-4-E2B_q4_0-it"
 LOCAL_API_KEY = "nova-avatar-local"
 
 EngineFactory = Callable[..., BaseLLM]

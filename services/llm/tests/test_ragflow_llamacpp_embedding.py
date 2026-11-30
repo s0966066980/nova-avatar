@@ -187,7 +187,6 @@ class FakeRagflow:
 def connection(tmp_path, monkeypatch):
     module = _connection()
     monkeypatch.setattr(module, "ROOT", tmp_path)
-    monkeypatch.setattr(module, "SHARED_OLLAMA", tmp_path / ".local/ragflow/shared-ollama")
     units: list[list[str]] = []
     monkeypatch.setattr(module.subprocess, "run", lambda args, **_: units.append(args))
     module.units = units
@@ -271,36 +270,3 @@ def test_switch_is_idempotent(connection):
     api.calls.clear()
     connection.switch_embedding("key")
     assert not any(path.startswith("/datasets/") and method == "PUT" for method, path in api.mutations())
-
-
-def test_ollama_embedding_models_are_not_offered_to_ragflow(connection, monkeypatch):
-    added = []
-
-    def api(key, method, path, body=None):
-        if method == "GET":
-            return {
-                "/providers": [{"name": "Ollama"}],
-                "/providers/Ollama/instances": [{"instance_name": "nova-chat"}],
-                "/providers/Ollama/instances/nova-chat": {"base_url": connection.SHARED_MODEL_URL},
-                "/models": [],
-            }[path]
-        added.append(body["model_name"])
-
-    capabilities = {"bge-m3:latest": ["embedding"], "qwen3.5:4b": ["completion", "vision"]}
-    connection.model_api = api
-    monkeypatch.setattr(connection, "ollama_api", lambda path, body=None, **_: (
-        {"models": [{"name": name} for name in capabilities]} if path == "/api/tags"
-        else {"capabilities": capabilities[body["model"]]}))
-    connection.sync_models("key")
-    assert added == ["qwen3.5:4b"]
-
-
-def test_unify_refuses_while_a_dataset_still_embeds_with_ollama(connection, monkeypatch):
-    api = FakeRagflow()
-    connection.model_api = api
-    monkeypatch.setattr(connection, "read_key", lambda: "key")
-    monkeypatch.setattr(connection, "works", lambda key: True)
-    with pytest.raises(RuntimeError, match="switch-embedding"):
-        connection.unify_models()
-    assert api.mutations() == []
-    assert connection.units == []

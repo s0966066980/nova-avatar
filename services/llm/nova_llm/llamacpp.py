@@ -46,8 +46,8 @@ def default_model_dirs(extra_dir: str = "") -> List[Path]:
         if not configured.is_absolute():
             configured = get_project_root() / configured
         dirs.append(configured)
-    dirs.append(get_project_root() / "llama")
-    dirs.append(Path.home() / "llama")
+    # GGUF models live in the project by default; nothing outside it is scanned.
+    dirs.append(get_project_root() / "models" / "llm")
     seen = set()
     unique = []
     for path in dirs:
@@ -128,6 +128,7 @@ def find_llama_server() -> Optional[Path]:
         # the actual executable, not next to the launcher in ~/.local/bin.
         return Path(which).resolve()
     candidates = [
+        get_project_root() / ".local" / "llama.cpp" / "build" / "bin" / "llama-server",
         get_project_root() / ".local" / "jetson" / "llama.cpp" / "build" / "bin" / "llama-server",
         Path.home() / "llama" / "llama.cpp" / "build" / "bin" / "llama-server",
         get_project_root() / "llama" / "llama.cpp" / "build" / "bin" / "llama-server",
@@ -502,7 +503,7 @@ def ensure_server(
     binary = find_llama_server()
     if binary is None:
         raise FileNotFoundError(
-            "找不到 llama-server。請安裝 llama.cpp，或把它放到 ~/llama/llama.cpp/build/bin/"
+            "找不到 llama-server。請安裝 llama.cpp 並加入 PATH，或放到專案的 .local/llama.cpp/build/bin/（見 README「接入 LLM」）"
         )
 
     env = build_server_env(binary)

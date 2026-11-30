@@ -30,8 +30,8 @@ def test_a_model_without_a_descriptor_is_text_only(tmp_path):
 
 
 def test_the_descriptor_is_named_after_the_model_without_gguf(tmp_path):
-    gguf = _model(tmp_path, "Qwen3.5-9B-UD-Q4_K_XL.gguf")
-    assert sidecar_path(gguf).name == "Qwen3.5-9B-UD-Q4_K_XL.model.json"
+    gguf = _model(tmp_path, "Example-9B-Q4_K_XL.gguf")
+    assert sidecar_path(gguf).name == "Example-9B-Q4_K_XL.model.json"
 
 
 def test_a_descriptor_attaches_the_projector_it_names(tmp_path):

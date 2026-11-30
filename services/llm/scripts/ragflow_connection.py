@@ -28,8 +28,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 ENV_FILE = ROOT / "config/ragflow.env"
 BASE_URL = "http://127.0.0.1:9380"
-SHARED_OLLAMA = ROOT / ".local/ragflow/shared-ollama"
-SHARED_MODEL_URL = "http://host.docker.internal:11436"
 # BGE-M3 on the CPU-only llama.cpp server (services/llm/scripts/ragflow_llamacpp_embedding.sh).
 EMBEDDING_PROVIDER = "OpenAI-API-Compatible"
 EMBEDDING_INSTANCE = "nova-llamacpp"
@@ -199,189 +197,6 @@ def switch_embedding(key: str | None = None) -> None:
     print(f"檢索已通過 llama.cpp 嵌入服務；已停用 {LEGACY_EMBEDDING_UNIT}（單元檔保留供還原）。")
 
 
-def set_instance_url(key: str, instance_name: str) -> None:
-    """Update the endpoint while retaining every selected model and its ID."""
-    api = partial(model_api, key)
-    path = f"/providers/Ollama/instances/{instance_name}"
-    instance = api("GET", path)
-    if instance["base_url"] == SHARED_MODEL_URL:
-        return
-    models = api("GET", path + "/models")
-    api("PUT", path, {
-        "instance_name": instance["instance_name"], "api_key": instance["api_key"],
-        "base_url": SHARED_MODEL_URL, "region": instance.get("region", ""),
-        "model_info": [{
-            "model_name": model["name"], "model_type": model["model_type"],
-            "max_tokens": model.get("max_tokens", 8192), "extra": model.get("extra", {}),
-        } for model in models],
-        # Connectivity and embeddings are checked before migration. Preserve
-        # existing verification metadata and avoid cold-model validation timeouts.
-        "verify": False,
-    })
-
-
-def sync_models(key: str | None = None) -> None:
-    """Add installed Ollama chat models without changing defaults.
-
-    Embedding-only models are skipped: RAGFlow embeds with the llama.cpp server.
-    """
-    key = key or read_key()
-    api = partial(model_api, key)
-    local_models = ollama_api("/api/tags")["models"]
-    if not any(p.get("name") == "Ollama" for p in api("GET", "/providers")):
-        api("PUT", "/providers", {"provider_name": "Ollama"})
-    instance_name = "nova-chat"
-    instances = api("GET", "/providers/Ollama/instances")
-    if not any(i.get("instance_name") == instance_name for i in instances):
-        api("POST", "/providers/Ollama/instances", {"instance_name": instance_name})
-    set_instance_url(key, instance_name)
-    existing = {m["name"] for m in api("GET", "/models")
-                if m.get("provider_name") == "Ollama" and m.get("instance_name") == instance_name}
-    for model in local_models:
-        name = model["name"]
-        # Ollama accepts the implicit :latest tag used by older RAGFlow records.
-        if name in existing or name.removesuffix(":latest") in existing:
-            continue
-        capabilities = ollama_api("/api/show", {"model": name}).get("capabilities", [])
-        if "completion" not in capabilities:
-            continue
-        api("POST", f"/providers/Ollama/instances/{instance_name}/models", {
-            "model_name": name, "model_type": ["chat"], "max_tokens": 8192,
-        })
-        print(f"RAGFlow 已同步 Ollama 模型：{name}", flush=True)
-
-
-def watch_models() -> None:
-    while True:
-        try:
-            sync_models()
-        except Exception as exc:
-            # Do not log credentials or upstream response bodies.
-            print(f"RAGFlow 模型同步暫不可用（{type(exc).__name__}）；稍後重試。", flush=True)
-        time.sleep(30)
-
-
-def setup_model_sync() -> None:
-    units = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "systemd/user"
-    units.mkdir(parents=True, exist_ok=True)
-    (units / "nova-ragflow-model-sync.service").write_text(
-        "# Copyright (c) 2026 HongXian0903\n# SPDX-License-Identifier: Apache-2.0\n\n"
-        "[Unit]\nDescription=Nova Avatar shared Ollama model discovery\n\n"
-        f'[Service]\nExecStart=/usr/bin/python3 "{ROOT / "services/llm/scripts/ragflow_connection.py"}" --watch-models\n'
-        "Restart=on-failure\nRestartSec=5\nNoNewPrivileges=yes\nMemoryMax=128M\nCPUQuota=10%\n\n"
-        "[Install]\nWantedBy=default.target\n"
-    )
-    subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
-    subprocess.run(["systemctl", "--user", "enable", "--now", "nova-ragflow-model-sync.service"], check=True)
-
-
-def unify_models() -> None:
-    """Serve RAGFlow's chat models from the host Ollama; embeddings stay on llama.cpp."""
-    key = read_key()
-    if not works(key):
-        raise RuntimeError("RAGFlow API 金鑰無效；請先執行 bash services/llm/scripts/ragflow.sh connect。")
-    ollama_datasets = [d["name"] for d in _paged(key, "/datasets")
-                       if d.get("embedding_model_name", "").endswith("@Ollama")]
-    if ollama_datasets:
-        raise RuntimeError("知識庫仍使用 Ollama 嵌入（" + "、".join(ollama_datasets)
-                           + "）；請先執行 bash services/llm/scripts/ragflow.sh switch-embedding。")
-    setup_chat_proxy()
-    # Old instances on the retired GPU embedding Ollama (11435) also carry
-    # chat models; repoint them so those models stay usable.
-    # The instance list omits base_url; read each instance.
-    for instance in model_api(key, "GET", "/providers/Ollama/instances"):
-        name = instance['instance_name']
-        base_url = model_api(key, "GET", f"/providers/Ollama/instances/{name}").get("base_url", "")
-        if name in {'nova-arm64', 'nova-pc'} or base_url.rstrip('/') == 'http://host.docker.internal:11435':
-            set_instance_url(key, name)
-    sync_models(key)
-    SHARED_OLLAMA.parent.mkdir(parents=True, exist_ok=True)
-    SHARED_OLLAMA.write_text(SHARED_MODEL_URL + "\n")
-    setup_model_sync()
-    print(f"RAGFlow 聊天模型已統一使用 {SHARED_MODEL_URL}；Ollama 新模型每 30 秒同步一次。")
-
-
-def setup_chat_proxy() -> None:
-    """Forward the Docker bridge to the existing loopback-only Ollama server."""
-    result = subprocess.run(
-        ["docker", "network", "inspect", "bridge", "--format", "{{(index .IPAM.Config 0).Gateway}}"],
-        check=True, capture_output=True, text=True,
-    )
-    gateway = ipaddress.IPv4Address(result.stdout.strip())
-    if not gateway.is_private or gateway.is_unspecified or gateway.is_loopback:
-        raise RuntimeError("找不到 Docker 本機橋接位址。")
-    proxy = Path("/usr/lib/systemd/systemd-socket-proxyd")
-    if not proxy.is_file():
-        proxy = Path("/lib/systemd/systemd-socket-proxyd")
-    if not proxy.is_file():
-        raise RuntimeError("主機缺少 systemd-socket-proxyd。")
-    units = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "systemd/user"
-    units.mkdir(parents=True, exist_ok=True)
-    header = "# Copyright (c) 2026 HongXian0903\n# SPDX-License-Identifier: Apache-2.0\n\n"
-    (units / "nova-ragflow-chat-proxy.socket").write_text(header + (
-        "[Unit]\nDescription=Nova Avatar RAGFlow chat bridge\n\n"
-        f"[Socket]\nListenStream={gateway}:11436\nNoDelay=yes\n\n"
-        "[Install]\nWantedBy=sockets.target\n"
-    ))
-    (units / "nova-ragflow-chat-proxy.service").write_text(header + (
-        "[Unit]\nDescription=Nova Avatar RAGFlow chat proxy\n\n"
-        f"[Service]\nExecStart={proxy} 127.0.0.1:11434\n"
-        "NoNewPrivileges=yes\nMemoryMax=64M\n"
-    ))
-    subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
-    subprocess.run(["systemctl", "--user", "enable", "--now", "nova-ragflow-chat-proxy.socket"], check=True)
-
-
-def configure_chat(key: str, model_name: str) -> None:
-    api = partial(model_api, key)
-    instance_name = "nova-chat"
-    models = api("GET", "/models")
-    if any(
-        model.get("provider_name") == "Ollama" and model.get("instance_name") == instance_name
-        and model.get("name") == model_name and "chat" in model.get("model_type", [])
-        for model in models
-    ):
-        print(f"Ollama / {instance_name} / {model_name} 已加入 RAGFlow 聊天模型清單。")
-        return
-    # RAGFlow verifies the first response within ten seconds. A cold Orin
-    # runner needs longer for model loading and its first CUDA kernels.
-    request = urllib.request.Request(
-        "http://127.0.0.1:11434/api/chat",
-        data=json.dumps({
-            "model": model_name, "messages": [{"role": "user", "content": "Reply OK."}],
-            "think": False, "stream": False, "options": {"num_predict": 1}, "keep_alive": "5m",
-        }).encode(),
-        headers={"Content-Type": "application/json"},
-    )
-    with urllib.request.urlopen(request, timeout=180) as response:  # noqa: S310 -- fixed loopback URL
-        if not json.load(response).get("done"):
-            raise RuntimeError(f"本機 Ollama 的 {model_name} 預熱未完成。")
-    if not any(provider.get("name") == "Ollama" for provider in api("GET", "/providers")):
-        api("PUT", "/providers", {"provider_name": "Ollama"})
-    model_info = {"model_name": model_name, "model_type": ["chat"], "max_tokens": 8192}
-    instances = api("GET", "/providers/Ollama/instances")
-    if not any(instance.get("instance_name") == instance_name for instance in instances):
-        api("POST", "/providers/Ollama/instances", {
-            "instance_name": instance_name, "api_key": "", "region": "",
-            "base_url": "http://host.docker.internal:11436", "model_info": [model_info],
-        })
-    else:
-        api("POST", f"/providers/Ollama/instances/{instance_name}/models", model_info)
-    print(f"Ollama / {instance_name} / {model_name} 已加入 RAGFlow 聊天模型清單。")
-
-
-def connect_chat(model_name: str) -> None:
-    key = read_key()
-    if not works(key):
-        raise RuntimeError("RAGFlow API 金鑰無效；請先執行 bash services/llm/scripts/ragflow.sh connect。")
-    with urllib.request.urlopen("http://127.0.0.1:11434/api/tags", timeout=10) as response:
-        models = json.load(response).get("models", [])
-    if not any(model.get("name") == model_name for model in models):
-        raise RuntimeError(f"本機 Ollama 尚未安裝 {model_name}。")
-    setup_chat_proxy()
-    configure_chat(key, model_name)
-
-
 def prepare() -> None:
     existing_key = read_key()
     if works(existing_key):
@@ -452,25 +267,10 @@ print(json.dumps({"token": payload["data"]["token"]}))
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_mutually_exclusive_group()
-    actions.add_argument("--chat-model", help="將已安裝的 Ollama 模型加入 RAGFlow 聊天模型清單")
     actions.add_argument("--switch-embedding", action="store_true",
                          help="將 BGE-M3 知識庫改用 llama.cpp CPU 嵌入服務")
-    actions.add_argument("--unify-models", action="store_true", help="統一 Ollama 聊天模型服務與自動模型清單")
-    actions.add_argument("--sync-models", action="store_true", help="立即同步已安裝的 Ollama 模型")
-    actions.add_argument("--watch-models", action="store_true", help="持續同步已安裝的 Ollama 模型")
-    actions.add_argument("--setup-proxy", action="store_true", help="啟動共用 Ollama 轉送")
     args = parser.parse_args()
-    if args.chat_model:
-        connect_chat(args.chat_model)
-    elif args.switch_embedding:
+    if args.switch_embedding:
         switch_embedding()
-    elif args.unify_models:
-        unify_models()
-    elif args.sync_models:
-        sync_models()
-    elif args.watch_models:
-        watch_models()
-    elif args.setup_proxy:
-        setup_chat_proxy()
     else:
         prepare()

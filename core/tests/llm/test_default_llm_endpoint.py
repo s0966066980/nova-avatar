@@ -45,17 +45,17 @@ def test_ollama_stays_an_explicit_opt_in_endpoint(overrides):
 
 def test_saved_ollama_selection_still_uses_ollama(overrides):
     overrides["llm"] = {"endpoint": "ollama", "provider": "ollama", "base_url": OLLAMA_URL,
-                        "api_key": "ollama", "model": "qwen3.5:4b"}
+                        "api_key": "ollama", "model": "local-model:4b"}
 
     llm = load_config("config/config.yaml").llm
 
     assert (llm.endpoint, llm.provider, llm.base_url) == ("ollama", "ollama", OLLAMA_URL)
-    assert llm.model == "qwen3.5:4b"
+    assert llm.model == "local-model:4b"
 
 
 def test_pre_allowlist_override_naming_only_the_ollama_url_still_uses_ollama(overrides):
     # Overrides saved before llm.endpoint existed carried only provider/base_url.
-    overrides["llm"] = {"provider": "ollama", "base_url": OLLAMA_URL, "model": "qwen3.5:4b"}
+    overrides["llm"] = {"provider": "ollama", "base_url": OLLAMA_URL, "model": "local-model:4b"}
 
     llm = load_config("config/config.yaml").llm
 

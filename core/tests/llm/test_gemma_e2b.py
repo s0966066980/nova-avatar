@@ -62,8 +62,8 @@ def test_e2b_answer_turns_thinking_off_and_uses_the_plain_reply_grammar():
     assert request["temperature"] == 0.0
 
 
-def test_current_qwen_option_also_disables_thinking():
-    extra = _answer_request("Qwen3.5-9B-UD-Q4_K_XL")["extra_body"]
+def test_other_gguf_models_also_disable_thinking():
+    extra = _answer_request("Other-Model-9B-Q4_K_M")["extra_body"]
     assert extra["chat_template_kwargs"] == {"enable_thinking": False}
     assert extra["grammar"].startswith("root ::= (simple | board)")
     assert "</think>" not in extra["grammar"]
@@ -132,6 +132,6 @@ def test_routing_still_rejects_text_that_is_not_a_decision():
 
 
 def test_other_providers_keep_plain_json_mode():
-    _, request = _routing(json.dumps({"target": "main"}), provider="ollama", model="qwen3.5:4b")
+    _, request = _routing(json.dumps({"target": "main"}), provider="ollama", model="local-model:4b")
     assert request["response_format"] == {"type": "json_object"}
     assert "chat_template_kwargs" not in (request["extra_body"] or {})

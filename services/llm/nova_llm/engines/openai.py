@@ -29,14 +29,14 @@ from nova_core.utils.stage_timing import timed_stage
 
 
 class OpenAILLM(BaseLLM):
-    """OpenAI 相容的 LLM 引擎，支援 OpenAI/DashScope/vLLM/Ollama 等"""
+    """OpenAI 相容的 LLM 引擎，支援 llama.cpp、Ollama、vLLM 與其他 OpenAI 相容服務"""
     
     def __init__(
         self, 
         config=None, 
         api_key: str = None,
-        base_url: str = "https://dashscope.aliyuncs.com/compatible-mode/v1",
-        model: str = "qwen-plus",
+        base_url: str = "http://127.0.0.1:8080/v1",
+        model: str = "gemma-4-E2B_q4_0-it",
         max_history: int = 10  # 最大儲存的對話輪次
     ):
         super().__init__(config)

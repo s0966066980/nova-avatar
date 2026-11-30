@@ -28,22 +28,18 @@ the root Apache-2.0 license.
 | Layer | Engine | Project status | Distribution boundary |
 | --- | --- | --- | --- |
 | STT | faster-whisper | Supported and the only STT engine; default `small`. Speech turns auto-detect only between Chinese and English, beam 1, audio kept in memory only | Review the selected Whisper model files. |
-| LLM | llama.cpp | Supported; default Gemma 4 E2B (`gemma-4-E2B_q4_0-it`; attachment image analysis needs its mmproj), all layers on the GPU; Qwen3.5-9B optional | Gemma 4 is Apache-2.0 (see [Gemma 4 language model](#gemma-4-language-model)); review any other model yourself. |
+| LLM | llama.cpp | Supported; default Gemma 4 E2B (`gemma-4-E2B_q4_0-it`; attachment image analysis needs its mmproj), all layers on the GPU; any other GGUF placed in `models/llm/` is selectable | Gemma 4 is Apache-2.0 (see [Gemma 4 language model](#gemma-4-language-model)); review any other model yourself. |
 | LLM | Ollama | Optional local OpenAI-compatible endpoint; not needed by default | Review the terms of the selected model and endpoint. |
 | TTS | Edge TTS | **Development only** | Still the development default. A non-public Microsoft endpoint with no formal commercial license, and it needs Internet access. Must not be used in a commercial deployment. |
-| TTS | BreezyVoice (MediaTek Research) with g2pW | Optional, local Taiwanese Mandarin; synthesizes whole segments inside the owned CosyVoice process (CosyVoice v1 upstream code from `~/CosyVoice`, Apache-2.0). On the RTX 4090 shared with MuseTalk and the LLM, the first chunk takes about 2.5 s (P50), so it is not yet the default | Code and weights are Apache-2.0 (revisions pinned in `services/tts/scripts/breezyvoice_weights.py`); reference voices need separate consent. See [BreezyVoice and g2pW](#breezyvoice-and-g2pw-optional-tts). |
 | TTS | Matcha-TTS voice models (`matcha` engine, sherpa-onnx, CPU) | Optional; Edge TTS remains the default. Each voice model under `models/tts/<id>/` speaks zh-TW and en-US in one voice; voice models are copied by hand only and never downloaded ([services/tts/README.md](services/tts/README.md)). `zh-tw-hsiaochen-edge` measured 2026-11-23 on 4 CPU threads without MuseTalk loaded: warm first-audio P50 0.050 s, P95 0.067 s; Chinese CER 13.2%, English WER 5.6% | sherpa-onnx is Apache-2.0. No voice model is cleared for commercial use: `zh-tw-hsiaochen-edge` is **Development only** (distilled from Edge output, MSA §14(s)(iv)); the base model and voice models fine-tuned from it are **Research / Non-commercial** (training data undocumented). See [Matcha voice models](#matcha-voice-models). |
 | Avatar | MuseTalk | Supported; the path recommended by the review profile | Code is MIT; models and dependencies carry their own terms. |
 | Scene | Server-side green-screen compositing (`avatar/nova_render/scene/`) | Supported for MuseTalk green-screen avatars | Background images, videos, GIFs and source assets need a separate rights review. |
 | Retrieval | RAGFlow `v0.27.2` with BGE-M3 served by a dedicated Ollama process | Optional, disabled by default | A separate Docker Compose project; review RAGFlow, BGE-M3 and document rights. See [integrations/README.md](integrations/README.md). |
 
-Not supported and not bundled: Qwen3-TTS (evaluated and removed: voice cloning
-produced runaway audio); the ER-NeRF, TalkingGaussian and UltraLight avatar
-engines and the LFM 2.5 model path; Wav2Lip (**Research / Non-commercial**;
-earlier revisions that still contain it keep that restriction); the
-Fun-ASR-Nano-2512 STT engine (`funasr`). A stored `asr.type: funasr` loads
-faster-whisper `small` instead, and the old `asr.output_script` field is
-ignored.
+Not supported and not bundled: the ER-NeRF, TalkingGaussian and UltraLight
+avatar engines and the LFM 2.5 model path; Wav2Lip (**Research /
+Non-commercial**; earlier revisions that still contain it keep that
+restriction).
 
 Measured first-audio latency of this stack (Edge TTS, 2026-10-30): ordinary
 speech turns P50 2.00 s, P95 2.22 s, from end of speech to the first audible
@@ -193,56 +189,12 @@ for those revisions and for any copy that still carries them.
 - Copyright: Copyright (c) 2022 OpenAI
 - Source: <https://github.com/openai/whisper>
 
-## Fun-ASR-Nano-2512 and FunASR (removed STT)
-
-- Role: formerly an optional Chinese/English speech recognition engine
-  (`funasr`); **removed on 2026-11-26** and no longer integrated. faster-whisper
-  is the only STT engine.
-- Earlier revisions in the Git history ran it as an owned loopback process
-  (`scripts/fun_asr_nano_server.py`) in its own venv
-  (`integrations/fun-asr-nano/requirements.txt`); it was never bundled here.
-- Fun-ASR-Nano-2512 weights: Apache-2.0, Tongyi Lab / FunAudioLLM,
-  `FunAudioLLM/Fun-ASR-Nano-2512` revision
-  `272c57b82523ada6fd87095e955f8e29100979ab`. Its decoder is Qwen3-0.6B
-  (Apache-2.0, Alibaba Qwen team). Those revisions fetched the weights with
-  `scripts/fun_asr_nano_weights.py` and checked SHA-256.
-- FunASR code: MIT, Copyright (c) 2025 FunASR, <https://github.com/modelscope/FunASR>;
-  those revisions installed `funasr==1.4.15` in the service venv.
-
 ## OpenCC
 
 - Role: Taiwan Traditional conversion (`s2twp`) of replies and voice-training
   transcripts, and Simplified conversion for Matcha-TTS tokenisation
 - License: Apache-2.0
 - Source: <https://github.com/BYVoid/OpenCC>
-
-## BreezyVoice and g2pW (optional TTS)
-
-- Role: optional local Taiwanese Mandarin voice-cloning TTS (`breezyvoice`
-  engine), served by the owned CosyVoice process
-- BreezyVoice code: Apache-2.0, MediaTek Research,
-  <https://github.com/mtkresearch/BreezyVoice>; derived from CosyVoice
-  (Apache-2.0, Alibaba).
-- CosyVoice code: Apache-2.0, Alibaba / FunAudioLLM,
-  <https://github.com/FunAudioLLM/CosyVoice>. The owned process imports it, with
-  its bundled Matcha-TTS, from a separate checkout (`~/CosyVoice`) in the
-  `cosyvoice` conda environment; it is not bundled here. [`services/tts/scripts/breezyvoice_frontend.py`](services/tts/scripts/breezyvoice_frontend.py)
-  adapts its `get_bopomofo_rare` (commit `d592c9d3e8927a0f53f68616387060dcd32a05ea`)
-  and carries a modification notice.
-- BreezyVoice weights: Apache-2.0, `MediaTek-Research/BreezyVoice` revision
-  `e33b502e0ac21c16b0ee0d00df66ac3fa737393d`. Its reading tables (`utils/word_utils.py`)
-  come from the GitHub commit above.
-- g2pW: Apache-2.0, Yi-Chang Chen et al., <https://github.com/GitYCC/g2pW>;
-  ONNX model `YC-Chen/g2pW` revision `fb4784f7dce8466a53dd4f3552f5a4c5b657b90c`;
-  Python package `g2pw==0.1.1` in the CosyVoice environment.
-- Tokenizer for g2pW: `google-bert/bert-base-chinese` revision
-  `8f23c25b06e129b6c986331a13d8d025a92cf0ea`, Apache-2.0 (tokenizer files only).
-- [`services/tts/scripts/breezyvoice_weights.py`](services/tts/scripts/breezyvoice_weights.py) fetches all
-  of the above at those revisions and checks SHA-256; none are bundled here.
-- Voices: the BreezyVoice repository's example recording (`data/example.wav`)
-  documents no speaker consent or recording source beyond the repository's
-  Apache-2.0 grant. Use it for development only; production voices must be
-  recorded by the operator or used with written permission.
 
 ## Whisper bilingual recognition weights
 
@@ -339,7 +291,7 @@ controlling for those files.
 
 ## Optional TTS backends
 
-The TTS engines are Edge TTS, BreezyVoice (above) and Matcha voice models.
+The TTS engines are Edge TTS and Matcha voice models.
 Verify the exact
 code, service, voice, model, and checkpoint terms before redistribution or
 commercial packaging. The Console engine catalog shows each engine's usage
@@ -454,8 +406,7 @@ classification in its label.
 - The Edge test teacher synthesizes training text with the non-public Microsoft
   Edge read-aloud endpoint. The Microsoft Services Agreement §14(s)(iv) clause
   quoted above applies in the same way, and the Console requires the
-  administrator to confirm the clause before the first synthesis. Fun-CosyVoice3
-  is not part of this tooling.
+  administrator to confirm the clause before the first synthesis.
 - The Console records, but does not verify, the operator's declaration about a
   recording's speaker and authorization. Obtaining consent and written
   authorization is the operator's responsibility.

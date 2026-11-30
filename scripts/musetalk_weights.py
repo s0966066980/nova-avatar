@@ -4,8 +4,8 @@
 """Download and verify MuseTalk weights at pinned Hub commits.
 
 Every file is fetched from a fixed commit and checked against its SHA-256;
-a missing or altered file fails the run. Set ``HF_ENDPOINT`` for a mirror:
-the checksums still apply, so a mirror cannot substitute other weights.
+a missing or altered file fails the run. The files come from the official
+Hugging Face Hub; the project documents no mirror.
 """
 from __future__ import annotations
 

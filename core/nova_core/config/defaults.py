@@ -27,13 +27,11 @@ def get_default_config() -> Config:
         tts=TTSConfig(
             type="edgetts",
             ref_file="zh-CN-YunxiaNeural",
-            ref_text=None,
-            tts_server="http://127.0.0.1:9880"
         ),
         llm=LLMConfig(
             api_key="",
-            base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
-            model="qwen-plus"
+            base_url="http://127.0.0.1:8080/v1",
+            model="gemma-4-E2B_q4_0-it"
         ),
         audio=AudioConfig(
             fps=50,

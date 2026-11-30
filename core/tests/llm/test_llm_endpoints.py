@@ -251,7 +251,7 @@ def test_model_catalog_lists_endpoints_without_keys(monkeypatch):
 
     async def fake_ollama(base_url):
         asked.append(base_url)
-        return {"reachable": True, "models": [{"name": "qwen"}], "error": ""}
+        return {"reachable": True, "models": [{"name": "local-model"}], "error": ""}
 
     monkeypatch.setattr(runtime_settings.llm, "fetch_ollama_models", fake_ollama)
     llm = FakeLlm()
@@ -274,8 +274,8 @@ def test_global_switch_accepts_only_configured_endpoints(monkeypatch):
     monkeypatch.setattr(runtime_settings.shared, "persist_runtime_overrides", lambda _: None)
     llm = FakeLlm()
     with pytest.raises(SettingsError):
-        apply_llm_model(config, "qwen", "attacker", llm=llm)
-    result = apply_llm_model(config, "qwen", "lan", llm=llm)
+        apply_llm_model(config, "local-model", "attacker", llm=llm)
+    result = apply_llm_model(config, "local-model", "lan", llm=llm)
     assert (result["provider"], result["base_url"], result["endpoint"]) == (
         "ollama", "http://ollama.lan:9000/v1", "lan")
     assert (llm.engine_settings[-1].base_url, llm.engine_settings[-1].api_key) == (
@@ -325,7 +325,7 @@ def test_switching_away_from_ollama_drops_ollama_only_request_fields(monkeypatch
                                  "api_key": REMOTE_KEY}})
     monkeypatch.setattr(runtime_settings.shared, "persist_runtime_overrides", lambda _: None)
     llm = FakeLlm()
-    apply_llm_model(config, "qwen", "ollama", llm=llm)
+    apply_llm_model(config, "local-model", "ollama", llm=llm)
     assert {"options", "keep_alive", "reasoning_effort", "think"} <= set(llm.engine_settings[-1].extra_body)
 
     apply_llm_model(config, "gpt", target, llm=llm)
@@ -333,5 +333,5 @@ def test_switching_away_from_ollama_drops_ollama_only_request_fields(monkeypatch
     assert not {"options", "keep_alive", "reasoning_effort", "think"} & set(body)
     assert config.llm.extra_body == body
 
-    apply_llm_model(config, "qwen", "ollama", llm=llm)
+    apply_llm_model(config, "local-model", "ollama", llm=llm)
     assert llm.engine_settings[-1].extra_body["keep_alive"] == -1

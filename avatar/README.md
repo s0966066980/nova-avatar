@@ -147,7 +147,7 @@ uv run python avatar/scripts/verify-musetalk-tensorrt.py
 - 預設最大 batch 為 8；`model.batch_size` 更大時需重建，例如 `bash avatar/scripts/setup-tensorrt.sh --batch-size 16`。其他選項見 `uv run python avatar/scripts/build-musetalk-tensorrt.py --help`。
 - 以一般的 `scripts/start-all.sh`／`scripts/start-backend.sh` 啟動即套用，不需臨時 `--with` 環境。日誌中的 `Using optional TensorRT` 只表示引擎載入成功；仍應跑驗證，確認執行時沒有 `using original` 回退警告。
 - 更換 GPU、模型權重或 TensorRT 版本後必須重建與重測；引擎不可跨機搬用（例如 Jetson Orin 引擎不能用在 RTX 4090）。
-- adapter 保留原 PyTorch 模型供載入／執行失敗時回退，因此額外占用顯存，需與本機 LLM 共跑確認容量。RTX 4090 24 GB 同時載入兩個引擎與本機 Qwen3.5 9B 時，總顯存約 18.4 GB（含桌面等既有程序）。
+- adapter 保留原 PyTorch 模型供載入／執行失敗時回退，因此額外占用顯存，需與本機 LLM 共跑確認容量。RTX 4090 24 GB 同時載入兩個引擎與一個 9B 等級的本機 LLM 時，總顯存約 18.4 GB（含桌面等既有程序）；目前預設的 Gemma 4 E2B 較小，此數字需重新量測。
 - 同一台 RTX 4090 上，batch 8 的 UNet＋完整 VAE＋CPU 像素交付約加速 2.5×（模型階段時間降低約 60%，輸出 PSNR 約 57 dB）；這不是整體 WebRTC FPS、首音延遲或 LLM 加速倍率。引擎與數值檢查也不能取代實際角色動態與 A/V 播放驗收。
 
 回復 PyTorch：在 `config/runtime_overrides.yaml` 把兩個路徑設為空字串並重啟後端；控制台儲存其他設定時會保留這些部署欄位。

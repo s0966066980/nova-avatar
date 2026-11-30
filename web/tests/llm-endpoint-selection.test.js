@@ -8,10 +8,10 @@ import { useRuntimeSettings } from '../src/composables/useRuntimeSettings.js'
 const json = body => ({ ok: true, status: 200, json: async () => ({ code: 0, data: body }) })
 
 const catalog = {
-  current: { endpoint: 'local-ollama', provider: 'ollama', model: 'qwen3.5:4b', base_url: 'http://localhost:11434/v1' },
+  current: { endpoint: 'local-ollama', provider: 'ollama', model: 'local-model:4b', base_url: 'http://localhost:11434/v1' },
   endpoints: [],
   providers: {
-    ollama: { name: 'local-ollama', provider: 'ollama', base_url: 'http://localhost:11434/v1', reachable: true, models: [{ name: 'qwen3.5:4b' }] },
+    ollama: { name: 'local-ollama', provider: 'ollama', base_url: 'http://localhost:11434/v1', reachable: true, models: [{ name: 'local-model:4b' }] },
     llamacpp: { name: 'local-llama', provider: 'llamacpp', base_url: 'http://127.0.0.1:8080/v1', reachable: true, models: [{ name: 'gemma.gguf' }] }
   }
 }

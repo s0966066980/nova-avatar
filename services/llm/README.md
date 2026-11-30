@@ -59,7 +59,7 @@ services/llm/
 
 | 引擎 | 選用方式 | 備註 |
 |---|---|---|
-| OpenAI 相容端點 | `llm.engine` 空白或 `openai-compatible`（預設） | 共用 `OpenAILLM`；端點與模型在 `config/config.yaml` 的 `llm.endpoints`，服務型別（`llm.type`）可為 `openai`、`gpt`、`dashscope`、`qwen`、`claude`、`ollama`、`vllm`；本機 llama.cpp 與雲端端點都走這條路 |
+| OpenAI 相容端點 | `llm.engine` 空白或 `openai-compatible`（預設） | 共用 `OpenAILLM`；端點與模型在 `config/config.yaml` 的 `llm.endpoints`，服務型別（`llm.type`）可為 `openai`、`gpt`、`claude`、`llamacpp`、`ollama`、`vllm`；本機 llama.cpp 與雲端端點都走這條路 |
 | fake | `llm.engine: fake` | 只供測試，回傳固定的口語文字增量與看板事件，完全離線；不是端點，不出現在控制台 |
 
 模型、權重與雲端服務的授權各自獨立，不假設與根目錄的 Apache-2.0 相同；見 [`THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md)。

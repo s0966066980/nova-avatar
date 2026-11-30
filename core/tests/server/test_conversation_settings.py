@@ -28,6 +28,7 @@ pytestmark = pytest.mark.conversation
 @pytest.fixture
 def env(monkeypatch):
     config = Config()
+    config.llm.provider = 'ollama'  # a llama.cpp provider would ask the model server for its context size
     config.stage.idle_reset_seconds = 0
     monkeypatch.setattr(state, 'config', config)
     monkeypatch.setattr(state, 'voice_sessions', {})

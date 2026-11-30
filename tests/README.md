@@ -108,7 +108,7 @@ GitHub GPU runner 尚未接上，現有 workflow 不能因為本機通過而宣�
 | --- | --- |
 | 驗證環境 | Python 3.11、lock frozen、PyTorch 2.5.0+cu124、CUDA 12.4 與實際 NVIDIA GPU；Node 22 |
 | 出廠預設 | MuseTalk、Whisper small、Silero、Edge TTS、llama.cpp／Gemma 4 E2B |
-| 現行可選能力 | Qwen3.5-9B、BreezyVoice、Matcha 聲線模型、Ollama／已配置的 OpenAI-compatible 端點 |
+| 現行可選能力 | `models/llm/` 內的其他 GGUF、Matcha 聲線模型、Ollama／已配置的 OpenAI-compatible 端點 |
 | 對話能力 | 目前的回覆規則、看板、串流、輪次隔離、角色交接、控制台與舞台隔離 |
 | 安全與維護 | 路由權限、來源與限制標示、資產回收、舊設定拒絕／安全遷移、依賴契約 |
 
@@ -198,6 +198,6 @@ npm exec --yes --package=node@22 -- \
 - 歷史測試結果原樣保留，包含舊模型 skip；它們是當時證據，不是本版允許清單。
 
 已移除、不在本版範圍的引擎與元件（舊路由器、舊看板標記、LFM 2.5 路徑、reply_streaming 未接線元件、UltraLight、
-ER-NeRF、TalkingGaussian、Wav2Lip、FunASR）連同測試一併刪除。Wav2Lip 的非商用限制紀錄保留在
+ER-NeRF、TalkingGaussian、Wav2Lip、FunASR、BreezyVoice 與其參考音訊庫）連同測試一併刪除。Wav2Lip 的非商用限制紀錄保留在
 [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) 與 `third_party/licenses/`；舊設定仍可載入，仍選 `funasr` 時改用
-faster-whisper `small`，兩者都有測試涵蓋。
+faster-whisper `small`、仍選 `breezyvoice` 時改用 Edge TTS 並提示，兩者都有測試涵蓋。

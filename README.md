@@ -28,9 +28,9 @@ Nova Avatar 是即時對話數位人系統。瀏覽器透過 WebRTC 傳送麥克
 
 - **對話鏈路**：服務端 Silero VAD、免按對話、按住說話與插話；faster-whisper small
   辨識（中英文自動偵測）；llama.cpp 回答（預設
-  Gemma 4 E2B，Qwen3.5-9B 可選），也可接 Ollama 或其他 OpenAI 相容服務；語音預設
-  Edge TTS（**僅供開發**），本機台灣華語 BreezyVoice、CPU 上的 Matcha 聲線模型為可選引擎。主要數位人引擎是
-  MuseTalk，其他引擎的支援與授權見文末。
+  Gemma 4 E2B，模型放在專案的 `models/llm/`），也可改接 Ollama 或其他 OpenAI 相容服務，
+  見「接入 LLM」；語音預設 Edge TTS（**僅供開發**），CPU 上的 Matcha 聲線模型為可選引擎。
+  主要數位人引擎是 MuseTalk，其他引擎的支援與授權見文末。
 - **首音延遲**：角色路由、知識庫檢索與主回答同時開始。2026-10-30 以真實 WebRTC
   量測（Edge TTS），一般輪次從人聲結束到送出第一個可聽回覆音訊 P50 1.99 s、
   P95 2.37 s，P95 達第一階段目標、P50 尚未達到。
@@ -45,8 +45,8 @@ Nova Avatar 是即時對話數位人系統。瀏覽器透過 WebRTC 傳送麥克
   PDF／圖片問答。
 - **RAGFlow 文件檢索（選用）**：為各數位人選取知識庫；回答仍由目前的 LLM 產生，
   RAGFlow 只提供本輪參考片段。
-- **存取控制**：控制台需管理者登入；舞台只在場域主機本機開啟；LLM 端點、
-  參考音訊與模型只能從伺服器管理的清單選擇。
+- **存取控制**：控制台需管理者登入；舞台只在場域主機本機開啟；LLM 端點
+  與模型只能從伺服器管理的清單選擇。
 
 ## 快速開始
 
@@ -113,8 +113,7 @@ bash scripts/create_ssl_certs.sh
 
   Torch 2.5／cu124 的 mmcv 可能從原始碼編譯，需預留時間與 RAM；失敗時先確認 CUDA、
   編譯器與 Torch 版本，不要用升級全部依賴處理。
-- 權重腳本使用目前環境的 `huggingface-hub`，可重跑；預設從官方 Hugging Face 下載，
-  只有自行設定 `HF_ENDPOINT` 才用鏡像。每個來源固定在 `scripts/musetalk_weights.py`
+- 權重腳本使用目前環境的 `huggingface-hub`，可重跑；只從官方 Hugging Face 下載。每個來源固定在 `scripts/musetalk_weights.py`
   記錄的 commit，每個檔案以 SHA-256 驗證，不符即失敗。`--check` 不下載，只檢查 UNet、
   完整 SD VAE、Whisper、DWPose 與臉部分割的必要檔案。權重與來源影片的授權另行核對，
   見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
@@ -166,24 +165,55 @@ uv run python avatar/scripts/verify-musetalk-tensorrt.py
 2.50 倍**，只涵蓋 UNet＋完整 VAE＋CPU 像素交付，不代表整體對話加速倍率。
 重建、回退與效能調整見 [avatar/README.md](avatar/README.md#效能與-tensorrt)。
 
-### 停用預設 Ollama（11434）
+### 接入 LLM（llama.cpp 或 Ollama）
 
-預設設定選 `llamacpp` 端點，後端啟動時自行拉起 llama-server（`127.0.0.1:8080`），
-不需要系統的 Ollama 服務（`ollama.service`，`127.0.0.1:11434`）。`ollama` 仍是
-`llm.endpoints` 裡的可選端點，明確選用它的設定照舊連 11434。
+回答模型有兩種接法，兩者都在本機執行，不會連到雲端；控制台「AI 模型」與數位人設定檔只能
+選 `config/config.yaml` 的 `llm.endpoints` 列出的端點，模型清單則來自所選端點。
 
-1. 確認沒有設定在用 Ollama：`config/runtime_overrides.yaml` 的 `llm.endpoint`／
-   `base_url` 與 `config/avatar_profiles.yaml` 每個數位人的 `llm.endpoint` 都不是
-   `ollama`／`11434`（或在控制台「AI 模型」逐一檢查）。
-2. 停用並關閉服務：`sudo systemctl disable --now ollama`；
-   恢復：`sudo systemctl enable --now ollama`。
+| | llama.cpp（預設，端點 `llamacpp`） | Ollama（端點 `ollama`） |
+| --- | --- | --- |
+| 誰啟動模型伺服器 | 後端自行啟動 `llama-server`，切換模型時重啟 | 你自己啟動 Ollama 服務（`127.0.0.1:11434`） |
+| 模型放哪裡 | 專案的 `models/llm/`（`*.gguf`，不進 git） | Ollama 自己的模型庫 |
+| 模型清單 | 掃描 `models/llm/` 內的 GGUF | Ollama 回報的已安裝模型，也可手動輸入名稱 |
+| 看圖附件 | 配對的 `mmproj` 會自動附掛（見「對話附件」） | 本專案只驗證過 llama.cpp 這條路 |
+| 顯存不足時 | 預設啟動失敗並說明；`llm.llamacpp_allow_partial_offload: true` 才接受較慢的部分卸載 | 由 Ollama 自己處理 |
 
-不要移除 Ollama 程式或模型目錄：llama-server 可能從 `/usr/local/lib/ollama/cuda_v12`
-載入 CUDA 函式庫，還原用的舊 GPU 嵌入服務也沿用它。RAGFlow 的 `pull-model`、
-`connect-chat`、`unify-models`、`sync-models` 會連 11434，執行前先
-`sudo systemctl start ollama`，完成後再停止；已啟用共用模式
-（`.local/ragflow/shared-ollama` 存在）時不要停用。見
-[integrations/README.md](integrations/README.md#ragflow-本機檢索)。
+**接入 llama.cpp**
+
+1. 取得 `llama-server`：自行編譯 [llama.cpp](https://github.com/ggml-org/llama.cpp)（要用 GPU 就開啟 CUDA）。
+   後端依序尋找 `PATH` 上的 `llama-server`、專案的 `.local/llama.cpp/build/bin/`、
+   `~/llama/llama.cpp/build/bin/`、`~/llama.cpp/build/bin/`。
+2. 把 GGUF 模型放進 `models/llm/`。預設的 Gemma 4 E2B 來自
+   [Google 官方 repo](https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf)，下載後請放成下列檔名並核對：
+
+   ```bash
+   mkdir -p models/llm
+   sha256sum models/llm/*.gguf
+   # fa401b55b07ee70a54c6dae3903c783a6e65064312529ea57175cb5f8dec6634  gemma-4-E2B_q4_0-it.gguf
+   # 021059cce659fe7f9170d5599761d7bbaf644b798dab9503aca30dc43e6beb14  gemma-4-E2B-it-mmproj.gguf
+   ```
+
+3. 在控制台「AI 模型」或數位人設定檔選 `llamacpp` 端點與模型（模型名稱就是檔名去掉 `.gguf`）。
+   自己加其他 GGUF 只要放進 `models/llm/`，不用改設定；要附掛看圖投影權重見「對話附件」的描述檔做法。
+4. 想用別的資料夾或埠：改 `config/config.yaml` 的 `llm.llamacpp_dir`（相對於專案根目錄或絕對路徑）、
+   `llm.llamacpp_port` 與 `llm.endpoints.llamacpp.base_url`（兩者的埠要一致）。
+
+**接入 Ollama**
+
+1. 安裝並啟動 Ollama，取得模型：`ollama pull <模型名稱>`（名稱用 `ollama list` 確認）。
+2. 在控制台「AI 模型」選 `ollama` 端點，清單會列出已安裝的模型，或手動輸入名稱。
+3. Ollama 在另一台機器或另一個埠時，改 `llm.endpoints.ollama.base_url`；`config/config.yaml` 的
+   `llm.extra_body.reasoning_effort: "none"` 只對 Ollama 生效，用來關閉思考鏈以降低首字延遲。
+
+**接入其他 OpenAI 相容服務**：在 `llm.endpoints` 新增一項，例如
+`remote: {provider: openai, base_url: https://llm.example/v1, api_key: ${REMOTE_LLM_KEY}}`。金鑰只會送往該端點
+自己的網址；使用雲端服務時查詢內容會離開本機，請自行確認其條款。
+
+**不使用 Ollama 時停用它（11434）**：預設設定選 `llamacpp` 端點，不需要系統的 Ollama 服務。確認沒有設定在用
+Ollama（`config/runtime_overrides.yaml` 的 `llm.endpoint`／`base_url` 與 `config/avatar_profiles.yaml` 每個數位人
+的 `llm.endpoint` 都不是 `ollama`／`11434`）後，可執行 `sudo systemctl disable --now ollama`，恢復用
+`sudo systemctl enable --now ollama`。不要移除 Ollama 程式本身：llama-server 可能從
+`/usr/local/lib/ollama/cuda_v12` 載入 CUDA 函式庫，RAGFlow 的 `pull-model` 也會用到它。
 
 ### 更新依賴
 
@@ -210,7 +240,7 @@ cd web && npm ci && npm run build
 | `nova-core` | [`core/`](core/README.md) | 伺服器、路由、輪次編排、VAD、數位人設定檔、設定 | aiohttp、aiortc、av、openai、pypdfium2、silero-vad（`vad` extra） |
 | `nova-stt` | [`services/stt/`](services/stt/README.md) | 語音轉文字 | faster-whisper |
 | `nova-llm` | [`services/llm/`](services/llm/README.md) | 回答模型、交接、天氣、RAGFlow、網頁搜尋 | openai、ddgs、opencc |
-| `nova-tts` | [`services/tts/`](services/tts/README.md) | 語音合成、音訊庫、聲線模型與訓練 | edge-tts、sherpa-onnx、faster-whisper |
+| `nova-tts` | [`services/tts/`](services/tts/README.md) | 語音合成、聲線模型與訓練 | edge-tts、sherpa-onnx、faster-whisper |
 | `nova-render` | [`avatar/`](avatar/README.md) | MuseTalk 渲染與舞台場景 | librosa、omegaconf；`musetalk`、`tensorrt` extra |
 
 全環境固定的依賴：`torch==2.5.0`（cu124）、`transformers==4.46.0`、
@@ -237,8 +267,8 @@ Vue 3、Vite 5、Bootstrap 5 與 Bootstrap Icons、marked＋DOMPurify（Markdown
 | --- | --- | --- | --- |
 | 數位人 | MuseTalk | — | 程式 MIT，權重另有條款 |
 | 語音辨識 | faster-whisper small | 其他 Whisper 大小 | MIT |
-| 回答模型 | llama.cpp＋Gemma 4 E2B | Qwen3.5-9B、Ollama、OpenAI 相容端點 | 依模型條款 |
-| 語音合成 | Edge TTS | BreezyVoice、Matcha 聲線模型 | Edge TTS **Development only**；Matcha 聲線模型沒有可商用者 |
+| 回答模型 | llama.cpp＋Gemma 4 E2B | `models/llm/` 內的其他 GGUF、Ollama、OpenAI 相容端點 | 依模型條款 |
+| 語音合成 | Edge TTS | Matcha 聲線模型 | Edge TTS **Development only**；Matcha 聲線模型沒有可商用者 |
 | 知識檢索 | 關閉 | RAGFlow＋BGE-M3 | 各自條款 |
 | 網頁搜尋 | 關閉 | Brave Search API（付費）；未設定金鑰時 DDGS | DDGS 路徑 **Research / Non-commercial** |
 
@@ -257,15 +287,15 @@ uv run python scripts/configure-admin.py
 **LLM 端點**：可用的端點只能在 `config/config.yaml` 的 `llm.endpoints` 編輯，
 每個端點明確指定 `provider`（`llamacpp`／`ollama`／`openai`）、`base_url` 與
 `api_key`。金鑰只會送往該端點自己的網址；控制台與數位人設定檔只能選端點名稱。
-預設提供 `llamacpp`（`127.0.0.1:8080`，預設選用，後端自行啟動 llama-server）與
-`ollama`（`localhost:11434`，選用時才需要 Ollama 與其模型）。預設不需要 11434 的
-Ollama，停用方式見上方「停用預設 Ollama」。
+預設提供 `llamacpp`（`127.0.0.1:18080`，預設選用，後端自行啟動 llama-server）與
+`ollama`（`localhost:11434`，選用時才需要 Ollama 與其模型）。兩種接法與自行接入的步驟見
+上方「接入 LLM」。
 
 **以主機名稱連入**：除 `localhost` 與 IP 外，其他 `Host` 一律拒絕（防 DNS
 rebinding）。管理者要用 `venue-pc.lan` 這類名稱連入時，先加入 `app.allowed_hosts`。
 
-**語音引擎**：Edge TTS（預設）、BreezyVoice 與 Matcha（可選）。設定檔或數位人設定檔若仍指向已移除的
-引擎（CosyVoice、Fun-CosyVoice3、Fish、GPT-SoVITS、IndexTTS2、XTTS），啟動時改用
+**語音引擎**：Edge TTS（預設）與 Matcha（可選）。設定檔或數位人設定檔若仍指向已移除的
+引擎（BreezyVoice、CosyVoice、Fish、GPT-SoVITS、IndexTTS2、XTTS），啟動時改用
 Edge TTS，並在日誌與數位人設定檔「聲音」說明，請重新選擇後套用。
 
 **預設聲音**：尚未套用數位人設定檔時，數位人使用主數位人設定檔的聲音；控制台沒有
@@ -275,27 +305,9 @@ Edge TTS，並在日誌與數位人設定檔「聲音」說明，請重新選擇
 引擎只有 faster-whisper；Fun-ASR-Nano（`funasr`）已於 2026-11-26 移除，舊設定仍選它時
 啟動改用 faster-whisper `small` 並記錄警告，`asr.output_script` 欄位會被忽略。
 
-**參考音訊**：BreezyVoice 的參考音訊在數位人設定檔「聲音」的音訊庫上傳
-（60 秒、20 MB 內，轉存為 WAV，須附逐字稿），可試聽與刪除；設定檔只能從有逐字稿的
-音檔中選擇，未選擇不能儲存。刪除會移入回收桶，使用中的音訊不能刪除。套用使用
-BreezyVoice 的設定檔時會自動啟動 BreezyVoice 服務。模型目錄只能從 `models/` 掃描
-結果選擇，TTS 服務只接受本機位址。舊設定中的路徑在載入時會遷移進音訊庫，無法遷移的
-會清空並記錄警告。開發用錄音以
-`python services/tts/scripts/import-dev-voice.py <錄音> [--name … --transcript …]` 加入，
-控制台標示「開發用，未取得說話者授權」，不會自動選用；重複執行不會重複加入。
-
-**BreezyVoice（台灣華語）**：以 CosyVoice v1 程式碼執行，需 `~/CosyVoice` 與 conda 環境
-`cosyvoice`；在該環境安裝
-`python -m pip install --no-deps g2pw==0.1.1`，再執行
-`uv run --no-sync python services/tts/scripts/breezyvoice_weights.py` 把權重與 g2pW 下載到
-`models/BreezyVoice`（固定版本並核對 SHA-256）。參考錄音須在 8 秒內，上傳音訊庫時
-一併填寫與錄音逐字相同的逐字稿，並須是自錄或有書面授權的聲音；BreezyVoice 不串流，
-每個回覆片段整段合成。與 MuseTalk、LLM 共用 RTX 4090 時第一個片段約需 2.5 s
-（P50），額外顯存峰值約 5.9 GB，因此尚未取代 Edge TTS 成為預設。
-
 **Matcha 聲線模型（選用）**：以 sherpa-onnx 在 CPU 執行，不佔用 GPU，出廠預設仍是
 Edge TTS。數位人設定檔把引擎選為 Matcha 後，再選一個已安裝的聲線模型，中英文都由它
-負責，不需要參考音訊。聲線模型放在 `models/tts/<id>/`，不進版本庫、不自動下載，換機器時
+負責。聲線模型放在 `models/tts/<id>/`，不進版本庫、不自動下載，換機器時
 手動複製並核對 SHA-256；目錄結構、`voice.json` 使用限制標示與檔案清單見
 [services/tts/README.md](services/tts/README.md#聲線模型)。沒有任何聲線模型可商用：`zh-tw-hsiaochen-edge`
 以 Edge 輸出蒸餾，標示 **Development only**；從 base 模型微調的聲線模型標示
@@ -350,7 +362,7 @@ HTTPS，區網連入請保持開啟。
   RAGFlow 啟動失敗（含 `sudo` 驗證失敗、等待逾時）只顯示警告，數位人照常啟動，
   只是暫無知識庫檢索。
 - 暫時不啟動檢索：`NOVA_START_RAGFLOW=0 bash scripts/start-all.sh config/config.yaml`。
-- 啟動腳本只停止本專案殘留的 Nova 程序（舊後端、Vite 開發伺服器、孤兒 CosyVoice），
+- 啟動腳本只停止本專案殘留的 Nova 程序（舊後端與 Vite 開發伺服器），
   先送 SIGTERM，`NOVA_STOP_GRACE_SECONDS`（預設 20 秒）後才強制終止。埠
   8010／3000 被其他程式占用時報錯退出，不會誤殺。
 
@@ -444,7 +456,7 @@ uv run python scripts/run_role_soak.py --turns 50 --output .scratch/live-avatar-
 - 「對話記憶與語系」位於「系統設定中心」，也可由控制台工具列的「對話設定」開啟。
   可按角色檢視記憶與 Context、設定每場保留上限，以及中英文舞台與角色聲音。
 - 對話、朗讀與語音驗證各自使用完整工作區，切換時保留草稿與測試狀態。
-- PDF／圖片問答需由管理者套用相容的本機視覺模型；既有 Qwen 不會自動被替換。
+- PDF／圖片問答需由管理者套用相容的本機視覺模型（預設的 Gemma 4 E2B 已配好投影權重）。
 - 控制台與舞台各自依閒置時間清場：預設 15 秒清字幕與看板，60 秒清空本場各角色
   記憶、附件與草稿並回主角色。上傳、分析與回答期間暫停計時，一端清場不影響另一端。
 - 舞台完全空場後等待 30 秒才準備閒置招呼；招呼、舞台文字輸入與 RAGFlow 模型統一
@@ -517,14 +529,14 @@ uv run python scripts/run_role_soak.py --turns 50 --output .scratch/live-avatar-
 sudo apt-get install tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-tra
 ```
 
-內建已驗證的看圖配對（沒有描述檔時使用）：文字模型 `llama/gemma-4-E2B_q4_0-it.gguf`，
+內建已驗證的看圖配對（沒有描述檔時使用）：文字模型 `models/llm/gemma-4-E2B_q4_0-it.gguf`，
 投影權重為同目錄的 `gemma-4-E2B-it-mmproj.gguf`，來源為
 [Google 固定版本](https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf/tree/675cff42a74c774d6cb76f76d8eacb49b48c9b93)，
 Projector SHA-256 `021059cce659fe7f9170d5599761d7bbaf644b798dab9503aca30dc43e6beb14`。
 
 **換成其他能看圖的模型**：投影權重只附掛到明確宣告配對的模型，不從檔名猜測。把語言模型
 與它的投影權重放進同一個模型目錄，並在語言模型旁建立
-`<模型檔名去掉 .gguf>.model.json`，例如 `{"mmproj": "Qwen3.5-VL-9B-mmproj.gguf"}`。
+`<模型檔名去掉 .gguf>.model.json`，例如 `{"mmproj": "Example-VL-9B-mmproj.gguf"}`。
 
 - `mmproj` 必須是同目錄的 `.gguf` 檔名；寫 `null` 表示不附掛（可關閉內建配對）。
 - 描述檔有未知欄位、不是 JSON 物件、檔名含路徑或檔案不存在時不採用，模型以純文字執行並
@@ -544,7 +556,7 @@ RAGFlow 模型統一服務。
 
 RAGFlow 使用獨立的 Docker Compose 專案、資料卷，以及主機上的 CPU 嵌入服務
 （llama.cpp `llama-server` 提供 BGE-M3）。需要 Docker、Compose 2.40 以上、使用者
-層級 systemd、llama.cpp，以及首次取得權重用的 Ollama。部署腳本固定取得 RAGFlow
+層級 systemd、llama.cpp，以及首次取得 BGE-M3 權重用的 Ollama。部署腳本固定取得 RAGFlow
 `v0.27.2`，管理頁與 API 只開放在本機。未完成此節時，一般對話仍可使用。
 
 首次部署：
@@ -640,7 +652,7 @@ nova-avatar/
 ├── services/
 │   ├── stt/          nova_stt：語音轉文字
 │   ├── llm/          nova_llm：回答模型、交接、天氣、RAGFlow、網頁搜尋
-│   └── tts/          nova_tts：語音合成、音訊庫、聲線模型與訓練
+│   └── tts/          nova_tts：語音合成、聲線模型與訓練
 ├── avatar/           nova_render：MuseTalk 渲染與舞台場景
 ├── web/              控制台與舞台前端（Vue 3＋Vite）
 ├── config/           設定檔與本機機密（機密檔不進 git）

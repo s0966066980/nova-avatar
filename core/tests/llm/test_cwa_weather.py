@@ -321,7 +321,7 @@ def test_today_then_week_fits_without_discarding_history_or_displayed_board(monk
     config.llm.assistant_profile.system_prompt = '依本輪氣象資料回答，說明地點與適用時段。'
     llm = OpenAILLM(config=config, api_key='test', base_url='http://weather-context-test/v1')
     # The local estimate counts each CJK character as a token, an upper bound
-    # for the deployed tokenizer; the separate live probe measures Qwen's.
+    # for the deployed tokenizer; the separate live probe measures the live model's.
     class Response:
         def raise_for_status(self): pass
         def json(self): return {'default_generation_settings': {'n_ctx': 8192}}

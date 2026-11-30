@@ -34,7 +34,7 @@ model:
 
 
 tts:
-  type: edgetts  # edgetts | breezyvoice
+  type: edgetts  # edgetts | matcha
   ref_file: zh-TW-HsiaoChenNeural  # 臺灣女聲（曉臻）
 
 asr:
@@ -64,9 +64,10 @@ vad:
 
 llm:
   # 接入本機 Ollama（OpenAI 相容端點）
+  provider: ollama
   api_key: ollama  # Ollama 不驗證金鑰，但此欄位不可為空
   base_url: http://localhost:11434/v1
-  model: qwen3.5:4b
+  model: local-model  # 改成 `ollama list` 顯示的模型名稱
   extra_body:
     reasoning_effort: "none"  # 關閉思考鏈，降低首字延遲
 

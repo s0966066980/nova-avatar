@@ -1,7 +1,7 @@
 # Copyright (c) 2026 HongXian0903
 # SPDX-License-Identifier: Apache-2.0
 
-"""The Matcha training venv setup and its checkpoint download, with no network."""
+"""The Matcha training venv setup and its checkpoint check, with no network."""
 from __future__ import annotations
 
 import hashlib
@@ -26,65 +26,33 @@ def fake_checkpoint(monkeypatch):
     monkeypatch.setattr(weights, "SHA256", hashlib.sha256(CONTENT).hexdigest())
 
 
-def _write_download(calls):
-    def download(url, destination):
-        calls.append(url)
-        destination.write_bytes(CONTENT)
-    return download
-
-
-def test_checkpoint_is_pinned_to_a_commit_and_a_hash():
+def test_checkpoint_is_pinned_to_a_revision_and_a_hash():
     assert len(weights.SHA256) == 64
-    assert weights.REVISION in weights.URL
-    assert "master" not in weights.URL
-    assert weights.URL.startswith("https://")
+    assert len(weights.REVISION) == 40
+    assert not hasattr(weights, "URL") and not hasattr(weights, "fetch")
 
 
-def test_ensure_downloads_a_missing_checkpoint_and_records_where_it_came_from(tmp_path, fake_checkpoint):
-    calls = []
-    path = weights.ensure(tmp_path / "base", download=_write_download(calls))
-    assert calls == [weights.URL]
+def test_ensure_never_downloads_a_missing_checkpoint(tmp_path, fake_checkpoint):
+    with pytest.raises(SystemExit, match="does not download"):
+        weights.ensure(tmp_path / "base")
+    assert not list((tmp_path / "base").glob("*"))
+
+
+def test_ensure_records_where_a_verified_checkpoint_came_from(tmp_path, fake_checkpoint):
+    (tmp_path / weights.FILE_NAME).write_bytes(CONTENT)
+    path = weights.ensure(tmp_path)
     assert path.read_bytes() == CONTENT
-    assert not list((tmp_path / "base").glob("*.part"))
-    provenance = (tmp_path / "base" / weights.PROVENANCE_NAME).read_text(encoding="utf-8")
+    provenance = (tmp_path / weights.PROVENANCE_NAME).read_text(encoding="utf-8")
     assert weights.SHA256 in provenance
     assert weights.LICENSE_FIELD in provenance
     assert "Research / Non-commercial" in provenance
 
 
-def test_ensure_does_not_download_an_intact_checkpoint_again(tmp_path, fake_checkpoint):
-    weights.ensure(tmp_path, download=_write_download([]))
-    calls = []
-    weights.ensure(tmp_path, download=_write_download(calls))
-    assert calls == []
-
-
-def test_ensure_discards_a_download_with_the_wrong_hash(tmp_path, fake_checkpoint):
-    def tampered(url, destination):
-        destination.write_bytes(b"something else")
-
-    with pytest.raises(SystemExit, match="discarded"):
-        weights.ensure(tmp_path, download=tampered)
-    assert list(tmp_path.iterdir()) == []
-
-
-def test_ensure_discards_a_partial_file_when_the_download_fails(tmp_path, fake_checkpoint):
-    def broken(url, destination):
-        destination.write_bytes(b"half")
-        raise ConnectionError("dropped")
-
-    with pytest.raises(ConnectionError):
-        weights.ensure(tmp_path, download=broken)
-    assert list(tmp_path.iterdir()) == []
-
-
-def test_ensure_refuses_to_replace_an_altered_checkpoint(tmp_path, fake_checkpoint):
+def test_ensure_refuses_an_altered_checkpoint_and_leaves_it_alone(tmp_path, fake_checkpoint):
     altered = tmp_path / weights.FILE_NAME
     altered.write_bytes(b"edited by hand")
-    calls = []
     with pytest.raises(SystemExit, match="sha256 mismatch"):
-        weights.ensure(tmp_path, download=_write_download(calls))
-    assert calls == []
+        weights.ensure(tmp_path)
     assert altered.read_bytes() == b"edited by hand"
 
 
@@ -95,10 +63,6 @@ def test_verify_reports_missing_and_altered_files(tmp_path, fake_checkpoint):
     (tmp_path / weights.FILE_NAME).write_bytes(CONTENT)
     assert weights.verify(tmp_path) is None
 
-
-def test_fetch_refuses_plain_http(tmp_path):
-    with pytest.raises(ValueError, match="non-https"):
-        weights.fetch("http://example.invalid/model.bin", tmp_path / "model.bin")
 
 
 def test_dependency_files_keep_heavy_and_copyleft_packages_out():

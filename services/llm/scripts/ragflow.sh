@@ -63,7 +63,7 @@ pull_model() {
 }
 
 usage() {
-    printf '用法：%s {install-docker|ensure-docker|prepare|connect|connect-chat [模型]|switch-embedding|unify-models|sync-models|up|down|status|is-running|pull-model|validate}\n' "$0"
+    printf '用法：%s {install-docker|ensure-docker|prepare|connect|switch-embedding|up|down|status|is-running|pull-model|validate}\n' "$0"
 }
 
 prepare() {
@@ -182,9 +182,7 @@ wait_for_services() {
     while [ "$SECONDS" -lt "$deadline" ]; do
         if curl --noproxy '*' -fsS --max-time 2 -o /dev/null http://127.0.0.1:8088/ 2>/dev/null && \
             curl --noproxy '*' -fsS --max-time 2 http://127.0.0.1:9380/api/v1/system/ping 2>/dev/null | grep -qx pong && \
-            curl --noproxy '*' -fsS --max-time 2 -o /dev/null "http://$gateway:$EMBEDDING_PORT/health" 2>/dev/null && \
-            { [ ! -f "$ROOT/.local/ragflow/shared-ollama" ] || \
-                curl --noproxy '*' -fsS --max-time 2 -o /dev/null "http://$gateway:11436/api/tags" 2>/dev/null; }; then
+            curl --noproxy '*' -fsS --max-time 2 -o /dev/null "http://$gateway:$EMBEDDING_PORT/health" 2>/dev/null; then
             return 0
         fi
         sleep 1
@@ -235,17 +233,8 @@ case "${1:-}" in
     connect)
         exec python3 "$ROOT/services/llm/scripts/ragflow_connection.py"
         ;;
-    connect-chat)
-        exec python3 "$ROOT/services/llm/scripts/ragflow_connection.py" --chat-model "${2:-qwen3.5:4b}"
-        ;;
     switch-embedding)
         exec python3 "$ROOT/services/llm/scripts/ragflow_connection.py" --switch-embedding
-        ;;
-    unify-models)
-        exec python3 "$ROOT/services/llm/scripts/ragflow_connection.py" --unify-models
-        ;;
-    sync-models)
-        exec python3 "$ROOT/services/llm/scripts/ragflow_connection.py" --sync-models
         ;;
     up)
         STARTUP_TIMEOUT="${NOVA_RAGFLOW_STARTUP_TIMEOUT:-180}"
@@ -260,11 +249,6 @@ case "${1:-}" in
         systemctl --user link "$EMBEDDING_UNIT" >/dev/null 2>&1 || true
         systemctl --user daemon-reload
         systemctl --user enable --now "$EMBEDDING_SERVICE"
-        if [ -f "$ROOT/.local/ragflow/shared-ollama" ]; then
-            python3 "$ROOT/services/llm/scripts/ragflow_connection.py" --setup-proxy
-            systemctl --user enable --now nova-ragflow-model-sync.service
-            systemctl --user enable --now nova-ragflow-chat-proxy.socket
-        fi
         wait_for_services
         printf 'RAGFlow 網頁：http://127.0.0.1:8088；API：http://127.0.0.1:9380\n'
         ;;
@@ -272,7 +256,6 @@ case "${1:-}" in
         require_docker
         systemctl --user disable --now "$EMBEDDING_SERVICE" 2>/dev/null || true
         systemctl --user disable --now "$LEGACY_EMBEDDING_SERVICE" 2>/dev/null || true
-        systemctl --user disable --now nova-ragflow-model-sync.service nova-ragflow-chat-proxy.socket nova-ragflow-chat-proxy.service 2>/dev/null || true
         compose down
         ;;
     status)

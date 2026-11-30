@@ -140,10 +140,10 @@ class AssistantProfileConfig:
 class LLMConfig:
     """LLM 配置"""
     api_key: str = ""
-    base_url: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"
-    model: str = "qwen-plus"
+    base_url: str = "http://127.0.0.1:8080/v1"
+    model: str = "gemma-4-E2B_q4_0-it"
     # llamacpp | ollama | openai; set from the selected endpoint.
-    provider: str = "ollama"
+    provider: str = "llamacpp"
     # "" = the OpenAI-compatible client of the selected endpoint. "fake" answers
     # offline with fixed text; it is chosen here only and never listed as an endpoint.
     engine: str = ""

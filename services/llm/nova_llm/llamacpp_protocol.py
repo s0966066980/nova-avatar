@@ -12,6 +12,6 @@ def thinking_request_fields() -> dict:
 
     Asking for it in the request keeps thinking off even on an externally
     started server that was not launched with ``--reasoning off``; the Gemma 4
-    and Qwen 3.5 templates both read ``enable_thinking``.
+    template reads ``enable_thinking``.
     """
     return {'chat_template_kwargs': {'enable_thinking': False}}

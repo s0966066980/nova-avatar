@@ -9,8 +9,8 @@ GGUF), and a projector must only be attached to the model it was made for, so th
 pairing is declared, never guessed from file names. The declaration is a small JSON
 object next to the model, named after the model file without ``.gguf``::
 
-    # Qwen3.5-VL-9B-Q4_K_M.model.json
-    {"mmproj": "Qwen3.5-VL-9B-mmproj.gguf"}
+    # Example-VL-9B-Q4_K_M.model.json
+    {"mmproj": "Example-VL-9B-mmproj.gguf"}
 
 ``mmproj`` names a projector in the same folder, or is ``null`` to attach none.
 The tested Gemma 4 E2B pairing is built in, so an existing install keeps its vision

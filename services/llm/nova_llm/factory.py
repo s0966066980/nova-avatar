@@ -11,9 +11,8 @@ from .engines import BaseLLM, OpenAILLM
 _ENGINE_MAP: dict[str, Type[BaseLLM]] = {
     "openai": OpenAILLM,
     "gpt": OpenAILLM,
-    "dashscope": OpenAILLM,
-    "qwen": OpenAILLM,
     "claude": OpenAILLM,
+    "llamacpp": OpenAILLM,
     "ollama": OpenAILLM,
     "vllm": OpenAILLM,
 }

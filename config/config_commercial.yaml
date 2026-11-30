@@ -60,7 +60,7 @@ llm:
   provider: ollama
   api_key: ollama
   base_url: http://localhost:11434/v1
-  model: qwen3.5:4b
+  model: local-model  # replace with a model name shown by `ollama list`
   max_tokens: 128
   response_max_chars: 120
 
