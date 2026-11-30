@@ -14,7 +14,7 @@ import pytest
 # at module level (``live``, ``gpu`` and ``slow`` are marks on the module or the test in
 # the same way). Nothing here lists test files: moving, adding or deleting a test never
 # touches this file.
-AREAS = ("avatar", "conversation", "governance", "llm", "ragflow", "runtime", "speech")
+AREAS = ("avatar", "conversation", "governance", "llm", "runtime", "speech")
 
 
 @pytest.hookimpl(tryfirst=True)

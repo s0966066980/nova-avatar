@@ -34,7 +34,7 @@ the root Apache-2.0 license.
 | TTS | Matcha-TTS voice models (`matcha` engine, sherpa-onnx, CPU) | Optional; Edge TTS remains the default. Each voice model under `models/tts/<id>/` speaks zh-TW and en-US in one voice; voice models are copied by hand only and never downloaded ([services/tts/README.md](services/tts/README.md)). `zh-tw-hsiaochen-edge` measured 2026-11-23 on 4 CPU threads without MuseTalk loaded: warm first-audio P50 0.050 s, P95 0.067 s; Chinese CER 13.2%, English WER 5.6% | sherpa-onnx is Apache-2.0. No voice model is cleared for commercial use: `zh-tw-hsiaochen-edge` is **Development only** (distilled from Edge output, MSA §14(s)(iv)); the base model and voice models fine-tuned from it are **Research / Non-commercial** (training data undocumented). See [Matcha voice models](#matcha-voice-models). |
 | Avatar | MuseTalk | Supported; the path recommended by the review profile | Code is MIT; models and dependencies carry their own terms. |
 | Scene | Server-side green-screen compositing (`avatar/nova_render/scene/`) | Supported for MuseTalk green-screen avatars | Background images, videos, GIFs and source assets need a separate rights review. |
-| Retrieval | RAGFlow `v0.27.2` with BGE-M3 served by a dedicated Ollama process | Optional, disabled by default | A separate Docker Compose project; review RAGFlow, BGE-M3 and document rights. See [integrations/README.md](integrations/README.md). |
+| Retrieval | Embedded Haystack (`haystack-ai`) with local Qdrant (`qdrant-haystack`) and CPU llama.cpp BGE-M3 embedding | Optional, disabled by default | Embedded in `services/llm/`; Haystack and Qdrant are Apache-2.0, `pypdf` is BSD-3-Clause, `python-docx` is MIT; review BGE-M3 and document rights. See [services/llm/README.md](services/llm/README.md). |
 
 Not supported and not bundled: the ER-NeRF, TalkingGaussian and UltraLight
 avatar engines and the LFM 2.5 model path; Wav2Lip (**Research /
@@ -56,7 +56,6 @@ WebRTC reply frame sent.
 - The default LLM needs llama.cpp (`llama-server` with CUDA); the backend starts
   it itself and fails with an explanation when the model cannot fit entirely on
   the GPU. Ollama is needed only when the optional Ollama endpoint is selected.
-- Docker and Compose are needed only when the optional RAGFlow retrieval is enabled.
 
 ### Commercial review profile
 
@@ -87,7 +86,7 @@ the root [`LICENSE`](LICENSE), [`NOTICE`](NOTICE) and this file govern.
 | `core/nova_core/server/`, `core/nova_core/config/`, `services/llm/nova_llm/`, `services/tts/nova_tts/`, `core/nova_core/vad/`, `services/stt/nova_stt/`, `web/`, `scripts/` | Inherited and substantially modified Nova Avatar application code | Retain the applicable Linly-Talker-Stream / LiveTalking attribution and add a prominent modification notice. | Audit each file's header before changing it; never replace headers in bulk. |
 | `avatar/nova_render/musetalk/` | Integration derived from MuseTalk plus Nova Avatar orchestration | Derived code retains the Tencent Music Entertainment Group copyright and MIT attribution. Models and dependencies need a separate review. | The local MuseTalk license copy is kept. The per-file provenance review is not yet complete. |
 | `third_party/licenses/` | Third-party license notices | Keep as is; do not rename or rebrand. | Holds the MuseTalk MIT notice and the Wav2Lip non-commercial restriction record (for the removed integration). |
-| `avatar/nova_render/scene/`, `services/llm/nova_llm/ragflow/`, `integrations/ragflow/` | Integration code independently authored by Nova Avatar | Use the Nova Avatar Apache-2.0 SPDX header; RAGFlow itself is an external service, not bundled source. | All files carry the Nova Avatar header. |
+| `avatar/nova_render/scene/`, `services/llm/nova_llm/knowledge/` | Integration code independently authored by Nova Avatar | Use the Nova Avatar Apache-2.0 SPDX header. | All files carry the Nova Avatar header. |
 | `tests/`, each layer's `tests/` and `scripts/`, each layer's `pyproject.toml` and `README.md`, and new Nova Avatar-specific files | Independently authored by Nova Avatar unless a file states another source | Use the Nova Avatar Apache-2.0 SPDX header only after confirming no third-party source was copied. Moved or modified inherited files keep their upstream notices. | New audit, workflow, software-stack, profile, layer manifest and README files use Nova Avatar attribution. |
 
 ### Processing-layer folders
@@ -99,7 +98,7 @@ folder per processing layer (ADR 0027):
 | --- | --- |
 | `src/server`, `src/vad`, `src/profiles`, `src/config`, `src/greetings`, `src/utils` | `core/nova_core/` |
 | `src/asr` | `services/stt/nova_stt/` |
-| `src/llm`, `src/ragflow`, `src/web_search` | `services/llm/nova_llm/` (`ragflow/`, `web_search/`) |
+| `src/llm`, `src/web_search` | `services/llm/nova_llm/` (`knowledge/`, `web_search/`) |
 | `src/tts` | `services/tts/nova_tts/` |
 | `src/avatars`, `src/scene` | `avatar/nova_render/` (`musetalk/`, `scene/`) |
 
@@ -262,24 +261,28 @@ for those revisions and for any copy that still carries them.
 - The weights are not bundled in this repository. When distributing them,
   include the Apache-2.0 license text and keep the model card and notices.
 
-## RAGFlow and dedicated embedding service
+## Local knowledge retrieval (Haystack, Qdrant, document parsers, and embedding service)
 
-- RAGFlow role: optional, separately deployed document retrieval service
-- RAGFlow version: v0.27.2; code license: Apache-2.0
-- RAGFlow source: <https://github.com/infiniflow/ragflow>
-- Embedding server: the host's llama.cpp `llama-server`, run CPU-only for BGE-M3
+- `haystack-ai`: embedded indexing and dense-retrieval pipeline framework;
+  license: Apache-2.0; source: <https://github.com/deepset-ai/haystack>
+- `qdrant-haystack` and `qdrant-client`: local disk-backed vector store
+  integration (`QdrantDocumentStore`); license: Apache-2.0; sources:
+  <https://github.com/qdrant/qdrant-haystack>,
+  <https://github.com/qdrant/qdrant-client>
+- `pypdf`: text-layer PDF extraction for uploaded knowledge documents;
+  license: BSD-3-Clause; source: <https://github.com/py-pdf/pypdf>
+- `python-docx`: `.docx` text extraction for uploaded knowledge documents;
+  license: MIT; source: <https://github.com/python-openxml/python-docx>
+- Embedding server: the host's llama.cpp `llama-server`, run CPU-only on
+  loopback (`127.0.0.1:11437`) via `services/llm/scripts/knowledge_embedding.sh`
   (MIT; <https://github.com/ggml-org/llama.cpp>)
-- Ollama role: existing host installation; fetches the pinned BGE-M3 GGUF and
-  can serve RAGFlow chat models
-- Ollama source: <https://github.com/ollama/ollama>
-- BGE-M3 role: recommended multilingual embedding model
-- BGE-M3 source and model card: <https://huggingface.co/BAAI/bge-m3>
+- BGE-M3 role: recommended multilingual embedding model; source and model card:
+  <https://huggingface.co/BAAI/bge-m3>
 
-RAGFlow and model images are fetched on the host, not bundled in the Nova
-repository. Check their exact image and model licenses before redistribution;
-the Nova Apache-2.0 license does not relicense them.
-The accompanying Elasticsearch, MySQL, MinIO-compatible, and Valkey images
-also retain their respective upstream license and distribution terms.
+Embedding model weights and uploaded documents are not bundled in the Nova
+Avatar repository. Installed Python package metadata and licenses remain in
+the Python environment; check model cards and document rights before
+redistribution, as the root Apache-2.0 license does not relicense them.
 
 ## ER-NeRF, TalkingGaussian, and UltraLight
 

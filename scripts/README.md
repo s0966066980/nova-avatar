@@ -19,7 +19,7 @@ SPDX-License-Identifier: Apache-2.0
 | --- | --- |
 | `setup-env.sh` | 以 uv 建立 Python 環境，安裝 MuseTalk／OpenMMLab 與前端依賴；可重跑 |
 | `create_ssl_certs.sh` | 建立 HTTPS 憑證到 `ssl_certs/`（有 mkcert 時用本機 CA，否則自簽；已有憑證會保留） |
-| `start-all.sh` | 建置前端、必要時先啟動 RAGFlow，再啟動後端；`Ctrl+C` 停止 |
+| `start-all.sh` | 建置前端並啟動後端；`Ctrl+C` 停止 |
 | `start-backend.sh`、`start-frontend.sh` | 分開啟動後端／建置或開發前端（`--dev`） |
 | `start-kiosk.sh` | 以全螢幕瀏覽器開啟場域舞台（`?kiosk=1`） |
 | `process-control.sh` | 啟動腳本共用的程序管理，只終止屬於本專案目錄的程序 |

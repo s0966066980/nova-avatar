@@ -33,10 +33,10 @@ async def retrieval_stage(ctx: StageContext, inputs: AnswerInputs) -> Optional[A
         )), ctx.retrieval_budget)).model_dump(mode="json")
     except asyncio.TimeoutError:
         result = {"status": "timeout", "sources": []}
-        logger.info("RAGFlow retrieval exceeded %.1fs; answering without it", ctx.retrieval_budget)
+        logger.info("Knowledge retrieval exceeded %.1fs; answering without it", ctx.retrieval_budget)
     except Exception as exc:
         result = {"status": "unavailable", "sources": []}
-        logger.warning(f"RAGFlow retrieval unavailable: {type(exc).__name__}")
+        logger.warning(f"Knowledge retrieval unavailable: {type(exc).__name__}")
     ctx.stage_end("retrieval")
     if not ctx.is_current():
         return None

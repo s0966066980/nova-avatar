@@ -92,7 +92,6 @@ markers = [
     "conversation: reply protocol, streaming, media, playback, and voice-session behavior",
     "governance: branding, licensing, packaging, and integration audit contracts",
     "llm: model routing, profiles, normalization, and local model lifecycle",
-    "ragflow: optional RAGFlow integration behavior",
     "runtime: server health, runtime settings, and optional dependency contracts",
     "speech: ASR, VAD, TTS, and speech worker behavior",
     "slow: deterministic tests that normally take at least one second",
@@ -132,7 +131,7 @@ pythonpath = [
 ]
 
 # Processing-layer boundaries (ADR 0027). Layers: STT = nova_stt
-# (services/stt); LLM = nova_llm, which holds the ragflow and web_search
+# (services/stt); LLM = nova_llm, which holds the knowledge and web_search
 # sub-packages (services/llm); TTS = nova_tts (services/tts); avatar rendering =
 # nova_render, which holds the scene sub-package (avatar). Core = nova_core
 # (core): server, profiles, config, greetings, vad, utils. Every layer may
@@ -282,7 +281,7 @@ protected_modules = [
     "nova_llm.text_normalizer",
     "nova_llm.tools",
     "nova_llm.web_reply",
-    "nova_llm.ragflow",
+    "nova_llm.knowledge",
     "nova_llm.web_search",
 ]
 allowed_importers = ["nova_llm"]

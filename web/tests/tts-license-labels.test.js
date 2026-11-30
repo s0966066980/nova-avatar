@@ -7,7 +7,7 @@ import { loadComponent, mount, all, textContent, settle } from './helpers/compon
 import { useRuntimeSettings } from '../src/composables/useRuntimeSettings.js'
 
 const Editor = await loadComponent(new URL('../src/components/AvatarProfileEditor.vue', import.meta.url), {
-  './RagFlowSettings.vue': { default: { setup: () => () => h('div') } },
+  './KnowledgeSettings.vue': { default: { setup: () => () => h('div') } },
   '../composables/useRuntimeSettings': { useRuntimeSettings }
 })
 

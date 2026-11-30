@@ -184,9 +184,11 @@ class VoiceSessionPreAnswerStageTests(unittest.IsolatedAsyncioTestCase):
         clock = self.clock
         llm_started = threading.Event()
 
-        async def retrieve(_client, _question, _dataset_ids, **_kwargs):
+        from nova_contracts.llm import Retrieval
+
+        async def retrieve(_request):
             clock.advance(0.1)
-            return {"status": "empty", "sources": []}
+            return Retrieval(status="empty", sources=())
 
         def fake_llm(request):
             # The engine's preflight runs inside the LLM worker thread.
@@ -197,8 +199,8 @@ class VoiceSessionPreAnswerStageTests(unittest.IsolatedAsyncioTestCase):
             return reply_events(request, "回答。", speak=False)
 
         self.session._llm.begin_turn = Mock()
-        with answering(self.session, fake_llm), patch(
-            "nova_llm.adapter.RagFlowClient.retrieve", retrieve
+        with answering(self.session, fake_llm), patch.object(
+            self.session._llm, "retrieve", retrieve
         ):
             await self.session.start_text_turn(text, interrupt=False)
             self.assertTrue(await asyncio.to_thread(llm_started.wait, 2))

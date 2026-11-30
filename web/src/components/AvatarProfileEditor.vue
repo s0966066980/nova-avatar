@@ -49,7 +49,7 @@
       <label v-for="rule in ruleFields" :key="rule.key" :for="`rule-${rule.key}`">{{ rule.label }}<textarea :id="`rule-${rule.key}`" v-model="profile.reply_rules[rule.key]" rows="4" maxlength="12000" :data-editor-key="rule.key" :style="{ height: `${editorHeights[rule.key]}px` }" @pointerup="rememberEditorHeight"></textarea></label>
     </section>
     <section v-show="section === 'rag'" class="profile-section">
-      <RagFlowSettings :key="profile.id" v-model="profile.rag" :profile-id="profile.id" :profile-name="profile.name" :disabled="disabled" />
+      <KnowledgeSettings :key="profile.id" v-model="profile.rag" :profile-id="profile.id" :profile-name="profile.name" :disabled="disabled" />
     </section>
     <section v-show="section === 'web'" class="profile-section">
       <h3>網頁搜尋</h3>
@@ -98,7 +98,7 @@
 
 <script setup>
 import { computed, ref, watch } from 'vue'
-import RagFlowSettings from './RagFlowSettings.vue'
+import KnowledgeSettings from './KnowledgeSettings.vue'
 import { EDGE_VOICES, VOICE_SOURCE, missingVoiceModelLabel, switchTtsEngine, ttsVoiceProblem, voiceModelLabel, voiceModelMeasurement, voiceSourceOf } from '../voiceSelection.js'
 import { useI18n } from '../composables/useI18n.js'
 import { useRuntimeSettings } from '../composables/useRuntimeSettings'
