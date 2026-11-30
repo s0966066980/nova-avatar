@@ -7,6 +7,25 @@ SPDX-License-Identifier: Apache-2.0
 
 核心與各處理層之間唯一共用的型別（ADR 0027、ADR 0028）。Python 套件名稱是 `nova_contracts`，只依賴 Pydantic。
 
+## 安裝
+
+根專案以 path 依賴引用本套件，`uv sync --inexact --group dev --extra vad --extra musetalk`（見根目錄 [README](../README.md#安裝)）會以 editable 方式一併安裝；不需要單獨安裝。只依賴 Pydantic，單獨使用時：`uv pip install -e ./contracts`。
+
+## 套件說明
+
+| 第三方依賴 | 用途 |
+| --- | --- |
+| `pydantic>=2.7,<3` | 所有 DTO 的基底與驗證 |
+
+## 資料夾架構
+
+```text
+contracts/
+├── nova_contracts/   avatar.py、common.py、http.py、llm.py、stt.py、tts.py（每個模組對應一層）
+├── openapi/          由 HTTP_API 產生並提交的 OpenAPI：llm.json、stt.json、tts.json
+└── pyproject.toml
+```
+
 ## 內容
 
 | 模組 | 內容 |

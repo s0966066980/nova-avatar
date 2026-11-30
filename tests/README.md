@@ -11,6 +11,27 @@
 主要回歸（`not live`）維持離線、可重現、自足；每個測試模組必須屬於且只屬於一個產品領域，
 未分類的模組會讓 collection 失敗。缺少 GPU 或必要依賴是失敗，不是可接受的 skip。
 
+## 安裝
+
+`uv sync --inexact --group dev --extra vad --extra musetalk`（見根目錄 [README](../README.md#安裝)）。測試只用 pytest 與各層已安裝的依賴；CI 以 `--group ci` 取代完整 MuseTalk。
+
+## 套件說明
+
+| 工具 | 用途 |
+| --- | --- |
+| `pytest`、`pytest-cov` | 測試與涵蓋率 |
+| `ruff`、`pyright`、`import-linter` | 風格與安全規則、型別、層邊界（`lint-imports`） |
+
+## 資料夾架構
+
+```text
+tests/                 橫跨整個 repo 的測試：授權與品牌稽核、依賴鎖、啟動腳本、ruff 安全規則、層邊界設定
+core/tests/            需要核心設定或伺服器的測試，含大部分跨層測試
+services/*/tests/      不需要核心的各層測試
+avatar/tests/          渲染層測試
+web/tests/             前端測試（node --test）
+```
+
 ## 產品領域
 
 | 標記 | 範圍 |

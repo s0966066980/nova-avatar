@@ -16,6 +16,38 @@ SPDX-License-Identifier: Apache-2.0
 
 輪次狀態（對話紀錄的持有、角色組成、舞台）由核心持有；本層只持有自己的資產，每個請求帶齊它需要的內容。
 
+## 安裝
+
+根專案以 path 依賴引用本套件，`uv sync --inexact --group dev --extra vad --extra musetalk`（見根目錄 [README](../README.md#安裝)）會以 editable 方式一併安裝；不需要單獨安裝。單獨安裝：`uv pip install -e ./services/llm`。
+
+## 套件說明
+
+| 第三方依賴 | 用途 |
+| --- | --- |
+| `openai` | OpenAI 相容端點（llama.cpp、Ollama、其他服務）的呼叫 |
+| `aiohttp`、`requests` | 天氣、RAGFlow、網頁讀取 |
+| `ddgs==9.14.4` | 免金鑰網頁搜尋（僅限開發與研究；商用改用 Brave Search API，見 [根目錄 README](../../README.md#網頁搜尋輔助回答選用)） |
+| `opencc` | 繁簡轉換 |
+
+## 資料夾架構
+
+```text
+services/llm/
+├── nova_llm/
+│   ├── adapter.py、config_section.py   核心使用的入口與設定段落
+│   ├── engines/       openai（含 llama.cpp、Ollama）與測試用 fake
+│   ├── llamacpp.py、endpoints.py、model_profile.py   本機模型伺服器與端點
+│   ├── router.py、handoff.py           角色路由與交接判斷
+│   ├── rules.py、prompts.py、response_protocol.py   回覆規則與口語／看板協定
+│   ├── history.py、context_usage.py    對話歷史與 Context 用量
+│   ├── ragflow/       RAGFlow 檢索
+│   ├── web_search/    有界網頁搜尋（ddgs 與 Brave Search API）
+│   └── tools/         天氣工具
+├── scripts/           RAGFlow 部署與金鑰設定腳本
+├── tests/             不需要核心的測試
+└── pyproject.toml
+```
+
 ## 對外介面
 
 - `nova_llm.adapter.create_llm_service()`：回傳 `nova_contracts.llm.LlmService`（`reply`、`review_fragment`、`route_handoff`、`generate_greeting`、`weather_tool` 等）。

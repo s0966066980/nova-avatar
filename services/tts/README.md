@@ -14,6 +14,34 @@ SPDX-License-Identifier: Apache-2.0
 - 聲音資產：參考音訊庫（`voice_library`）、Matcha 聲線模型（`voice_models`、`voice_preview`）、BreezyVoice 的 CosyVoice 伺服器（`cosyvoice_runtime`）。
 - 聲線訓練（`training/`）：語料、逐字稿、自動辨識、訓練工作，以及訓練完成後把模型匯出成 ONNX 聲線模型（匯出到 `models/tts/`；控制台沒有下載或匯出給使用者的功能）。顯存是否足夠由本層的 `training.gpu_guard` 檢查；舞台是否連線由核心檢查。
 
+## 安裝
+
+根專案以 path 依賴引用本套件，`uv sync --inexact --group dev --extra vad --extra musetalk`（見根目錄 [README](../README.md#安裝)）會以 editable 方式一併安裝；不需要單獨安裝。單獨安裝：`uv pip install -e ./services/tts`。BreezyVoice 另需 `~/CosyVoice` 與 conda 環境 `cosyvoice`；聲線訓練另需獨立的訓練環境（見下方〈在控制台訓練聲線模型〉與 `integrations/README.md`）。
+
+## 套件說明
+
+| 第三方依賴 | 用途 |
+| --- | --- |
+| `edge-tts` | Edge TTS（**Development only**，非公開端點） |
+| `sherpa-onnx==2.0.1`、`onnxruntime` | Matcha 聲線模型的 CPU 合成 |
+| `faster-whisper` | 聲線訓練語料的自動逐字稿與比對 |
+| `aiohttp`、`requests`、`av`、`resampy`、`soundfile`、`numpy<2`、`opencc` | 傳輸與音訊處理 |
+
+## 資料夾架構
+
+```text
+services/tts/
+├── nova_tts/
+│   ├── adapter.py、config_section.py   核心使用的入口與設定段落
+│   ├── engines/       edge、breezyvoice、matcha、fake，以及預取與播放柵欄
+│   ├── voice_library.py、voice_models.py、voice_preview.py   參考音訊庫與聲線模型
+│   ├── training/      聲線訓練：語料、逐字稿、訓練工作、匯出
+│   └── retry.py、edge_*.py、cosyvoice_runtime.py   Edge 重試與 BreezyVoice 伺服器
+├── scripts/           BreezyVoice 權重、Matcha 訓練環境與開發用錄音匯入
+├── tests/             不需要核心的測試
+└── pyproject.toml
+```
+
 ## 對外介面
 
 - `nova_tts.adapter.create_tts_service(settings)`：回傳 `nova_contracts.tts.TtsService`（語音、音訊庫、聲線模型試聽，以及 `VoiceTraining` 的語料與訓練工作）。

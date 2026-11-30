@@ -18,6 +18,40 @@ SPDX-License-Identifier: Apache-2.0
 | `nova_core.greetings` | 閒置招呼的排程與預寫文案 |
 | `nova_core.utils` | 各層共用的小工具（路徑、日誌、字素、音訊容器、計時）；它是葉節點，不得 import 任何處理層或核心的其他子套件 |
 
+## 安裝
+
+根專案以 path 依賴引用本套件，`uv sync --inexact --group dev --extra vad --extra musetalk`（見根目錄 [README](../README.md#安裝)）會以 editable 方式一併安裝；不需要單獨安裝。單獨安裝：`uv pip install -e './core[vad]'`（`vad` extra 提供服務端 Silero VAD）。
+
+## 套件說明
+
+| 第三方依賴 | 用途 |
+| --- | --- |
+| `aiohttp`、`aiortc`、`av` | HTTP 伺服器、WebRTC 傳輸與影音編解碼 |
+| `openai` | OpenAI 相容的 LLM 呼叫（經 `nova_llm` 使用） |
+| `onnxruntime`、`silero-vad`（`vad` extra） | 服務端語音端點偵測 |
+| `numpy<2`、`scipy`、`resampy`、`soundfile`、`opencv-python-headless`、`Pillow` | 音訊與影像處理 |
+| `pypdfium2==5.14.0` | 附件 PDF 解析 |
+| `PyYAML`、`pydantic`、`regex`、`requests` | 設定與工具 |
+
+## 資料夾架構
+
+```text
+core/
+├── nova_core/
+│   ├── server/        aiohttp 應用、路由與存取控制（access.py）、WebRTC、voice_session（每場對話的輪次編排）
+│   │   ├── routes/            各功能的 HTTP 路由
+│   │   ├── runtime_settings/  控制台設定：語音、LLM、舞台、數位人各一個模組
+│   │   ├── answer_stages/     回答前的階段（附件、檢索、網頁搜尋、上下文）
+│   │   └── reply_streaming/   串流回覆、字幕與播放提交
+│   ├── config/        設定載入、驗證、runtime_overrides 與預設
+│   ├── profiles/      數位人設定檔、角色組合、交接與知識範圍
+│   ├── vad/           服務端 VAD
+│   ├── greetings/     閒置招呼
+│   └── utils/         各層共用的工具（日誌、路徑…）
+├── tests/             需要核心設定或伺服器的測試（含跨層測試）
+└── pyproject.toml
+```
+
 ## 對外介面
 
 - **HTTP**：每條路由屬於 public、stage（僅限 loopback）、admin（需登入）三類之一，分類見 `nova_core/server/access.py` 與 `AGENTS.md` 的 Trust boundary（ADR 0021）。新增或修改路由前先讀這兩處。

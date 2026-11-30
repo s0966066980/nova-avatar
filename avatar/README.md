@@ -15,6 +15,35 @@ SPDX-License-Identifier: Apache-2.0
 - 模型載入與換人物（`factory`、`builder`）、人物素材目錄與匯入（`catalog`、`asset_io`）、嘴型畫質（`mouth_quality`）。
 - 舞台場景：背景圖片／影片的解碼、綠幕去背與合成、角色呈現（`scene.service`、`scene.role_presentation`）。
 
+## 安裝
+
+根專案以 path 依賴引用本套件，`uv sync --inexact --group dev --extra vad --extra musetalk`（見根目錄 [README](../README.md#安裝)）會以 editable 方式一併安裝；不需要單獨安裝。MuseTalk 與 TensorRT 是選用 extra：`uv sync --extra musetalk`、`--extra tensorrt`；完整流程（權重、素材、HTTPS）見根目錄 [README](../README.md#安裝)。
+
+## 套件說明
+
+| 第三方依賴 | 用途 |
+| --- | --- |
+| `librosa`、`soundfile`、`numpy<2` | 音訊特徵 |
+| `opencv-python-headless`、`Pillow`、`av` | 影像與影片 |
+| `omegaconf`、`tqdm` | 設定與進度 |
+| `nova-avatar-musetalk`（`musetalk` extra） | MuseTalk 移植碼與 OpenMMLab 依賴（MIT，Tencent Music Entertainment Group） |
+| `tensorrt-cu12==10.16.1.11`、`onnx==1.17.0`（`tensorrt` extra） | UNet／VAE FP16 引擎，僅 Linux x86_64 |
+
+## 資料夾架構
+
+```text
+avatar/
+├── nova_render/
+│   ├── adapter.py、config_section.py、factory.py、catalog.py   核心使用的入口與引擎目錄
+│   ├── base.py、builder.py、asset_io.py、video_output.py       渲染共用邏輯與素材讀寫
+│   ├── musetalk/      MuseTalk 移植碼（保留上游版權與 Modified by 標示）
+│   ├── scene/         舞台場景與角色畫面呈現
+│   └── fake.py        測試用 fake 渲染器
+├── scripts/           權重下載、TensorRT 建置與驗證、量測
+├── tests/             不需要核心的測試
+└── pyproject.toml
+```
+
 ## 對外介面
 
 - `nova_render.adapter.create_avatar_service()`：回傳 `nova_contracts.avatar.AvatarService`；每場對話的渲染器是 `AvatarRenderer`。

@@ -11,6 +11,30 @@ SPDX-License-Identifier: Apache-2.0
 
 把核心送來的一段語音轉成文字與語言；不持有任何對話狀態。語音活動偵測（VAD）與斷句不在這一層，由核心的 `nova_core.vad` 負責。
 
+## 安裝
+
+根專案以 path 依賴引用本套件，`uv sync --inexact --group dev --extra vad --extra musetalk`（見根目錄 [README](../README.md#安裝)）會以 editable 方式一併安裝；不需要單獨安裝。單獨安裝：`uv pip install -e ./services/stt`。
+
+## 套件說明
+
+| 第三方依賴 | 用途 |
+| --- | --- |
+| `faster-whisper>=1.1` | Whisper 推論（CTranslate2；GPU FP16／CPU INT8）。CUDA 函式庫需在 `LD_LIBRARY_PATH` 上 |
+| `numpy<2`、`soundfile` | 音訊轉換 |
+
+## 資料夾架構
+
+```text
+services/stt/
+├── nova_stt/
+│   ├── adapter.py         核心使用的唯一入口
+│   ├── config_section.py  本層擁有的設定段落與引擎清單
+│   ├── factory.py、base.py
+│   └── engines/           faster-whisper 與測試用 fake
+├── tests/                 不需要核心的測試
+└── pyproject.toml
+```
+
 ## 對外介面
 
 - `nova_stt.adapter.create_stt_service(settings)`：回傳 `nova_contracts.stt.SttService`（`health`、`apply_engine`、`prepare`、`transcribe`）。同一行程內只載入一個辨識器，切換引擎時新引擎載入完成才取代舊的。
