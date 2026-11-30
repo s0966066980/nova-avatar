@@ -123,3 +123,104 @@ def test_the_contracts_package_depends_only_on_pydantic():
     # numpy appears only under TYPE_CHECKING, for AudioSink's annotations.
     third_party = imported - set(sys.stdlib_module_names) - {"nova_contracts"}
     assert third_party <= {"pydantic", "numpy"}
+
+
+def test_knowledge_workbench_and_embedding_contracts_defaults_and_bounds():
+    from nova_contracts.llm import (
+        ActivateEmbeddingModelRequest,
+        CreateTextDocumentRequest,
+        DeleteEmbeddingWeightRequest,
+        DocumentChunk,
+        DocumentChunks,
+        DocumentChunksQuery,
+        DocumentContent,
+        DocumentContentQuery,
+        DownloadEmbeddingModelRequest,
+        EmbeddingModelInfo,
+        EmbeddingModelsResponse,
+        KnowledgeStatus,
+        LlmService,
+        ReindexAllResult,
+        RetrievedChunk,
+        UpdateDatasetRequest,
+        UpdateDocumentRequest,
+    )
+    from nova_llm.adapter import InProcessLlmService
+
+    status = KnowledgeStatus(configured=True)
+    assert status.engine == "Haystack + Qdrant"
+    assert (status.dataset_count, status.document_count, status.chunk_count) == (0, 0, 0)
+    assert status.embedding_pooling == ""
+    assert status.embedding_owned is False
+    assert status.embedding_pid is None
+
+    chunk = RetrievedChunk(content="開放時間為九點")
+    assert chunk.score is None
+    scored = RetrievedChunk(content="開放時間為九點", score=0.875)
+    assert scored.score == 0.875
+
+    assert UpdateDatasetRequest(dataset_id="kb_1", name="新名稱").name == "新名稱"
+    with pytest.raises(ValidationError):
+        UpdateDatasetRequest(dataset_id="kb_1", name="")
+    with pytest.raises(ValidationError):
+        UpdateDatasetRequest(dataset_id="kb_1", name="x" * 129)
+
+    assert CreateTextDocumentRequest(dataset_id="kb_1", name="note.md", content="內容").name == "note.md"
+    with pytest.raises(ValidationError):
+        CreateTextDocumentRequest(dataset_id="kb_1", name="", content="內容")
+    with pytest.raises(ValidationError):
+        CreateTextDocumentRequest(dataset_id="kb_1", name="x" * 256, content="內容")
+
+    assert DocumentContentQuery(dataset_id="kb_1", document_id="doc_1").document_id == "doc_1"
+    doc_content = DocumentContent(dataset_id="kb_1", document_id="doc_1", name="note.md", content="abc")
+    assert doc_content.editable is True
+
+    update_doc = UpdateDocumentRequest(dataset_id="kb_1", document_id="doc_1")
+    assert (update_doc.name, update_doc.content, update_doc.filename, update_doc.content_b64) == (
+        None, None, None, None
+    )
+
+    assert DocumentChunksQuery(dataset_id="kb_1", document_id="doc_1").document_id == "doc_1"
+    chunks = DocumentChunks(
+        dataset_id="kb_1",
+        document_id="doc_1",
+        name="note.md",
+        chunks=(DocumentChunk(index=0, content="abc", char_count=3),),
+    )
+    assert chunks.chunks[0].char_count == 3
+
+    reindex_all = ReindexAllResult()
+    assert (
+        reindex_all.reindexed_datasets,
+        reindex_all.indexed_documents,
+        reindex_all.failed_documents,
+        reindex_all.chunk_count,
+        reindex_all.datasets,
+    ) == (0, 0, 0, 0, ())
+
+    model = EmbeddingModelInfo(
+        id="bge-m3",
+        name="BGE-M3",
+        filename="bge-m3-f16.gguf",
+        dim=1024,
+        pooling="cls",
+    )
+    assert model.context_size == 2048
+    assert model.source == "curated"
+    assert model.download_status == "idle"
+    assert (model.downloaded, model.active, model.downloaded_bytes, model.total_bytes) == (
+        False, False, 0, 0
+    )
+
+    models_resp = EmbeddingModelsResponse(models=(model,))
+    assert models_resp.embedding_owned is False
+    assert models_resp.embedding_pid is None
+    assert models_resp.ready is False
+    assert len(models_resp.models) == 1
+
+    assert DownloadEmbeddingModelRequest(model_id="bge-m3").model_id == "bge-m3"
+    activate = ActivateEmbeddingModelRequest(model_id="local:custom", dim=768, pooling="mean")
+    assert (activate.model_id, activate.dim, activate.pooling) == ("local:custom", 768, "mean")
+    assert DeleteEmbeddingWeightRequest(model_id="bge-m3").model_id == "bge-m3"
+
+    assert isinstance(InProcessLlmService(), LlmService)

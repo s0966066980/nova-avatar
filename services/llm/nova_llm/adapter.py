@@ -21,16 +21,27 @@ from openai import OpenAI
 from nova_contracts import CONTRACT_VERSION
 from nova_contracts.common import ServiceError, ServiceHealth
 from nova_contracts.llm import (
+    ActivateEmbeddingModelRequest,
+    BoardReceipt,
     ChatMessage,
     ContextCapacity,
     ContextCapacityExceeded,
     ContextCapacityQuery,
     CreateDatasetRequest,
+    CreateTextDocumentRequest,
     DatasetSummary,
     DeleteDatasetRequest,
     DeleteDocumentRequest,
+    DeleteEmbeddingWeightRequest,
+    DocumentChunks,
+    DocumentChunksQuery,
+    DocumentContent,
+    DocumentContentQuery,
     DocumentSummary,
     DocumentsQuery,
+    DownloadEmbeddingModelRequest,
+    EmbeddingModelInfo,
+    EmbeddingModelsResponse,
     FragmentReviewRequest,
     FragmentVerdict,
     GpuOffload,
@@ -40,7 +51,6 @@ from nova_contracts.llm import (
     HandoffDecision,
     HandoffRequest,
     HistoryLimit,
-    BoardReceipt,
     KnowledgeDatasets,
     KnowledgeDocuments,
     KnowledgeStatus,
@@ -59,6 +69,7 @@ from nova_contracts.llm import (
     Outcome,
     PrewarmRequest,
     PrewarmResult,
+    ReindexAllResult,
     ReindexDatasetRequest,
     ReindexResult,
     ReplyEvent,
@@ -74,6 +85,8 @@ from nova_contracts.llm import (
     SpokenTurn,
     TurnCommit,
     TurnRef,
+    UpdateDatasetRequest,
+    UpdateDocumentRequest,
     UploadDocumentRequest,
     WeatherQuery,
     WeatherReport,
@@ -276,6 +289,9 @@ class InProcessLlmService:
         except KnowledgeError as exc:
             raise ServiceError(str(exc)) from exc
 
+    async def update_dataset(self, request: UpdateDatasetRequest) -> DatasetSummary:
+        raise NotImplementedError("Implemented in ticket 02")
+
     async def delete_dataset(self, request: DeleteDatasetRequest) -> Outcome:
         try:
             return await self._knowledge.delete_dataset(request)
@@ -287,6 +303,9 @@ class InProcessLlmService:
             return await self._knowledge.reindex_dataset(request)
         except KnowledgeError as exc:
             raise ServiceError(str(exc)) from exc
+
+    async def reindex_all(self) -> ReindexAllResult:
+        raise NotImplementedError("Implemented in ticket 02")
 
     async def list_documents(self, query: DocumentsQuery) -> KnowledgeDocuments:
         try:
@@ -300,6 +319,18 @@ class InProcessLlmService:
         except KnowledgeError as exc:
             raise ServiceError(str(exc)) from exc
 
+    async def create_text_document(self, request: CreateTextDocumentRequest) -> DocumentSummary:
+        raise NotImplementedError("Implemented in ticket 02")
+
+    async def get_document_content(self, query: DocumentContentQuery) -> DocumentContent:
+        raise NotImplementedError("Implemented in ticket 02")
+
+    async def update_document(self, request: UpdateDocumentRequest) -> DocumentSummary:
+        raise NotImplementedError("Implemented in ticket 02")
+
+    async def get_document_chunks(self, query: DocumentChunksQuery) -> DocumentChunks:
+        raise NotImplementedError("Implemented in ticket 02")
+
     async def delete_document(self, request: DeleteDocumentRequest) -> Outcome:
         try:
             return await self._knowledge.delete_document(request)
@@ -311,6 +342,25 @@ class InProcessLlmService:
             return await self._knowledge.retrieve(request)
         except KnowledgeError as exc:
             raise ServiceError(str(exc)) from exc
+
+    async def list_embedding_models(self) -> EmbeddingModelsResponse:
+        raise NotImplementedError("Implemented in ticket 02")
+
+    async def download_embedding_model(
+        self, request: DownloadEmbeddingModelRequest
+    ) -> EmbeddingModelInfo:
+        raise NotImplementedError("Implemented in ticket 02")
+
+    async def activate_embedding_model(
+        self, request: ActivateEmbeddingModelRequest
+    ) -> EmbeddingModelsResponse:
+        raise NotImplementedError("Implemented in ticket 02")
+
+    async def delete_embedding_weight(self, request: DeleteEmbeddingWeightRequest) -> Outcome:
+        raise NotImplementedError("Implemented in ticket 02")
+
+    def ensure_embedding_server(self) -> None:
+        return None
 
     # ------------------------------------------------------------ web search
 
