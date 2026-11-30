@@ -249,6 +249,33 @@ class InProcessLlmService:
             query.county, query.town, query.kind, query.start_date, query.end_date, query.as_of))
         return WeatherReport(facts=facts)
 
+    # ------------------------------------------------------------ knowledge
+
+    # Temporary stubs implemented in ticket 02
+    def knowledge_status(self):
+        raise ServiceError("本機知識庫服務尚未實作")
+
+    async def list_datasets(self):
+        raise ServiceError("本機知識庫服務尚未實作")
+
+    async def create_dataset(self, request):
+        raise ServiceError("本機知識庫服務尚未實作")
+
+    async def delete_dataset(self, request):
+        raise ServiceError("本機知識庫服務尚未實作")
+
+    async def reindex_dataset(self, request):
+        raise ServiceError("本機知識庫服務尚未實作")
+
+    async def list_documents(self, query):
+        raise ServiceError("本機知識庫服務尚未實作")
+
+    async def upload_document(self, request):
+        raise ServiceError("本機知識庫服務尚未實作")
+
+    async def delete_document(self, request):
+        raise ServiceError("本機知識庫服務尚未實作")
+
     # ------------------------------------------------------------ RAGFlow
 
     def ragflow_status(self) -> RagFlowStatus:
