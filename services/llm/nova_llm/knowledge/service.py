@@ -221,16 +221,37 @@ class KnowledgeService:
     def _deleted_dir(self) -> Path:
         return self._config.storage_dir / ".deleted"
 
+    def _archive_to_deleted(
+        self,
+        source: Path,
+        item_id: str,
+        *,
+        name: str | None = None,
+        copy: bool = False,
+    ) -> Path:
+        """Archive a deleted or superseded dataset/document into ``.deleted/``."""
+        self._deleted_dir.mkdir(parents=True, exist_ok=True)
+        stamp = _utc_trash_stamp()
+        if name:
+            safe_name = Path(re.sub(r"[\x00-\x1f\x7f/\\]", "_", name)).name or source.name
+            dest = self._deleted_dir / f"{stamp}-{item_id}-{safe_name}"
+            if dest.exists():
+                dest = self._deleted_dir / f"{stamp}-{item_id}-{uuid4().hex[:6]}-{safe_name}"
+        else:
+            suffix = source.suffix if source.is_file() else ""
+            base_name = f"{stamp}-{item_id}"
+            dest = self._deleted_dir / f"{base_name}{suffix}"
+            if dest.exists():
+                dest = self._deleted_dir / f"{base_name}-{uuid4().hex[:6]}{suffix}"
+        if copy:
+            shutil.copy2(str(source), str(dest))
+        else:
+            shutil.move(str(source), str(dest))
+        return dest
+
     def _move_to_deleted(self, source: Path, item_id: str) -> Path:
         """Move a deleted dataset directory or document file into ``.deleted/``."""
-        self._deleted_dir.mkdir(parents=True, exist_ok=True)
-        suffix = source.suffix if source.is_file() else ""
-        base_name = f"{_utc_trash_stamp()}-{item_id}"
-        dest = self._deleted_dir / f"{base_name}{suffix}"
-        if dest.exists():
-            dest = self._deleted_dir / f"{base_name}-{uuid4().hex[:6]}{suffix}"
-        shutil.move(str(source), str(dest))
-        return dest
+        return self._archive_to_deleted(source, item_id, copy=False)
 
     # ------------------------------------------------------------ public API
 
@@ -897,7 +918,6 @@ class KnowledgeService:
                     text = parse_document_bytes(safe_name, raw_bytes)
                 except DocumentParseError as exc:
                     raise KnowledgeError(str(exc)) from exc
-                move_old_to_trash = True
             else:
                 assert request.content is not None
                 if old_ext not in _EDITABLE_EXTENSIONS:
@@ -912,7 +932,6 @@ class KnowledgeService:
                 if len(raw_bytes) > self._config.max_upload_bytes:
                     raise KnowledgeError("檔案大小超過上限")
                 text = request.content.strip()
-                move_old_to_trash = new_ext != old_ext
 
             # Compute new embeddings BEFORE deleting old chunks or replacing the raw file.
             embedded_docs: list[Document] = []
@@ -938,18 +957,35 @@ class KnowledgeService:
             new_stored_rel = f"{request.dataset_id}/{request.document_id}{new_ext}"
             new_stored_path = self._files_dir / new_stored_rel
             new_stored_path.parent.mkdir(parents=True, exist_ok=True)
-            if (
-                move_old_to_trash
-                and old_stored_path is not None
-                and old_stored_path.is_file()
-            ):
-                self._move_to_deleted(old_stored_path, request.document_id)
             tmp_file = new_stored_path.with_name(f".{new_stored_path.name}.tmp")
-            with tmp_file.open("wb") as handle:
-                handle.write(raw_bytes)
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.replace(tmp_file, new_stored_path)
+            try:
+                with tmp_file.open("wb") as handle:
+                    handle.write(raw_bytes)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                if old_stored_path is not None and old_stored_path.is_file():
+                    if old_stored_path == new_stored_path:
+                        # Archive previous version before atomic replacement so no user content is lost.
+                        self._archive_to_deleted(
+                            old_stored_path,
+                            request.document_id,
+                            name=old_name,
+                            copy=True,
+                        )
+                        os.replace(tmp_file, new_stored_path)
+                    else:
+                        os.replace(tmp_file, new_stored_path)
+                        self._archive_to_deleted(
+                            old_stored_path,
+                            request.document_id,
+                            name=old_name,
+                            copy=False,
+                        )
+                else:
+                    os.replace(tmp_file, new_stored_path)
+            except Exception:
+                tmp_file.unlink(missing_ok=True)
+                raise
 
             chunk_count = len(embedded_docs)
             doc_record["name"] = display_name

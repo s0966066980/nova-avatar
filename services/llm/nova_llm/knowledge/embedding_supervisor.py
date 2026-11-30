@@ -5,6 +5,8 @@
 from __future__ import annotations
 
 import atexit
+from contextlib import contextmanager
+import fcntl
 import os
 import re
 import shutil
@@ -16,7 +18,7 @@ import weakref
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Mapping, Optional
+from typing import Any, Callable, Iterator, Mapping, Optional
 from uuid import uuid4
 
 import requests
@@ -36,12 +38,27 @@ from nova_llm.knowledge.config import (
     KnowledgeError,
 )
 
-VALID_POOLING_MODES = frozenset({"cls", "mean", "last", "none"})
+VALID_POOLING_MODES = frozenset({"cls", "mean", "last"})
+MIN_EMBEDDING_DIM = 64
+MAX_EMBEDDING_DIM = 8192
 DEFAULT_EMBEDDING_THREADS = 4
 DEFAULT_STARTUP_TIMEOUT = 20.0
 _DOWNLOAD_CHUNK_BYTES = 256 * 1024
 _SAFE_LOCAL_ID_RE = re.compile(r"[^A-Za-z0-9._-]+")
 _SAFE_MODEL_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+
+
+@contextmanager
+def _settings_file_lock(settings_path: Path) -> Iterator[None]:
+    """Serialize read-modify-write access to knowledge_settings.yaml across writers."""
+    lock_path = settings_path.with_name(f".{settings_path.name}.lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a+b") as lock_handle:
+        fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock_handle.fileno(), fcntl.LOCK_UN)
 
 
 @dataclass(frozen=True)
@@ -235,6 +252,7 @@ class EmbeddingSupervisor:
         self._proc: Optional[Any] = None
         self._log_handle: Optional[Any] = None
         self._running_model_id: str = ""
+        self._runtime_selection: Optional[tuple[str, int, str, int]] = None
         self._last_error: str = ""
         self._downloads: dict[str, dict[str, Any]] = {}
 
@@ -302,49 +320,50 @@ class EmbeddingSupervisor:
         is_local: bool = False,
     ) -> None:
         self._settings_path.parent.mkdir(parents=True, exist_ok=True)
-        payload = self._load_yaml_document()
-        existing_section = payload.get("embedding")
-        section: dict[str, Any] = (
-            dict(existing_section) if isinstance(existing_section, dict) else {}
-        )
-        local_models = section.get("local_models")
-        local_map: dict[str, Any] = dict(local_models) if isinstance(local_models, dict) else {}
-        if is_local:
-            local_map[model_id] = {
-                "dim": int(dim),
-                "pooling": str(pooling),
-                "context_size": int(context_size),
-            }
-        section["model_id"] = str(model_id)
-        section["dim"] = int(dim)
-        section["pooling"] = str(pooling)
-        section["context_size"] = int(context_size)
-        if local_map:
-            section["local_models"] = local_map
-        payload["embedding"] = section
+        with _settings_file_lock(self._settings_path):
+            payload = self._load_yaml_document()
+            existing_section = payload.get("embedding")
+            section: dict[str, Any] = (
+                dict(existing_section) if isinstance(existing_section, dict) else {}
+            )
+            local_models = section.get("local_models")
+            local_map: dict[str, Any] = dict(local_models) if isinstance(local_models, dict) else {}
+            if is_local:
+                local_map[model_id] = {
+                    "dim": int(dim),
+                    "pooling": str(pooling),
+                    "context_size": int(context_size),
+                }
+            section["model_id"] = str(model_id)
+            section["dim"] = int(dim)
+            section["pooling"] = str(pooling)
+            section["context_size"] = int(context_size)
+            if local_map:
+                section["local_models"] = local_map
+            payload["embedding"] = section
 
-        temporary_path: Optional[str] = None
-        try:
-            with tempfile.NamedTemporaryFile(
-                mode="w",
-                encoding="utf-8",
-                dir=self._settings_path.parent,
-                prefix=f".{self._settings_path.name}.",
-                suffix=".tmp",
-                delete=False,
-            ) as handle:
-                temporary_path = handle.name
-                yaml.safe_dump(payload, handle, allow_unicode=True, sort_keys=False)
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.replace(temporary_path, self._settings_path)
-        except Exception:
-            if temporary_path:
-                try:
-                    os.unlink(temporary_path)
-                except OSError:
-                    pass
-            raise
+            temporary_path: Optional[str] = None
+            try:
+                with tempfile.NamedTemporaryFile(
+                    mode="w",
+                    encoding="utf-8",
+                    dir=self._settings_path.parent,
+                    prefix=f".{self._settings_path.name}.",
+                    suffix=".tmp",
+                    delete=False,
+                ) as handle:
+                    temporary_path = handle.name
+                    yaml.safe_dump(payload, handle, allow_unicode=True, sort_keys=False)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                os.replace(temporary_path, self._settings_path)
+            except Exception:
+                if temporary_path:
+                    try:
+                        os.unlink(temporary_path)
+                    except OSError:
+                        pass
+                raise
 
     def active_config(self) -> ActiveEmbeddingConfig:
         with self._lock:
@@ -357,13 +376,32 @@ class EmbeddingSupervisor:
             url = env_url or self.local_base_url
             is_external = bool(env_url and env_url != self.local_base_url)
 
-            model_id = (
-                env_model
-                or str(section.get("model_id") or "").strip()
-                or DEFAULT_EMBEDDING_MODEL
-            )
-            spec = CURATED_MODELS.get(model_id)
+            owned = self._is_owned_running()
+            pid = int(self._proc.pid) if owned and self._proc is not None else None
 
+            if not is_external and self._runtime_selection is not None:
+                rt_model, rt_dim, rt_pooling, rt_ctx = self._runtime_selection
+                return ActiveEmbeddingConfig(
+                    model_id=rt_model,
+                    dim=rt_dim,
+                    pooling=rt_pooling,
+                    context_size=rt_ctx,
+                    url=url,
+                    owned=owned,
+                    pid=pid,
+                    external=False,
+                )
+
+            persisted_model = str(section.get("model_id") or "").strip()
+            if is_external:
+                model_id = env_model or persisted_model or DEFAULT_EMBEDDING_MODEL
+            else:
+                # Explicit console selection persisted in knowledge_settings.yaml takes
+                # precedence over startup env defaults so the active model never splits
+                # from the supervised llama-server process.
+                model_id = persisted_model or env_model or DEFAULT_EMBEDDING_MODEL
+
+            spec = CURATED_MODELS.get(model_id)
             default_dim = spec.dim if spec is not None else DEFAULT_EMBEDDING_DIM
             default_pooling = spec.pooling if spec is not None else DEFAULT_EMBEDDING_POOLING
             default_ctx = spec.context_size if spec is not None else 2048
@@ -373,29 +411,45 @@ class EmbeddingSupervisor:
             if isinstance(local_models, dict) and isinstance(local_models.get(model_id), dict):
                 local_saved = local_models[model_id]
 
-            persisted_matches = str(section.get("model_id") or "").strip() == model_id
-            dim = default_dim
-            if env_dim_raw.isdigit() and int(env_dim_raw) > 0:
-                dim = int(env_dim_raw)
-            elif persisted_matches and isinstance(section.get("dim"), int) and section["dim"] > 0:
-                dim = int(section["dim"])
-            elif isinstance(local_saved.get("dim"), int) and local_saved["dim"] > 0:
-                dim = int(local_saved["dim"])
+            persisted_matches = persisted_model == model_id
+            persisted_dim = (
+                int(section["dim"])
+                if persisted_matches and isinstance(section.get("dim"), int) and section["dim"] > 0
+                else None
+            )
+            env_dim = int(env_dim_raw) if env_dim_raw.isdigit() and int(env_dim_raw) > 0 else None
+            local_dim = (
+                int(local_saved["dim"])
+                if isinstance(local_saved.get("dim"), int) and local_saved["dim"] > 0
+                else None
+            )
+            if is_external:
+                dim = env_dim or persisted_dim or local_dim or default_dim
+            elif persisted_matches:
+                dim = persisted_dim or local_dim or default_dim
+            else:
+                dim = env_dim or local_dim or default_dim
 
-            pooling = default_pooling
-            if env_pooling in VALID_POOLING_MODES:
-                pooling = env_pooling
-            elif (
-                persisted_matches
+            persisted_pooling = (
+                str(section["pooling"])
+                if persisted_matches
                 and isinstance(section.get("pooling"), str)
                 and section["pooling"] in VALID_POOLING_MODES
-            ):
-                pooling = str(section["pooling"])
-            elif (
-                isinstance(local_saved.get("pooling"), str)
+                else None
+            )
+            valid_env_pooling = env_pooling if env_pooling in VALID_POOLING_MODES else None
+            local_pooling = (
+                str(local_saved["pooling"])
+                if isinstance(local_saved.get("pooling"), str)
                 and local_saved["pooling"] in VALID_POOLING_MODES
-            ):
-                pooling = str(local_saved["pooling"])
+                else None
+            )
+            if is_external:
+                pooling = valid_env_pooling or persisted_pooling or local_pooling or default_pooling
+            elif persisted_matches:
+                pooling = persisted_pooling or local_pooling or default_pooling
+            else:
+                pooling = valid_env_pooling or local_pooling or default_pooling
 
             context_size = default_ctx
             if (
@@ -410,8 +464,6 @@ class EmbeddingSupervisor:
             ):
                 context_size = int(local_saved["context_size"])
 
-            owned = self._is_owned_running()
-            pid = int(self._proc.pid) if owned and self._proc is not None else None
             return ActiveEmbeddingConfig(
                 model_id=model_id,
                 dim=dim,
@@ -817,14 +869,9 @@ class EmbeddingSupervisor:
             cfg = self.active_config()
             if cfg.external:
                 return
-            if self._is_owned_running():
-                ok, _ = self._health_probe(self.local_health_url)
-                if ok:
-                    return
-            else:
-                ok, _ = self._health_probe(self.local_health_url)
-                if ok:
-                    return
+            ok, _ = self._health_probe(self.local_health_url)
+            if ok:
+                return
 
             entry = self._find_model_entry(cfg.model_id)
             if entry is None:
@@ -862,14 +909,26 @@ class EmbeddingSupervisor:
             raise KnowledgeError("無效的嵌入模型識別碼")
 
         if dim is not None:
-            if not isinstance(dim, int) or isinstance(dim, bool) or not (1 <= dim <= 16384):
-                raise KnowledgeError("向量維度須為 1 至 16384 的整數")
+            if (
+                not isinstance(dim, int)
+                or isinstance(dim, bool)
+                or not (MIN_EMBEDDING_DIM <= dim <= MAX_EMBEDDING_DIM)
+            ):
+                raise KnowledgeError(
+                    f"向量維度須為 {MIN_EMBEDDING_DIM} 至 {MAX_EMBEDDING_DIM} 的整數"
+                )
         if pooling is not None:
             pooling = pooling.strip().lower()
             if pooling not in VALID_POOLING_MODES:
-                raise KnowledgeError("不支援的 pooling 模式（僅支援 cls、mean、last、none）")
+                raise KnowledgeError("不支援的 pooling 模式（僅支援 cls、mean、last）")
 
         with self._lock:
+            cfg = self.active_config()
+            if cfg.external:
+                raise KnowledgeError(
+                    "目前已設定外部嵌入服務位址（NOVA_EMBEDDING_URL），無法從控制台切換本機嵌入模型"
+                )
+
             entry = self._find_model_entry(clean_id)
             if entry is None:
                 raise KnowledgeError("找不到指定的嵌入模型")
@@ -880,20 +939,18 @@ class EmbeddingSupervisor:
             effective_dim = dim if dim is not None else info.dim
             effective_pooling = pooling if pooling is not None else info.pooling
             effective_ctx = info.context_size
-            cfg = self.active_config()
 
-            if not cfg.external:
-                if self._binary_finder() is None:
-                    raise KnowledgeError(
-                        "找不到 llama-server 執行檔，請確認 llama.cpp 已安裝或置於 .local/llama.cpp/build/bin/"
-                    )
-                self._stop_owned_process()
-                self._start_owned_process(
-                    model_id=clean_id,
-                    model_path=model_path,
-                    pooling=effective_pooling,
-                    context_size=effective_ctx,
+            if self._binary_finder() is None:
+                raise KnowledgeError(
+                    "找不到 llama-server 執行檔，請確認 llama.cpp 已安裝或置於 .local/llama.cpp/build/bin/"
                 )
+            self._stop_owned_process()
+            self._start_owned_process(
+                model_id=clean_id,
+                model_path=model_path,
+                pooling=effective_pooling,
+                context_size=effective_ctx,
+            )
 
             self._save_embedding_section(
                 model_id=clean_id,
@@ -901,6 +958,12 @@ class EmbeddingSupervisor:
                 pooling=effective_pooling,
                 context_size=effective_ctx,
                 is_local=(info.source == "local"),
+            )
+            self._runtime_selection = (
+                clean_id,
+                effective_dim,
+                effective_pooling,
+                effective_ctx,
             )
 
         return self.list_models()

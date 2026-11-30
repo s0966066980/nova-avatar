@@ -496,7 +496,7 @@ test('嵌入模型分頁：下載進度輪詢與卸載停止、本機自訂模�
   await settle()
 
   const text = textContent(view.root)
-  assert.match(text, /Owned llama-server --embedding/)
+  assert.match(text, /Owned llama-server 執行中/)
   assert.match(text, /43210/)
   assert.match(text, /切換或重建索引期間不中斷舞台對話，將自動降級一般回答/)
   assert.match(text, /官方精選/)
@@ -555,4 +555,50 @@ test('嵌入模型分頁：下載進度輪詢與卸載停止、本機自訂模�
   await settle()
   assert.ok(calls.some(c => c.method === 'POST' && c.url === '/api/knowledge/reindex-all'))
   assert.ok(!button(view.root, '一鍵重建所有待更新知識庫'), '全部重建後不再顯示待更新 CTA')
+})
+
+test('嵌入服務狀態卡區分三種狀態：Owned 執行中、本機未啟動、外部已連線，且不使用「後端」用語', async t => {
+  const Component = await loadComponent(new URL('../src/components/KnowledgeWorkbench.vue', import.meta.url))
+  const previousFetch = globalThis.fetch
+
+  async function mountWithModelState(modelOverrides, statusOverrides = {}) {
+    globalThis.fetch = async url => {
+      if (url === '/api/knowledge/status') return ok(baseStatus(statusOverrides))
+      if (url === '/api/knowledge/datasets') return ok({ status: 'ready', datasets: [] })
+      if (url === '/api/knowledge/models') return ok(baseModels(modelOverrides))
+      throw Error(`Unexpected endpoint: ${url}`)
+    }
+    const view = mount(Component, {})
+    await settle()
+    const modelsTab = all(view.root, n => n.props.id === 'kw-tab-models')[0]
+    modelsTab.props.onClick()
+    await settle()
+    return view
+  }
+
+  t.after(() => { globalThis.fetch = previousFetch })
+
+  // 1. Owned llama-server running
+  const ownedView = await mountWithModelState({ embedding_owned: true, ready: true, embedding_pid: 43210 })
+  assert.match(textContent(ownedView.root), /Owned llama-server 執行中/)
+  ownedView.unmount()
+
+  // 2. Local embedding server not started (not owned, not ready)
+  const stoppedView = await mountWithModelState(
+    { embedding_owned: false, ready: false, embedding_pid: null, models: [] },
+    { embedding_owned: false, ready: false, embedding_pid: null }
+  )
+  const stoppedText = textContent(stoppedView.root)
+  assert.match(stoppedText, /本機嵌入服務未啟動/)
+  assert.doesNotMatch(stoppedText, /外部嵌入服務/)
+  assert.doesNotMatch(stoppedText, /後端/)
+  stoppedView.unmount()
+
+  // 3. External embedding server connected (not owned, ready)
+  const externalView = await mountWithModelState(
+    { embedding_owned: false, ready: true, embedding_pid: null },
+    { embedding_owned: false, ready: true, embedding_pid: null }
+  )
+  assert.match(textContent(externalView.root), /外部嵌入服務已連線/)
+  externalView.unmount()
 })

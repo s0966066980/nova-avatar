@@ -1,7 +1,7 @@
 <!-- Copyright (c) 2026 HongXian0903; SPDX-License-Identifier: Apache-2.0 -->
 <template>
   <div class="kw-root">
-    <!-- 頂部引擎狀態橫幅 + 分頁切換 -->
+    <!-- Top engine status banner and sub-tab switcher -->
     <header class="kw-hero">
       <div class="kw-hero-top">
         <div class="kw-hero-title">
@@ -85,7 +85,7 @@
       </div>
     </header>
 
-    <!-- 頂部可聚焦錯誤摘要 -->
+    <!-- Focusable top error summary -->
     <div
       v-if="errorSummary"
       ref="errorSummaryRef"
@@ -117,7 +117,7 @@
       </div>
     </div>
 
-    <!-- 頁籤 1：知識庫與文本 (Master-Detail 雙欄) -->
+    <!-- Tab 1: Datasets and documents (two-column master-detail layout) -->
     <div
       v-show="activeTab === 'datasets'"
       id="kw-panel-datasets"
@@ -126,7 +126,7 @@
       aria-labelledby="kw-tab-datasets"
     >
       <div class="kw-master-detail">
-        <!-- 左欄：知識庫清單與操作 -->
+        <!-- Left column: dataset list and actions -->
         <aside class="kw-card kw-side-card" aria-label="知識庫清單">
           <div class="kw-card-head">
             <h3><i class="bi bi-collection" aria-hidden="true"></i> 知識庫清單</h3>
@@ -177,7 +177,7 @@
               class="kw-dataset-item"
               :class="{ selected: selectedDatasetId === ds.id }"
             >
-              <!-- 行內重新命名表單 -->
+              <!-- Inline dataset rename form -->
               <div v-if="renamingDatasetId === ds.id" class="kw-rename-box">
                 <label class="kw-field-label" for="kw-rename-dataset-input">修改知識庫名稱</label>
                 <input
@@ -209,7 +209,7 @@
                 </div>
               </div>
 
-              <!-- 知識庫項目檢視 -->
+              <!-- Dataset item view -->
               <template v-else>
                 <button
                   type="button"
@@ -271,7 +271,7 @@
           </ul>
         </aside>
 
-        <!-- 右欄：文件管理、編輯器、Chunk 預覽與即時檢索試測 -->
+        <!-- Right column: document manager, editor, chunk preview, and retrieval test -->
         <section class="kw-card kw-detail-card" aria-label="知識庫文件與試測">
           <div v-if="!selectedDataset" class="kw-empty kw-empty-large">
             <i class="bi bi-journal-richtext" aria-hidden="true"></i>
@@ -314,7 +314,7 @@
               </div>
             </div>
 
-            <!-- 上傳區（支援拖放與明確鍵盤按鈕替代） -->
+            <!-- Upload zone with drag-and-drop and keyboard-accessible button -->
             <div
               class="kw-upload-zone"
               :class="{ 'is-dragging': draggingOver }"
@@ -351,7 +351,7 @@
               </button>
             </div>
 
-            <!-- 新增筆記 / 線上編輯 .txt / .md 面板 -->
+            <!-- Create note / inline .txt and .md editor panel -->
             <section v-if="editorMode" class="kw-editor-box" aria-label="純文字與 Markdown 編輯器">
               <div class="kw-section-head">
                 <h4>
@@ -404,7 +404,7 @@
               </div>
             </section>
 
-            <!-- 文件清單 -->
+            <!-- Document list -->
             <section class="kw-section" aria-label="文件清單">
               <div class="kw-section-head">
                 <h4><i class="bi bi-files" aria-hidden="true"></i> 文件清單</h4>
@@ -487,7 +487,7 @@
                     </button>
                   </div>
 
-                  <!-- 行內重新命名 / 覆蓋上傳 -->
+                  <!-- Inline rename and file replacement -->
                   <div v-if="replacingDocId === doc.id" class="kw-doc-subpanel">
                     <div class="kw-field">
                       <label for="kw-replace-name" class="kw-field-label">文件名稱</label>
@@ -527,7 +527,7 @@
                     </div>
                   </div>
 
-                  <!-- 唯讀切分片段預覽 -->
+                  <!-- Read-only chunk preview -->
                   <div v-if="expandedChunksDocId === doc.id" class="kw-doc-subpanel kw-chunks-panel">
                     <div class="kw-section-head">
                       <strong>唯讀切分片段預覽（{{ chunksCache[doc.id]?.length ?? 0 }} 段）</strong>
@@ -559,7 +559,7 @@
               </button>
             </section>
 
-            <!-- 內建即時檢索試測 -->
+            <!-- Built-in live retrieval test -->
             <section class="kw-section kw-test-section" aria-label="即時檢索試測">
               <h4><i class="bi bi-search" aria-hidden="true"></i> 即時檢索試測</h4>
               <p class="kw-hint">針對「{{ selectedDataset.name }}」執行向量檢索，確認文件切分與相似度排序是否符合預期。</p>
@@ -607,7 +607,7 @@
       </div>
     </div>
 
-    <!-- 頁籤 2：嵌入模型與權重 -->
+    <!-- Tab 2: Embedding models and weights -->
     <div
       v-show="activeTab === 'models'"
       id="kw-panel-models"
@@ -616,13 +616,13 @@
       aria-labelledby="kw-tab-models"
     >
       <div class="kw-card kw-models-card">
-        <!-- Owned llama-server --embedding 狀態卡 -->
+        <!-- Embedding server status card -->
         <section class="kw-owned-card" aria-label="嵌入服務執行狀態">
           <div class="kw-card-head">
             <div>
               <h3>
                 <i class="bi bi-cpu-fill" aria-hidden="true"></i>
-                {{ modelsCatalog.embedding_owned ? 'Owned llama-server --embedding' : '外部嵌入服務' }}
+                {{ embeddingServerTitle }}
               </h3>
               <p class="kw-subtitle">管理本機 CPU 向量嵌入服務與 GGUF 權重檔（儲存於 <code>models/knowledge/</code>）。</p>
             </div>
@@ -647,7 +647,7 @@
           <dl class="kw-kv-grid">
             <div>
               <dt>管理模式</dt>
-              <dd>{{ modelsCatalog.embedding_owned ? 'Owned 受控行程' : '外部服務' }}</dd>
+              <dd>{{ embeddingManagementMode }}</dd>
             </div>
             <div>
               <dt>端點網址</dt>
@@ -691,7 +691,7 @@
           </div>
         </section>
 
-        <!-- 精選與本機自訂模型清單 -->
+        <!-- Curated and local custom model catalog -->
         <section class="kw-section" aria-label="嵌入模型與 GGUF 權重清單">
           <div class="kw-section-head">
             <h4><i class="bi bi-box-seam" aria-hidden="true"></i> 可用嵌入模型與本機 GGUF 權重</h4>
@@ -702,7 +702,7 @@
           <div v-else-if="!modelsCatalog.models.length" class="kw-empty">
             <i class="bi bi-box" aria-hidden="true"></i>
             <strong>尚無可用嵌入模型</strong>
-            <p>請確認後端嵌入模型目錄設定，或將 `.gguf` 權重放入 <code>models/knowledge/</code> 後重新掃描。</p>
+            <p>請確認系統嵌入模型目錄設定，或將 `.gguf` 權重放入 <code>models/knowledge/</code> 後重新掃描。</p>
           </div>
 
           <div v-else class="kw-models-grid">
@@ -736,7 +736,7 @@
                 <div><dt>授權</dt><dd>{{ model.license || '自行確認' }}</dd></div>
               </dl>
 
-              <!-- 下載進度條 -->
+              <!-- Download progress bar -->
               <div v-if="model.download_status === 'downloading'" class="kw-download-box" role="status">
                 <div class="kw-download-row">
                   <span>下載權重中…</span>
@@ -759,7 +759,7 @@
                 {{ model.error }}
               </p>
 
-              <!-- 本機自訂模型可調整維度與池化後再啟用 -->
+              <!-- Configurable dim and pooling for local custom models before activation -->
               <div v-if="model.source === 'local' && !model.active" class="kw-local-config">
                 <div class="kw-field">
                   <label :for="`kw-local-dim-${model.id}`" class="kw-field-label">向量維度 (64–8192)</label>
@@ -948,6 +948,18 @@ const healthChipLabel = computed(() => {
   if (status.value.ready) return '引擎就緒'
   if (status.value.configured === false) return '尚未啟用'
   return '嵌入服務未就緒'
+})
+
+const embeddingServerTitle = computed(() => {
+  if (modelsCatalog.value.embedding_owned) return 'Owned llama-server 執行中'
+  if (modelsCatalog.value.ready) return '外部嵌入服務已連線'
+  return '本機嵌入服務未啟動'
+})
+
+const embeddingManagementMode = computed(() => {
+  if (modelsCatalog.value.embedding_owned) return 'Owned 受控行程'
+  if (modelsCatalog.value.ready) return '外部嵌入服務'
+  return '本機受控（未啟動）'
 })
 
 function setErrorSummary(title, message, { fieldId = '', canRetry = false } = {}) {

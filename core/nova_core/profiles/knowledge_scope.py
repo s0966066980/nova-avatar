@@ -9,11 +9,14 @@ Per-avatar knowledge choices are stored independently for each avatar.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
+import fcntl
 import os
+from pathlib import Path
 import re
 import tempfile
 from threading import RLock
-from typing import Any
+from typing import Any, Iterator
 
 import yaml
 
@@ -26,6 +29,19 @@ _LOCK = RLock()
 _KNOWLEDGE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 _MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 MAX_DATASETS = 8
+
+
+@contextmanager
+def _settings_file_lock(settings_path: Path) -> Iterator[None]:
+    """Serialize read-modify-write access to knowledge_settings.yaml across writers."""
+    lock_path = settings_path.with_name(f".{settings_path.name}.lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a+b") as lock_handle:
+        fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock_handle.fileno(), fcntl.LOCK_UN)
 
 
 def _load() -> dict[str, Any]:
@@ -78,7 +94,7 @@ def save_avatar_settings(avatar_id: str, *, enabled: Any, dataset_ids: Any) -> d
     if enabled and not dataset_ids:
         raise ValueError("啟用檢索前請先選擇知識庫")
 
-    with _LOCK:
+    with _LOCK, _settings_file_lock(SETTINGS_FILE):
         payload = _load()
         payload["avatars"][avatar_id] = {
             "enabled": enabled,
