@@ -133,8 +133,59 @@ const responses = {
     defaults: { locale: 'zh-TW', history_max_messages: 20, voice_zh_tw: 'zh-TW-HsiaoChenNeural', voice_en_us: 'en-US-JennyNeural' },
     model_context: { capacity: 8192 }
   } },
-  '/api/knowledge/status': { code: 0, data: { configured: true, ready: true, embedding_model: 'bge-m3', embedding_dim: 1024, error: '' } },
-  '/api/knowledge/datasets': { code: 0, data: { status: 'ready', datasets: [] } },
+  '/api/knowledge/status': { code: 0, data: {
+    configured: true, ready: true, engine: 'Haystack + Qdrant',
+    dataset_count: 2, document_count: 3, chunk_count: 14,
+    embedding_model: 'bge-m3', embedding_dim: 1024, embedding_pooling: 'cls',
+    embedding_url: 'http://127.0.0.1:11437/v1', embedding_owned: true, embedding_pid: 43210,
+    storage_path: '/var/lib/nova-avatar/knowledge/qdrant', error: ''
+  } },
+  '/api/knowledge/datasets': { code: 0, data: {
+    status: 'ready',
+    datasets: [
+      { id: 'ds-venue', name: '場域導覽資料', document_count: 2, chunk_count: 9, embedding_model: 'bge-m3', embedding_dim: 1024, needs_reindex: false },
+      { id: 'ds-legacy', name: '舊版常見問題', document_count: 1, chunk_count: 5, embedding_model: 'old-embed-v1', embedding_dim: 768, needs_reindex: true }
+    ]
+  } },
+  '/api/knowledge/datasets/ds-venue/documents': { code: 0, data: {
+    dataset_id: 'ds-venue',
+    documents: [
+      { id: 'doc-md', dataset_id: 'ds-venue', name: '接待規範.md', status: 'ready', chunk_count: 5, size_bytes: 2048, error: '' },
+      { id: 'doc-pdf', dataset_id: 'ds-venue', name: '展場樓層地圖.pdf', status: 'ready', chunk_count: 4, size_bytes: 184320, error: '' }
+    ],
+    total: 2, page: 1, page_size: 100, has_more: false
+  } },
+  '/api/knowledge/models': { code: 0, data: {
+    active_model_id: 'bge-m3-f16',
+    embedding_url: 'http://127.0.0.1:11437/v1',
+    embedding_owned: true,
+    embedding_pid: 43210,
+    ready: true,
+    error: '',
+    models: [
+      {
+        id: 'bge-m3-f16', name: 'BGE-M3 (F16)', filename: 'bge-m3-f16.gguf',
+        dim: 1024, pooling: 'cls', context_size: 2048, languages: '多語（繁中／英文）',
+        license: 'MIT', size_label: '1.1 GB', source: 'curated',
+        downloaded: true, active: true, download_status: 'ready',
+        downloaded_bytes: 1181116006, total_bytes: 1181116006, error: '', repo_id: 'BAAI/bge-m3'
+      },
+      {
+        id: 'nomic-embed-v1.5', name: 'Nomic Embed Text v1.5', filename: 'nomic-embed-text-v1.5.Q8_0.gguf',
+        dim: 768, pooling: 'mean', context_size: 2048, languages: '英文為主',
+        license: 'Apache-2.0', size_label: '146 MB', source: 'curated',
+        downloaded: false, active: false, download_status: 'idle',
+        downloaded_bytes: 0, total_bytes: 153092096, error: '', repo_id: 'nomic-ai/nomic-embed-text-v1.5-GGUF'
+      },
+      {
+        id: 'local-custom', name: 'custom-embed.gguf', filename: 'custom-embed.gguf',
+        dim: 768, pooling: 'mean', context_size: 2048, languages: '本機自訂',
+        license: '自行確認', size_label: '320 MB', source: 'local',
+        downloaded: true, active: false, download_status: 'ready',
+        downloaded_bytes: 335544320, total_bytes: 335544320, error: '', repo_id: ''
+      }
+    ]
+  } },
   '/api/tts/corpora': { code: 0, data: { corpora: [
     { slug: 'upload-20261124-101500-a1b2', source: 'self-recorded', counts: { pending: 3, confirmed: 35, excluded: 0, total: 38 }, usage_label: 'Research / Non-commercial' },
     { slug: 'edge-20261120-093000-c3d4', source: 'edge-test-teacher', counts: { pending: 0, confirmed: 220, excluded: 0, total: 220 }, usage_label: 'Development only' }

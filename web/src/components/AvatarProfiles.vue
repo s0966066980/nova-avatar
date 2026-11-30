@@ -35,7 +35,7 @@
           </aside>
           <section v-if="profile" class="role-card role-editor-card">
             <div class="role-editor-title"><div><h3>{{ profile.name }}</h3><p>目前編輯的數位人 · {{ profile.id }}</p></div><span v-if="roleRuntime.active_profile_id === profile.id">目前作用中</span></div>
-            <AvatarProfileEditor ref="editorRef" v-model="draft.profiles[profileIndex]" :avatars="runtime.characters" :endpoints="endpoints" :initial-section="initialSection" :disabled="busy" @restore-rules="restoreRules" />
+            <AvatarProfileEditor ref="editorRef" v-model="draft.profiles[profileIndex]" :avatars="runtime.characters" :endpoints="endpoints" :initial-section="initialSection" :disabled="busy" @restore-rules="restoreRules" @open-knowledge-workbench="emit('open-knowledge-workbench')" />
           </section>
         </div>
       </fieldset>
@@ -52,6 +52,7 @@ import { ragScopeLabel } from '../ragScope.js'
 import { ttsVoiceProblem } from '../voiceSelection.js'
 import AvatarProfileEditor from './AvatarProfileEditor.vue'
 const props = defineProps({ initialSection: { type: String, default: 'identity' } })
+const emit = defineEmits(['open-knowledge-workbench'])
 const { libraryRuntime: roleRuntime, roleRequest, roleLibrary } = useRoles()
 const { runtime, speech } = useRuntimeSettings()
 // draft holds only the profile list; the composition is saved on its own page.

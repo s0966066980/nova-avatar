@@ -49,7 +49,7 @@
       <label v-for="rule in ruleFields" :key="rule.key" :for="`rule-${rule.key}`">{{ rule.label }}<textarea :id="`rule-${rule.key}`" v-model="profile.reply_rules[rule.key]" rows="4" maxlength="12000" :data-editor-key="rule.key" :style="{ height: `${editorHeights[rule.key]}px` }" @pointerup="rememberEditorHeight"></textarea></label>
     </section>
     <section v-show="section === 'rag'" class="profile-section">
-      <KnowledgeSettings :key="profile.id" v-model="profile.rag" :profile-id="profile.id" :profile-name="profile.name" :disabled="disabled" />
+      <KnowledgeSettings :key="profile.id" v-model="profile.rag" :profile-id="profile.id" :profile-name="profile.name" :disabled="disabled" @open-workbench="$emit('open-knowledge-workbench')" />
     </section>
     <section v-show="section === 'web'" class="profile-section">
       <h3>網頁搜尋</h3>
@@ -105,7 +105,7 @@ import { useRuntimeSettings } from '../composables/useRuntimeSettings'
 import { STORAGE_KEYS, LEGACY_STORAGE_KEYS, readMigratedStorage } from '../storageKeys.js'
 const profile = defineModel({ type: Object, required: true })
 const props = defineProps({ avatars: { type: Array, default: () => [] }, endpoints: { type: Array, default: () => [] }, initialSection: { type: String, default: 'identity' }, disabled: Boolean })
-defineEmits(['restore-rules'])
+defineEmits(['restore-rules', 'open-knowledge-workbench'])
 const section = ref(props.initialSection)
 function updateWeb(patch) { profile.value.web_search = { enabled: false, allowed_domains: [], ...profile.value.web_search, ...patch } }
 const sections = [

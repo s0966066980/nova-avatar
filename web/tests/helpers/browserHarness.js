@@ -63,6 +63,8 @@ export const settingsStates = [
   { id: 'roles', view: 'compose-incompatible', tab: '角色組合與交接', click: ['.rc-slot:has-text("交通導覽")'], blocks: compose },
   { id: 'roles', view: 'compose-add', tab: '角色組合與交接', click: ['.rc-slot.empty'], blocks: compose },
   { id: 'roles', view: 'interaction', tab: '訪客互動與語音辨識', blocks: '.setting-card' },
+  { id: 'knowledge', blocks: '.kw-hero, .kw-side-card, .kw-detail-card' },
+  { id: 'knowledge', view: 'models', click: ['#kw-tab-models'], blocks: '.kw-hero, .kw-models-card' },
   { id: 'greeting', blocks: '.greeting-side, .greeting-main' },
   { id: 'avatar', blocks: '.setting-card' },
   { id: 'voiceTraining', blocks: '.vt-card' },
