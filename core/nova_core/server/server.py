@@ -54,14 +54,14 @@ def require_frontend(frontend_dir: Path | None = None) -> Path:
 async def profile_settings_guard(request, handler):
     roles = getattr(state, "roles", None)
     if roles and getattr(roles, "profiles_applied", False) and request.method in {"POST", "PUT"} and request.path in {
-        "/api/llm/model", "/api/llm/rules", "/api/llm/behavior", "/api/ragflow/settings",
+        "/api/llm/model", "/api/llm/rules", "/api/llm/behavior", "/api/knowledge/settings",
     }:
         return web.json_response({"code": -1, "msg": "請至數位人設定檔修改模型、規則與知識範圍並套用"}, status=409)
     if roles and roles.enabled and request.path == "/humanaudio" and request.method == "POST":
         return web.json_response({"code": -1, "msg": "角色組合請使用即時麥克風或文字對話"}, status=409)
     if roles and roles.enabled and request.method in {"POST", "PUT"} and request.path in {
         "/api/llm/model", "/api/llm/rules", "/api/llm/behavior", "/api/avatar", "/api/avatar/quality",
-        "/api/ragflow/settings",
+        "/api/knowledge/settings",
     }:
         return web.json_response({"code": -1, "msg": "角色組合啟用中，請至數位人設定檔修改並套用"}, status=409)
     return await handler(request)
@@ -144,12 +144,20 @@ def create_app(*, admin_env_path: Path | None = None, frontend_dir: Path | None 
     app.router.add_get("/health", routes.health_check)
     app.router.add_get("/download/{filename}", routes.download_record)
     app.router.add_get("/api/settings", routes.get_settings)
-    app.router.add_get("/api/ragflow/settings", routes.get_ragflow_settings)
-    app.router.add_put("/api/ragflow/settings", routes.put_ragflow_settings)
-    app.router.add_get("/api/ragflow/datasets", routes.list_ragflow_datasets)
-    app.router.add_get("/api/ragflow/status", routes.ragflow_status)
-    app.router.add_get("/api/ragflow/datasets/{dataset_id}/documents", routes.list_ragflow_documents)
-    app.router.add_post("/api/ragflow/test", routes.test_ragflow_retrieval)
+    app.router.add_get("/api/knowledge/status", routes.knowledge_status)
+    app.router.add_get("/api/knowledge/settings", routes.get_knowledge_settings)
+    app.router.add_put("/api/knowledge/settings", routes.put_knowledge_settings)
+    app.router.add_get("/api/knowledge/datasets", routes.list_knowledge_datasets)
+    app.router.add_post("/api/knowledge/datasets", routes.create_knowledge_dataset)
+    app.router.add_delete("/api/knowledge/datasets/{dataset_id}", routes.delete_knowledge_dataset)
+    app.router.add_post("/api/knowledge/datasets/{dataset_id}/reindex", routes.reindex_knowledge_dataset)
+    app.router.add_get("/api/knowledge/datasets/{dataset_id}/documents", routes.list_knowledge_documents)
+    app.router.add_post("/api/knowledge/datasets/{dataset_id}/documents", routes.upload_knowledge_document)
+    app.router.add_delete(
+        "/api/knowledge/datasets/{dataset_id}/documents/{document_id}",
+        routes.delete_knowledge_document,
+    )
+    app.router.add_post("/api/knowledge/test", routes.test_knowledge_retrieval)
     app.router.add_get("/api/llm/models", routes.list_llm_models)
     app.router.add_post("/api/llm/model", routes.set_llm_model)
     app.router.add_put("/api/llm/behavior", routes.set_llm_behavior)
