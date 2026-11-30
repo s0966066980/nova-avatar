@@ -18,7 +18,7 @@ Nova Avatar 是即時對話數位人系統。瀏覽器透過 WebRTC 傳送麥克
 - [首次設定](#首次設定)
 - [啟動與使用](#啟動與使用)
 - [使用控制台](#使用控制台)
-- [RAGFlow 文件檢索（選用）](#ragflow-文件檢索選用)
+- [本機知識庫與檢索（選用）](#本機知識庫與檢索選用)
 - [網頁搜尋輔助回答（選用）](#網頁搜尋輔助回答選用)
 - [專案資料夾架構](#專案資料夾架構)
 - [開發與檢查](#開發與檢查)
@@ -43,8 +43,8 @@ Nova Avatar 是即時對話數位人系統。瀏覽器透過 WebRTC 傳送麥克
   返回，各自保有記憶。
 - **對話記憶、雙語與附件**：按角色檢視記憶與 Context、中英文舞台與聲音、
   PDF／圖片問答。
-- **RAGFlow 文件檢索（選用）**：為各數位人選取知識庫；回答仍由目前的 LLM 產生，
-  RAGFlow 只提供本輪參考片段。
+- **本機知識庫與檢索（選用）**：內嵌 Haystack + Qdrant 本機向量儲存，於控制台直接管理知識庫與
+  上傳文件（`.txt`、`.md`、`.pdf`、`.docx`）；回答仍由目前的 LLM 產生，檢索只提供本輪參考片段。
 - **存取控制**：控制台需管理者登入；舞台只在場域主機本機開啟；LLM 端點
   與模型只能從伺服器管理的清單選擇。
 
@@ -117,7 +117,7 @@ bash scripts/create_ssl_certs.sh
   記錄的 commit，每個檔案以 SHA-256 驗證，不符即失敗。`--check` 不下載，只檢查 UNet、
   完整 SD VAE、Whisper、DWPose 與臉部分割的必要檔案。權重與來源影片的授權另行核對，
   見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
-- uv、MuseTalk 權重、RAGFlow 映像與 BGE-M3 均固定版本並驗證 checksum／digest，
+- uv 與 MuseTalk 權重均固定版本並驗證 checksum／digest，
   不符即中止。Python 依賴以版控中的 `uv.lock` 鎖定。
 - 控制台的 Bootstrap 與圖示由 npm 套件打包，場域斷網時仍可顯示。
 - SSL 腳本不需互動輸入，已有憑證時保留；預設服務使用 HTTPS。正式前端建置不需要
@@ -213,7 +213,7 @@ uv run python avatar/scripts/verify-musetalk-tensorrt.py
 Ollama（`config/runtime_overrides.yaml` 的 `llm.endpoint`／`base_url` 與 `config/avatar_profiles.yaml` 每個數位人
 的 `llm.endpoint` 都不是 `ollama`／`11434`）後，可執行 `sudo systemctl disable --now ollama`，恢復用
 `sudo systemctl enable --now ollama`。不要移除 Ollama 程式本身：llama-server 可能從
-`/usr/local/lib/ollama/cuda_v12` 載入 CUDA 函式庫，RAGFlow 的 `pull-model` 也會用到它。
+`/usr/local/lib/ollama/cuda_v12` 載入 CUDA 函式庫。
 
 ### 更新依賴
 
@@ -239,7 +239,7 @@ cd web && npm ci && npm run build
 | `nova-contracts` | [`contracts/`](contracts/README.md) | 跨層共用的 Pydantic 模型與 Protocol、OpenAPI | pydantic |
 | `nova-core` | [`core/`](core/README.md) | 伺服器、路由、輪次編排、VAD、數位人設定檔、設定 | aiohttp、aiortc、av、openai、pypdfium2、silero-vad（`vad` extra） |
 | `nova-stt` | [`services/stt/`](services/stt/README.md) | 語音轉文字 | faster-whisper |
-| `nova-llm` | [`services/llm/`](services/llm/README.md) | 回答模型、交接、天氣、RAGFlow、網頁搜尋 | openai、ddgs、opencc |
+| `nova-llm` | [`services/llm/`](services/llm/README.md) | 回答模型、交接、天氣、本機知識庫檢索、網頁搜尋 | openai、haystack-ai、qdrant-haystack、pypdf、python-docx、ddgs、opencc |
 | `nova-tts` | [`services/tts/`](services/tts/README.md) | 語音合成、聲線模型與訓練 | edge-tts、sherpa-onnx、faster-whisper |
 | `nova-render` | [`avatar/`](avatar/README.md) | MuseTalk 渲染與舞台場景 | librosa、omegaconf；`musetalk`、`tensorrt` extra |
 
@@ -269,7 +269,7 @@ Vue 3、Vite 5、Bootstrap 5 與 Bootstrap Icons、marked＋DOMPurify（Markdown
 | 語音辨識 | faster-whisper small | 其他 Whisper 大小 | MIT |
 | 回答模型 | llama.cpp＋Gemma 4 E2B | `models/llm/` 內的其他 GGUF、Ollama、OpenAI 相容端點 | 依模型條款 |
 | 語音合成 | Edge TTS | Matcha 聲線模型 | Edge TTS **Development only**；Matcha 聲線模型沒有可商用者 |
-| 知識檢索 | 關閉 | RAGFlow＋BGE-M3 | 各自條款 |
+| 知識檢索 | 關閉 | Haystack＋Qdrant local＋CPU llama.cpp BGE-M3 | 各自條款 |
 | 網頁搜尋 | 關閉 | Brave Search API（付費）；未設定金鑰時 DDGS | DDGS 路徑 **Research / Non-commercial** |
 
 完整授權分類與散布邊界見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
@@ -329,15 +329,13 @@ bash scripts/start-all.sh
 ```
 
 此命令先建置前端（`web/dist`），再啟動後端；控制台與舞台都由後端（埠 8010）
-同源提供。後端日誌在 `logs/start-all-backend.log`；按 `Ctrl+C` 停止 Nova 與這次
-帶起的 RAGFlow。
+同源提供。後端日誌在 `logs/start-all-backend.log`；按 `Ctrl+C` 停止服務。
 
 | 入口 | 預設位址 | 用途 |
 | --- | --- | --- |
-| 控制台 | `https://localhost:8010` | 對話、設定、語音驗證；區網以主機 IP 或 `allowed_hosts` 名稱連入 |
+| 控制台 | `https://localhost:8010` | 對話、設定、知識庫管理、語音驗證；區網以主機 IP 或 `allowed_hosts` 名稱連入 |
 | 數位人舞台 | `https://localhost:8010/stage.html` | 訪客畫面，僅限場域主機本機 |
 | 健康檢查 | `https://localhost:8010/health` | 確認後端就緒，不需登入 |
-| RAGFlow 管理頁 | `http://127.0.0.1:8088` | 建立知識庫、上傳與解析文件，僅限本機 |
 
 上表依預設的 `app.ssl: true`；關閉 SSL 時改用 HTTP，但管理者登入 cookie 需要
 HTTPS，區網連入請保持開啟。
@@ -354,14 +352,8 @@ HTTPS，區網連入請保持開啟。
 後端只提供 `web/dist`，缺少時啟動失敗並提示先執行 `npm run build`；不提供 CORS。
 設計理由記在 ADR 0021（架構決策紀錄由維護者在本機保存）。
 
-### RAGFlow 與程序管理
+### 程序管理
 
-- 執行過 `ragflow.sh prepare` 的主機會一併啟動 RAGFlow，就緒後才啟動 Nova；
-  尚未 `prepare` 的主機會略過。若 RAGFlow 已由其他命令啟動，會沿用該實例。
-- Docker 未運行時會自動啟動，需要時在同一終端提示 `sudo` 密碼。Docker 或
-  RAGFlow 啟動失敗（含 `sudo` 驗證失敗、等待逾時）只顯示警告，數位人照常啟動，
-  只是暫無知識庫檢索。
-- 暫時不啟動檢索：`NOVA_START_RAGFLOW=0 bash scripts/start-all.sh config/config.yaml`。
 - 啟動腳本只停止本專案殘留的 Nova 程序（舊後端與 Vite 開發伺服器），
   先送 SIGTERM，`NOVA_STOP_GRACE_SECONDS`（預設 20 秒）後才強制終止。埠
   8010／3000 被其他程式占用時報錯退出，不會誤殺。
@@ -370,7 +362,7 @@ HTTPS，區網連入請保持開啟。
 
 - 建置前端：`bash scripts/start-frontend.sh config/config.yaml`
 - 啟動後端：`bash scripts/start-backend.sh config/config.yaml`
-- RAGFlow：`bash services/llm/scripts/ragflow.sh up`／`down`
+- 本機嵌入服務（選用）：`bash services/llm/scripts/knowledge_embedding.sh`
 - 前端開發：`bash scripts/start-frontend.sh --dev config/config.yaml`（或在 `web/`
   執行 `npm run dev`）。Vite 只綁 `127.0.0.1:3000` 並代理 API 到後端，不作正式入口。
 
@@ -459,8 +451,7 @@ uv run python scripts/run_role_soak.py --turns 50 --output .scratch/live-avatar-
 - PDF／圖片問答需由管理者套用相容的本機視覺模型（預設的 Gemma 4 E2B 已配好投影權重）。
 - 控制台與舞台各自依閒置時間清場：預設 15 秒清字幕與看板，60 秒清空本場各角色
   記憶、附件與草稿並回主角色。上傳、分析與回答期間暫停計時，一端清場不影響另一端。
-- 舞台完全空場後等待 30 秒才準備閒置招呼；招呼、舞台文字輸入與 RAGFlow 模型統一
-  服務都須明確啟用。
+- 舞台完全空場後等待 30 秒才準備閒置招呼；招呼與舞台文字輸入都須明確啟用。
 
 ### 閒置招呼
 
@@ -498,7 +489,7 @@ uv run python scripts/run_role_soak.py --turns 50 --output .scratch/live-avatar-
 （120–480px，以 405×720 舞台為基準等比縮放）、字級、背景與中英文提示文字。
 
 - PDF 可在附件清單指定頁碼（例如 `1-3,5`，空白為整份）。「本輪參考附件」勾選的是這一題
-  與語音追問使用的檔案；取消全部即回到一般對話。附件不會加入 RAGFlow 永久知識庫。
+  與語音追問使用的檔案；取消全部即回到一般對話。附件不會加入永久知識庫。
 - 所有新附件通過檢查後才接受新問題、停止舊回答；驗證失敗保留草稿。上一題仍在傳送時
   可直接送出新問題取代它。可取消上傳、讀取、分析與回答。
 - 個別刪除附件會刪原檔並停止後續引用，先前回覆仍在；要遺忘整場內容請完整清空。
@@ -549,64 +540,38 @@ Projector SHA-256 `021059cce659fe7f9170d5599761d7bbaf644b798dab9503aca30dc43e6be
 特徵，模型回報用量前，控制台只顯示文字估算。
 
 設定遷移可執行 `uv run python scripts/migrate-pc-conversations.py`：先保留權限 0600 的
-原設定備份，再套用 15／60／30 秒與 Whisper small／auto；不會啟用招呼、舞台文字或
-RAGFlow 模型統一服務。
+原設定備份，再套用 15／60／30 秒與 Whisper small／auto；不會啟用招呼或舞台文字。
 
-## RAGFlow 文件檢索（選用）
+## 本機知識庫與檢索（選用）
 
-RAGFlow 使用獨立的 Docker Compose 專案、資料卷，以及主機上的 CPU 嵌入服務
-（llama.cpp `llama-server` 提供 BGE-M3）。需要 Docker、Compose 2.40 以上、使用者
-層級 systemd、llama.cpp，以及首次取得 BGE-M3 權重用的 Ollama。部署腳本固定取得 RAGFlow
-`v0.27.2`，管理頁與 API 只開放在本機。未完成此節時，一般對話仍可使用。
+Nova Avatar 在 `services/llm/`（`nova_llm.knowledge`）內嵌 **Haystack + Qdrant local**
+（ADR 0029），不需 Docker 或外部資料庫；原始檔案與本機向量索引保存在已排除 Git 的
+`data/knowledge/`，各數位人的知識範圍設定保存在 `config/knowledge_settings.yaml`。
+未啟用嵌入服務時，一般對話照常運作。
 
-首次部署：
+### 啟動本機嵌入服務
 
-```bash
-bash services/llm/scripts/ragflow.sh install-docker   # 已有 Docker/Compose 可略過
-bash services/llm/scripts/ragflow.sh prepare
-bash services/llm/scripts/ragflow.sh validate
-bash services/llm/scripts/ragflow.sh pull-model
-bash services/llm/scripts/ragflow.sh up
-```
-
-在部署主機開啟 `http://127.0.0.1:8088`，依序完成：
-
-1. 建立管理帳號，並立即更改初始密碼。初始密碼在未納入版控的
-   `.local/ragflow/upstream/docker/.env` 的 `ADMIN_DEFAULT_PASSWORD`。
-2. 在模型供應者設定新增 `OpenAI-API-Compatible` 執行個體：服務位址
-   `http://host.docker.internal:11437/v1`，API 金鑰 `x`，嵌入模型 `bge-m3`
-   （或於第 5 步後執行 `bash services/llm/scripts/ragflow.sh connect` 自動登記）。
-3. 建立知識庫，上傳文件並完成解析。文件上傳／解析只在 RAGFlow 介面管理。
-4. 建立 API 金鑰：點右上角頭像 → 設定 → **API** 頁，建立並複製金鑰。
-5. 把金鑰寫入本機後端環境檔，不要貼進控制台或瀏覽器：
-
-   ```bash
-   cp config/ragflow.env.example config/ragflow.env
-   chmod 600 config/ragflow.env
-   ```
-
-   在 `config/ragflow.env` 填入 `NOVA_RAGFLOW_API_KEY`；預設
-   `NOVA_RAGFLOW_URL=http://127.0.0.1:9380`。啟動腳本只把這份檔案載入後端。
-6. 重啟 Nova 後端。在「設定 → 數位人、AI 與知識設定」選定數位人，開啟「RAG 知識
-   文本」確認顯示「RAGFlow 已連線」，選知識庫與文本範圍、按「測試目前草稿」，
-   再啟用檢索並「儲存並套用」。
-
-RAGFlow 故障或逾時時，Nova 繼續一般回答並在控制台顯示狀態；沒有命中時照常回答，
-不宣稱具有文件依據。檢索片段只是參考預覽，不代表正式引文。檢索設定依數位人設定檔
-分開保存，初始為關閉；非機密設定存於 `config/ragflow_settings.yaml`。
-
-推送到 GitHub 前，確認金鑰與 RAGFlow 密碼仍只在本機：
+嵌入預設沿用 CPU 版 llama.cpp `llama-server --embedding`（`bge-m3-f16.gguf`，
+`CONTEXT=2048`，不占 GPU 顯存），只綁定本機 loopback `127.0.0.1:11437`：
 
 ```bash
-git status
-git check-ignore -v config/ragflow.env .local/ragflow
-git diff --cached
+# 放置 BGE-M3 GGUF 至 models/knowledge/bge-m3-f16.gguf（或以 NOVA_EMBEDDING_MODEL_PATH 指定）
+bash services/llm/scripts/knowledge_embedding.sh
 ```
 
-`config/ragflow.env` 必須顯示為 ignored；暫存區不得出現金鑰、管理密碼或
-`.local/ragflow/`。`config/ragflow.env.example` 只保留空白欄位。若金鑰曾進入版本庫，
-先在 RAGFlow 撤銷並重建，再從 Git 歷史移除。建置步驟、隔離、故障說明與驗證清單見
-[integrations/README.md](integrations/README.md#ragflow-本機檢索)。
+嵌入服務位址、模型名稱與向量維度皆可透過環境變數調整（預設 `NOVA_EMBEDDING_URL=http://127.0.0.1:11437/v1`、
+`NOVA_EMBEDDING_MODEL=bge-m3`、`NOVA_EMBEDDING_DIM=1024`）。
+
+### 在控制台管理知識庫
+
+1. 登入控制台，進入「系統設定中心 → 數位人、AI 與知識設定」。
+2. 展開「知識庫管理」建立知識庫並上傳文件（支援 `.txt`、`.md`、`.pdf` 文字層、`.docx`，單檔上限 20 MB）。
+   若日後更換嵌入模型，可在該知識庫直接執行「重建索引」，系統會重讀 `data/knowledge/` 保留的原始檔，無須重新上傳。
+3. 在各數位人設定檔選擇知識庫與文本範圍，按「測試目前草稿」確認命中片段，再啟用檢索並「儲存並套用」。
+
+檢索逾時（語音輪次預算 0.3 秒）或嵌入服務離線時，Nova 繼續一般回答並在控制台顯示狀態；
+沒有命中時照常回答，不宣稱具有文件依據。檢索片段只是本輪參考，不寫入對話歷史，也不代表正式引文。
+細節見 [services/llm/README.md](services/llm/README.md)。
 
 ## 網頁搜尋輔助回答（選用）
 
@@ -651,13 +616,13 @@ nova-avatar/
 ├── core/             nova_core：伺服器、路由、輪次編排、VAD、設定檔、設定
 ├── services/
 │   ├── stt/          nova_stt：語音轉文字
-│   ├── llm/          nova_llm：回答模型、交接、天氣、RAGFlow、網頁搜尋
+│   ├── llm/          nova_llm：回答模型、交接、天氣、本機知識庫檢索、網頁搜尋
 │   └── tts/          nova_tts：語音合成、聲線模型與訓練
 ├── avatar/           nova_render：MuseTalk 渲染與舞台場景
 ├── web/              控制台與舞台前端（Vue 3＋Vite）
 ├── config/           設定檔與本機機密（機密檔不進 git）
 ├── scripts/          跨層的安裝、啟動、設定、量測與 CI 腳本
-├── integrations/     外部服務與獨立環境的部署檔（RAGFlow、Matcha 訓練）
+├── integrations/     獨立環境的部署檔（Matcha 訓練）
 ├── tests/            整個 repo 層級的測試（授權、依賴鎖、啟動腳本、層邊界）
 ├── third_party/      第三方授權全文
 ├── ssl_certs/        本機 HTTPS 憑證（產生後不進 git）
@@ -679,7 +644,7 @@ nova-avatar/
 | `web/` | [web/README.md](web/README.md) |
 | `config/` | [config/README.md](config/README.md) |
 | `scripts/` | [scripts/README.md](scripts/README.md) |
-| `integrations/` | [integrations/README.md](integrations/README.md)（含 RAGFlow 部署） |
+| `integrations/` | [integrations/README.md](integrations/README.md) |
 | `tests/` | [tests/README.md](tests/README.md)（含目前版本測試基準） |
 
 - 各層的 setup 與權重腳本在該層的 `scripts/`；根目錄 `scripts/` 只放跨層腳本。
@@ -729,7 +694,7 @@ npm run build
 
 Nova Avatar 自行撰寫的程式採 [Apache-2.0](LICENSE)。MuseTalk 程式採 MIT 授權；
 模型、權重與依賴另有條款。Wav2Lip 整合已於 2026-11-24 移除；早期版本中的 Wav2Lip
-整合僅供 **Research / Non-commercial** 使用，不得視為可商用。RAGFlow、BGE-M3、語音、
+整合僅供 **Research / Non-commercial** 使用，不得視為可商用。Haystack、Qdrant、BGE-M3、語音、
 資料集與外部服務也須各自核對條款；根目錄授權不會擴及它們。詳見
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)（含軟體組合與來源歸屬稽核）與
 [NOTICE](NOTICE)。

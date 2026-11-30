@@ -661,24 +661,6 @@ class Retrieval(ContractModel):
     sources: tuple[RetrievedChunk, ...] = ()
 
 
-# Temporary alias removed in ticket 05
-class RagFlowStatus(ContractModel):
-    configured: bool
-    management_url: str
-
-
-# Temporary alias removed in ticket 05
-class RagFlowDatasets(ContractModel):
-    datasets: tuple[dict[str, Any], ...] = ()
-
-
-# Temporary alias removed in ticket 05
-class RagFlowDocuments(ContractModel):
-    """One page of a dataset's documents, as RAGFlow's console listing shows it."""
-
-    page: dict[str, Any]
-
-
 # ---------------------------------------------------------------- web search
 
 
@@ -908,21 +890,6 @@ class LlmService(Protocol):
         """``POST /knowledge/retrieval``: bounded knowledge-base retrieval."""
         ...
 
-    # Temporary alias removed in ticket 05
-    def ragflow_status(self) -> RagFlowStatus:
-        """``GET /ragflow``."""
-        ...
-
-    # Temporary alias removed in ticket 05
-    async def list_ragflow_datasets(self) -> RagFlowDatasets:
-        """``GET /ragflow/datasets``."""
-        ...
-
-    # Temporary alias removed in ticket 05
-    async def list_ragflow_documents(self, query: DocumentsQuery) -> RagFlowDocuments:
-        """``GET /ragflow/documents``."""
-        ...
-
     async def plan_web_search(self, request: WebSearchPlanRequest) -> WebSearchPlan:
         """``POST /web/plan``: does the question need a public web search?"""
         ...
@@ -1039,15 +1006,6 @@ HTTP_API = HttpApi(
             query=DeleteDocumentRequest, response=Outcome),
         _op("POST", "/knowledge/retrieval", "retrieve", "Retrieve knowledge for a question",
             request=RetrievalRequest, response=Retrieval),
-        # Temporary alias removed in ticket 05
-        _op("GET", "/ragflow", "ragflow_status", "Legacy RAGFlow configuration",
-            response=RagFlowStatus),
-        # Temporary alias removed in ticket 05
-        _op("GET", "/ragflow/datasets", "list_ragflow_datasets", "Legacy knowledge bases",
-            response=RagFlowDatasets),
-        # Temporary alias removed in ticket 05
-        _op("GET", "/ragflow/documents", "list_ragflow_documents", "Legacy dataset documents",
-            query=DocumentsQuery, response=RagFlowDocuments),
         _op("POST", "/web/plan", "plan_web_search", "Decide whether to search the web",
             request=WebSearchPlanRequest, response=WebSearchPlan),
         _op("POST", "/web/search", "search_web", "Search public web pages",
@@ -1122,9 +1080,6 @@ __all__ = [
     "PrewarmResult",
     "Provider",
     "Question",
-    "RagFlowDatasets",
-    "RagFlowDocuments",
-    "RagFlowStatus",
     "ReindexDatasetRequest",
     "ReindexResult",
     "ReplyDone",

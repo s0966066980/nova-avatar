@@ -4,10 +4,10 @@
 """The LLM layer's entry point: ``LlmService`` served in-process (ADR 0027).
 
 The core reaches the answer model, handoff decisions, AI greetings, the
-weather tool, RAGFlow, public web search and the owned llama-server only
-through this module and ``config_section``; everything else under
-``nova_llm``, ``nova_llm.ragflow`` and ``nova_llm.web_search`` is internal
-(import-linter contract ``llm-internals-private``).
+weather tool, local knowledge retrieval, public web search and the owned
+llama-server only through this module and ``config_section``; everything else
+under ``nova_llm``, ``nova_llm.knowledge`` and ``nova_llm.web_search`` is
+internal (import-linter contract ``llm-internals-private``).
 """
 from __future__ import annotations
 
@@ -59,9 +59,6 @@ from nova_contracts.llm import (
     Outcome,
     PrewarmRequest,
     PrewarmResult,
-    RagFlowDatasets,
-    RagFlowDocuments,
-    RagFlowStatus,
     ReindexDatasetRequest,
     ReindexResult,
     ReplyEvent,
@@ -99,7 +96,6 @@ from nova_llm.service import EngineFactory, LlmSessions
 from nova_llm.engines import DEFAULT_ENGINE, ENGINES
 from nova_llm.knowledge.service import KnowledgeError, KnowledgeService, retrieval_prompt
 from nova_llm.tools.weather import CwaWeather, WeatherQuery as CwaQuery, weather_prompt
-from nova_llm.ragflow.client import MANAGEMENT_URL, RagFlowClient, RagFlowError, close_shared_session
 from nova_core.utils.logging import logger
 from nova_llm.web_search import planner, synthesis
 from nova_llm.web_search import service as web
@@ -316,25 +312,6 @@ class InProcessLlmService:
         except KnowledgeError as exc:
             raise ServiceError(str(exc)) from exc
 
-    # ------------------------------------------------------------ RAGFlow
-
-    def ragflow_status(self) -> RagFlowStatus:
-        return RagFlowStatus(configured=RagFlowClient().connection.configured,
-                             management_url=MANAGEMENT_URL)
-
-    async def list_ragflow_datasets(self) -> RagFlowDatasets:
-        try:
-            return RagFlowDatasets(datasets=tuple(await RagFlowClient().list_datasets()))
-        except RagFlowError as exc:
-            raise ServiceError(str(exc)) from exc
-
-    async def list_ragflow_documents(self, query: DocumentsQuery) -> RagFlowDocuments:
-        try:
-            return RagFlowDocuments(page=await RagFlowClient().list_documents(
-                query.dataset_id, page=query.page))
-        except RagFlowError as exc:
-            raise ServiceError(str(exc)) from exc
-
     # ------------------------------------------------------------ web search
 
     async def plan_web_search(self, request: WebSearchPlanRequest) -> WebSearchPlan:
@@ -391,7 +368,6 @@ class InProcessLlmService:
 
     async def close_connections(self) -> None:
         # Turns have ended; release the connections retrieval reused across them.
-        await close_shared_session()
         self._knowledge.close()
         self._routing_clients.close()
 

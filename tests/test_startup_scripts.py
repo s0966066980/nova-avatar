@@ -71,19 +71,14 @@ def launcher(tmp_path):
     project = tmp_path / "project"
     for directory in (
         "scripts", "config", "web/node_modules", ".venv",
-        ".local/ragflow/upstream/.git", "integrations/ragflow",
         "services/llm/scripts", "services/tts/scripts", "core/nova_core/server",
     ):
         (project / directory).mkdir(parents=True)
     for name in ("start-all.sh", "start-backend.sh", "start-frontend.sh", "process-control.sh"):
         shutil.copy2(ROOT / "scripts" / name, project / "scripts" / name)
-    shutil.copy2(ROOT / "services/llm/scripts/ragflow.sh", project / "services/llm/scripts/ragflow.sh")
     _write_fake_server(project / "core/nova_core/server/app.py")
     _write_fake_server(project / "web/node_modules/.bin/vite")
     (project / "config/config.yaml").write_text("app:\n  ssl: false\n")
-    (project / "config/ragflow.env").write_text("NOVA_RAGFLOW_API_KEY=test-private-key\n")
-    (project / "services/llm/scripts/ragflow_prepare.py").write_text("pass\n")
-    (project / "services/llm/scripts/ragflow_validate.py").write_text("import sys\nsys.stdin.read()\n")
 
     state = tmp_path / "state"
     state.mkdir()
@@ -173,7 +168,6 @@ def launcher(tmp_path):
             if "--version" in args:
                 print("Python 3.10.19")
                 sys.exit(0)
-            assert os.environ.get("NOVA_RAGFLOW_API_KEY") == "test-private-key"
             if marked("spawn-children"):
                 # A worker in the backend's group.
                 worker = subprocess.Popen(["sleep", "60"])
@@ -190,7 +184,6 @@ def launcher(tmp_path):
                 time.sleep(0.02)
             time.sleep(0.2)
         elif command == "npm":
-            assert "NOVA_RAGFLOW_API_KEY" not in os.environ
             (state / "npm-config").write_text(os.environ.get("CONFIG_FILE", ""))
             mark("frontend")
         elif command == "lsof":
@@ -220,7 +213,6 @@ def launcher(tmp_path):
                if not key.startswith(("NOVA_", "DOCKER_"))},
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
             "NOVA_TEST_STATE": str(state),
-            "NOVA_RAGFLOW_STARTUP_TIMEOUT": "1",
             **env,
         }
 
@@ -291,7 +283,7 @@ def _backend_config(events: str) -> str:
 
 def test_start_all_builds_the_frontend_and_serves_it_from_the_backend(launcher):
     state, run = launcher
-    result, events = run(NOVA_START_RAGFLOW="0")
+    result, events = run()
     assert result.returncode == 0, result.stdout + result.stderr
     assert " run build" in events
     assert " run dev" not in events
@@ -307,7 +299,7 @@ def test_start_all_builds_the_frontend_and_serves_it_from_the_backend(launcher):
 def test_start_all_passes_an_absolute_config_resolved_from_the_callers_directory(launcher):
     state, run = launcher
     result, events = run("start-all.sh", "../config/config.yaml",
-                         cwd=run.project / "scripts", NOVA_START_RAGFLOW="0")
+                         cwd=run.project / "scripts")
     assert result.returncode == 0, result.stdout + result.stderr
     assert _backend_config(events) == str(run.project / "config/config.yaml")
     assert (state / "npm-config").read_text() == str(run.project / "config/config.yaml")
@@ -338,100 +330,6 @@ def test_start_frontend_dev_server_is_loopback_only_and_reads_the_given_config(l
     assert " run build" not in events
     assert (state / "npm-config").read_text() == str(run.project / "config/config.yaml")
     assert "http://127.0.0.1:3000" in result.stdout
-
-
-def test_start_all_starts_docker_and_all_services_then_cleans_up(launcher):
-    state, run = launcher
-    result, events = run()
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert "sudo systemctl start docker" in events
-    assert events.index("systemctl start docker") < events.index("docker ps")
-    assert "--wait" in events
-    assert "/api/v1/system/ping" in events
-    assert "11437/health" in events
-    assert "enable --now nova-ragflow-llamacpp-embedding.service" in events
-    assert "enable --now nova-ragflow-embedding.service" not in events
-    assert (state / "backend").exists()
-    assert (state / "frontend").exists()
-    assert not (state / "containers").exists()
-    assert not (state / "embedding").exists()
-    assert "test-private-key" not in result.stdout + result.stderr
-
-
-@pytest.mark.parametrize("resume", [False, True])
-def test_existing_ragflow_is_preserved_including_docker_auto_restart(launcher, resume):
-    state, run = launcher
-    (state / ("resume-containers" if resume else "docker-ready")).touch()
-    if not resume:
-        (state / "containers").touch()
-    result, events = run()
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert " down" not in events
-    assert (state / "containers").exists()
-    if not resume:
-        assert "sudo " not in events
-
-
-def test_docker_authentication_failure_skips_ragflow_but_starts_the_avatar(launcher):
-    state, run = launcher
-    (state / "sudo-denied").touch()
-    result, events = run()
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert " up" not in events
-    assert " down" not in events
-    assert (state / "backend").exists()
-    assert "sudo" in result.stdout + result.stderr
-    assert "RAGFlow 管理頁 Local" not in result.stdout
-
-
-def test_remote_docker_failure_does_not_start_local_daemon(launcher):
-    _, run = launcher
-    result, events = run("services/llm/scripts/ragflow.sh", "ensure-docker", DOCKER_HOST="tcp://remote.invalid:2376")
-    assert result.returncode != 0
-    assert "systemctl start docker" not in events
-    assert "sudo " not in events
-
-
-def test_active_daemon_with_socket_permission_error_is_not_restarted(launcher):
-    state, run = launcher
-    (state / "docker-ready").touch()
-    (state / "socket-denied").touch()
-    result, events = run("services/llm/scripts/ragflow.sh", "ensure-docker")
-    assert result.returncode != 0
-    assert "systemctl start docker" not in events
-    assert "權限" in result.stderr
-
-
-@pytest.mark.parametrize("failure", ["api-unavailable", "compose-fails"])
-def test_ragflow_startup_failure_is_stopped_and_the_avatar_still_starts(launcher, failure):
-    state, run = launcher
-    (state / "docker-ready").touch()
-    (state / failure).touch()
-    result, events = run()
-    assert result.returncode == 0, result.stdout + result.stderr
-    # The partly started RAGFlow is taken down before the backend starts.
-    assert " down" in events
-    assert events.index(" down") < events.index("uv run python core/nova_core/server/app.py")
-    assert not (state / "containers").exists()
-    assert (state / "backend").exists()
-    assert "RAGFlow 管理頁 Local" not in result.stdout
-
-
-def test_explicitly_disabled_ragflow_does_not_require_docker(launcher):
-    state, run = launcher
-    result, events = run(NOVA_START_RAGFLOW="0")
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert "docker " not in events
-    assert (state / "backend").exists()
-    assert (state / "frontend").exists()
-
-
-def test_read_only_status_does_not_start_docker(launcher):
-    _, run = launcher
-    result, events = run("services/llm/scripts/ragflow.sh", "status")
-    assert result.returncode != 0
-    assert "sudo " not in events
-    assert "systemctl start docker" not in events
 
 
 # Each launcher clears its own port: (script, args, port, stand-in path in a checkout, cwd).
@@ -466,7 +364,7 @@ def test_launchers_refuse_to_stop_a_listener_from_another_program(
     foreign = spawn(_stand_in_args(other, relative), cwd=other / cwd,
                     NOVA_TEST_TERM_MARKER=str(term))
     (state / f"listen-{port}").write_text(str(foreign.pid))
-    result, events = run(script, *args, NOVA_START_RAGFLOW="0")
+    result, events = run(script, *args)
     assert result.returncode != 0
     assert not _started(events, port)
     assert _alive(foreign.pid)
@@ -484,7 +382,7 @@ def test_launchers_stop_a_stale_nova_listener_gracefully(
     stale = spawn(_stand_in_args(project, relative), cwd=project / cwd,
                   NOVA_TEST_TERM_MARKER=str(term))
     (state / f"listen-{port}").write_text(str(stale.pid))
-    result, events = run(script, *args, NOVA_START_RAGFLOW="0")
+    result, events = run(script, *args)
     assert result.returncode == 0, result.stdout + result.stderr
     assert term.exists(), "stale server should get SIGTERM first"
     assert _wait_for(lambda: not _alive(stale.pid), timeout=2)
@@ -510,7 +408,7 @@ def test_stale_backend_ignoring_sigterm_is_killed_after_the_shared_grace(launche
 def test_start_all_reaps_the_backend_group_when_the_backend_exits(launcher, reap_pids):
     state, run = launcher
     (state / "spawn-children").touch()
-    result, _ = run(NOVA_START_RAGFLOW="0")
+    result, _ = run()
     assert result.returncode == 0, result.stdout + result.stderr
     pid = int((state / "worker-pid").read_text())
     assert _wait_for(lambda: not _alive(pid), timeout=2)
@@ -520,7 +418,7 @@ def test_start_all_stops_the_whole_backend_group_when_stopped(launcher, reap_pid
     state, run = launcher
     (state / "spawn-children").touch()
     (state / "backend-seconds").write_text("60")
-    launcher_process = run.start(NOVA_START_RAGFLOW="0")
+    launcher_process = run.start()
     try:
         assert _wait_for(lambda: (state / "worker-pid").exists(), timeout=15)
         time.sleep(0.5)
@@ -581,7 +479,7 @@ def test_start_all_reinstalls_frontend_dependencies_when_the_lockfile_changed(la
     installed.write_text("{}")
     os.utime(installed, (1_000_000_000, 1_000_000_000))
     (web / "package-lock.json").write_text("{}")
-    result, events = run(NOVA_START_RAGFLOW="0")
+    result, events = run()
     assert result.returncode == 0, result.stdout + result.stderr
     assert "npm install" in events
     assert events.index("npm install") < events.index(" run build")
@@ -593,6 +491,6 @@ def test_start_all_keeps_current_frontend_dependencies(launcher, tmp_path):
     (web / "package-lock.json").write_text("{}")
     os.utime(web / "package-lock.json", (1_000_000_000, 1_000_000_000))
     (web / "node_modules" / ".package-lock.json").write_text("{}")
-    result, events = run(NOVA_START_RAGFLOW="0")
+    result, events = run()
     assert result.returncode == 0, result.stdout + result.stderr
     assert "npm install" not in events

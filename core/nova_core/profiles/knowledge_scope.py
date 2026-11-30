@@ -112,10 +112,6 @@ def knowledge_id(value: Any) -> str:
     return value
 
 
-# Temporary alias removed in ticket 05
-ragflow_id = knowledge_id
-
-
 def validate_selection(value):
     """A role's explicit dataset and document retrieval scope."""
     if not isinstance(value, dict) or set(value) - {

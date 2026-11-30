@@ -204,7 +204,7 @@ def test_document_scope_and_model_rules_are_per_profile_snapshots(profiles):
 
 @pytest.mark.parametrize('change', [
     {'document_scope': 'selected', 'document_ids': []},
-    {'document_scope': 'selected', 'document_ids': ['invalid']},
+    {'document_scope': 'selected', 'document_ids': ['../invalid']},
     {'document_scope': 'selected', 'document_ids': ['c' * 32] * 2},
     {'document_scope': {'invalid': True}},
     {'document_scope': 'unknown'},
