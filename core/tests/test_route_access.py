@@ -88,12 +88,22 @@ def test_spec_route_classes():
         ("PUT", "/api/knowledge/settings"),
         ("GET", "/api/knowledge/datasets"),
         ("POST", "/api/knowledge/datasets"),
+        ("PATCH", "/api/knowledge/datasets/{dataset_id}"),
         ("DELETE", "/api/knowledge/datasets/{dataset_id}"),
         ("POST", "/api/knowledge/datasets/{dataset_id}/reindex"),
+        ("POST", "/api/knowledge/reindex-all"),
         ("GET", "/api/knowledge/datasets/{dataset_id}/documents"),
         ("POST", "/api/knowledge/datasets/{dataset_id}/documents"),
+        ("POST", "/api/knowledge/datasets/{dataset_id}/notes"),
+        ("GET", "/api/knowledge/datasets/{dataset_id}/documents/{document_id}/content"),
+        ("PUT", "/api/knowledge/datasets/{dataset_id}/documents/{document_id}"),
+        ("GET", "/api/knowledge/datasets/{dataset_id}/documents/{document_id}/chunks"),
         ("DELETE", "/api/knowledge/datasets/{dataset_id}/documents/{document_id}"),
         ("POST", "/api/knowledge/test"),
+        ("GET", "/api/knowledge/models"),
+        ("POST", "/api/knowledge/models/download"),
+        ("POST", "/api/knowledge/models/activate"),
+        ("DELETE", "/api/knowledge/models/{model_id}"),
     ):
         assert ROUTE_ACCESS[route] is Access.ADMIN
     assert not [path for _, path in ROUTE_ACCESS if path.startswith("/api/ragflow")]
