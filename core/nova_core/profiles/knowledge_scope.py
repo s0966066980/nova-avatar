@@ -106,6 +106,20 @@ def save_avatar_settings(avatar_id: str, *, enabled: Any, dataset_ids: Any) -> d
     return {"enabled": enabled, "dataset_ids": list(dataset_ids)}
 
 
+def referencing_avatars(dataset_id: str) -> list[str]:
+    """Return sorted avatar IDs in knowledge_settings.yaml referencing ``dataset_id``."""
+    with _LOCK:
+        avatars = _load()["avatars"]
+    refs: list[str] = []
+    for avatar_id, entry in avatars.items():
+        if not isinstance(avatar_id, str) or not isinstance(entry, dict):
+            continue
+        ids = entry.get("dataset_ids")
+        if isinstance(ids, list) and dataset_id in ids:
+            refs.append(avatar_id)
+    return sorted(refs)
+
+
 def knowledge_id(value: Any) -> str:
     if not isinstance(value, str) or not _KNOWLEDGE_ID.fullmatch(value):
         raise ValueError("知識庫或文件識別碼不正確")

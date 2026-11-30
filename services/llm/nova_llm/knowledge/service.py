@@ -63,6 +63,18 @@ def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
+def _utc_trash_stamp() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def _empty_text_error(ext: str) -> str:
+    return (
+        "PDF 無可抽取的文字層（不支援掃描版 OCR）"
+        if ext.lower() == ".pdf"
+        else "文件無可索引的文字內容"
+    )
+
+
 def _bounded_text(value: Any, limit: int) -> str:
     if not isinstance(value, str):
         return ""
@@ -110,6 +122,21 @@ class KnowledgeService:
     @property
     def _qdrant_root(self) -> Path:
         return self._config.storage_dir / "qdrant"
+
+    @property
+    def _deleted_dir(self) -> Path:
+        return self._config.storage_dir / ".deleted"
+
+    def _move_to_deleted(self, source: Path, item_id: str) -> Path:
+        """Move a deleted dataset directory or document file into ``.deleted/``."""
+        self._deleted_dir.mkdir(parents=True, exist_ok=True)
+        suffix = source.suffix if source.is_file() else ""
+        base_name = f"{_utc_trash_stamp()}-{item_id}"
+        dest = self._deleted_dir / f"{base_name}{suffix}"
+        if dest.exists():
+            dest = self._deleted_dir / f"{base_name}-{uuid4().hex[:6]}{suffix}"
+        shutil.move(str(source), str(dest))
+        return dest
 
     # ------------------------------------------------------------ public API
 
@@ -343,7 +370,7 @@ class KnowledgeService:
             self._delete_qdrant_chunks(dataset_id=request.dataset_id, dims=dims)
             dataset_files = self._files_dir / request.dataset_id
             if dataset_files.is_dir():
-                shutil.rmtree(dataset_files, ignore_errors=True)
+                self._move_to_deleted(dataset_files, request.dataset_id)
             del registry["datasets"][request.dataset_id]
             self._save_registry(registry)
             return Outcome(done=True)
@@ -448,11 +475,6 @@ class KnowledgeService:
             stored_path.write_bytes(raw_bytes)
 
             if not text:
-                empty_msg = (
-                    "PDF 無可抽取的文字層（不支援掃描版 OCR）"
-                    if ext == ".pdf"
-                    else "文件無可索引的文字內容"
-                )
                 doc_record = {
                     "id": doc_id,
                     "dataset_id": request.dataset_id,
@@ -461,7 +483,7 @@ class KnowledgeService:
                     "status": "empty",
                     "chunk_count": 0,
                     "size_bytes": len(raw_bytes),
-                    "error": empty_msg,
+                    "error": _empty_text_error(ext),
                     "created_at": _utc_now_iso(),
                 }
                 dataset.setdefault("documents", {})[doc_id] = doc_record
@@ -512,7 +534,9 @@ class KnowledgeService:
             )
             stored_rel = doc_record.get("stored_rel")
             if isinstance(stored_rel, str) and stored_rel:
-                (self._files_dir / stored_rel).unlink(missing_ok=True)
+                stored_path = self._files_dir / stored_rel
+                if stored_path.is_file():
+                    self._move_to_deleted(stored_path, request.document_id)
             del docs[request.document_id]
             self._save_registry(registry)
             return Outcome(done=True)
@@ -559,11 +583,7 @@ class KnowledgeService:
                     ext = Path(str(doc_record["name"])).suffix.lower()
                     doc_record["status"] = "empty"
                     doc_record["chunk_count"] = 0
-                    doc_record["error"] = (
-                        "PDF 無可抽取的文字層（不支援掃描版 OCR）"
-                        if ext == ".pdf"
-                        else "文件無可索引的文字內容"
-                    )
+                    doc_record["error"] = _empty_text_error(ext)
                     continue
 
                 try:
@@ -586,8 +606,9 @@ class KnowledgeService:
                 indexed_documents += 1
                 total_chunks += chunks
 
-            dataset["embedding_model"] = self._config.embedding_model
-            dataset["embedding_dim"] = self._config.embedding_dim
+            if failed_documents == 0:
+                dataset["embedding_model"] = self._config.embedding_model
+                dataset["embedding_dim"] = self._config.embedding_dim
             self._save_registry(registry)
             return ReindexResult(
                 dataset=self._dataset_summary(dataset),
