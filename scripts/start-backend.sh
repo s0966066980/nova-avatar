@@ -24,13 +24,6 @@ CONFIG_FILE="$(realpath -m -- "${1:-$PROJECT_ROOT/config/config.yaml}")"
 # shellcheck source=process-control.sh
 . "$PROJECT_ROOT/scripts/process-control.sh"
 
-if [ -f "$PROJECT_ROOT/config/ragflow.env" ]; then
-    set -a
-    # Private, optional backend-only RAGFlow credentials.
-    . "$PROJECT_ROOT/config/ragflow.env"
-    set +a
-fi
-
 echo -e "${BLUE}========================================${NC}"
 echo -e "${BLUE}🚀 Nova Avatar - 後端服務啟動${NC}"
 echo -e "${BLUE}   即時流式數字人對話系統${NC}"

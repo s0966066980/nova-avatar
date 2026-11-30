@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # LLM processing layer (ADR 0027): model engines, handoff routing, weather tool,
-# AI greetings, RAGFlow retrieval and web search. The root project installs it
+# AI greetings, local knowledge retrieval and web search. The root project installs it
 # as a path dependency and shares the root uv.lock (ADR 0028). The layer
 # imports nova_core.utils (the shared leaf) but does not declare nova-core: the
 # core already depends on the layers' adapters, so declaring it would be a cycle.

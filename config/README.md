@@ -21,13 +21,12 @@ SPDX-License-Identifier: Apache-2.0
 | `config_musetalk.yaml`、`config_commercial.yaml` | 是 | 引擎專用與商業審查設定檔（商業審查設定檔只列授權可散布的元件） |
 | `avatar_profiles.defaults.yaml` | 是 | 首次啟動建立主角色的預設 |
 | `prompt_en.txt` | 是 | 英文系統提示詞範本 |
-| `ragflow.env.example` | 是 | RAGFlow 金鑰檔範本，只有空白欄位 |
 | `runtime_overrides.yaml` | **否** | 控制台儲存的設定，優先於 `config.yaml` |
 | `avatar_profiles.yaml`（及 `.bak` 備份） | **否** | 數位人設定檔與角色組合 |
 | `admin.env` | **否** | 管理者密碼的 scrypt hash，權限 0600；以 `scripts/configure-admin.py` 寫入 |
 | `cwa.env` | **否** | 中央氣象署金鑰（`NOVA_CWA_API_KEY`）；以 `services/llm/scripts/configure-cwa.py` 寫入 |
 | `brave.env` | **否** | Brave Search API 金鑰（`NOVA_BRAVE_API_KEY`）；以 `services/llm/scripts/configure-brave.py` 寫入 |
-| `ragflow.env`、`ragflow_settings.yaml` | **否** | RAGFlow 金鑰與檢索設定 |
+| `knowledge_settings.yaml` | **否** | 各數位人的知識庫檢索範圍設定 |
 | `pending_settings.json` | **否** | 等所有連線中斷後才套用的資源變更 |
 
 機密檔皆可用環境變數取代（見各檔註解與根目錄 [README](../README.md#首次設定)）。

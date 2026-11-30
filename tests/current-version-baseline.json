@@ -21,7 +21,7 @@
     "tts": ["edgetts", "matcha"]
   },
   "python_selection": "not live",
-  "areas": ["governance", "runtime", "speech", "llm", "avatar", "ragflow", "conversation"],
+  "areas": ["governance", "runtime", "speech", "llm", "avatar", "conversation"],
   "max_skipped": 0,
   "release_checks": [
     "Installed llama-server binary and CUDA libraries",

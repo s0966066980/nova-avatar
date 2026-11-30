@@ -39,8 +39,7 @@ web/tests/             前端測試（node --test）
 | `avatar` | MuseTalk 轉場、嘴型連續與渲染品質 |
 | `conversation` | 回覆協定、串流、媒體隔離、播放與語音工作階段 |
 | `governance` | 品牌、授權、打包與整合稽核契約 |
-| `llm` | 模型請求、設定檔、正規化與本機 llama.cpp 生命週期 |
-| `ragflow` | 選用的 RAGFlow 部署、設定、用戶端與回合整合 |
+| `llm` | 模型請求、設定檔、本機知識庫檢索、正規化與本機 llama.cpp 生命週期 |
 | `runtime` | 伺服器健康檢查、執行期設定與選用依賴契約 |
 | `speech` | ASR、VAD、TTS 引擎與 Edge TTS 工作行程生命週期 |
 
@@ -121,7 +120,7 @@ Edge 的出廠設定不等於商用或離線場域的正式聲音選擇；各模
 2. 真實 CUDA tensor 運算，不只檢查套件名稱；沒有 CUDA 時直接失敗。
 3. Ruff、Pyright、ESLint；保留各工具實際已啟用的範圍限制。
 4. 品牌／來源聲明與離線整合稽核。
-5. 七個產品領域的主要 Python 回歸，使用 `-m "not live"`，要求 **0 failure、0 skip**。
+5. 六個產品領域的主要 Python 回歸，使用 `-m "not live"`，要求 **0 failure、0 skip**。
 6. 前端測試使用 `CI=1`，缺 Chrome 必須失敗；要求 **0 failure、0 skip**。
 7. 前端正式建置。
 

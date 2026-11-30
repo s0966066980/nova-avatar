@@ -406,15 +406,17 @@ class CancellationTests(_SessionCase):
 
 
 class RetrievalBudgetTests(_SessionCase):
-    config_extra = {"profile_rag": {"enabled": True, "dataset_ids": ["a" * 32]}}
+    config_extra = {"profile_rag": {"enabled": True, "dataset_ids": ["kb_alpha"]}}
 
     async def test_slow_retrieval_answers_without_it_and_reports_timeout(self):
-        async def slow(_client, _question, _dataset_ids, **_kwargs):
+        from nova_contracts.llm import Retrieval, RetrievedChunk
+
+        async def slow(_request):
             await asyncio.sleep(10)
-            return {"status": "matched", "sources": [{"content": "晚到的事實"}]}
+            return Retrieval(status="matched", sources=(RetrievedChunk(content="晚到的事實"),))
 
         answer = _Answer(self.session)
-        with patch("nova_llm.adapter.RagFlowClient.retrieve", slow), patch(
+        with patch.object(self.session._llm, "retrieve", slow), patch(
             "nova_core.server.voice_session.RETRIEVAL_BUDGET_SECONDS", 0.05
         ):
             await self._start(None, answer)
@@ -427,47 +429,76 @@ class RetrievalBudgetTests(_SessionCase):
         self.assertIsNotNone(self.session.metrics_snapshot()["stage_seconds"]["retrieval"])
 
     async def _retrieve_after(self, seconds: float) -> tuple[_Answer, list[str]]:
-        async def delayed(_client, _question, _dataset_ids, **_kwargs):
+        from nova_contracts.llm import Retrieval, RetrievedChunk
+
+        async def delayed(_request):
             await asyncio.sleep(seconds)
-            return {"status": "matched", "sources": [{
-                "content": "一般速度的事實", "document_name": "手冊",
-                "document_id": "d", "dataset_id": "a" * 32}]}
+            return Retrieval(
+                status="matched",
+                sources=(
+                    RetrievedChunk(
+                        content="一般速度的事實",
+                        document_name="手冊",
+                        document_id="doc_1",
+                        dataset_id="kb_alpha",
+                    ),
+                ),
+            )
 
         answer = _Answer(self.session)
-        with patch("nova_llm.adapter.RagFlowClient.retrieve", delayed):
+        with patch.object(self.session._llm, "retrieve", delayed):
             await self._start(None, answer)
             await asyncio.wait_for(self.session._turn_task, 3)
         return answer, [e["status"] for e in self.events if e["type"] == "rag_retrieval"]
 
     async def test_retrieval_at_the_measured_p95_is_used(self):
-        # Issue 15: with llama.cpp CPU embeddings RAGFlow retrieval is
-        # P50 0.11 s / P95 0.15 s end to end. The real budget must admit it;
-        # 0.15 s leaves the same margin below the 0.3 s budget for a busy host.
+        # With llama.cpp CPU embeddings local retrieval stays well below 0.3 s.
+        # 0.15 s leaves headroom below the 0.3 s budget for a busy host.
         answer, statuses = await self._retrieve_after(0.15)
         self.assertEqual(answer.calls[0].retrieval[0].content, "一般速度的事實")
         self.assertEqual(statuses, ["matched"])
 
     async def test_retrieval_within_budget_is_used(self):
-        async def fast(_client, _question, _dataset_ids, **_kwargs):
-            return {"status": "matched", "sources": [{
-                "content": "可查的事實", "document_name": "手冊",
-                "document_id": "d", "dataset_id": "a" * 32}]}
+        from nova_contracts.llm import Retrieval, RetrievedChunk
+
+        async def fast(_request):
+            return Retrieval(
+                status="matched",
+                sources=(
+                    RetrievedChunk(
+                        content="可查的事實",
+                        document_name="手冊",
+                        document_id="doc_1",
+                        dataset_id="kb_alpha",
+                    ),
+                ),
+            )
 
         answer = _Answer(self.session)
-        with patch("nova_llm.adapter.RagFlowClient.retrieve", fast):
+        with patch.object(self.session._llm, "retrieve", fast):
             await self._start(None, answer)
             await self.session._turn_task
         self.assertEqual(answer.calls[0].retrieval[0].content, "可查的事實")
 
     async def test_held_retrieval_sources_are_dropped_with_a_handoff(self):
-        async def fast(_client, _question, _dataset_ids, **_kwargs):
-            return {"status": "matched", "sources": [{
-                "content": "可查的事實", "document_name": "手冊",
-                "document_id": "d", "dataset_id": "a" * 32}]}
+        from nova_contracts.llm import Retrieval, RetrievedChunk
+
+        async def fast(_request):
+            return Retrieval(
+                status="matched",
+                sources=(
+                    RetrievedChunk(
+                        content="可查的事實",
+                        document_name="手冊",
+                        document_id="doc_1",
+                        dataset_id="kb_alpha",
+                    ),
+                ),
+            )
 
         roles = _Roles({"fixed": FIXED, "handoff_id": "h1"})
         answer = _Answer(self.session)
-        with patch("nova_llm.adapter.RagFlowClient.retrieve", fast):
+        with patch.object(self.session._llm, "retrieve", fast):
             await self._start(roles, answer)
             await asyncio.to_thread(answer.started.wait, 2)
             roles.gate.set()

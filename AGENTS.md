@@ -95,7 +95,7 @@ to test it.
 | `contracts/` | `nova_contracts` | Cross-layer Pydantic models and Protocols |
 | `core/` | `nova_core` | Server, turn orchestration, VAD, profiles, config, greetings, shared `utils` |
 | `services/stt/` | `nova_stt` | Speech-to-text |
-| `services/llm/` | `nova_llm` | LLM, handoff, weather, AI greetings, `ragflow`, `web_search` |
+| `services/llm/` | `nova_llm` | LLM, handoff, weather, AI greetings, `knowledge`, `web_search` |
 | `services/tts/` | `nova_tts` | TTS engines, voice models, voice training |
 | `avatar/` | `nova_render` | Avatar rendering (MuseTalk) and stage `scene` |
 
@@ -110,7 +110,7 @@ to test it.
   "ADR 0021". Operator and install documentation lives in the root `README.md`
   and each folder's `README.md`.
 - `integrations/` holds deployment files for external services and separate
-  environments (`ragflow/`, `matcha-train/` with its requirements and training
+  environments (`matcha-train/` with its requirements and training
   scripts).
 - `.scratch/` is local only and git-ignored; never commit or link to it.
 
