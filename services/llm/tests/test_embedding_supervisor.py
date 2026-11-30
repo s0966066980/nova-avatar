@@ -501,3 +501,190 @@ def test_ensure_running_noop_when_already_healthy_and_activate_handles_early_exi
             sup.activate_model("bge-m3")
     finally:
         sup.close()
+
+
+def test_activate_model_overrides_startup_env_defaults_and_rejects_external_url(tmp_path: Path):
+    models_dir = tmp_path / "models" / "knowledge"
+    models_dir.mkdir(parents=True, exist_ok=True)
+    (models_dir / "bge-m3-f16.gguf").write_bytes(b"GGUF-bge")
+    (models_dir / "Qwen3-Embedding-0.6B-Q8_0.gguf").write_bytes(b"GGUF-qwen")
+    (models_dir / "custom-embed.gguf").write_bytes(b"GGUF-custom")
+    fake_bin = tmp_path / "bin" / "llama-server"
+    fake_bin.parent.mkdir(parents=True, exist_ok=True)
+    fake_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+
+    spawned: list[_FakePopen] = []
+
+    def fake_popen(cmd: list[str], **kwargs: Any) -> _FakePopen:
+        proc = _FakePopen(cmd, pid=8100 + len(spawned), **kwargs)
+        spawned.append(proc)
+        return proc
+
+    startup_env = {
+        "NOVA_EMBEDDING_MODEL": "bge-m3",
+        "NOVA_EMBEDDING_DIM": "1024",
+        "NOVA_EMBEDDING_POOLING": "cls",
+    }
+    sup = _make_supervisor(
+        tmp_path,
+        env=startup_env,
+        health_check=lambda _url: (True, ""),
+        popen_factory=fake_popen,
+        binary_finder=lambda: fake_bin,
+    )
+    try:
+        # Before any console activation, startup env defaults apply
+        initial = sup.active_config()
+        assert initial.model_id == "bge-m3"
+        assert initial.dim == 1024
+        assert initial.pooling == "cls"
+
+        # Activating another model must override startup env defaults in active_config and list_models
+        resp = sup.activate_model("qwen3-embedding-0.6b")
+        assert resp.active_model_id == "qwen3-embedding-0.6b"
+        by_id = {m.id: m for m in resp.models}
+        assert by_id["qwen3-embedding-0.6b"].active is True
+        assert by_id["bge-m3"].active is False
+
+        active_after = sup.active_config()
+        assert active_after.model_id == "qwen3-embedding-0.6b"
+        assert active_after.dim == 1024
+        assert active_after.pooling == "last"
+        assert active_after.owned is True
+
+        # Activating a local model with custom dim & pooling overrides env defaults too
+        resp_local = sup.activate_model("local-custom-embed", dim=768, pooling="mean")
+        assert resp_local.active_model_id == "local-custom-embed"
+        cfg_local = sup.active_config()
+        assert cfg_local.model_id == "local-custom-embed"
+        assert cfg_local.dim == 768
+        assert cfg_local.pooling == "mean"
+    finally:
+        sup.close()
+
+    # Restarted supervisor with same startup env defaults must honor persisted console selection
+    sup_restarted = _make_supervisor(
+        tmp_path,
+        env=startup_env,
+        health_check=lambda _url: (False, ""),
+    )
+    try:
+        cfg_restarted = sup_restarted.active_config()
+        assert cfg_restarted.model_id == "local-custom-embed"
+        assert cfg_restarted.dim == 768
+        assert cfg_restarted.pooling == "mean"
+    finally:
+        sup_restarted.close()
+
+    # External NOVA_EMBEDDING_URL must reject activate_model without spawning or overwriting config
+    sup_ext = _make_supervisor(
+        tmp_path,
+        env={
+            "NOVA_EMBEDDING_URL": "http://10.0.0.5:11437/v1",
+            "NOVA_EMBEDDING_MODEL": "ext-model",
+            "NOVA_EMBEDDING_DIM": "768",
+        },
+        health_check=lambda _url: (True, ""),
+        popen_factory=fake_popen,
+        binary_finder=lambda: fake_bin,
+    )
+    try:
+        spawned_before = len(spawned)
+        with pytest.raises(KnowledgeError, match="外部"):
+            sup_ext.activate_model("bge-m3")
+        assert len(spawned) == spawned_before
+        cfg_ext = sup_ext.active_config()
+        assert cfg_ext.external is True
+        assert cfg_ext.model_id == "ext-model"
+        assert cfg_ext.dim == 768
+    finally:
+        sup_ext.close()
+
+
+def test_activate_model_validates_aligned_dim_and_pooling_bounds(tmp_path: Path):
+    models_dir = tmp_path / "models" / "knowledge"
+    models_dir.mkdir(parents=True, exist_ok=True)
+    (models_dir / "custom-embed.gguf").write_bytes(b"GGUF-custom")
+    fake_bin = tmp_path / "bin" / "llama-server"
+    fake_bin.parent.mkdir(parents=True, exist_ok=True)
+    fake_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+
+    sup = _make_supervisor(
+        tmp_path,
+        health_check=lambda _url: (True, ""),
+        popen_factory=lambda cmd, **kwargs: _FakePopen(cmd, pid=8200, **kwargs),
+        binary_finder=lambda: fake_bin,
+    )
+    try:
+        for bad_dim in (0, -1, 32, 63, 8193, 16384, True):
+            with pytest.raises(KnowledgeError, match="64"):
+                sup.activate_model("local-custom-embed", dim=bad_dim)
+
+        for bad_pooling in ("none", "max", "invalid", ""):
+            with pytest.raises(KnowledgeError, match="cls"):
+                sup.activate_model("local-custom-embed", pooling=bad_pooling)
+
+        resp_min = sup.activate_model("local-custom-embed", dim=64, pooling="cls")
+        assert resp_min.active_model_id == "local-custom-embed"
+        assert sup.active_config().dim == 64
+
+        resp_max = sup.activate_model("local-custom-embed", dim=8192, pooling="last")
+        assert sup.active_config().dim == 8192
+        assert sup.active_config().pooling == "last"
+        assert resp_max.active_model_id == "local-custom-embed"
+    finally:
+        sup.close()
+
+
+def test_save_embedding_section_serializes_with_sibling_flock(tmp_path: Path):
+    import fcntl
+    import threading
+
+    sup = _make_supervisor(tmp_path, health_check=lambda _url: (False, ""))
+    settings_path = tmp_path / "config" / "knowledge_settings.yaml"
+    settings_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = settings_path.with_name(f".{settings_path.name}.lock")
+    finished = threading.Event()
+    errors: list[BaseException] = []
+
+    def writer() -> None:
+        try:
+            sup._save_embedding_section(
+                model_id="qwen3-embedding-0.6b",
+                dim=1024,
+                pooling="last",
+                context_size=2048,
+            )
+        except BaseException as exc:  # pragma: no cover
+            errors.append(exc)
+        finally:
+            finished.set()
+
+    try:
+        with lock_path.open("a+b") as handle:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            try:
+                thread = threading.Thread(target=writer)
+                thread.start()
+                # Writer must wait while we hold the sibling flock
+                assert not finished.wait(timeout=0.15)
+                # Write avatars section while holding the lock
+                settings_path.write_text(
+                    yaml.safe_dump(
+                        {"avatars": {"guide": {"enabled": True, "dataset_ids": ["ds1"]}}},
+                        allow_unicode=True,
+                        sort_keys=False,
+                    ),
+                    encoding="utf-8",
+                )
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            thread.join(timeout=2.0)
+
+        assert not errors
+        assert finished.is_set()
+        data = yaml.safe_load(settings_path.read_text(encoding="utf-8"))
+        assert data["avatars"] == {"guide": {"enabled": True, "dataset_ids": ["ds1"]}}
+        assert data["embedding"]["model_id"] == "qwen3-embedding-0.6b"
+    finally:
+        sup.close()

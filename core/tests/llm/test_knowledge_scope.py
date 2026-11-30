@@ -111,6 +111,56 @@ def test_save_avatar_settings_preserves_other_top_level_keys(tmp_path, monkeypat
     assert loaded["avatars"]["guide"] == {"enabled": True, "dataset_ids": ["kb_new"]}
 
 
+def test_save_avatar_settings_serializes_with_sibling_flock(tmp_path, monkeypatch):
+    import fcntl
+    import threading
+    import yaml
+
+    settings_path = tmp_path / "knowledge_settings.yaml"
+    lock_path = settings_path.with_name(f".{settings_path.name}.lock")
+    monkeypatch.setattr(knowledge_scope, "SETTINGS_FILE", settings_path)
+
+    finished = threading.Event()
+    errors: list[BaseException] = []
+
+    def writer() -> None:
+        try:
+            knowledge_scope.save_avatar_settings("guide", enabled=True, dataset_ids=["kb_1"])
+        except BaseException as exc:  # pragma: no cover
+            errors.append(exc)
+        finally:
+            finished.set()
+
+    with lock_path.open("a+b") as handle:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            thread = threading.Thread(target=writer)
+            thread.start()
+            # Must block while another writer holds .knowledge_settings.yaml.lock
+            assert not finished.wait(timeout=0.15)
+            settings_path.write_text(
+                yaml.safe_dump(
+                    {"embedding": {"model_id": "qwen3-embedding-0.6b", "dim": 1024, "pooling": "last"}},
+                    allow_unicode=True,
+                    sort_keys=False,
+                ),
+                encoding="utf-8",
+            )
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        thread.join(timeout=2.0)
+
+    assert not errors
+    assert finished.is_set()
+    loaded = yaml.safe_load(settings_path.read_text(encoding="utf-8"))
+    assert loaded["embedding"] == {
+        "model_id": "qwen3-embedding-0.6b",
+        "dim": 1024,
+        "pooling": "last",
+    }
+    assert loaded["avatars"]["guide"] == {"enabled": True, "dataset_ids": ["kb_1"]}
+
+
 @pytest.mark.parametrize(
     "valid_model_id",
     [

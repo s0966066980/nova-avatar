@@ -147,7 +147,7 @@ def create_app(*, admin_env_path: Path | None = None, frontend_dir: Path | None 
             except asyncio.CancelledError:
                 return
             except Exception as exc:
-                logger.warning("背景啟動嵌入服務失敗（不影響後端啟動）：%s", exc)
+                logger.warning("背景啟動嵌入服務失敗（不影響核心啟動）：%s", exc)
 
         app[_EMBEDDING_STARTUP_TASK] = asyncio.create_task(
             _ensure(), name="ensure-embedding-server"

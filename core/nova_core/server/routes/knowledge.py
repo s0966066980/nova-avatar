@@ -465,6 +465,9 @@ async def get_knowledge_document_content(request: web.Request) -> web.Response:
 
 
 async def update_knowledge_document(request: web.Request) -> web.Response:
+    # Live-updating documents referenced by profiles is intentional so admins can
+    # revise RAG notes in place without breaking profile links; previous file
+    # content is always archived to data/knowledge/.deleted/ before replacement.
     try:
         dataset_id = knowledge_id(request.match_info["dataset_id"])
         document_id = knowledge_id(request.match_info["document_id"])

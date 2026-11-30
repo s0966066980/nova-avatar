@@ -878,9 +878,94 @@ def test_text_document_crud_content_chunks_and_file_replacement(
         service.close()
 
 
+def test_update_document_archives_prior_file_to_deleted_on_all_updates(
+    tmp_path: Path,
+    embedding_server: _MockEmbeddingServer,
+):
+    service = _make_service(tmp_path, embedding_server, threshold=0.1)
+    try:
+        ds = asyncio.run(service.create_dataset(CreateDatasetRequest(name="更新備份測試")))
+        trash_dir = tmp_path / "knowledge" / ".deleted"
+
+        # 1. Same-extension .md content edit archives prior version
+        md_doc = asyncio.run(
+            service.create_text_document(
+                CreateTextDocumentRequest(
+                    dataset_id=ds.id,
+                    name="notes.md",
+                    content="第一版 Markdown 導覽內容",
+                )
+            )
+        )
+        asyncio.run(
+            service.update_document(
+                UpdateDocumentRequest(
+                    dataset_id=ds.id,
+                    document_id=md_doc.id,
+                    content="第二版 Markdown 導覽內容",
+                )
+            )
+        )
+        md_backups = sorted(trash_dir.glob(f"*-{md_doc.id}-notes.md"))
+        assert len(md_backups) == 1
+        assert md_backups[0].read_text(encoding="utf-8") == "第一版 Markdown 導覽內容"
+        live_md = asyncio.run(
+            service.get_document_content(
+                DocumentContentQuery(dataset_id=ds.id, document_id=md_doc.id)
+            )
+        )
+        assert live_md.content == "第二版 Markdown 導覽內容"
+
+        # 2. Same-extension .txt content edit archives prior version
+        txt_doc = asyncio.run(
+            service.create_text_document(
+                CreateTextDocumentRequest(
+                    dataset_id=ds.id,
+                    name="faq.txt",
+                    content="第一版純文字內容",
+                )
+            )
+        )
+        asyncio.run(
+            service.update_document(
+                UpdateDocumentRequest(
+                    dataset_id=ds.id,
+                    document_id=txt_doc.id,
+                    name="faq_v2.txt",
+                    content="第二版純文字內容",
+                )
+            )
+        )
+        txt_backups = sorted(trash_dir.glob(f"*-{txt_doc.id}-faq.txt"))
+        assert len(txt_backups) == 1
+        assert txt_backups[0].read_text(encoding="utf-8") == "第一版純文字內容"
+
+        # 3. Cross-extension .md -> .txt content edit moves old .md to .deleted and removes old file
+        asyncio.run(
+            service.update_document(
+                UpdateDocumentRequest(
+                    dataset_id=ds.id,
+                    document_id=md_doc.id,
+                    name="notes.txt",
+                    content="第三版轉為純文字內容",
+                )
+            )
+        )
+        md_backups_after = sorted(trash_dir.glob(f"*-{md_doc.id}-*notes.md"))
+        assert len(md_backups_after) == 2
+        assert {p.read_text(encoding="utf-8") for p in md_backups_after} == {
+            "第一版 Markdown 導覽內容",
+            "第二版 Markdown 導覽內容",
+        }
+        assert not (tmp_path / "knowledge" / "files" / ds.id / f"{md_doc.id}.md").exists()
+        assert (tmp_path / "knowledge" / "files" / ds.id / f"{md_doc.id}.txt").is_file()
+    finally:
+        service.close()
+
+
 def test_reindex_all_and_supervisor_adapter_integration(tmp_path: Path):
-    server_v1 = _MockEmbeddingServer(dim=32, model="bge-m3")
-    server_v2 = _MockEmbeddingServer(dim=48, model="bge-small-zh-v1.5")
+    server_v1 = _MockEmbeddingServer(dim=64, model="bge-m3")
+    server_v2 = _MockEmbeddingServer(dim=128, model="bge-small-zh-v1.5")
 
     models_dir = tmp_path / "models" / "knowledge"
     models_dir.mkdir(parents=True, exist_ok=True)
@@ -937,8 +1022,8 @@ def test_reindex_all_and_supervisor_adapter_integration(tmp_path: Path):
         startup_timeout=2.0,
         poll_interval=0.01,
     )
-    # Persist initial 32-dim matching mock server_v1
-    sup._save_embedding_section(model_id="bge-m3", dim=32, pooling="cls", context_size=2048)
+    # Persist initial 64-dim matching mock server_v1
+    sup._save_embedding_section(model_id="bge-m3", dim=64, pooling="cls", context_size=2048)
 
     knowledge = KnowledgeService(
         config=KnowledgeConfig(
@@ -975,12 +1060,12 @@ def test_reindex_all_and_supervisor_adapter_integration(tmp_path: Path):
         assert noop.reindexed_datasets == 0
         assert len(noop.datasets) == 2
 
-        # Activate bge-small-zh-v1.5 (with dim=48 to match server_v2) and point port to server_v2
+        # Activate bge-small-zh-v1.5 (with dim=128 to match server_v2) and point port to server_v2
         sup._port = server_v2._server.server_address[1]
         activated = asyncio.run(
             llm.activate_embedding_model(
                 ActivateEmbeddingModelRequest(
-                    model_id="bge-small-zh-v1.5", dim=48, pooling="cls"
+                    model_id="bge-small-zh-v1.5", dim=128, pooling="cls"
                 )
             )
         )
@@ -989,7 +1074,7 @@ def test_reindex_all_and_supervisor_adapter_integration(tmp_path: Path):
 
         status = llm.knowledge_status()
         assert status.embedding_model == "bge-small-zh-v1.5"
-        assert status.embedding_dim == 48
+        assert status.embedding_dim == 128
         assert status.embedding_pooling == "cls"
         assert status.embedding_owned is True
         assert status.embedding_pid is not None
