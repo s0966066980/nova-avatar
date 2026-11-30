@@ -70,7 +70,7 @@ EventSink = Callable[[str], None]
 TestResultSink = Callable[[dict], object]
 OUTPUT_STALL_FRAMES = 50  # one second at the 20 ms audio commit clock
 # The main answer waits at most this long for retrieval (ADR 0022). With BGE-M3
-# on the CPU llama.cpp server, RAGFlow retrieval measured P50 0.11 s / P95
+# on the CPU llama.cpp server, local knowledge retrieval measured P50 0.11 s / P95
 # 0.15 s; the cap is twice the P95 (issue 15).
 RETRIEVAL_BUDGET_SECONDS = 0.3
 # Answer content a held turn keeps from clients until routing releases it.
