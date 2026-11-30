@@ -63,7 +63,7 @@ function runtimeStub(voiceModels = []) {
 async function loadEditor(stub) {
   return loadComponent(new URL('../src/components/AvatarProfileEditor.vue', import.meta.url), {
     '../composables/useRuntimeSettings': { useRuntimeSettings: () => stub },
-    './RagFlowSettings.vue': { default: { setup: () => () => h('div') } }
+    './KnowledgeSettings.vue': { default: { setup: () => () => h('div') } }
   })
 }
 

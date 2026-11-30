@@ -6,18 +6,23 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
 const panel = readFileSync(new URL('../src/components/SettingsPanel.vue', import.meta.url), 'utf8')
-const rag = readFileSync(new URL('../src/components/RagFlowSettings.vue', import.meta.url), 'utf8')
+const knowledge = readFileSync(new URL('../src/components/KnowledgeSettings.vue', import.meta.url), 'utf8')
+const editor = readFileSync(new URL('../src/components/AvatarProfileEditor.vue', import.meta.url), 'utf8')
 const app = readFileSync(new URL('../src/App.vue', import.meta.url), 'utf8')
 
-test('RAG 與 AI 編輯整合進數位人設定檔，沿用舊頁籤連結', () => {
+test('知識庫與 AI 編輯整合進數位人設定檔，使用新知識庫端點且無 RAGFlow 殘留', () => {
   assert.match(panel, /AvatarProfiles/)
   assert.doesNotMatch(panel, /id: 'ai'|id: 'rag'/)
   assert.ok(panel.includes("tabId === 'ai' || tabId === 'rag'"))
-  assert.match(rag, /profile_id: props.profileId, selection: selection.value/)
-  assert.match(rag, /只使用指定文本/)
-  assert.match(rag, /\/api\/ragflow\/datasets/)
-  assert.match(rag, /\/api\/ragflow\/test/)
-  assert.doesNotMatch(rag, /\/api\/ragflow\/settings|NOVA_RAGFLOW_API_KEY|Authorization.*Bearer/)
+  assert.match(editor, /KnowledgeSettings/)
+  assert.doesNotMatch(editor, /RagFlow/i)
+  assert.match(knowledge, /profile_id: props.profileId, selection: selection.value/)
+  assert.match(knowledge, /只使用指定文本/)
+  assert.match(knowledge, /\/api\/knowledge\/status/)
+  assert.match(knowledge, /\/api\/knowledge\/datasets/)
+  assert.match(knowledge, /\/api\/knowledge\/test/)
+  assert.doesNotMatch(knowledge, /ragflow/i)
+  assert.doesNotMatch(knowledge, /NOVA_RAGFLOW_API_KEY|Authorization.*Bearer/)
 })
 
 test('檢索參考與故障可顯示，但空結果不混入對話', () => {
