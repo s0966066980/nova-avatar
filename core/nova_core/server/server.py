@@ -85,7 +85,7 @@ async def on_shutdown(app):
     if state.llm is not None:
         await state.llm.close_connections()
     if state.tts_runtime is not None:
-        # Training jobs, transcription, Edge's shared sockets and BreezyVoice.
+        # Training jobs, transcription, and Edge's shared sockets.
         await asyncio.to_thread(state.tts_runtime.close)
     _stop_local_llm()
     if state.avatar_service is not None:
@@ -162,12 +162,7 @@ def create_app(*, admin_env_path: Path | None = None, frontend_dir: Path | None 
     app.router.add_post("/api/vad", routes.set_vad_settings)
     app.router.add_get("/api/speech", routes.get_speech_settings)
     app.router.add_post("/api/speech/stt", routes.set_stt_settings)
-    app.router.add_get("/api/speech/voices", routes.list_tts_voices)
-    app.router.add_post("/api/speech/voices", routes.upload_tts_voice)
-    app.router.add_delete("/api/speech/voices/{voice_id}", routes.delete_tts_voice)
     app.router.add_delete("/api/speech/voice-models/{voice_id}", routes.delete_tts_voice_model)
-    app.router.add_get("/api/speech/voices/{voice_id}/audio", routes.tts_voice_audio)
-    app.router.add_get("/api/speech/breezyvoice/status", routes.breezyvoice_status)
     app.router.add_post("/api/speech/preview", routes.preview_voice)
     app.router.add_get("/api/stage", routes.get_stage_settings)
     app.router.add_post("/api/stage", routes.set_stage_settings)

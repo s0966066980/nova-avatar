@@ -183,18 +183,6 @@ def main():
     
     _load_startup_models()
 
-    if str(getattr(state.config.tts, "type", "")).strip().lower() == "breezyvoice":
-        try:
-            from nova_contracts.tts import VoicePreparation
-            from nova_tts.config_section import voice as tts_voice
-
-            logger.info("正在啟動 BreezyVoice: %s", getattr(state.config.tts, "model", "") or "models/BreezyVoice")
-            state.config.tts.tts_server = state.tts.prepare_voice(
-                VoicePreparation(voice=tts_voice(state.config.tts))).server
-            logger.info("BreezyVoice 已就緒: %s", state.config.tts.tts_server)
-        except Exception:
-            logger.exception("啟動 BreezyVoice 失敗，請到數位人設定檔檢查聲音並重新套用")
-
     # Orin's disposable prompt/PCM warmups also apply to x86. Prime actual
     # recognizer inference here, so listening never spends its first turn on it.
     enabled = state.config.app.prewarm

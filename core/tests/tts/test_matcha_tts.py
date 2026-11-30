@@ -201,7 +201,7 @@ def test_profiles_save_only_a_listed_voice_model_for_matcha(voice_models, store)
         with pytest.raises(ProfileError, match=message):
             _save_voice(store, type="matcha", ref_file=voice_model)
 
-    saved = _save_voice(store, type="matcha", ref_file=VOICE_ID, tts_server="", model="")
+    saved = _save_voice(store, type="matcha", ref_file=VOICE_ID)
 
     assert saved["profiles"][0]["tts"]["type"] == "matcha"
     assert saved["profiles"][0]["tts"]["ref_file"] == VOICE_ID
@@ -268,9 +268,9 @@ def test_profile_preview_speaks_with_the_chosen_voice_model(voice_models, sherpa
     fake = sherpa()
     for voice_model, message in (("", "選擇聲線模型"), ("zh-tw-missing", "zh-tw-missing」不在 models/tts 清單中")):
         with pytest.raises(SettingsError, match=message):
-            preview_profile_voice(Config(), {"type": "matcha", "ref_file": voice_model}, session_count=0, tts=in_process_tts())
+            preview_profile_voice(Config(), {"type": "matcha", "ref_file": voice_model}, tts=in_process_tts())
 
-    audio = preview_profile_voice(Config(), {"type": "matcha", "ref_file": VOICE_ID}, session_count=1, tts=in_process_tts())
+    audio = preview_profile_voice(Config(), {"type": "matcha", "ref_file": VOICE_ID}, tts=in_process_tts())
 
     assert audio.startswith("data:audio/wav;base64,")
     assert fake.instances[0].texts

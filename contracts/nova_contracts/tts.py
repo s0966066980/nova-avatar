@@ -5,7 +5,7 @@
 
 Loopback shape (spec decision 7): ``POST /synthesize`` is one request per
 playable fragment; the PCM comes back chunked as 16 kHz s16le and the core
-cancels it by closing the connection. The voice library, voice models and voice
+cancels it by closing the connection. Voice models and voice
 training are the TTS layer's assets (ADR 0027): the console reaches them only
 through the core, which proxies them to the operations below.
 
@@ -37,13 +37,11 @@ if TYPE_CHECKING:  # numpy is the caller's dependency, never this package's.
 
 # "fake" speaks silence of a known length (spec decision 15): a configuration may
 # name it for tests and rehearsals, but no console lists it.
-TtsEngine = Literal["edgetts", "breezyvoice", "matcha", "fake"]
+TtsEngine = Literal["edgetts", "matcha", "fake"]
 # The three preset sentences of a voice-model preview; callers never send text.
 PreviewSentence = Literal["zh", "digits", "en"]
 
 PCM_MEDIA_TYPE = "audio/L16;rate=16000"
-# The largest reference recording the voice library accepts.
-MAX_VOICE_UPLOAD_BYTES = 20 * 1024 * 1024
 
 
 class TtsError(ServiceError):
@@ -129,16 +127,12 @@ class PlayableFragment(ContractModel):
 class TtsVoice(ContractModel):
     """The voice a role speaks with: its engine and what that engine needs.
 
-    ``voice`` is an Edge voice name, a voice-library ID (BreezyVoice) or a
-    voice-model ID (Matcha); ``server`` a loopback BreezyVoice address and
-    ``model`` a ``models/`` catalog ID, "" for the defaults. All are IDs the
-    core validated (CODING_STANDARDS rule 1), never paths.
+    ``voice`` is an Edge voice name or a voice-model ID (Matcha), an ID the core
+    validated (CODING_STANDARDS rule 1), never a path.
     """
 
     engine: TtsEngine
     voice: str = ""
-    server: str = ""
-    model: str = ""
     edge_persistent_worker: bool = True
     edge_prefetch: bool = True
     edge_connection_reuse: bool = True
@@ -158,19 +152,11 @@ class TtsEngineSettings(ContractModel):
 
 
 class VoicePreparation(ContractModel):
-    """Make a voice ready to speak: start its BreezyVoice server, warm Edge."""
+    """Make a voice ready to speak: warm Edge's connection."""
 
     voice: TtsVoice
     # Edge warm-up limit; ``None`` is the layer's default.
     timeout_seconds: Optional[float] = Field(default=None, gt=0)
-
-
-class VoiceServerStatus(ContractModel):
-    """Whether a voice's BreezyVoice server answers with its model now."""
-
-    ready: bool
-    # The normalized address the voice would use.
-    url: str
 
 
 class SynthesisRequest(ContractModel):
@@ -182,33 +168,11 @@ class SynthesisRequest(ContractModel):
     max_seconds: Optional[float] = Field(default=None, gt=0)
 
 
-# ------------------------------------------------------------------ voice library and models
-
-
-class LibraryVoice(ContractModel):
-    """A reference recording of the voice library (參考音訊庫)."""
-
-    id: str
-    name: str
-    seconds: float
-    transcript: str
-    # Recorded without the speaker's consent: for development only.
-    development: bool = False
-
-
-class VoiceList(ContractModel):
-    voices: tuple[LibraryVoice, ...] = ()
+# ------------------------------------------------------------------ voice models
 
 
 class VoiceRef(ContractModel):
     voice_id: str
-
-
-class VoiceUpload(ContractModel):
-    """The fields sent with an uploaded reference recording."""
-
-    name: str = Field(default="", max_length=1024)
-    transcript: str = Field(default="", max_length=4096)
 
 
 class VoiceModelInfo(ContractModel):
@@ -221,17 +185,9 @@ class VoiceModelInfo(ContractModel):
     source: str
 
 
-class TtsModel(ContractModel):
-    """A BreezyVoice model folder under ``models/``, named by its catalog ID."""
-
-    id: str
-
-
 class TtsCatalog(ContractModel):
     """What a role's voice is chosen from."""
 
-    voices: tuple[LibraryVoice, ...] = ()
-    models: tuple[TtsModel, ...] = ()
     voice_models: tuple[VoiceModelInfo, ...] = ()
 
 
@@ -717,18 +673,13 @@ class TtsService(VoiceTraining, Protocol):
         ...
 
     def catalog(self) -> TtsCatalog:
-        """``GET /catalog``: reference recordings, models and voice models."""
-        ...
-
-    def server_status(self, voice: TtsVoice) -> VoiceServerStatus:
-        """``POST /voices/server-status``: is the voice's BreezyVoice server up?"""
+        """``GET /catalog``: the installed voice models."""
         ...
 
     def prepare_voice(self, request: VoicePreparation) -> TtsVoice:
-        """``POST /voices/prepare``: start or warm what the voice needs.
+        """``POST /voices/prepare``: warm what the voice needs.
 
-        Returns the voice with its server address resolved; raises ``TtsError``
-        when the voice cannot speak.
+        Raises ``TtsError`` when the voice cannot speak.
         """
         ...
 
@@ -736,25 +687,6 @@ class TtsService(VoiceTraining, Protocol):
         """``POST /synthesize``: the fragment as 16 kHz s16le PCM chunks.
 
         Closing the iterator cancels the synthesis.
-        """
-        ...
-
-    def list_voices(self) -> VoiceList:
-        """``GET /voices``."""
-        ...
-
-    def voice_audio(self, ref: VoiceRef) -> bytes:
-        """``GET /voices/audio``: a library voice's stored WAV."""
-        ...
-
-    def add_voice(self, audio: bytes, upload: VoiceUpload) -> LibraryVoice:
-        """``POST /voices``: validate, convert and store a reference recording."""
-        ...
-
-    def delete_voice(self, ref: VoiceRef) -> None:
-        """``DELETE /voices``: move a voice to the library's recycle bin.
-
-        Whether a role still uses it is the core's question, asked first.
         """
         ...
 
@@ -773,7 +705,7 @@ class TtsService(VoiceTraining, Protocol):
 
 HTTP_API = HttpApi(
     title="Nova Avatar TTS service",
-    description=("Loopback speech synthesis, voice library and voice training. "
+    description=("Loopback speech synthesis, voice models and voice training. "
                  "The core cancels a request by closing its connection."),
     service=TtsService,
     operations=(
@@ -781,28 +713,13 @@ HTTP_API = HttpApi(
         engine_operation(TtsEngineSettings),
         HttpOperation("GET", "/catalog", "catalog", "What a role's voice is chosen from",
                       response=JsonBody(TtsCatalog)),
-        HttpOperation("POST", "/voices/server-status", "server_status",
-                      "Whether the voice's BreezyVoice server answers now",
-                      request=JsonBody(TtsVoice), response=JsonBody(VoiceServerStatus)),
         HttpOperation("POST", "/voices/prepare", "prepare_voice",
-                      "Start the voice's server or warm its connection",
+                      "Warm the voice's connection",
                       request=JsonBody(VoicePreparation), response=JsonBody(TtsVoice)),
         HttpOperation("POST", "/synthesize", "synthesize", "Synthesize one playable fragment",
                       request=JsonBody(SynthesisRequest),
                       response=BinaryBody((PCM_MEDIA_TYPE,),
                                           "Chunked 16 kHz mono s16le PCM of the fragment")),
-        HttpOperation("GET", "/voices", "list_voices", "The voice library",
-                      response=JsonBody(VoiceList)),
-        HttpOperation("GET", "/voices/audio", "voice_audio", "A library voice's stored recording",
-                      query=VoiceRef, response=BinaryBody(("audio/wav",), "Mono PCM16 WAV")),
-        HttpOperation("POST", "/voices", "add_voice", "Add a reference recording",
-                      query=VoiceUpload,
-                      request=BinaryBody(("application/octet-stream",),
-                                         "WAV, MP3, FLAC, OGG, M4A or WebM; at most "
-                                         f"{MAX_VOICE_UPLOAD_BYTES} bytes"),
-                      response=JsonBody(LibraryVoice)),
-        HttpOperation("DELETE", "/voices", "delete_voice", "Move a voice to the recycle bin",
-                      query=VoiceRef),
         HttpOperation("DELETE", "/voice-models", "delete_voice_model",
                       "Move a voice model to the recycle bin", query=VoiceRef),
         HttpOperation("POST", "/voice-models/preview", "preview_voice_model",
@@ -899,10 +816,9 @@ class TtsRuntime(Protocol):
         ...
 
     def close(self, *, force: bool = False) -> None:
-        """At server shutdown: stop jobs, owned servers and shared connections.
+        """At server shutdown: stop jobs and shared connections.
 
-        ``force``: the process exits right now; only stop the owned child
-        servers that would outlive it, without waiting for anything else.
+        ``force``: the process exits right now; skip waiting for anything.
         """
         ...
 
@@ -913,7 +829,6 @@ __all__ = [
     "MAX_CORPUS_UPLOAD_BYTES",
     "MAX_TRANSCRIPT_FILE_BYTES",
     "MAX_TRANSCRIPT_TEXT_CHARS",
-    "MAX_VOICE_UPLOAD_BYTES",
     "PCM_MEDIA_TYPE",
     "TRAINING_OPERATIONS",
     "AudioSink",
@@ -930,7 +845,6 @@ __all__ = [
     "EdgeClause",
     "FailedTranscription",
     "FragmentEnvelope",
-    "LibraryVoice",
     "LineAdded",
     "LineConfirmation",
     "LineEdit",
@@ -968,18 +882,14 @@ __all__ = [
     "TtsEngine",
     "TtsEngineSettings",
     "TtsError",
-    "TtsModel",
     "TtsRuntime",
     "TtsService",
     "TtsVoice",
     "UnresolvedFragment",
-    "VoiceList",
     "VoiceModelInfo",
     "VoiceModelPreview",
     "VoicePreparation",
     "VoiceRef",
-    "VoiceServerStatus",
     "VoiceTraining",
-    "VoiceUpload",
     "strip_visual_markup",
 ]

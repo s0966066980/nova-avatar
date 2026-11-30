@@ -54,7 +54,7 @@ class EdgeTTSStartupTests(unittest.TestCase):
 
     def test_non_edge_engine_does_not_start_edge_prewarm(self):
         with patch("nova_tts.engines.edge.prewarm_edge_tts") as prewarm:
-            worker = _start_edge_tts_prewarm(self._config("breezyvoice"), self._tts())
+            worker = _start_edge_tts_prewarm(self._config("matcha"), self._tts())
             _await_edge_tts_prewarm(worker)
 
         self.assertIsNone(worker)

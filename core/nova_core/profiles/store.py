@@ -116,7 +116,7 @@ def profile_config(base, profile: dict):
 
 def validate_profile(value: dict, endpoints=None, *, require_endpoint=False, require_voice=False) -> dict:
     """Normalize a profile; ``require_endpoint`` also demands a listed endpoint name and
-    ``require_voice`` a transcribed reference recording for BreezyVoice and a voice model for Matcha."""
+    ``require_voice`` an installed voice model for Matcha."""
     allowed = {"id", "name", "engine", "avatar_id", "assistant_profile", "llm",
                "tts", "rag", "reply_rules", "greeting", "web_search"}
     if isinstance(value, dict) and "tools" in value:
@@ -169,13 +169,10 @@ def validate_profile(value: dict, endpoints=None, *, require_endpoint=False, req
             tts[item.name] = _text(current, item.name, 4000)
     if tts["type"] not in tts_section.ENGINES:
         raise ProfileError(f"聲音設定：不支援的 TTS 引擎「{tts['type'][:40]}」")
-    tts_section.drop_stale_transcript(tts, f"角色設定檔 {pid}")
     try:
-        tts.update(tts_section.check_voice_values(tts["type"], tts["ref_file"], tts["tts_server"], tts["model"]))
+        tts["ref_file"] = tts_section.check_voice(tts["type"], tts["ref_file"])
     except ValueError as exc:
         raise ProfileError(f"聲音設定：{exc}") from None
-    if require_voice and tts["type"] in tts_section.REFERENCE_AUDIO_ENGINES:
-        _require_reference(tts, name)
     if require_voice and tts["type"] in tts_section.VOICE_MODEL_ENGINES:
         _require_voice_model(tts, name)
     try:
@@ -196,14 +193,6 @@ def validate_profile(value: dict, endpoints=None, *, require_endpoint=False, req
     return {"id": pid, "name": name, "engine": engine, "avatar_id": avatar_id,
             "assistant_profile": identity, "llm": llm, "tts": tts,
             "rag": rag, "reply_rules": rules, "greeting": greeting, "web_search": web_search}
-
-
-def _require_reference(tts: dict, name: str) -> None:
-    """BreezyVoice clones a library recording and needs what it says; none is chosen for the admin."""
-    if not tts["ref_file"]:
-        raise ProfileError(f"角色「{name}」使用 BreezyVoice，請在「聲音」選擇有逐字稿的參考音檔")
-    if not tts_section.voice_transcript(tts["ref_file"]):
-        raise ProfileError(f"角色「{name}」的參考音檔沒有逐字稿，請改選有逐字稿的參考音檔或重新上傳並填寫逐字稿")
 
 
 def _require_voice_model(tts: dict, name: str) -> None:
@@ -236,7 +225,7 @@ def validate_library(value: dict, endpoints=None, *, require_endpoint=False, req
 
 
 def _migrate_voice_settings(raw) -> bool:
-    """Saved reference paths move into the voice library or are cleared (see voice_library)."""
+    """Saved voices of removed engines become Edge TTS and dropped fields are removed (see nova_tts.voice_catalog)."""
     profiles = raw.get("profiles") if isinstance(raw, dict) else None
     changed = False
     for profile in profiles if isinstance(profiles, list) else ():

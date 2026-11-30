@@ -96,7 +96,7 @@ to test it.
 | `core/` | `nova_core` | Server, turn orchestration, VAD, profiles, config, greetings, shared `utils` |
 | `services/stt/` | `nova_stt` | Speech-to-text |
 | `services/llm/` | `nova_llm` | LLM, handoff, weather, AI greetings, `ragflow`, `web_search` |
-| `services/tts/` | `nova_tts` | TTS engines, voice library, voice models, voice training |
+| `services/tts/` | `nova_tts` | TTS engines, voice models, voice training |
 | `avatar/` | `nova_render` | Avatar rendering (MuseTalk) and stage `scene` |
 
 - Layer-specific setup and weight scripts live in `<layer>/scripts/`; `scripts/`

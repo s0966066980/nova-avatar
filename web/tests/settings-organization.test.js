@@ -206,7 +206,7 @@ test('語音辨識併入訪客互動頁，依後端引擎資料呈現，且不�
   assert.equal(button(view.root, '訪客互動與語音辨識').props['aria-selected'], true)
   const panel = () => all(view.root, node => node.props.id === 'catPanel-interaction')[0]
   assert.match(textContent(panel()), /語音辨識/)
-  assert.doesNotMatch(textContent(panel()), /TTS|語音合成|參考音訊/)
+  assert.doesNotMatch(textContent(panel()), /TTS|語音合成/)
   const engines = all(panel(), node => node.props.id === 'stt-engine')[0]
   assert.deepEqual(engines.options.map(textContent).map(s => s.trim()), ['faster-whisper', '新的中英辨識'])
   const models = () => all(panel(), node => node.props.id === 'stt-model-size')[0].options.map(textContent)

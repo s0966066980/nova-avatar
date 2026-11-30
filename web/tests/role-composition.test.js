@@ -28,7 +28,7 @@ function server(t, setup = () => {}) {
   const library = {
     version: 2, revision: 20, profiles_revision: 5,
     profiles: [profile('main', '接待員'), profile('weather', '氣象員'), profile('guide', '展覽導覽員'),
-      profile('transit', '交通導覽', 'breezyvoice'), profile('shop', '客服小幫手')],
+      profile('transit', '交通導覽', 'matcha'), profile('shop', '客服小幫手')],
     composition: {
       revision: 4, enabled: true,
       main: { profile_id: 'main', revision: 3, description: '一般接待', rules: '', announcement: '請接待員回答。', announcement_en: '' },

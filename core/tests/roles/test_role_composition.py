@@ -39,9 +39,6 @@ _SHARED = """\
     voice_en_us: en-US-JennyNeural
     type: edgetts
     ref_file: zh-TW-HsiaoChenNeural
-    ref_text: null
-    tts_server: http://127.0.0.1:9880
-    model: ''
     edge_persistent_worker: true
     edge_prefetch: true
     edge_connection_reuse: true

@@ -11,12 +11,12 @@ SPDX-License-Identifier: Apache-2.0
 
 - 把核心切好的可播回覆片段合成為 PCM，經 `SpeechChannel` 串流給核心；核心再把 PCM 交給數位人渲染，本層不持有渲染器。
 - Edge 的重試與熔斷（`retry`、`edge_endpoint`）、預取與播放柵欄（`engines/prefetching`）。
-- 聲音資產：參考音訊庫（`voice_library`）、Matcha 聲線模型（`voice_models`、`voice_preview`）、BreezyVoice 的 CosyVoice 伺服器（`cosyvoice_runtime`）。
+- 聲音資產：Matcha 聲線模型（`voice_models`、`voice_preview`）與引擎、Edge 聲線清單（`voice_catalog`）。
 - 聲線訓練（`training/`）：語料、逐字稿、自動辨識、訓練工作，以及訓練完成後把模型匯出成 ONNX 聲線模型（匯出到 `models/tts/`；控制台沒有下載或匯出給使用者的功能）。顯存是否足夠由本層的 `training.gpu_guard` 檢查；舞台是否連線由核心檢查。
 
 ## 安裝
 
-根專案以 path 依賴引用本套件，`uv sync --inexact --group dev --extra vad --extra musetalk`（見根目錄 [README](../README.md#安裝)）會以 editable 方式一併安裝；不需要單獨安裝。單獨安裝：`uv pip install -e ./services/tts`。BreezyVoice 另需 `~/CosyVoice` 與 conda 環境 `cosyvoice`；聲線訓練另需獨立的訓練環境（見下方〈在控制台訓練聲線模型〉與 `integrations/README.md`）。
+根專案以 path 依賴引用本套件，`uv sync --inexact --group dev --extra vad --extra musetalk`（見根目錄 [README](../README.md#安裝)）會以 editable 方式一併安裝；不需要單獨安裝。單獨安裝：`uv pip install -e ./services/tts`。聲線訓練另需獨立的訓練環境（見下方〈在控制台訓練聲線模型〉與 `integrations/README.md`）。
 
 ## 套件說明
 
@@ -33,18 +33,18 @@ SPDX-License-Identifier: Apache-2.0
 services/tts/
 ├── nova_tts/
 │   ├── adapter.py、config_section.py   核心使用的入口與設定段落
-│   ├── engines/       edge、breezyvoice、matcha、fake，以及預取與播放柵欄
-│   ├── voice_library.py、voice_models.py、voice_preview.py   參考音訊庫與聲線模型
+│   ├── engines/       edge、matcha、fake，以及預取與播放柵欄
+│   ├── voice_catalog.py、voice_models.py、voice_preview.py   引擎與 Edge 聲線清單、已存設定的遷移，以及聲線模型
 │   ├── training/      聲線訓練：語料、逐字稿、訓練工作、匯出
-│   └── retry.py、edge_*.py、cosyvoice_runtime.py   Edge 重試與 BreezyVoice 伺服器
-├── scripts/           BreezyVoice 權重、Matcha 訓練環境與開發用錄音匯入
+│   └── retry.py、edge_*.py   Edge 重試與連線
+├── scripts/           Matcha 訓練環境與基底權重
 ├── tests/             不需要核心的測試
 └── pyproject.toml
 ```
 
 ## 對外介面
 
-- `nova_tts.adapter.create_tts_service(settings)`：回傳 `nova_contracts.tts.TtsService`（語音、音訊庫、聲線模型試聽，以及 `VoiceTraining` 的語料與訓練工作）。
+- `nova_tts.adapter.create_tts_service(settings)`：回傳 `nova_contracts.tts.TtsService`（語音、聲線模型試聽，以及 `VoiceTraining` 的語料與訓練工作）。
 - `nova_tts.config_section`：本層擁有的設定段落（`TTSConfig`、`MatchaConfig` 的欄位與預設值），以及核心的設定載入器用來遷移、驗證與建立 `TtsEngineSettings`、`TtsVoice` 的函式。新增引擎參數只改這裡。
 - 其餘模組是內部實作，核心不得 import（import-linter 契約 `tts-internals-private`）。
 - 型別與 loopback HTTP 形狀（拆成行程後使用）在 [`nova_contracts.tts`](../../contracts/README.md)。
@@ -55,23 +55,22 @@ services/tts/
 |---|---|---|
 | Edge TTS | `edgetts` | 雲端服務；預設，可選 zh-TW 與 en-US 聲音 |
 | Matcha（聲線模型） | `matcha` | CPU 的 sherpa-onnx 執行；聲線模型由聲線訓練產生，權重放在 `models/` 之下 |
-| BreezyVoice | `breezyvoice` | 選用，由本專案自己啟動的 CosyVoice 伺服器提供（需 `cosyvoice` conda 環境與 `services/tts/scripts/breezyvoice_weights.py` 下載的權重） |
 | fake | `fake` | 只供測試與演練，輸出靜音 PCM，不出現在控制台 |
 
 ### 新增一個引擎
 
 1. 在 `engines/` 新增引擎類別，並在 `engines/__init__.py` 與 `factory.py` 的 `_ENGINE_MAP` 登記。
-2. 在 `config_section.py` 的 `ENGINE_META` 加一筆：`label`（要帶使用限制標示）、`module`（必須已安裝的套件）、`description`、`setup`，以及 `voice_source`，說明它的聲音從哪裡選：`VOICE_SOURCE_EDGE`（Edge 聲線名稱）、`VOICE_SOURCE_LIBRARY`（音訊庫的參考音檔）或 `VOICE_SOURCE_MODEL`（聲線模型）。需要在套用時啟動獨立本機服務的引擎再加 `starts_service: True`。
+2. 在 `config_section.py` 的 `ENGINE_META` 加一筆：`label`（要帶使用限制標示）、`module`（必須已安裝的套件）、`description`、`setup`，以及 `voice_source`，說明它的聲音從哪裡選：`VOICE_SOURCE_EDGE`（Edge 聲線名稱）或 `VOICE_SOURCE_MODEL`（聲線模型）。
 3. 引擎自己的設定欄位加在同一檔的 `TTSConfig`（或另開一個設定段落）。
 4. 控制台依後端回報的 `voice_source` 顯示聲音選擇器與儲存前檢查，不需要改前端；語系文字與授權標示（`THIRD_PARTY_NOTICES.md`）仍需自己補。
 
-聲音來源是這三種以外的新種類時，才需要同時擴充前端的 `web/src/voiceSelection.js`。
+聲音來源是這兩種以外的新種類時，才需要同時擴充前端的 `web/src/voiceSelection.js`。
 
 聲線、權重與雲端服務的授權各自獨立，不假設與根目錄的 Apache-2.0 相同；見 [`THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md) 與下方〈[聲線模型](#聲線模型)〉。
 
 ## 聲線模型
 
-Matcha 是**可選**的 TTS 引擎，出廠預設仍是 Edge TTS。它用 sherpa-onnx 在 CPU 上執行 Matcha-TTS 的 ONNX 模型，不佔用 GPU。引擎的聲音單位是**聲線模型**：一組固定一種聲音的權重，同時負責 zh-TW 和 en-US，不需要參考音檔（設計依據：ADR 0025）。
+Matcha 是**可選**的 TTS 引擎，出廠預設仍是 Edge TTS。它用 sherpa-onnx 在 CPU 上執行 Matcha-TTS 的 ONNX 模型，不佔用 GPU。引擎的聲音單位是**聲線模型**：一組固定一種聲音的權重，同時負責 zh-TW 和 en-US（設計依據：ADR 0025）。
 
 聲線模型不進 git，也不會自動下載。每台機器都要手動複製，複製後用下方的 SHA-256 核對。`sherpa-onnx` 已是主要依賴，執行 `uv sync` 就會安裝，不必另外處理。
 
@@ -170,7 +169,7 @@ UTF-8 編碼的 JSON 物件，四個欄位都必填，而且不能是空值：
 
 ### 品質與效能
 
-參考評比（CPU、4 條執行緒、沒有載入 MuseTalk）：`zh-tw-hsiaochen-edge` 的暖機首音 P50 0.050 s、P95 0.067 s；中文 CER 13.2%、英文 WER 5.6%；500 句中沒有出現有問題的輸出。CER 比 BreezyVoice（5.1%）高，但已接受，不另設門檻。CPU 執行緒數是全域伺服器設定，預設 4。
+參考評比（CPU、4 條執行緒、沒有載入 MuseTalk）：`zh-tw-hsiaochen-edge` 的暖機首音 P50 0.050 s、P95 0.067 s；中文 CER 13.2%、英文 WER 5.6%；500 句中沒有出現有問題的輸出。此品質已接受，不另設門檻。CPU 執行緒數是全域伺服器設定，預設 4。
 
 ### 在控制台訓練聲線模型
 
@@ -233,7 +232,7 @@ bash services/tts/scripts/setup-matcha-train.sh
 uv run --no-sync pytest services/tts
 ```
 
-`services/tts/tests/` 放不需要核心的測試：聲線訓練各步驟、TTS 契約測試（`test_tts_contract.py`）、Edge 端點、聲線模型。需要核心設定或伺服器的測試（Matcha／BreezyVoice 引擎、Edge worker、聲線訓練路由、音訊庫路由）在 [`core/tests/`](../../core/README.md)。TTS 與訓練的假物件（`tts_fakes.py`、`edge_fakes.py`、`training_fakes.py`）放在本層的 `tests/`，核心的測試也會用到；它們是以 pytest 的 `pythonpath` 設定直接以模組名稱 import 的。
+`services/tts/tests/` 放不需要核心的測試：聲線訓練各步驟、TTS 契約測試（`test_tts_contract.py`）、Edge 端點、聲線模型。需要核心設定或伺服器的測試（Matcha 引擎、Edge worker、聲線訓練路由）在 [`core/tests/`](../../core/README.md)。TTS 與訓練的假物件（`tts_fakes.py`、`edge_fakes.py`、`training_fakes.py`）放在本層的 `tests/`，核心的測試也會用到；它們是以 pytest 的 `pythonpath` 設定直接以模組名稱 import 的。
 
 ## 腳本
 
@@ -241,9 +240,5 @@ uv run --no-sync pytest services/tts
 
 | 腳本 | 用途 |
 |---|---|
-| `breezyvoice_weights.py` | 下載 BreezyVoice 與 g2pW 權重並以 SHA-256 驗證 |
-| `breezyvoice_frontend.py` | BreezyVoice 的注音前端（由 CosyVoice 伺服器載入） |
-| `cosyvoice_fastapi_server.py` | 自有 CosyVoice 伺服器（由 `nova_tts.cosyvoice_runtime` 啟動） |
 | `setup-matcha-train.sh` | 建立聲線訓練用的獨立 venv（`.local/matcha-train`）與基底權重 |
 | `matcha_base_weights.py`、`matcha_train_env_check.py` | 上一支腳本呼叫的基底權重下載與環境檢查 |
-| `import-dev-voice.py` | 把開發用的參考錄音匯入音訊庫（標示「開發用，未取得說話者授權」） |

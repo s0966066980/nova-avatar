@@ -57,8 +57,6 @@ export const speech = reactive({
   // main role's, so there is no global voice here.
   tts: {
     engines: [],
-    models: [],
-    voices: [],
     edge_voices: [],
     edge_english_voices: [],
     // Matcha voice models with their usage labels, listed by the server.
@@ -77,8 +75,6 @@ export const sttDraft = reactive({
 export const applyingStt = ref(false)
 
 export const speechError = ref('')
-
-export const voiceLibraryBusy = ref(false)
 
 export const applyingVad = ref(false)
 
@@ -128,9 +124,6 @@ export const selectedSttEngine = computed(() => sttEngineOptions.value.find((eng
 export const sttModelOptions = computed(() => (
   selectedSttEngine.value?.models || speech.stt.models_by_engine?.[sttDraft.type] || []
 ))
-
-// Reference audio comes from the server-side voice library, never typed paths.
-export const ttsVoiceOptions = computed(() => (Array.isArray(speech.tts.voices) ? speech.tts.voices : []))
 
 export const selectedVadEngine = computed(() => {
   return vad.engines.find((item) => item.id === vadDraft.type) || null
@@ -195,58 +188,9 @@ export async function applySttSettings() {
   }
 }
 
-export async function refreshTtsVoices() {
-  const data = await parseJson(await fetch('/api/speech/voices'))
-  speech.tts.voices = Array.isArray(data?.items) ? data.items : []
-  return speech.tts.voices
-}
-
-export async function uploadTtsVoice(file, name = '', transcript = '') {
-  if (!file) throw new Error('請先選擇參考音訊檔')
-  voiceLibraryBusy.value = true
-  speechError.value = ''
-  try {
-    const form = new FormData()
-    if (name) form.append('name', name)
-    if (transcript) form.append('transcript', transcript)
-    form.append('voice', file)
-    const voice = await parseJson(await fetch('/api/speech/voices', { method: 'POST', body: form }))
-    await refreshTtsVoices()
-    return voice
-  } catch (error) {
-    speechError.value = error.message
-    throw error
-  } finally {
-    voiceLibraryBusy.value = false
-  }
-}
-
-export async function deleteTtsVoice(voiceId) {
-  if (!voiceId) return
-  voiceLibraryBusy.value = true
-  speechError.value = ''
-  try {
-    await parseJson(await fetch(`/api/speech/voices/${encodeURIComponent(voiceId)}`, { method: 'DELETE' }))
-    await refreshTtsVoices()
-  } catch (error) {
-    speechError.value = error.message
-    throw error
-  } finally {
-    voiceLibraryBusy.value = false
-  }
-}
-
-// The voice fields a preview sends; the server resolves them as library and model IDs.
+// The voice fields a preview sends; the server resolves them as a voice-model ID or an Edge voice name.
 export function previewVoiceFields(tts) {
-  return { type: tts.type, ref_file: tts.ref_file || '', tts_server: tts.tts_server || '', model: tts.model || '' }
-}
-
-// Whether a profile's BreezyVoice server already runs, so the console can say it is starting.
-export async function breezyVoiceServerReady(tts) {
-  const { model, tts_server } = previewVoiceFields(tts)
-  const query = new URLSearchParams({ model, tts_server })
-  const data = await parseJson(await fetch(`/api/speech/breezyvoice/status?${query}`))
-  return Boolean(data?.ready)
+  return { type: tts.type, ref_file: tts.ref_file || '' }
 }
 
 // Synthesize a short sentence with a profile's unsaved voice; resolves to a WAV data URI.

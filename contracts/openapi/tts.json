@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Nova Avatar TTS service",
-    "description": "Loopback speech synthesis, voice library and voice training. The core cancels a request by closing its connection.",
+    "description": "Loopback speech synthesis, voice models and voice training. The core cancels a request by closing its connection.",
     "version": "1"
   },
   "paths": {
@@ -100,48 +100,10 @@
         }
       }
     },
-    "/voices/server-status": {
-      "post": {
-        "operationId": "server_status",
-        "summary": "Whether the voice's BreezyVoice server answers now",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TtsVoice"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VoiceServerStatus"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Refused or failed; `detail` is shown to operators",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/voices/prepare": {
       "post": {
         "operationId": "prepare_voice",
-        "summary": "Start the voice's server or warm its connection",
+        "summary": "Warm the voice's connection",
         "requestBody": {
           "required": true,
           "content": {
@@ -196,167 +158,6 @@
             "content": {
               "audio/L16;rate=16000": {
                 "description": "Chunked 16 kHz mono s16le PCM of the fragment",
-                "schema": {
-                  "type": "string",
-                  "format": "binary"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Refused or failed; `detail` is shown to operators",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/voices": {
-      "get": {
-        "operationId": "list_voices",
-        "summary": "The voice library",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VoiceList"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Refused or failed; `detail` is shown to operators",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "operationId": "add_voice",
-        "summary": "Add a reference recording",
-        "parameters": [
-          {
-            "name": "name",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "default": "",
-              "maxLength": 1024,
-              "title": "Name",
-              "type": "string"
-            }
-          },
-          {
-            "name": "transcript",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "default": "",
-              "maxLength": 4096,
-              "title": "Transcript",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/octet-stream": {
-              "description": "WAV, MP3, FLAC, OGG, M4A or WebM; at most 20971520 bytes",
-              "schema": {
-                "type": "string",
-                "format": "binary"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LibraryVoice"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Refused or failed; `detail` is shown to operators",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "operationId": "delete_voice",
-        "summary": "Move a voice to the recycle bin",
-        "parameters": [
-          {
-            "name": "voice_id",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "title": "Voice Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Done"
-          },
-          "default": {
-            "description": "Refused or failed; `detail` is shown to operators",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/voices/audio": {
-      "get": {
-        "operationId": "voice_audio",
-        "summary": "A library voice's stored recording",
-        "parameters": [
-          {
-            "name": "voice_id",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "title": "Voice Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "audio/wav": {
-                "description": "Mono PCM16 WAV",
                 "schema": {
                   "type": "string",
                   "format": "binary"
@@ -1633,41 +1434,6 @@
         "title": "FragmentEnvelope",
         "type": "object"
       },
-      "LibraryVoice": {
-        "additionalProperties": false,
-        "description": "A reference recording of the voice library (參考音訊庫).",
-        "properties": {
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "seconds": {
-            "title": "Seconds",
-            "type": "number"
-          },
-          "transcript": {
-            "title": "Transcript",
-            "type": "string"
-          },
-          "development": {
-            "default": false,
-            "title": "Development",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "seconds",
-          "transcript"
-        ],
-        "title": "LibraryVoice",
-        "type": "object"
-      },
       "LineAdded": {
         "additionalProperties": false,
         "properties": {
@@ -2690,22 +2456,6 @@
         "additionalProperties": false,
         "description": "What a role's voice is chosen from.",
         "properties": {
-          "voices": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/LibraryVoice"
-            },
-            "title": "Voices",
-            "type": "array"
-          },
-          "models": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/TtsModel"
-            },
-            "title": "Models",
-            "type": "array"
-          },
           "voice_models": {
             "default": [],
             "items": {
@@ -2750,29 +2500,13 @@
         "title": "TtsEngineSettings",
         "type": "object"
       },
-      "TtsModel": {
-        "additionalProperties": false,
-        "description": "A BreezyVoice model folder under ``models/``, named by its catalog ID.",
-        "properties": {
-          "id": {
-            "title": "Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id"
-        ],
-        "title": "TtsModel",
-        "type": "object"
-      },
       "TtsVoice": {
         "additionalProperties": false,
-        "description": "The voice a role speaks with: its engine and what that engine needs.\n\n``voice`` is an Edge voice name, a voice-library ID (BreezyVoice) or a\nvoice-model ID (Matcha); ``server`` a loopback BreezyVoice address and\n``model`` a ``models/`` catalog ID, \"\" for the defaults. All are IDs the\ncore validated (CODING_STANDARDS rule 1), never paths.",
+        "description": "The voice a role speaks with: its engine and what that engine needs.\n\n``voice`` is an Edge voice name or a voice-model ID (Matcha), an ID the core\nvalidated (CODING_STANDARDS rule 1), never a path.",
         "properties": {
           "engine": {
             "enum": [
               "edgetts",
-              "breezyvoice",
               "matcha",
               "fake"
             ],
@@ -2782,16 +2516,6 @@
           "voice": {
             "default": "",
             "title": "Voice",
-            "type": "string"
-          },
-          "server": {
-            "default": "",
-            "title": "Server",
-            "type": "string"
-          },
-          "model": {
-            "default": "",
-            "title": "Model",
             "type": "string"
           },
           "edge_persistent_worker": {
@@ -2844,21 +2568,6 @@
           "reason"
         ],
         "title": "UnresolvedFragment",
-        "type": "object"
-      },
-      "VoiceList": {
-        "additionalProperties": false,
-        "properties": {
-          "voices": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/LibraryVoice"
-            },
-            "title": "Voices",
-            "type": "array"
-          }
-        },
-        "title": "VoiceList",
         "type": "object"
       },
       "VoiceModelInfo": {
@@ -2926,7 +2635,7 @@
       },
       "VoicePreparation": {
         "additionalProperties": false,
-        "description": "Make a voice ready to speak: start its BreezyVoice server, warm Edge.",
+        "description": "Make a voice ready to speak: warm Edge's connection.",
         "properties": {
           "voice": {
             "$ref": "#/components/schemas/TtsVoice"
@@ -2963,46 +2672,6 @@
           "voice_id"
         ],
         "title": "VoiceRef",
-        "type": "object"
-      },
-      "VoiceServerStatus": {
-        "additionalProperties": false,
-        "description": "Whether a voice's BreezyVoice server answers with its model now.",
-        "properties": {
-          "ready": {
-            "title": "Ready",
-            "type": "boolean"
-          },
-          "url": {
-            "title": "Url",
-            "type": "string"
-          }
-        },
-        "required": [
-          "ready",
-          "url"
-        ],
-        "title": "VoiceServerStatus",
-        "type": "object"
-      },
-      "VoiceUpload": {
-        "additionalProperties": false,
-        "description": "The fields sent with an uploaded reference recording.",
-        "properties": {
-          "name": {
-            "default": "",
-            "maxLength": 1024,
-            "title": "Name",
-            "type": "string"
-          },
-          "transcript": {
-            "default": "",
-            "maxLength": 4096,
-            "title": "Transcript",
-            "type": "string"
-          }
-        },
-        "title": "VoiceUpload",
         "type": "object"
       }
     }

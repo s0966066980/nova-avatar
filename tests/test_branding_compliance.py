@@ -86,7 +86,7 @@ class BrandingComplianceTests(unittest.TestCase):
 
         expected = {
             "edgetts": ("Edge TTS (Development only)", "開發用"),
-            "breezyvoice": ("BreezyVoice", "Apache-2.0"),
+            "matcha": ("Matcha-TTS (Research / Non-commercial)", "非商用"),
         }
         catalog = {item["id"]: item for item in _catalog(TTS_ENGINE_META)}
         for engine, (label, restriction) in expected.items():
@@ -102,7 +102,6 @@ class BrandingComplianceTests(unittest.TestCase):
 
         engine_files = {
             "edge.py": "Development only",
-            "breezyvoice.py": "Apache-2.0",
         }
         for name, marker in engine_files.items():
             with self.subTest(engine_file=name):
@@ -111,7 +110,6 @@ class BrandingComplianceTests(unittest.TestCase):
 
         third_party = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
         self.assertRegex(third_party, r"Edge TTS[\s\S]+Development only")
-        self.assertRegex(third_party, r"BreezyVoice[\s\S]+Apache-2\.0")
         self.assertRegex(third_party, r"Gemma 4[\s\S]+Gemma Terms of Use do not apply")
 
         stack = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")

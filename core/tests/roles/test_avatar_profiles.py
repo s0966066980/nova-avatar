@@ -151,20 +151,6 @@ def test_different_model_can_be_saved_but_not_activated_as_live_member(profiles)
     assert live_members(saved) == []
 
 
-@pytest.mark.parametrize("field,value", [("model", "tts/BreezyVoice-other"),
-                                         ("tts_server", "http://127.0.0.1:50001")])
-def test_live_pair_shares_one_breezyvoice_model_and_server(profiles, field, value):
-    _, config, data = profiles
-    config.tts.type = "breezyvoice"
-    for index, profile in enumerate(data["profiles"]):
-        # Each role may clone its own recording; the server and model are shared.
-        profile["tts"].update(type="breezyvoice", ref_file=f"{index:016x}", model="", tts_server="")
-    data["profiles"][1]["tts"]["tts_server"] = "http://127.0.0.1:50000"  # the default, spelled out
-    assert incompatibility(*data["profiles"][:2]) == []
-    data["profiles"][1]["tts"][field] = value
-    assert any("同一個 BreezyVoice 模型與服務網址" in reason for reason in incompatibility(*data["profiles"][:2]))
-
-
 def test_return_resumes_only_that_roles_played_history_and_reset_clears_both(profiles, monkeypatch):
     _, config, data = profiles
     llm = FakeLlm()

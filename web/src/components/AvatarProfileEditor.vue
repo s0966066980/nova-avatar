@@ -64,8 +64,7 @@
       <p v-if="speech.tts.notice" class="profile-alert" role="status">{{ speech.tts.notice }}</p>
       <div class="profile-grid">
         <label>語音引擎<select :value="profile.tts.type" @change="switchTtsEngine(profile.tts, $event.target.value, speech.tts.engines)"><option v-for="engine in ttsEngines" :key="engine" :value="engine">{{ ttsEngineLabel(engine) }}</option></select></label>
-        <label v-if="usesVoiceLibrary">參考音檔<select v-model="profile.tts.ref_file" :aria-invalid="Boolean(voiceProblem)" :aria-describedby="voiceProblem ? 'profile-voice-problem' : undefined" @change="profile.tts.ref_text = null"><option value="" disabled>請選擇參考音檔</option><option v-for="voice in referenceVoiceOptions" :key="voice.id" :value="voice.id">{{ voiceLabel(voice) }}</option></select></label>
-        <label v-else-if="usesVoiceModel">聲線模型<select v-model="profile.tts.ref_file" :aria-invalid="Boolean(voiceProblem)" :aria-describedby="voiceProblem ? 'profile-voice-problem' : undefined"><option value="" disabled>請選擇聲線模型</option><option v-for="model in voiceModelOptions" :key="model.id" :value="model.id">{{ voiceModelLabel(model) }}</option><option v-if="profile.tts.ref_file && !voiceModelOptions.some(model => model.id === profile.tts.ref_file)" :value="profile.tts.ref_file" disabled>{{ missingVoiceModelLabel(profile.tts.ref_file) }}</option></select></label>
+        <label v-if="usesVoiceModel">聲線模型<select v-model="profile.tts.ref_file" :aria-invalid="Boolean(voiceProblem)" :aria-describedby="voiceProblem ? 'profile-voice-problem' : undefined"><option value="" disabled>請選擇聲線模型</option><option v-for="model in voiceModelOptions" :key="model.id" :value="model.id">{{ voiceModelLabel(model) }}</option><option v-if="profile.tts.ref_file && !voiceModelOptions.some(model => model.id === profile.tts.ref_file)" :value="profile.tts.ref_file" disabled>{{ missingVoiceModelLabel(profile.tts.ref_file) }}</option></select></label>
         <label v-else-if="usesEdgeVoice">聲線（台灣華語）
           <select :value="profile.tts.ref_file || ''" @change="chooseVoice($event.target.value)">
             <option value="" disabled>請選擇聲線</option>
@@ -80,10 +79,9 @@
         <p v-if="voiceModelMeasurement(t, profile.tts.ref_file)">{{ voiceModelMeasurement(t, profile.tts.ref_file) }}</p>
       </template>
       <p v-if="voiceProblem" id="profile-voice-problem" class="profile-alert" role="alert">{{ voiceProblem }}</p>
-      <p v-if="selectedVoice?.transcript">逐字稿：{{ selectedVoice.transcript }}</p>
       <div class="profile-preview">
         <button type="button" :disabled="previewDisabled" @click="previewVoice"><i class="bi bi-play-circle" aria-hidden="true"></i> 試聽此設定檔的聲音</button>
-        <span v-if="previewPhase" role="status">{{ previewPhase === 'starting' ? 'BreezyVoice 伺服器啟動中，首次載入約需 1–2 分鐘…' : '合成試聽句中…' }}</span>
+        <span v-if="previewPhase" role="status">合成試聽句中…</span>
       </div>
       <p v-if="previewError" class="profile-alert" role="alert">{{ previewError }}</p>
       <audio v-if="previewAudio" :src="previewAudio" controls autoplay></audio>
@@ -94,8 +92,6 @@
           <option v-if="unlistedEnglishVoice" :value="unlistedEnglishVoice">{{ unlistedEnglishVoice }}</option>
         </select>
       </label>
-      <VoiceLibraryManager v-if="usesVoiceLibrary" :selected="profile.tts.ref_file" @uploaded="voice => chooseVoice(voice.id)" @deleted="id => { if (profile.tts.ref_file === id) chooseVoice('') }" />
-      <details v-if="usesVoiceLibrary"><summary>其他 BreezyVoice 設定</summary><div class="profile-grid"><label v-for="(label,key) in voiceFields" :key="key">{{ label }}<input :value="profile.tts[key] || ''" @input="profile.tts[key] = $event.target.value"></label></div></details>
     </section>
   </div>
 </template>
@@ -103,8 +99,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import RagFlowSettings from './RagFlowSettings.vue'
-import VoiceLibraryManager from './VoiceLibraryManager.vue'
-import { EDGE_VOICES, VOICE_SOURCE, missingVoiceModelLabel, referenceVoices, switchTtsEngine, ttsVoiceProblem, voiceLabel, voiceModelLabel, voiceModelMeasurement, voiceSourceOf } from '../voiceSelection.js'
+import { EDGE_VOICES, VOICE_SOURCE, missingVoiceModelLabel, switchTtsEngine, ttsVoiceProblem, voiceModelLabel, voiceModelMeasurement, voiceSourceOf } from '../voiceSelection.js'
 import { useI18n } from '../composables/useI18n.js'
 import { useRuntimeSettings } from '../composables/useRuntimeSettings'
 import { STORAGE_KEYS, LEGACY_STORAGE_KEYS, readMigratedStorage } from '../storageKeys.js'
@@ -121,14 +116,10 @@ const sections = [
   { id: 'voice', icon: 'bi bi-soundwave', label: '聲音' }
 ]
 const ruleFields = [{ key: 'activation', label: '何時使用看板' }, { key: 'speech', label: '口語回覆規則' }, { key: 'board', label: '看板內容規則' }]
-const voiceFields = { tts_server: 'BreezyVoice 服務網址（限本機，留空為預設）', model: 'models/ 內的 BreezyVoice 模型（留空為預設）' }
-// Reference audio is a voice-library ID; the server rejects file paths.
-const { ttsVoiceOptions, speech, breezyVoiceServerReady, previewProfileVoice } = useRuntimeSettings()
-const referenceVoiceOptions = computed(() => referenceVoices(ttsVoiceOptions.value))
-const selectedVoice = computed(() => usesVoiceLibrary.value ? referenceVoiceOptions.value.find(v => v.id === profile.value.tts.ref_file) : null)
-const voiceProblem = computed(() => ttsVoiceProblem(profile.value.tts, ttsVoiceOptions.value, voiceModelOptions.value, speech.tts.engines))
-// The library transcript describes the chosen recording; drop any older override.
-function chooseVoice(id) { profile.value.tts.ref_file = id; profile.value.tts.ref_text = null }
+// A voice is an Edge voice name or a voice-model ID; the server rejects file paths.
+const { speech, previewProfileVoice } = useRuntimeSettings()
+const voiceProblem = computed(() => ttsVoiceProblem(profile.value.tts, voiceModelOptions.value, speech.tts.engines))
+function chooseVoice(id) { profile.value.tts.ref_file = id }
 // Server catalog labels carry each engine's usage restriction (e.g. Edge TTS is development only).
 const ttsEngineLabel = id => speech.tts.engines.find(engine => engine.id === id)?.label || id
 const ttsEngineDescription = computed(() => speech.tts.engines.find(engine => engine.id === profile.value.tts.type)?.description || '')
@@ -147,20 +138,16 @@ const unlistedEnglishVoice = computed(() => {
 })
 // What the engine's voice is chosen from comes from the server's engine catalog.
 const voiceSource = computed(() => voiceSourceOf(speech.tts.engines, profile.value.tts.type))
-// A cloning engine (BreezyVoice) uses a voice-library recording and needs what it says.
-const usesVoiceLibrary = computed(() => voiceSource.value === VOICE_SOURCE.LIBRARY)
 // A voice-model engine (Matcha) speaks with one of the server's listed voice models, in both languages.
 const usesVoiceModel = computed(() => voiceSource.value === VOICE_SOURCE.MODEL)
 const usesEdgeVoice = computed(() => voiceSource.value === VOICE_SOURCE.EDGE)
-// An engine that applies by starting its own local service is checked before previewing.
-const startsService = computed(() => Boolean(speech.tts.engines?.find(item => item.id === profile.value.tts.type)?.starts_service))
 const voiceModelOptions = computed(() => (Array.isArray(speech.tts.voice_models) ? speech.tts.voice_models : []))
 const { t } = useI18n()
-// Preview the unsaved voice: '' idle, 'starting' (BreezyVoice server loading) or 'synthesizing'.
+// Preview the unsaved voice: '' idle or 'synthesizing'.
 const previewPhase = ref(''), previewAudio = ref(''), previewError = ref('')
 const previewDisabled = computed(() => Boolean(previewPhase.value || !profile.value.tts.ref_file || voiceProblem.value))
 let previewRequest = 0
-const voiceKey = computed(() => ['type', 'ref_file', 'tts_server', 'model'].map(key => profile.value.tts[key] || '').join('\n'))
+const voiceKey = computed(() => ['type', 'ref_file'].map(key => profile.value.tts[key] || '').join('\n'))
 // A sample of another voice is stale; a late answer for it is dropped.
 watch(voiceKey, () => { previewRequest++; previewPhase.value = ''; previewAudio.value = ''; previewError.value = '' })
 async function previewVoice() {
@@ -169,9 +156,6 @@ async function previewVoice() {
   previewAudio.value = ''; previewError.value = ''
   try {
     previewPhase.value = 'synthesizing'
-    if (startsService.value && !(await breezyVoiceServerReady(tts))) {
-      if (request === previewRequest) previewPhase.value = 'starting'
-    }
     const audio = await previewProfileVoice(tts)
     if (request === previewRequest) previewAudio.value = audio
   } catch (error) {

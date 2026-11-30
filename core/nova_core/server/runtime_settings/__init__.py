@@ -121,7 +121,6 @@ from nova_core.server.runtime_settings.speech import (  # noqa: F401
     _preview_tts,
     PREVIEW_SECONDS,
     PROFILE_PREVIEW_TEXT,
-    breezyvoice_server_ready,
     preview_profile_voice,
 )
 

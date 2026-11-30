@@ -80,7 +80,6 @@ def launcher(tmp_path):
     shutil.copy2(ROOT / "services/llm/scripts/ragflow.sh", project / "services/llm/scripts/ragflow.sh")
     _write_fake_server(project / "core/nova_core/server/app.py")
     _write_fake_server(project / "web/node_modules/.bin/vite")
-    _write_fake_server(project / "services/tts/scripts/cosyvoice_fastapi_server.py")
     (project / "config/config.yaml").write_text("app:\n  ssl: false\n")
     (project / "config/ragflow.env").write_text("NOVA_RAGFLOW_API_KEY=test-private-key\n")
     (project / "services/llm/scripts/ragflow_prepare.py").write_text("pass\n")
@@ -176,15 +175,9 @@ def launcher(tmp_path):
                 sys.exit(0)
             assert os.environ.get("NOVA_RAGFLOW_API_KEY") == "test-private-key"
             if marked("spawn-children"):
-                # A worker in the backend's group, and CosyVoice in its own
-                # session like services/tts/nova_tts/cosyvoice_runtime.py starts it.
+                # A worker in the backend's group.
                 worker = subprocess.Popen(["sleep", "60"])
                 (state / "worker-pid").write_text(str(worker.pid))
-                cosyvoice = subprocess.Popen(
-                    [sys.executable, os.path.join(os.getcwd(), "services/tts/scripts/cosyvoice_fastapi_server.py")],
-                    start_new_session=True,
-                )
-                (state / "cosyvoice-pid").write_text(str(cosyvoice.pid))
             (state / "backend-pid").write_text(str(os.getpid()))
             mark("backend")
             if marked("backend-seconds"):
@@ -282,7 +275,7 @@ def reap_pids(launcher):
     """Kill processes a fake backend spawned if a launcher failed to stop them."""
     state, _ = launcher
     yield
-    for name in ("worker-pid", "cosyvoice-pid", "backend-pid"):
+    for name in ("worker-pid", "backend-pid"):
         path = state / name
         if path.exists():
             try:
@@ -514,37 +507,22 @@ def test_stale_backend_ignoring_sigterm_is_killed_after_the_shared_grace(launche
     assert time.monotonic() - started < 15
 
 
-def test_start_all_stops_stale_model_servers_of_this_checkout_only(launcher, spawn, tmp_path):
-    _, run = launcher
-    script = "cosyvoice_fastapi_server.py"
-    project = run.project
-    ours = spawn([sys.executable, str(project / "services/tts/scripts" / script)], cwd=project)
-    other = tmp_path / "other-checkout"
-    _write_fake_server(other / "services/tts/scripts" / script)
-    theirs = spawn([sys.executable, str(other / "services/tts/scripts" / script)], cwd=other)
-    result, _ = run(NOVA_START_RAGFLOW="0")
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert _wait_for(lambda: not _alive(ours.pid), timeout=2)
-    assert _alive(theirs.pid)
-
-
-def test_start_all_reaps_the_backend_group_and_cosyvoice_when_the_backend_exits(launcher, reap_pids):
+def test_start_all_reaps_the_backend_group_when_the_backend_exits(launcher, reap_pids):
     state, run = launcher
     (state / "spawn-children").touch()
     result, _ = run(NOVA_START_RAGFLOW="0")
     assert result.returncode == 0, result.stdout + result.stderr
-    for name in ("worker-pid", "cosyvoice-pid"):
-        pid = int((state / name).read_text())
-        assert _wait_for(lambda: not _alive(pid), timeout=2), name
+    pid = int((state / "worker-pid").read_text())
+    assert _wait_for(lambda: not _alive(pid), timeout=2)
 
 
-def test_start_all_stops_the_whole_backend_group_and_cosyvoice_when_stopped(launcher, reap_pids):
+def test_start_all_stops_the_whole_backend_group_when_stopped(launcher, reap_pids):
     state, run = launcher
     (state / "spawn-children").touch()
     (state / "backend-seconds").write_text("60")
     launcher_process = run.start(NOVA_START_RAGFLOW="0")
     try:
-        assert _wait_for(lambda: (state / "cosyvoice-pid").exists(), timeout=15)
+        assert _wait_for(lambda: (state / "worker-pid").exists(), timeout=15)
         time.sleep(0.5)
         # The backend leads its own process group, so the launcher's cleanup
         # reaches every process in it rather than only the leader.
@@ -557,7 +535,7 @@ def test_start_all_stops_the_whole_backend_group_and_cosyvoice_when_stopped(laun
         if launcher_process.poll() is None:
             launcher_process.kill()
     assert launcher_process.returncode == 143, output
-    for name in ("backend-pid", "worker-pid", "cosyvoice-pid"):
+    for name in ("backend-pid", "worker-pid"):
         pid = int((state / name).read_text())
         assert _wait_for(lambda: not _alive(pid), timeout=2), name
 

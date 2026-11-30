@@ -294,7 +294,6 @@ name = "Only the TTS layer imports its internals; the core uses its adapter and 
 type = "protected"
 protected_modules = [
     "nova_tts.base",
-    "nova_tts.cosyvoice_runtime",
     "nova_tts.edge_connection",
     "nova_tts.edge_endpoint",
     "nova_tts.engines",
@@ -302,7 +301,7 @@ protected_modules = [
     "nova_tts.pcm_emitter",
     "nova_tts.retry",
     "nova_tts.training",
-    "nova_tts.voice_library",
+    "nova_tts.voice_catalog",
     "nova_tts.voice_models",
     "nova_tts.voice_preview",
 ]

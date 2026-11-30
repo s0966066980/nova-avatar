@@ -439,16 +439,6 @@ def adopt_saved_main_voice(config, path) -> bool:
     return True
 
 
-def _start_breezyvoice(service, tts) -> None:
-    """Start the BreezyVoice server and model of a ``tts`` section through the TTS service."""
-    from nova_contracts.tts import TtsError, VoicePreparation
-
-    try:
-        service.prepare_voice(VoicePreparation(voice=tts_section.voice(tts)))
-    except TtsError as exc:
-        raise ProfileError(f"BreezyVoice 啟動失敗：{exc.message}", 503) from exc
-
-
 class RoleCoordinator:
     """Publish defaults without mutating any connected conversation."""
 
@@ -532,9 +522,7 @@ class RoleCoordinator:
     @staticmethod
     def _resource_key(config):
         llm, tts = config.llm, config.tts
-        # The BreezyVoice server and model are shared by every conversation too.
-        voice_server = tts_section.server_identity(tts.tts_server, tts.model) if tts.type == "breezyvoice" else None
-        return (config.model.type, tts.type, voice_server, llm.provider, llm.model,
+        return (config.model.type, tts.type, llm.provider, llm.model,
                 llm.base_url, llm.llamacpp_ctx, llm.llamacpp_host, llm.llamacpp_port)
 
     async def apply(self, library=None, *, startup=False):
@@ -572,11 +560,6 @@ class RoleCoordinator:
                 from nova_core.server.runtime_settings import apply_tts_settings
                 await asyncio.to_thread(apply_tts_settings, self.state.config,
                     main["tts"], session_count=0, tts=self.state.tts)
-            elif config.tts.type == "breezyvoice" and not self.state.avatar_streams:
-                # Same engine: still start the profile's server and model, which
-                # may differ from (or have stopped since) the last apply. A
-                # connected conversation keeps the server it is using.
-                await asyncio.to_thread(_start_breezyvoice, self.state.tts, config.tts)
             config = profile_config(self.state.config, main)
             # One copy per avatar, shared by every conversation and member;
             # avatars no longer in the composition go with the old cache.

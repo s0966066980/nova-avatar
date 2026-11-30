@@ -154,15 +154,15 @@ def test_the_fake_engine_is_built_by_the_factory_like_any_other_engine():
 
 
 def test_a_saved_configuration_may_name_the_fake_engine():
-    from nova_tts import config_section, voice_library
+    from nova_tts import config_section, voice_catalog
 
     values = {"type": "fake"}
 
-    assert voice_library.migrate_tts_values(values, where="設定檔") is False
+    assert voice_catalog.migrate_tts_values(values, where="設定檔") is False
     assert values["type"] == "fake"
     assert "fake" in config_section.ENGINES
     assert config_section.voice(SimpleNamespace(
-        type="fake", ref_file="", tts_server="", model="", edge_persistent_worker=True,
+        type="fake", ref_file="", edge_persistent_worker=True,
         edge_prefetch=True, edge_connection_reuse=True)).engine == "fake"
     assert "fake" in config_section.ENGLISH_ENGINES
 
@@ -176,7 +176,7 @@ def test_no_console_list_offers_the_fake_engine(tts):
 
     snapshot = speech_snapshot(config, tts=tts)["tts"]
 
-    assert {item["id"] for item in snapshot["engines"]} == {"edgetts", "breezyvoice", "matcha"}
+    assert {item["id"] for item in snapshot["engines"]} == {"edgetts", "matcha"}
     assert "fake" not in str(tts.catalog().model_dump(mode="json"))
     with pytest.raises(SettingsError):
         apply_tts_settings(config, {"type": "fake"}, session_count=0, tts=tts)

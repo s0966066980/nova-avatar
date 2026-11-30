@@ -11,7 +11,6 @@ from __future__ import annotations
 from copy import deepcopy
 
 from nova_core.profiles.validation import ProfileError, identifier, obj, revision, text
-from nova_tts.config_section import server_identity
 from nova_core.utils.logging import logger
 
 MAX_ENABLED_MEMBERS = 5
@@ -238,11 +237,6 @@ def incompatibility(main: dict, profile: dict) -> list[str]:
         reasons.append("即時組合必須共用同一 LLM 服務及模型")
     if main["tts"]["type"] != profile["tts"]["type"]:
         reasons.append("即時組合需共用語音合成引擎，可分別設定聲線")
-    elif main["tts"]["type"] == "breezyvoice" and len({
-            server_identity(p["tts"]["tts_server"], p["tts"]["model"]) for p in (main, profile)}) > 1:
-        # Only the main role's BreezyVoice server is started; every role speaks through it.
-        reasons.append("即時組合的數位人共用一個 BreezyVoice 伺服器，請在「聲音」的"
-                       "「其他 BreezyVoice 設定」選擇同一個 BreezyVoice 模型與服務網址；參考音檔可以不同")
     return reasons
 
 

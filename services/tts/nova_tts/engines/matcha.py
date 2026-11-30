@@ -10,8 +10,8 @@ zh-TW and en-US. The thread count is the server-wide ``matcha.num_threads``;
 by every engine that uses it, so roles and sessions do not load it again.
 
 A voice model that is not chosen, not listed or not loadable never makes the
-engine speak with another voice: like BreezyVoice without its reference
-recording, every reply fragment then fails with a message saying what to fix.
+engine speak with another voice: every reply fragment then fails with a
+message saying what to fix.
 """
 
 from __future__ import annotations

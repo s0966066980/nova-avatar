@@ -16,7 +16,6 @@ from nova_contracts.tts import (
     TtsError,
     TtsService,
     TtsVoice,
-    VoicePreparation,
 )
 from nova_stt import config_section as stt_section
 from nova_tts import config_section as tts_section
@@ -195,7 +194,6 @@ def _catalog(meta: Dict[str, Dict[str, str]]) -> list:
             "description": item.get("description", ""),
             "setup": item.get("setup", ""),
             "voice_source": item.get("voice_source", ""),
-            "starts_service": bool(item.get("starts_service", False)),
             "available": not reason,
             "message": reason,
             "install": item.get("install", ""),
@@ -237,9 +235,6 @@ def speech_snapshot(config, *, tts: TtsService) -> Dict[str, Any]:
         # is the main role's, so there is no global voice to report.
         "tts": {
             "engines": _catalog(TTS_ENGINE_META),
-            # Reference audio and models are chosen from these server-side lists.
-            "voices": [voice.model_dump(mode="json") for voice in catalog.voices],
-            "models": [model.model_dump(mode="json") for model in catalog.models],
             "edge_voices": [dict(voice) for voice in EDGE_TTS_ZH_TW_VOICES],
             "edge_english_voices": [dict(voice) for voice in tts_section.EDGE_ENGLISH_VOICES],
             # Matcha voice models with their usage labels; profiles name one by ID.
@@ -298,34 +293,25 @@ def apply_stt_settings(
 
 
 def validate_tts_sources(config, params: Dict[str, Any]) -> Dict[str, str]:
-    """Check the TTS fields that name files, models or servers.
+    """Check the TTS field that names a voice.
 
-    ``ref_file`` must be a voice-library ID, a voice-model ID (Matcha; apply
-    and preview also require it to be installed) or an Edge voice name,
-    ``model`` a ``models/`` catalog ID and ``tts_server`` a loopback address.
-    Runs before a request is applied or saved for later.
+    ``ref_file`` must be a voice-model ID (Matcha; apply and preview also
+    require it to be installed) or an Edge voice name. Runs before a request
+    is applied or saved for later.
     """
     if not isinstance(params, dict):
         raise SettingsError("設定格式不正確")
     engine = str(params.get("type", config.tts.type)).strip().lower()
     if engine not in TTS_ENGINE_META:
         raise SettingsError(f"不支援的 TTS 引擎: {engine}")
-    values = {
-        key: params.get(key, getattr(config.tts, key))
-        for key in ("ref_file", "tts_server", "model")
-    }
-    for key, value in values.items():
-        if value is not None and not isinstance(value, str):
-            raise SettingsError(f"{key} 格式不正確")
-        values[key] = (value or "").strip()
-    # An Edge voice name is not a library recording: an engine that clones one starts empty.
-    if _voice_source(engine) == tts_section.VOICE_SOURCE_LIBRARY and values["ref_file"] in EDGE_TTS_ZH_TW_VOICE_IDS:
-        values["ref_file"] = ""
+    ref_file = params.get("ref_file", config.tts.ref_file)
+    if ref_file is not None and not isinstance(ref_file, str):
+        raise SettingsError("ref_file 格式不正確")
     try:
-        values = tts_section.check_voice_values(engine, values["ref_file"], values["tts_server"], values["model"])
+        ref_file = tts_section.check_voice(engine, (ref_file or "").strip())
     except ValueError as exc:
         raise SettingsError(str(exc)) from None
-    return {"type": engine, **values}
+    return {"type": engine, "ref_file": ref_file}
 
 
 def _voice_source(engine: str) -> str:
@@ -343,16 +329,15 @@ def _require_matcha_voice_model(ref_file: str) -> None:
         raise SettingsError(str(exc)) from None
 
 
-def _voice(config, *, engine: str, ref_file: str, tts_server: str, model: str) -> TtsVoice:
-    """``config``'s voice with the given engine and sources (the Edge options stay)."""
-    return tts_section.voice(config.tts).model_copy(update={
-        "engine": engine, "voice": ref_file, "server": tts_server, "model": model})
+def _voice(config, *, engine: str, ref_file: str) -> TtsVoice:
+    """``config``'s voice with the given engine and voice (the Edge options stay)."""
+    return tts_section.voice(config.tts).model_copy(update={"engine": engine, "voice": ref_file})
 
 
 def apply_tts_settings(
     config, params: Dict[str, Any], *, session_count: int, tts: TtsService,
 ) -> Dict[str, Any]:
-    """Validate reference/connectivity and synthesize a short preview before commit."""
+    """Validate the voice and synthesize a short preview before commit."""
     _require_no_sessions(session_count)
     sources = validate_tts_sources(config, params)
     engine = sources["type"]
@@ -363,42 +348,16 @@ def apply_tts_settings(
             extra={"missing_package": meta["module"]},
         )
     ref_file = sources["ref_file"]
-    tts_server = sources["tts_server"]
-    model = sources["model"]
-    source = _voice_source(engine)
-    if source == tts_section.VOICE_SOURCE_EDGE:
+    if _voice_source(engine) == tts_section.VOICE_SOURCE_EDGE:
         if ref_file not in EDGE_TTS_ZH_TW_VOICE_IDS:
             raise SettingsError("請選擇可用的 Edge TTS 台灣華語聲線")
-        tts_server, model = "", ""
-    elif source == tts_section.VOICE_SOURCE_MODEL:
-        _require_matcha_voice_model(ref_file)
-        tts_server, model = "", ""
     else:
-        # BreezyVoice only clones from a reference recording and its transcript.
-        if not ref_file:
-            raise SettingsError("BreezyVoice 需要從音訊庫選擇參考音訊（自錄或有書面授權的台灣華語錄音）")
-        if not tts_section.voice_transcript(ref_file):
-            raise SettingsError("BreezyVoice 需要附逐字稿的參考音訊，請在音訊庫重新上傳並填寫逐字稿")
-        voice = _voice(config, engine=engine, ref_file=ref_file, tts_server=tts_server, model=model)
-        try:
-            tts_server = tts.prepare_voice(VoicePreparation(voice=voice)).server
-        except TtsError as exc:
-            raise SettingsError(exc.message, status=exc.status) from exc
+        _require_matcha_voice_model(ref_file)
 
-    preview_audio = _preview_tts(
-        config,
-        engine=engine,
-        ref_file=ref_file,
-        tts_server=tts_server,
-        model=model,
-        tts=tts,
-    )
+    preview_audio = _preview_tts(config, engine=engine, ref_file=ref_file, tts=tts)
 
     config.tts.type = engine
     config.tts.ref_file = ref_file
-    config.tts.ref_text = None
-    config.tts.tts_server = tts_server
-    config.tts.model = model
     shared.persist_runtime_overrides(config)
     tts_section.clear_removed_engine_notice()
     result = speech_snapshot(config, tts=tts)["tts"]
@@ -411,8 +370,6 @@ def _preview_tts(
     *,
     engine: str,
     ref_file: str,
-    tts_server: str,
-    model: str,
     tts: TtsService,
     text: str = "語音設定完成",
 ) -> str:
@@ -423,7 +380,7 @@ def _preview_tts(
     request = SynthesisRequest(
         fragment=PlayableFragment(envelope=FragmentEnvelope(turn_id="preview", generation=0, sequence=0),
                                   text=text, estimated_seconds=0),
-        voice=_voice(config, engine=engine, ref_file=ref_file, tts_server=tts_server, model=model),
+        voice=_voice(config, engine=engine, ref_file=ref_file),
         max_seconds=PREVIEW_SECONDS,
     )
     try:
@@ -431,7 +388,7 @@ def _preview_tts(
     except TtsError as exc:
         raise SettingsError(f"TTS 連線或試聽失敗: {exc.message}", status=502) from exc
     if not pcm:
-        raise SettingsError("TTS 試聽沒有產生音訊，請檢查服務與參考資料", status=502)
+        raise SettingsError("TTS 試聽沒有產生音訊，請檢查語音服務與聲線設定", status=502)
     wav = BytesIO()
     sf.write(wav, np.frombuffer(pcm, dtype="<i2"), 16000, format="WAV", subtype="PCM_16")
     return "data:audio/wav;base64," + base64.b64encode(wav.getvalue()).decode("ascii")
@@ -444,57 +401,19 @@ PREVIEW_SECONDS = 5.0
 PROFILE_PREVIEW_TEXT = "您好，歡迎光臨，很高興為您服務。"
 
 
-def breezyvoice_server_ready(config, params: Dict[str, Any], *, tts: TtsService) -> bool:
-    """Whether a profile's BreezyVoice server is already up, so a preview need not start it."""
-    sources = validate_tts_sources(config, {**params, "type": "breezyvoice"})
-    voice = _voice(config, engine="breezyvoice", ref_file=sources["ref_file"],
-                   tts_server=sources["tts_server"], model=sources["model"])
-    return tts.server_status(voice).ready
-
-
-def preview_profile_voice(config, params: Dict[str, Any], *, session_count: int, tts: TtsService) -> str:
+def preview_profile_voice(config, params: Dict[str, Any], *, tts: TtsService) -> str:
     """Synthesize PROFILE_PREVIEW_TEXT with a profile's (unsaved) voice; a WAV data URI.
 
-    Only the voice fields are read, as server-managed IDs. BreezyVoice starts
-    its server when needed, but never while a conversation is connected and
-    never in place of the server the applied default voice is using.
+    Only the voice fields are read, as server-managed IDs.
     """
     sources = validate_tts_sources(config, params)
     engine, ref_file = sources["type"], sources["ref_file"]
-    tts_server, model = sources["tts_server"], sources["model"]
     meta = TTS_ENGINE_META[engine]
     if not _engine_available(meta):
         raise SettingsError(f"{meta['label']} 依賴未安裝", extra={"missing_package": meta["module"]})
-    source = _voice_source(engine)
-    if source == tts_section.VOICE_SOURCE_EDGE:
+    if _voice_source(engine) == tts_section.VOICE_SOURCE_EDGE:
         if not ref_file:
             raise SettingsError("請先填寫 Edge TTS 聲線")
-        tts_server, model = "", ""
-    elif source == tts_section.VOICE_SOURCE_MODEL:
-        _require_matcha_voice_model(ref_file)
-        tts_server, model = "", ""
     else:
-        if not ref_file:
-            raise SettingsError("請先選擇有逐字稿的參考音檔")
-        if not tts_section.voice_transcript(ref_file):
-            raise SettingsError("這段參考音檔沒有逐字稿，請改選或重新上傳並填寫逐字稿")
-        wanted = tts_section.server_identity(tts_server, model)
-        default = config.tts
-        if TTS_ENGINE_META.get(default.type, {}).get("starts_service") and wanted != tts_section.server_identity(
-                default.tts_server, default.model):
-            raise SettingsError("試聽這個 BreezyVoice 模型或服務網址會停止預設聲音正在使用的伺服器；"
-                                "請先套用此設定檔，或改用相同的模型與服務網址試聽", status=409)
-        voice = _voice(config, engine=engine, ref_file=ref_file, tts_server=tts_server, model=model)
-        server = tts.server_status(voice)
-        if server.ready:
-            tts_server = server.url
-        elif session_count:
-            raise SettingsError("對話連線中，試聽不會啟動 BreezyVoice 伺服器；請在所有頁面斷線後再試聽",
-                                status=409, extra={"sessions": session_count, "need_disconnect": True})
-        else:
-            try:
-                tts_server = tts.prepare_voice(VoicePreparation(voice=voice)).server
-            except TtsError as exc:
-                raise SettingsError(f"BreezyVoice 啟動失敗：{exc.message}", status=503) from exc
-    return _preview_tts(config, engine=engine, ref_file=ref_file, tts_server=tts_server,
-                        model=model, tts=tts, text=PROFILE_PREVIEW_TEXT)
+        _require_matcha_voice_model(ref_file)
+    return _preview_tts(config, engine=engine, ref_file=ref_file, tts=tts, text=PROFILE_PREVIEW_TEXT)

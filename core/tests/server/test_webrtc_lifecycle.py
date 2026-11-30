@@ -483,11 +483,13 @@ def test_unsupported_locale_is_refused_with_400_and_releases_capacity(rtc, monke
         value = MagicMock(_conversation={'locale': 'zh-TW', 'history_max_messages': 20,
                                          'voice_zh_tw': 'zh-TW-HsiaoChenNeural',
                                          'voice_en_us': 'en-US-JennyNeural'})
-        value.config.tts.type = 'breezyvoice'
+        value.config.tts.type = 'matcha'
         value.close = AsyncMock()
         rtc.voices.append(value)
         return value
     monkeypatch.setattr(webrtc, 'VoiceTurnSession', voice)
+    # Every engine offered today speaks English; pretend Matcha does not.
+    monkeypatch.setattr('nova_tts.config_section.ENGLISH_ENGINES', frozenset({'edgetts'}))
     async def run():
         request = rtc.request()
         request.json.return_value = {**request.json.return_value, 'locale': 'en-US'}

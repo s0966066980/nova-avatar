@@ -105,7 +105,7 @@ class StartupConnectionTests(unittest.TestCase):
         self.config = SimpleNamespace(
             audio=SimpleNamespace(fps=50),
             tts=SimpleNamespace(
-                type="edgetts", ref_file="zh-TW-HsiaoChenNeural", tts_server="", model="",
+                type="edgetts", ref_file="zh-TW-HsiaoChenNeural",
                 edge_persistent_worker=True, edge_prefetch=True, edge_connection_reuse=True,
             ),
         )

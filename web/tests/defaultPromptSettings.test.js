@@ -75,16 +75,10 @@ test('語音引擎只在數位人設定檔選擇，選項取自伺服器引擎�
   assert.match(editor, /v-if="speech\.tts\.notice"[^>]*role="status"[^>]*>\{\{ speech\.tts\.notice \}\}/)
 })
 
-test('BreezyVoice 參考音檔上傳時一併保存逐字稿', () => {
-  assert.match(settings, /form\.append\('transcript', transcript\)/)
-})
-
-test('參考音訊與模型只能從伺服器清單選擇，不再開本機路徑選擇器', () => {
+test('聲線只能從伺服器清單選擇，不再開本機路徑選擇器', () => {
   assert.doesNotMatch(panel, /path-picker|chooseSpeechPath/)
   assert.doesNotMatch(settings, /path-picker/)
-  assert.match(settings, /fetch\('\/api\/speech\/voices', \{ method: 'POST', body: form \}\)/)
-  assert.match(settings, /\/api\/speech\/voices\/\$\{encodeURIComponent\(voiceId\)\}/)
-  assert.match(editor, /v-for="voice in referenceVoiceOptions"/)
+  assert.doesNotMatch(settings, /api\/speech\/voices/)
 })
 
 test('套用舞台設定時會送出看板視窗樣式', () => {

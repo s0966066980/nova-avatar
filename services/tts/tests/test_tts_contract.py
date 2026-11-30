@@ -76,9 +76,9 @@ def fragment(text="你好。"):
 
 
 def test_a_voice_names_a_known_engine_and_nothing_else():
-    assert TtsVoice(engine="matcha", voice="my-voice").server == ""
+    assert TtsVoice(engine="matcha", voice="my-voice").voice == "my-voice"
     with pytest.raises(ValidationError):
-        TtsVoice(engine="cosyvoice")  # type: ignore[arg-type]
+        TtsVoice(engine="xtts")  # type: ignore[arg-type]
     with pytest.raises(ValidationError):
         TtsVoice(engine="edgetts", ref_path="/etc/passwd")  # type: ignore[call-arg]
 
@@ -171,95 +171,7 @@ def test_the_tts_openapi_posts_one_fragment_and_streams_pcm_back():
         "$ref": "#/components/schemas/SynthesisRequest"}
     assert list(synthesize["responses"]["200"]["content"]) == ["audio/L16;rate=16000"]
     assert document["components"]["schemas"]["TtsVoice"]["properties"]["engine"]["enum"] == [
-        "edgetts", "breezyvoice", "matcha", "fake"]
-
-
-def wav_bytes(seconds=1.0, rate=16000):
-    import io
-
-    import soundfile as sf
-
-    buffer = io.BytesIO()
-    sf.write(buffer, np.full(int(seconds * rate), 0.1, dtype=np.float32), rate, format="WAV")
-    return buffer.getvalue()
-
-
-@pytest.fixture
-def library(tmp_path, monkeypatch):
-    from nova_tts import voice_library
-
-    monkeypatch.setattr(voice_library, "VOICES_ROOT", tmp_path / "voices")
-    return tmp_path / "voices"
-
-
-def test_the_voice_library_round_trips_through_the_service(library):
-    from nova_contracts.tts import VoiceRef, VoiceUpload
-
-    tts, _ = service()
-
-    voice = tts.add_voice(wav_bytes(), VoiceUpload(name="接待員", transcript="您好。"))
-
-    assert (voice.name, voice.transcript, voice.seconds) == ("接待員", "您好。", 1.0)
-    assert tts.list_voices().voices == (voice,)
-    assert tts.catalog().voices == (voice,)
-    assert tts.voice_audio(VoiceRef(voice_id=voice.id))[:4] == b"RIFF"
-    assert not [path for path in library.iterdir() if path.name.startswith(".upload-")]
-    tts.delete_voice(VoiceRef(voice_id=voice.id))
-    assert tts.list_voices().voices == ()
-    with pytest.raises(TtsError) as missing:
-        tts.voice_audio(VoiceRef(voice_id=voice.id))
-    assert missing.value.status == 404
-
-
-def test_the_voice_library_refuses_oversized_or_undecodable_audio(library, monkeypatch):
-    from nova_contracts.tts import VoiceUpload
-
-    tts, _ = service()
-    monkeypatch.setattr("nova_tts.adapter.MAX_VOICE_UPLOAD_BYTES", 16)
-
-    with pytest.raises(TtsError) as oversized:
-        tts.add_voice(wav_bytes(), VoiceUpload())
-    assert oversized.value.status == 413
-    monkeypatch.setattr("nova_tts.adapter.MAX_VOICE_UPLOAD_BYTES", 1024 * 1024)
-    with pytest.raises(TtsError) as undecodable:
-        tts.add_voice(b"not audio at all", VoiceUpload())
-    assert undecodable.value.status == 400
-
-
-def test_preparing_a_breezyvoice_voice_starts_its_server_and_returns_its_address(monkeypatch):
-    from nova_contracts.tts import VoicePreparation
-    from nova_tts import cosyvoice_runtime
-
-    started = []
-
-    def ensure_server(**kwargs):
-        started.append(kwargs)
-        return "http://127.0.0.1:50001"
-
-    monkeypatch.setattr(cosyvoice_runtime, "ensure_server", ensure_server)
-    tts, _ = service()
-    voice = TtsVoice(engine="breezyvoice", voice="0123456789abcdef", server="http://127.0.0.1:50001")
-
-    prepared = tts.prepare_voice(VoicePreparation(voice=voice))
-
-    assert prepared == voice.model_copy(update={"server": "http://127.0.0.1:50001"})
-    assert started == [{"model_dir": "", "host": "127.0.0.1", "port": 50001}]
-
-
-@pytest.mark.parametrize("error, status", [(FileNotFoundError("沒有權重"), 400), (TimeoutError("逾時"), 503)])
-def test_a_breezyvoice_server_that_cannot_start_is_a_tts_error(monkeypatch, error, status):
-    from nova_contracts.tts import VoicePreparation
-    from nova_tts import cosyvoice_runtime
-
-    def ensure_server(**_kwargs):
-        raise error
-
-    monkeypatch.setattr(cosyvoice_runtime, "ensure_server", ensure_server)
-    tts, _ = service()
-
-    with pytest.raises(TtsError) as raised:
-        tts.prepare_voice(VoicePreparation(voice=TtsVoice(engine="breezyvoice")))
-    assert (raised.value.message, raised.value.status) == (str(error), status)
+        "edgetts", "matcha", "fake"]
 
 
 def test_preparing_an_edge_voice_warms_it_and_fails_when_edge_is_unreachable(monkeypatch):
@@ -289,17 +201,6 @@ def test_a_matcha_voice_needs_no_preparation():
     assert tts.prepare_voice(VoicePreparation(voice=voice)) == voice
 
 
-def test_server_status_reports_the_normalized_address(monkeypatch):
-    from nova_tts import cosyvoice_runtime
-
-    monkeypatch.setattr(cosyvoice_runtime, "server_ready", lambda server, model: (server, model) == ("", "m"))
-    tts, _ = service()
-
-    status = tts.server_status(TtsVoice(engine="breezyvoice", model="m"))
-
-    assert (status.ready, status.url) == (True, "http://127.0.0.1:50000")
-
-
 def test_a_voice_model_preview_uses_the_shared_thread_count_and_its_own_deadline(monkeypatch):
     from nova_contracts.tts import VoiceModelPreview
     from nova_tts.voice_preview import PreviewError
@@ -324,20 +225,16 @@ def test_a_voice_model_preview_uses_the_shared_thread_count_and_its_own_deadline
         VoiceModelPreview(voice_id="model-a", sentence="說任何話")  # type: ignore[arg-type]
 
 
-def test_closing_stops_jobs_edge_and_owned_servers_and_a_forced_close_only_the_servers(monkeypatch):
-    from nova_tts import cosyvoice_runtime
-
+def test_closing_stops_jobs_and_edge_and_a_forced_close_stops_nothing(monkeypatch):
     stopped = []
-    monkeypatch.setattr(cosyvoice_runtime, "shutdown_cosyvoice_server", lambda: stopped.append("breezyvoice"))
     monkeypatch.setattr("nova_tts.engines.edge.shutdown_edge_tts", lambda: stopped.append("edge"))
     tts, _ = service()
     monkeypatch.setattr(tts, "_stop_training", lambda: stopped.append("training"))
 
     tts.close(force=True)
-    assert stopped == ["breezyvoice"]
-    stopped.clear()
+    assert stopped == []
     tts.close()
-    assert stopped == ["training", "edge", "breezyvoice"]
+    assert stopped == ["training", "edge"]
 
 
 # ---- voice training

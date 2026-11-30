@@ -157,12 +157,7 @@ ROUTE_ACCESS: dict[tuple[str, str], Access | Resolver] = {
     ("POST", "/api/vad"): ADMIN,
     ("GET", "/api/speech"): ADMIN,
     ("POST", "/api/speech/stt"): ADMIN,
-    ("GET", "/api/speech/voices"): ADMIN,
-    ("POST", "/api/speech/voices"): ADMIN,
-    ("DELETE", "/api/speech/voices/{voice_id}"): ADMIN,
     ("DELETE", "/api/speech/voice-models/{voice_id}"): ADMIN,
-    ("GET", "/api/speech/voices/{voice_id}/audio"): ADMIN,
-    ("GET", "/api/speech/breezyvoice/status"): ADMIN,
     # Console: training corpora (core/nova_core/server/routes/tts_corpus.py)
     ("GET", "/api/tts/corpora"): ADMIN,
     ("POST", "/api/tts/corpora"): ADMIN,

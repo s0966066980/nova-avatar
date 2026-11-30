@@ -10,7 +10,7 @@ from nova_contracts.tts import TtsEngineSettings
 def in_process_tts():
     """The real in-process TTS service; tests patch the layer's internals under it.
 
-    For core tests whose behaviour (voice checks, BreezyVoice start, previews)
+    For core tests whose behaviour (voice checks, previews)
     now happens behind ``TtsService``.
     """
     from nova_tts.adapter import InProcessTtsService

@@ -121,32 +121,10 @@ def test_failed_startup_apply_still_speaks_with_the_main_voice(tmp_path, monkeyp
     apply_tts.assert_not_called()
 
 
-def test_startup_with_a_breezyvoice_main_starts_its_server_without_a_preview(tmp_path, monkeypatch):
-    config = Config()
-    config.llm.provider = "ollama"
-    breezy = {"type": "breezyvoice", "ref_file": "0123456789abcdef", "ref_text": "逐字稿。",
-              "tts_server": "http://127.0.0.1:50001", "model": ""}
-    saved_profiles(tmp_path, monkeypatch, main_voice=breezy, config=config)
-    monkeypatch.setattr("nova_tts.voice_library.voice_transcript", lambda _: "逐字稿。")
-    monkeypatch.setattr("nova_tts.voice_library.check_reference", lambda _engine, value: value)
-    monkeypatch.setattr("nova_render.catalog.avatar_bootable", lambda *_: (True, ""))
-    apply_tts = Mock(side_effect=AssertionError("startup must not synthesize a preview"))
-    monkeypatch.setattr("nova_core.server.runtime_settings.apply_tts_settings", apply_tts)
-    start = Mock(return_value="http://127.0.0.1:50001")
-    monkeypatch.setattr("nova_tts.cosyvoice_runtime.ensure_server", start)
-    state_ = roles_state(tmp_path, config)
-    roles = asyncio.run(coordinator.initialize_roles(state_))
-    assert roles.profiles_applied, roles.error
-    assert state_.config.tts.type == "breezyvoice"
-    start.assert_called_once_with(model_dir="", host="127.0.0.1", port=50001)
-    apply_tts.assert_not_called()
-
-
 def test_applying_a_new_main_voice_updates_the_default_voice_without_saving_it(tmp_path, monkeypatch, overrides_file):
     store = saved_profiles(tmp_path, monkeypatch, main_voice={"ref_file": "zh-TW-HsiaoChenNeural"})
     monkeypatch.setattr("nova_render.catalog.avatar_bootable", lambda *_: (True, ""))
     config = Config()
-    config.llm.provider = "ollama"
     library = store.load()
     roles = coordinator.RoleCoordinator(roles_state(tmp_path, config), store, library)
     library["profiles"][0]["tts"]["ref_file"] = "zh-TW-YunJheNeural"
@@ -163,7 +141,7 @@ def test_a_pending_global_tts_change_from_the_removed_page_is_dropped(tmp_path, 
     monkeypatch.setattr(state, "settings_applying", False)
     monkeypatch.setattr(deferred_settings, "_stores", {})
     (tmp_path / "pending_settings.json").write_text(json.dumps({
-        "語音合成": {"type": "breezyvoice", "ref_file": "0123456789abcdef"},
+        "語音合成": {"type": "matcha", "ref_file": "my-voice"},
         "語音辨識": {"type": "whisper", "model_size": "small"},
     }, ensure_ascii=False), "utf-8")
     apply_stt = Mock(return_value={})

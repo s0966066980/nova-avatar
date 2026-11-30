@@ -53,7 +53,7 @@ import { ttsVoiceProblem } from '../voiceSelection.js'
 import AvatarProfileEditor from './AvatarProfileEditor.vue'
 const props = defineProps({ initialSection: { type: String, default: 'identity' } })
 const { libraryRuntime: roleRuntime, roleRequest, roleLibrary } = useRoles()
-const { runtime, speech, ttsVoiceOptions, refreshTtsVoices } = useRuntimeSettings()
+const { runtime, speech } = useRuntimeSettings()
 // draft holds only the profile list; the composition is saved on its own page.
 const draft = ref(null), saved = ref(null), selected = ref(''), endpoints = ref([]), defaults = ref(null)
 const busy = ref(false), error = ref(''), notice = ref(''), savedText = ref('')
@@ -86,13 +86,11 @@ async function load() {
   // Model discovery is optional; a manual model name remains editable offline.
   try { const r = await fetch('/api/llm/models'); const j = await r.json(); endpoints.value = j.data?.endpoints || [] } catch { /* Keep manual entry available. */ }
   try { const r = await fetch('/api/llm/rules'); const j = await r.json(); defaults.value = j.data?.defaults || null } catch { /* The editor retains existing rules. */ }
-  // Reference audio choices are checked before saving; the server checks again.
-  try { await refreshTtsVoices() } catch { /* The voice editor shows its own load error. */ }
 }
 // Open the first profile whose voice cannot be saved and explain why.
 function requireVoices() {
   for (const p of draft.value.profiles) {
-    const problem = ttsVoiceProblem(p.tts, ttsVoiceOptions.value, speech.tts.voice_models, speech.tts.engines)
+    const problem = ttsVoiceProblem(p.tts, speech.tts.voice_models, speech.tts.engines)
     if (!problem) continue
     selected.value = p.id; editorRef.value?.openSection('voice')
     throw Error(`「${p.name}」${problem}`)

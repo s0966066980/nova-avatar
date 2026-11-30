@@ -479,10 +479,8 @@ def test_stopped_ffmpeg_that_hangs_is_killed():
 
 @pytest.mark.parametrize("path", ["/api/speech", "/api/settings"])
 def test_speech_snapshot_scans_files_off_the_loop(server, monkeypatch, path):
-    from nova_tts import voice_library
-
     blocker = Blocker(result=[])
-    monkeypatch.setattr(voice_library, "list_voices", blocker)
+    monkeypatch.setattr("nova_tts.adapter.list_voice_models", blocker)
 
     async def run():
         async with access_client() as client:

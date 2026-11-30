@@ -3,7 +3,7 @@
 
 // Stubbed backend answers for rendering the settings center without a server.
 // Values are long enough to exercise wrapping: several avatars, backgrounds,
-// voices and profiles with full prompts.
+// voice models and profiles with full prompts.
 
 const longText = (seed, repeat) => Array.from({ length: repeat }, (_, i) => `${seed}第 ${i + 1} 段說明。`).join('')
 
@@ -23,12 +23,7 @@ const characters = Array.from({ length: 7 }, (_, i) => ({
   green_screen: i % 2 === 0
 }))
 
-const voices = Array.from({ length: 4 }, (_, i) => ({
-  id: `voice_${i + 1}`, name: `參考音檔 ${i + 1}`, seconds: 6.5 + i,
-  transcript: i === 3 ? '' : longText('您好，歡迎光臨。', 2), development: i === 0
-}))
-
-function profile(id, name, tts = 'breezyvoice') {
+function profile(id, name, tts = 'matcha') {
   return {
     id, name, avatar_id: 'avatar_1', engine: 'musetalk',
     assistant_profile: {
@@ -41,9 +36,9 @@ function profile(id, name, tts = 'breezyvoice') {
       board_max_items: 8, reply_mode: 'streaming', semantic_wait_seconds: 0.5
     },
     reply_rules: { activation: longText('看板時機。', 3), speech: longText('口語規則。', 3), board: longText('看板內容。', 3) },
-    tts: tts === 'breezyvoice'
-      ? { type: 'breezyvoice', ref_file: 'voice_2', ref_text: null, voice_en_us: '', tts_server: '', model: '' }
-      : { type: 'edgetts', ref_file: 'zh-TW-HsiaoYuNeural', ref_text: null, voice_en_us: 'en-US-JennyNeural', tts_server: '', model: '' },
+    tts: tts === 'matcha'
+      ? { type: 'matcha', ref_file: 'zh-tw-hsiaochen-edge', voice_en_us: '' }
+      : { type: 'edgetts', ref_file: 'zh-TW-HsiaoYuNeural', voice_en_us: 'en-US-JennyNeural' },
     rag: { enabled: false, dataset_ids: [], document_scope: 'all', document_ids: [] },
     greeting: {
       mode: 'scripts', prompt: '', min_chars: 20, max_chars: 60,
@@ -115,12 +110,12 @@ const responses = {
     tts: {
       engines: [
         { id: 'edgetts', label: 'Edge TTS（僅開發用）', description: '線上服務，僅供開發測試。' },
-        { id: 'breezyvoice', label: 'BreezyVoice', description: '本機聲音複製，需要參考音檔與逐字稿。' }
+        { id: 'matcha', label: 'Matcha-TTS (Research / Non-commercial)', description: '本機 CPU 合成，使用聲線模型。' }
       ],
+      voice_models: [{ id: 'zh-tw-hsiaochen-edge', name: '曉臻（Edge 蒸餾）', usage: 'Development only', languages: ['zh-TW', 'en-US'], source: 'distilled' }],
       notice: ''
     }
   } },
-  '/api/speech/voices': { code: 0, data: { items: voices } },
   '/api/vad': { code: 0, data: { supported: true, enabled: true, threshold: 0.5, min_silence_ms: 500, asr_mode: 'server' } },
   '/api/stage': { code: 0, data: stage, greetings: [{ status: 'waiting' }] },
   '/api/profiles': { code: 0, library, compatibility, greeting_profile: library.profiles[0],

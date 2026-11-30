@@ -5,7 +5,7 @@
 # 占用埠的其他程式一律報錯，不會被誤殺。先設定 PROJECT_ROOT 再 source。
 
 # SIGTERM 後等待程序自行結束的秒數，逾時才 SIGKILL。後端關閉連線、
-# llama-server 與 BreezyVoice（CosyVoice 伺服器）最多約 15 秒；SIGKILL 會略過其 atexit 清理。
+# llama-server 最多約 15 秒；SIGKILL 會略過其 atexit 清理。
 NOVA_STOP_GRACE_SECONDS="${NOVA_STOP_GRACE_SECONDS:-20}"
 if [[ ! "$NOVA_STOP_GRACE_SECONDS" =~ ^[0-9]+$ ]]; then
     echo "NOVA_STOP_GRACE_SECONDS 必須為非負整數秒數" >&2
@@ -138,26 +138,3 @@ nova_clear_port() {
     echo "✓ 埠 $port 已清理"
 }
 
-# 後端自行啟動的模型服務以獨立 session 執行：BreezyVoice 的 CosyVoice 伺服器
-# （services/tts/nova_tts/cosyvoice_runtime.py）。後端被強制終止時它會成孤兒繼續占用 GPU；
-# 停止本專案殘留的這個服務。
-nova_stop_model_servers() {
-    local proc script
-    local -a args pids=()
-    local -a scripts=(
-        "$PROJECT_ROOT/services/tts/scripts/cosyvoice_fastapi_server.py"
-    )
-    for proc in /proc/[0-9]*; do
-        { mapfile -t -d '' args < "$proc/cmdline"; } 2>/dev/null || continue
-        # 只比對「直譯器 腳本路徑 ...」，不誤殺正在檢視該檔的編輯器等程式。
-        for script in "${scripts[@]}"; do
-            [ "${args[1]:-}" = "$script" ] && pids+=("${proc#/proc/}")
-        done
-    done
-    [ "${#pids[@]}" -gt 0 ] || return 0
-    echo "⚠ 停止殘留的模型服務（BreezyVoice，PID ${pids[*]}）"
-    if ! nova_stop_pids "${pids[@]}"; then
-        echo "❌ 模型服務（PID ${pids[*]}）仍在執行，請手動終止以釋放 GPU" >&2
-        return 1
-    fi
-}

@@ -139,7 +139,7 @@ class OllamaHelperTests(unittest.TestCase):
 
     def test_skip_embedding_models(self):
         self.assertTrue(_is_embedding_model("nomic-embed-text:latest", "nomic-bert"))
-        self.assertFalse(_is_embedding_model("qwen3.5:4b", "qwen35"))
+        self.assertFalse(_is_embedding_model("local-model:4b", "llama"))
 
 
 class OverridePersistTests(unittest.TestCase):
@@ -167,7 +167,7 @@ class OverridePersistTests(unittest.TestCase):
             path = Path(tmp) / "runtime_overrides.yaml"
 
             class LLM:
-                model = "qwen3.5:4b"
+                model = "local-model:4b"
                 max_tokens = 360
                 response_max_chars = 240
                 system_prompt = "請用繁體中文簡短回答。"
@@ -185,7 +185,7 @@ class OverridePersistTests(unittest.TestCase):
                 persist_runtime_overrides(Config())
                 data = load_runtime_overrides()
 
-            self.assertEqual(data["llm"]["model"], "qwen3.5:4b")
+            self.assertEqual(data["llm"]["model"], "local-model:4b")
             self.assertEqual(data["llm"]["max_tokens"], 360)
             self.assertEqual(data["llm"]["response_max_chars"], 240)
             self.assertEqual(data["llm"]["assistant_profile"]["system_prompt"], "")
@@ -233,7 +233,7 @@ class DefaultPromptSettingsTests(unittest.TestCase):
         with patch("nova_core.server.runtime_settings.shared.persist_runtime_overrides") as persist:
             result = apply_llm_model(
                 config,
-                "qwen3.5:4b",
+                "local-model:4b",
                 "ollama",
                 "請使用繁體中文回答。",
                 120,
@@ -263,7 +263,7 @@ class DefaultPromptSettingsTests(unittest.TestCase):
 
         llm = FakeLlm()
         with patch("nova_core.server.runtime_settings.shared.persist_runtime_overrides") as persist:
-            result = apply_llm_model(config, "qwen3.5:4b", "ollama", prompt, llm=llm)
+            result = apply_llm_model(config, "local-model:4b", "ollama", prompt, llm=llm)
 
         self.assertEqual(config.llm.assistant_profile.system_prompt, prompt)
         self.assertEqual(config.llm.system_prompt, "")
@@ -274,7 +274,7 @@ class DefaultPromptSettingsTests(unittest.TestCase):
     def test_apply_llm_rejects_empty_prompt(self):
         llm = FakeLlm()
         with self.assertRaises(SettingsError):
-            apply_llm_model(Config(), "qwen3.5:4b", "ollama", "   ", llm=llm)
+            apply_llm_model(Config(), "local-model:4b", "ollama", "   ", llm=llm)
 
     def test_snapshot_exposes_response_length(self):
         config = Config()
@@ -404,7 +404,7 @@ class DefaultPromptSettingsTests(unittest.TestCase):
         with patch("nova_core.server.runtime_settings.shared.persist_runtime_overrides"):
             result = apply_llm_model(
                 config,
-                "qwen3.5:4b",
+                "local-model:4b",
                 "ollama",
                 "請使用繁體中文回答。",
                 240,
@@ -423,7 +423,7 @@ class DefaultPromptSettingsTests(unittest.TestCase):
         with self.assertRaises(SettingsError):
             apply_llm_model(
                 Config(),
-                "qwen3.5:4b",
+                "local-model:4b",
                 "ollama",
                 "請使用繁體中文回答。",
                 19,
@@ -439,7 +439,7 @@ class DefaultPromptSettingsTests(unittest.TestCase):
         with patch("nova_core.server.runtime_settings.shared.persist_runtime_overrides"):
             result = apply_llm_model(
                 config,
-                "qwen3.5:4b",
+                "local-model:4b",
                 "ollama",
                 "請使用繁體中文回答。",
                 board_max_items=6,
@@ -454,7 +454,7 @@ class DefaultPromptSettingsTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(SettingsError):
                 apply_llm_model(
                     Config(),
-                    "qwen3.5:4b",
+                    "local-model:4b",
                     "ollama",
                     "請使用繁體中文回答。",
                     board_max_items=value,
@@ -477,7 +477,7 @@ class DefaultPromptSettingsTests(unittest.TestCase):
 class ApplyAvatarGuardTests(unittest.TestCase):
     def test_requires_disconnect_when_session_active(self):
         class LLM:
-            model = "qwen3.5:4b"
+            model = "local-model:4b"
 
         class Model:
             type = "musetalk"
@@ -527,7 +527,7 @@ class SpeechSettingsTests(unittest.TestCase):
         ids = {item["id"] for item in speech_snapshot(Config(), tts=in_process_tts())["tts"]["engines"]}
         self.assertEqual(
             ids,
-            {"edgetts", "breezyvoice", "matcha"},
+            {"edgetts", "matcha"},
         )
         self.assertTrue(ids.isdisjoint({"azuretts", "cosyvoice_api", "doubao", "tencent"}))
 
@@ -561,43 +561,17 @@ class SpeechSettingsTests(unittest.TestCase):
     def test_tts_snapshot_has_no_global_voice(self):
         # The default voice is the main role profile's, edited there.
         tts = speech_snapshot(Config(), tts=in_process_tts())["tts"]
-        self.assertFalse({"type", "ref_file", "ref_text", "tts_server", "model"} & set(tts))
+        self.assertFalse({"type", "ref_file"} & set(tts))
 
     def test_tts_rejects_removed_provider(self):
         with self.assertRaises(SettingsError):
             apply_tts_settings(Config(), {"type": "azuretts"}, session_count=0, tts=in_process_tts())
-
-    def _library_voice(self) -> str:
-        """A voice in a temporary voice library; returns its ID."""
-        import numpy as np
-        import soundfile as sf
-        from nova_tts import voice_library
-
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        tmp = Path(directory.name)
-        patcher = patch.object(voice_library, "VOICES_ROOT", tmp / "voices")
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        source = tmp / "reference.wav"
-        sf.write(source, np.full(16000, 0.1, dtype=np.float32), 16000)
-        return voice_library.add_voice(source, "reference")["id"]
 
     def test_speech_engine_change_requires_disconnect(self):
         with self.assertRaises(SettingsError) as ctx:
             apply_stt_settings(Config(), {"type": "whisper"}, session_count=1, stt=Mock())
         self.assertEqual(ctx.exception.status, 409)
         self.assertTrue(ctx.exception.extra["need_disconnect"])
-
-    def test_breezyvoice_missing_reference_does_not_silently_fall_back(self):
-        with patch("nova_core.server.runtime_settings.speech._engine_available", return_value=True):
-            with self.assertRaises(SettingsError) as ctx:
-                apply_tts_settings(
-                    Config(),
-                    {"type": "breezyvoice", "ref_file": "0123456789abcdef"},
-                    session_count=0, tts=in_process_tts(),
-                )
-        self.assertIn("不在音訊庫中", ctx.exception.message)
 
     def test_tts_commits_only_after_preview(self):
         config = Config()
@@ -741,7 +715,7 @@ class LlamaCppCatalogTests(unittest.TestCase):
     def test_failed_reload_does_not_mutate_config(self):
         class LLM:
             def __init__(self):
-                self.model = "qwen3.5:4b"
+                self.model = "local-model:4b"
 
         class Model:
             def __init__(self):
