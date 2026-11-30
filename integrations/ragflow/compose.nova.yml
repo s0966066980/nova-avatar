@@ -8,6 +8,10 @@ services:
     ports: !override
       - "127.0.0.1:8088:80"
       - "127.0.0.1:9380:9380"
+    # The image sets HF_ENDPOINT to hf-mirror.com, a mirror hosted in China; any model
+    # download would go there. Point it at the official Hub (ragflow_validate.py checks this).
+    environment:
+      HF_ENDPOINT: https://huggingface.co
     cpus: 4.0
     mem_limit: 6g
 

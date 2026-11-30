@@ -16,7 +16,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 from aiohttp import web
 
-from ragflow_validate import EXPECTED_SERVICES, RAGFLOW_IMAGE, validate
+from ragflow_validate import EXPECTED_SERVICES, HF_ENDPOINT, RAGFLOW_IMAGE, validate
 from nova_core.config.schema import Config
 from nova_llm.base import BaseLLM
 from nova_llm.ragflow import client as ragflow_client
@@ -41,21 +41,38 @@ DATASET_A = "a" * 32
 DATASET_B = "b" * 32
 
 
+def _plan_services():
+    services = {
+        name: {"networks": {"ragflow": None}, "mem_limit": "1024", "cpus": 1}
+        for name in EXPECTED_SERVICES
+    }
+    services["ragflow-cpu"]["image"] = RAGFLOW_IMAGE
+    services["ragflow-cpu"]["environment"] = {"HF_ENDPOINT": HF_ENDPOINT}
+    services["ragflow-cpu"]["ports"] = [
+        {"host_ip": "127.0.0.1", "published": "8088", "target": 80},
+        {"host_ip": "127.0.0.1", "published": "9380", "target": 9380},
+    ]
+    return services
+
+
 class RagFlowDeploymentTests(unittest.TestCase):
     def test_rejects_any_public_or_additional_service_port(self):
-        services = {
-            name: {"networks": {"ragflow": None}, "mem_limit": "1024", "cpus": 1}
-            for name in EXPECTED_SERVICES
-        }
-        services["ragflow-cpu"]["image"] = RAGFLOW_IMAGE
-        services["ragflow-cpu"]["ports"] = [
-            {"host_ip": "127.0.0.1", "published": "8088", "target": 80},
-            {"host_ip": "127.0.0.1", "published": "9380", "target": 9380},
-        ]
+        services = _plan_services()
         validate({"services": services})
         services["mysql"]["ports"] = [{"host_ip": "0.0.0.0", "published": "3306", "target": 3306}]
         with self.assertRaises(ValueError):
             validate({"services": services})
+
+    def test_models_may_only_be_downloaded_from_the_official_hub(self):
+        # The RAGFlow image defaults HF_ENDPOINT to a mirror hosted in China.
+        for environment in ({}, {"HF_ENDPOINT": "https://hf-mirror.com"}, ["HF_ENDPOINT=https://hf-mirror.com"]):
+            services = _plan_services()
+            services["ragflow-cpu"]["environment"] = environment
+            with self.subTest(environment=environment), self.assertRaises(ValueError):
+                validate({"services": services})
+        services = _plan_services()
+        services["ragflow-cpu"]["environment"] = [f"HF_ENDPOINT={HF_ENDPOINT}"]
+        validate({"services": services})
 
 
 class RagFlowSettingsTests(unittest.TestCase):

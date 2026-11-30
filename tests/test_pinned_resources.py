@@ -20,7 +20,7 @@ import pytest
 
 import ragflow_prepare
 from scripts import musetalk_weights
-from ragflow_validate import EXPECTED_SERVICES, RAGFLOW_IMAGE, validate
+from ragflow_validate import EXPECTED_SERVICES, HF_ENDPOINT, RAGFLOW_IMAGE, validate
 
 pytestmark = pytest.mark.runtime
 
@@ -176,6 +176,7 @@ def test_download_script_delegates_to_the_pinned_module():
 def _compose_plan(image: str) -> dict:
     services = {name: {"networks": {"ragflow": None}, "mem_limit": "1024", "cpus": 1} for name in EXPECTED_SERVICES}
     services["ragflow-cpu"]["image"] = image
+    services["ragflow-cpu"]["environment"] = {"HF_ENDPOINT": HF_ENDPOINT}
     services["ragflow-cpu"]["ports"] = [
         {"host_ip": "127.0.0.1", "published": "8088", "target": 80},
         {"host_ip": "127.0.0.1", "published": "9380", "target": 9380},

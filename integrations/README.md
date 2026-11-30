@@ -91,6 +91,9 @@ bash services/llm/scripts/ragflow.sh status
 - 嵌入程序只綁定 Docker 本機橋接位址的 `11437`，RAGFlow 容器透過
   `host.docker.internal` 存取。它不驗證金鑰（RAGFlow 的 OpenAI 用戶端要求非空
   金鑰，因此登記為 `x`），也不提供網頁介面。
+- RAGFlow 映像預設把 `HF_ENDPOINT` 設成中國境內的鏡像 `hf-mirror.com`。疊加設定把它覆寫成官方
+  `https://huggingface.co`，`ragflow_validate.py` 在每次 `up`／`validate` 檢查這一項，不符就拒絕啟動。
+  既有容器要重新建立（`ragflow.sh down` 再 `up`）才會套用。
 - RAGFlow、搜尋引擎和嵌入程序設有 CPU／記憶體上限（嵌入程序
   `CPUQuota=400%`、`MemoryMax=4G`，不使用 GPU），文件批量解析降至一次一份。
   即使如此，解析大量文件仍可能爭用 CPU、磁碟與記憶體；應在低流量時段匯入，
