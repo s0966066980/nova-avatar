@@ -1,7 +1,7 @@
 # Copyright (c) 2026 HongXian0903
 # SPDX-License-Identifier: Apache-2.0
 
-"""Downloaded tools, weights, images, and models are pinned and verified."""
+"""Downloaded tools, weights, and local certificates are pinned and verified."""
 from __future__ import annotations
 
 import hashlib

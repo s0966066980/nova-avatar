@@ -9,18 +9,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 DEFAULT_MODEL="$ROOT/models/knowledge/bge-m3-f16.gguf"
-LEGACY_MODEL="$ROOT/models/ragflow/bge-m3-f16.gguf"
-
-MODEL="${NOVA_EMBEDDING_MODEL_PATH:-}"
-if [ -z "$MODEL" ]; then
-    if [ -f "$DEFAULT_MODEL" ]; then
-        MODEL="$DEFAULT_MODEL"
-    elif [ -f "$LEGACY_MODEL" ]; then
-        MODEL="$LEGACY_MODEL"
-    else
-        MODEL="$DEFAULT_MODEL"
-    fi
-fi
+MODEL="${NOVA_EMBEDDING_MODEL_PATH:-$DEFAULT_MODEL}"
 
 HOST="${NOVA_EMBEDDING_HOST:-127.0.0.1}"
 PORT="${NOVA_EMBEDDING_PORT:-11437}"

@@ -434,3 +434,137 @@ def test_retrieval_stage_timeout_and_failure_log_generic_wording(caplog):
     combined_logs = "\n".join(record.getMessage() for record in caplog.records)
     assert "RAGFlow" not in combined_logs
     assert "retrieval" in combined_logs.lower()
+
+
+def test_delete_dataset_and_document_reject_in_use_references_with_409(isolated_settings):
+    llm = _mock_llm()
+    profile = {
+        "id": "guide_role",
+        "name": "場域導覽員",
+        "rag": {
+            "enabled": True,
+            "dataset_ids": ["kb_alpha"],
+            "document_scope": "selected",
+            "document_ids": ["doc_1"],
+        },
+    }
+    roles = SimpleNamespace(
+        store=SimpleNamespace(load=lambda: {"profiles": [profile]}),
+        profiles={"guide_role": profile},
+        profiles_applied=False,
+        enabled=False,
+        close=AsyncMock(),
+    )
+
+    async def run():
+        with patch.object(state, "llm", llm), patch.object(state, "roles", roles):
+            async with access_client() as client:
+                ds_resp = await client.delete("/api/knowledge/datasets/kb_alpha")
+                assert ds_resp.status == 409
+                ds_body = await ds_resp.json()
+                assert ds_body["code"] == -1
+                assert "場域導覽員" in ds_body["msg"]
+                llm.delete_dataset.assert_not_awaited()
+
+                doc_resp = await client.delete("/api/knowledge/datasets/kb_alpha/documents/doc_1")
+                assert doc_resp.status == 409
+                doc_body = await doc_resp.json()
+                assert doc_body["code"] == -1
+                assert "場域導覽員" in doc_body["msg"]
+                llm.delete_document.assert_not_awaited()
+
+        # Also guard references stored in knowledge_settings.yaml when roles is None
+        knowledge_scope.save_avatar_settings("alpha_avatar", enabled=True, dataset_ids=["kb_alpha"])
+        with patch.object(state, "llm", llm), patch.object(state, "roles", None):
+            async with access_client() as client:
+                ds_resp = await client.delete("/api/knowledge/datasets/kb_alpha")
+                assert ds_resp.status == 409
+                ds_body = await ds_resp.json()
+                assert "alpha_avatar" in ds_body["msg"]
+                llm.delete_dataset.assert_not_awaited()
+
+    asyncio.run(run())
+
+
+def test_knowledge_routes_run_blocking_work_off_the_event_loop(isolated_settings):
+    import threading
+    from nova_core.server.routes import knowledge as knowledge_routes
+
+    status_value = KnowledgeStatus(
+        configured=True,
+        ready=True,
+        embedding_model="bge-m3",
+        embedding_dim=1024,
+        embedding_url="http://127.0.0.1:11437/v1",
+        storage_path="data/knowledge",
+    )
+
+    class _Blocker:
+        def __init__(self, result):
+            self.entered = threading.Event()
+            self.release = threading.Event()
+            self.result = result
+
+        def __call__(self, *_args, **_kwargs):
+            self.entered.set()
+            self.release.wait(2.0)
+            return self.result
+
+    async def assert_non_blocking(client, blocker, coro):
+        pending = asyncio.ensure_future(coro)
+        for _ in range(200):
+            if blocker.entered.is_set():
+                break
+            await asyncio.sleep(0.01)
+        assert blocker.entered.is_set()
+        health = await asyncio.wait_for(client.get("/health"), 2.0)
+        assert health.status == 200
+        blocker.release.set()
+        return await pending
+
+    async def run():
+        llm = _mock_llm()
+        with patch.object(state, "llm", llm), patch.object(state, "roles", None):
+            async with access_client() as client:
+                # 1. GET /api/knowledge/status
+                b_status = _Blocker(status_value)
+                llm.knowledge_status = b_status
+                resp = await assert_non_blocking(client, b_status, client.get("/api/knowledge/status"))
+                assert resp.status == 200
+
+                # 2. GET /api/knowledge/settings
+                b_settings = _Blocker(status_value)
+                llm.knowledge_status = b_settings
+                resp = await assert_non_blocking(
+                    client, b_settings, client.get("/api/knowledge/settings?avatar_id=alpha")
+                )
+                assert resp.status == 200
+
+                # 3. PUT /api/knowledge/settings
+                b_save = _Blocker({"enabled": True, "dataset_ids": ["kb_alpha"]})
+                with patch.object(knowledge_routes, "save_avatar_settings", b_save):
+                    resp = await assert_non_blocking(
+                        client,
+                        b_save,
+                        client.put(
+                            "/api/knowledge/settings",
+                            json={"avatar_id": "alpha", "enabled": True, "dataset_ids": ["kb_alpha"]},
+                        ),
+                    )
+                    assert resp.status == 200
+
+                # 4. POST /api/knowledge/datasets/{id}/documents (JSON b64 validation off-loop)
+                raw_b64 = base64.b64encode(b"hello world").decode("ascii")
+                b_validate = _Blocker(raw_b64)
+                with patch.object(knowledge_routes, "_validate_document_b64", b_validate):
+                    resp = await assert_non_blocking(
+                        client,
+                        b_validate,
+                        client.post(
+                            "/api/knowledge/datasets/kb_alpha/documents",
+                            json={"filename": "notes.txt", "content_b64": raw_b64},
+                        ),
+                    )
+                    assert resp.status == 200
+
+    asyncio.run(run())

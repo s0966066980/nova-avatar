@@ -26,6 +26,8 @@ CONFIG_FILE="$(realpath -m -- "${1:-$PROJECT_ROOT/config/config.yaml}")"
 BACKEND_PID=""
 # 後端以 setsid 啟動，自成程序群組；結束時整組終止，uv 子程序不會成孤兒。
 BACKEND_PGID=""
+# 若由本腳本啟動本機知識庫嵌入服務，結束時一併停止；既有服務則不動。
+EMBEDDING_PGID=""
 
 echo -e "${BLUE}========================================${NC}"
 echo -e "${BLUE}🚀 Nova Avatar - 全棧服務啟動${NC}"
@@ -58,6 +60,11 @@ cleanup() {
         # 先 SIGTERM 讓後端關閉連線與 llama-server，寬限期後才 SIGKILL。
         if ! nova_stop_group "$BACKEND_PGID"; then
             echo -e "${RED}⚠ 後端程序群組 $BACKEND_PGID 未能停止，請手動處理${NC}"
+        fi
+    fi
+    if [ -n "$EMBEDDING_PGID" ]; then
+        if ! nova_stop_group "$EMBEDDING_PGID"; then
+            echo -e "${RED}⚠ 知識庫嵌入服務程序群組 $EMBEDDING_PGID 未能停止，請手動處理${NC}"
         fi
     fi
     echo -e "${GREEN}✓ 所有服務已停止${NC}"
@@ -125,6 +132,28 @@ fi
 NETWORK_BACKEND_URL="${PROTOCOL}://${NETWORK_IP}:8010"
 mkdir -p "$PROJECT_ROOT/logs"
 BACKEND_LOG="$PROJECT_ROOT/logs/start-all-backend.log"
+EMBEDDING_LOG="$PROJECT_ROOT/logs/start-all-embedding.log"
+
+start_knowledge_embedding_if_available() {
+    local model="${NOVA_EMBEDDING_MODEL_PATH:-$PROJECT_ROOT/models/knowledge/bge-m3-f16.gguf}"
+    local port="${NOVA_EMBEDDING_PORT:-11437}"
+    local script="$PROJECT_ROOT/services/llm/scripts/knowledge_embedding.sh"
+    if [ ! -f "$model" ] || [ ! -f "$script" ]; then
+        return 0
+    fi
+    if [ -n "$(nova_listener_pids "$port")" ]; then
+        echo -e "${GREEN}✓${NC} 知識庫嵌入服務已在埠 $port 執行中"
+        return 0
+    fi
+    echo -e "${BLUE}🧠 背景啟動本機知識庫嵌入服務（127.0.0.1:$port）...${NC}"
+    (
+        exec setsid bash "$script"
+    ) >>"$EMBEDDING_LOG" 2>&1 &
+    EMBEDDING_PGID=$!
+    echo -e "${GREEN}✓${NC} 知識庫嵌入服務 PID $EMBEDDING_PGID，日誌: $EMBEDDING_LOG"
+}
+
+start_knowledge_embedding_if_available
 
 echo -e "${BLUE}🔧 啟動後端...${NC}"
 cd "$PROJECT_ROOT"

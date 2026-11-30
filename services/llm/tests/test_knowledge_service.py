@@ -577,3 +577,98 @@ def test_inprocess_llm_service_wires_knowledge_methods(
         assert asyncio.run(llm.delete_dataset(DeleteDatasetRequest(dataset_id=ds.id))).done
     finally:
         asyncio.run(llm.close_connections())
+
+
+def test_delete_moves_document_and_dataset_files_to_deleted_trash(
+    tmp_path: Path,
+    embedding_server: _MockEmbeddingServer,
+):
+    service = _make_service(tmp_path, embedding_server)
+    try:
+        ds = asyncio.run(service.create_dataset(CreateDatasetRequest(name="回收桶測試")))
+        doc1 = asyncio.run(
+            service.upload_document(
+                UploadDocumentRequest(
+                    dataset_id=ds.id,
+                    filename="a.txt",
+                    content_b64=_b64("第一份文件內容".encode("utf-8")),
+                )
+            )
+        )
+        doc2 = asyncio.run(
+            service.upload_document(
+                UploadDocumentRequest(
+                    dataset_id=ds.id,
+                    filename="b.txt",
+                    content_b64=_b64("第二份文件內容".encode("utf-8")),
+                )
+            )
+        )
+
+        # Deleting a single document moves it into .deleted/<timestamp>-<doc_id>.txt
+        assert asyncio.run(
+            service.delete_document(DeleteDocumentRequest(dataset_id=ds.id, document_id=doc1.id))
+        ).done is True
+        trash_dir = tmp_path / "knowledge" / ".deleted"
+        assert trash_dir.is_dir()
+        doc_trash = [p for p in trash_dir.iterdir() if doc1.id in p.name]
+        assert len(doc_trash) == 1
+        assert doc_trash[0].read_text(encoding="utf-8") == "第一份文件內容"
+        assert not (tmp_path / "knowledge" / "files" / ds.id / f"{doc1.id}.txt").exists()
+
+        # Deleting the dataset moves its remaining files directory into .deleted/<timestamp>-<dataset_id>
+        assert asyncio.run(
+            service.delete_dataset(DeleteDatasetRequest(dataset_id=ds.id))
+        ).done is True
+        ds_trash = [p for p in trash_dir.iterdir() if ds.id in p.name]
+        assert len(ds_trash) == 1
+        assert ds_trash[0].is_dir()
+        assert (ds_trash[0] / f"{doc2.id}.txt").read_text(encoding="utf-8") == "第二份文件內容"
+        assert not (tmp_path / "knowledge" / "files" / ds.id).exists()
+    finally:
+        service.close()
+
+
+def test_failed_reindex_preserves_needs_reindex_and_previous_model_metadata(
+    tmp_path: Path,
+    embedding_server: _MockEmbeddingServer,
+):
+    service_v1 = _make_service(tmp_path, embedding_server, model="bge-m3", dim=32, threshold=0.1)
+    try:
+        dataset = asyncio.run(service_v1.create_dataset(CreateDatasetRequest(name="部分失敗測試")))
+        doc = asyncio.run(
+            service_v1.upload_document(
+                UploadDocumentRequest(
+                    dataset_id=dataset.id,
+                    filename="manual.txt",
+                    content_b64=_b64("原始展場手冊內容".encode("utf-8")),
+                )
+            )
+        )
+    finally:
+        service_v1.close()
+
+    # Remove the stored raw file to force a reindex failure
+    (tmp_path / "knowledge" / "files" / dataset.id / f"{doc.id}.txt").unlink()
+
+    server_v2 = _MockEmbeddingServer(dim=48, model="nomic-embed-text")
+    service_v2 = _make_service(tmp_path, server_v2, model="nomic-embed-text", dim=48, threshold=0.1)
+    try:
+        reindexed = asyncio.run(
+            service_v2.reindex_dataset(ReindexDatasetRequest(dataset_id=dataset.id))
+        )
+        assert reindexed.failed_documents == 1
+        assert reindexed.dataset.needs_reindex is True
+        assert reindexed.dataset.embedding_model == "bge-m3"
+        assert reindexed.dataset.embedding_dim == 32
+
+        # Subsequent retrieval must still refuse to use the broken/partial index
+        with pytest.raises(KnowledgeError, match="重建索引"):
+            asyncio.run(
+                service_v2.retrieve(
+                    RetrievalRequest(question="展場手冊", dataset_ids=(dataset.id,))
+                )
+            )
+    finally:
+        service_v2.close()
+        server_v2.close()

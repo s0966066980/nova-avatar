@@ -4,6 +4,7 @@
 """Console API for local knowledge bases, documents, and retrieval."""
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import json
@@ -24,6 +25,7 @@ from nova_contracts.llm import (
 from nova_core.profiles.knowledge_scope import (
     avatar_settings,
     knowledge_id,
+    referencing_avatars,
     save_avatar_settings,
     validate_selection,
 )
@@ -32,6 +34,7 @@ from nova_core.utils.avatar_ids import is_safe_avatar_id
 
 ALLOWED_DOCUMENT_EXTENSIONS = frozenset({".txt", ".md", ".pdf", ".docx"})
 MAX_DOCUMENT_BYTES = 20 * 1024 * 1024
+_MAX_DOCUMENT_B64_CHARS = ((MAX_DOCUMENT_BYTES + 2) // 3) * 4
 
 
 def _json(data: dict, status: int = 200) -> web.Response:
@@ -68,6 +71,66 @@ def _safe_document_filename(value: object) -> str:
     return name
 
 
+def _encode_document_b64(data: bytes) -> str:
+    return base64.b64encode(data).decode("ascii")
+
+
+def _validate_document_b64(raw_b64: str) -> str:
+    if len(raw_b64) > _MAX_DOCUMENT_B64_CHARS:
+        raise ValueError("文件大小不可超過 20 MB")
+    try:
+        decoded = base64.b64decode(raw_b64, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ValueError("文件內容編碼不正確") from exc
+    if len(decoded) > MAX_DOCUMENT_BYTES:
+        raise ValueError("文件大小不可超過 20 MB")
+    return raw_b64
+
+
+def _collect_profiles() -> list[dict]:
+    roles = getattr(state, "roles", None)
+    if roles is None:
+        return []
+    seen: dict[str, dict] = {}
+    store = getattr(roles, "store", None)
+    if store is not None and hasattr(store, "load"):
+        for profile in store.load().get("profiles") or []:
+            if isinstance(profile, dict) and isinstance(profile.get("id"), str):
+                seen[profile["id"]] = profile
+    live_profiles = getattr(roles, "profiles", None)
+    if isinstance(live_profiles, dict):
+        for profile_id, profile in live_profiles.items():
+            if isinstance(profile, dict) and profile_id not in seen:
+                seen[str(profile_id)] = profile
+    return list(seen.values())
+
+
+def _find_dataset_references(dataset_id: str) -> list[str]:
+    refs: list[str] = []
+    for profile in _collect_profiles():
+        rag = profile.get("rag")
+        if isinstance(rag, dict) and dataset_id in (rag.get("dataset_ids") or []):
+            label = str(profile.get("name") or profile.get("id") or "未命名角色")
+            if label not in refs:
+                refs.append(label)
+    for avatar_id in referencing_avatars(dataset_id):
+        label = f"數位人 {avatar_id}"
+        if label not in refs:
+            refs.append(label)
+    return refs
+
+
+def _find_document_references(document_id: str) -> list[str]:
+    refs: list[str] = []
+    for profile in _collect_profiles():
+        rag = profile.get("rag")
+        if isinstance(rag, dict) and document_id in (rag.get("document_ids") or []):
+            label = str(profile.get("name") or profile.get("id") or "未命名角色")
+            if label not in refs:
+                refs.append(label)
+    return refs
+
+
 async def _parse_document_upload(request: web.Request) -> tuple[str, str]:
     if request.content_type.startswith("multipart/"):
         reader = await request.multipart()
@@ -80,7 +143,8 @@ async def _parse_document_upload(request: web.Request) -> tuple[str, str]:
                 data.extend(chunk)
                 if len(data) > MAX_DOCUMENT_BYTES:
                     raise ValueError("文件大小不可超過 20 MB")
-            return filename, base64.b64encode(bytes(data)).decode("ascii")
+            content_b64 = await asyncio.to_thread(_encode_document_b64, bytes(data))
+            return filename, content_b64
         raise ValueError("請以 file 欄位上傳文件")
 
     payload = await request.json()
@@ -90,17 +154,13 @@ async def _parse_document_upload(request: web.Request) -> tuple[str, str]:
     raw_b64 = payload.get("content_b64")
     if not isinstance(raw_b64, str):
         raise ValueError("文件內容編碼不正確")
-    try:
-        decoded = base64.b64decode(raw_b64, validate=True)
-    except (binascii.Error, ValueError) as exc:
-        raise ValueError("文件內容編碼不正確") from exc
-    if len(decoded) > MAX_DOCUMENT_BYTES:
-        raise ValueError("文件大小不可超過 20 MB")
-    return filename, base64.b64encode(decoded).decode("ascii")
+    content_b64 = await asyncio.to_thread(_validate_document_b64, raw_b64)
+    return filename, content_b64
 
 
 async def knowledge_status(request: web.Request) -> web.Response:
-    return _json({"code": 0, "data": state.llm.knowledge_status().model_dump()})
+    status = await asyncio.to_thread(state.llm.knowledge_status)
+    return _json({"code": 0, "data": status.model_dump()})
 
 
 async def get_knowledge_settings(request: web.Request) -> web.Response:
@@ -108,12 +168,13 @@ async def get_knowledge_settings(request: web.Request) -> web.Response:
         avatar_id = _avatar_id(request.query.get("avatar_id"))
     except ValueError as exc:
         return _json({"code": -1, "msg": str(exc)}, status=400)
-    status = state.llm.knowledge_status()
+    status = await asyncio.to_thread(state.llm.knowledge_status)
+    settings = await asyncio.to_thread(avatar_settings, avatar_id)
     return _json({
         "code": 0,
         "data": {
             "avatar_id": avatar_id,
-            **avatar_settings(avatar_id),
+            **settings,
             "configured": status.configured,
             "ready": status.ready,
             "embedding_model": status.embedding_model,
@@ -128,7 +189,8 @@ async def put_knowledge_settings(request: web.Request) -> web.Response:
         if not isinstance(payload, dict):
             raise ValueError("設定內容必須是物件")
         avatar_id = _avatar_id(payload.get("avatar_id"))
-        settings = save_avatar_settings(
+        settings = await asyncio.to_thread(
+            save_avatar_settings,
             avatar_id,
             enabled=payload.get("enabled"),
             dataset_ids=payload.get("dataset_ids"),
@@ -175,6 +237,15 @@ async def delete_knowledge_dataset(request: web.Request) -> web.Response:
         dataset_id = knowledge_id(request.match_info["dataset_id"])
     except ValueError as exc:
         return _json({"code": -1, "msg": str(exc)}, status=400)
+    refs = await asyncio.to_thread(_find_dataset_references, dataset_id)
+    if refs:
+        return _json(
+            {
+                "code": -1,
+                "msg": f"此知識庫正被以下角色或設定使用，無法刪除：{'、'.join(refs)}。請先解除選取後再試。",
+            },
+            status=409,
+        )
     try:
         outcome = await state.llm.delete_dataset(DeleteDatasetRequest(dataset_id=dataset_id))
     except ServiceError as exc:
@@ -236,6 +307,15 @@ async def delete_knowledge_document(request: web.Request) -> web.Response:
         document_id = knowledge_id(request.match_info["document_id"])
     except ValueError as exc:
         return _json({"code": -1, "msg": str(exc)}, status=400)
+    refs = await asyncio.to_thread(_find_document_references, document_id)
+    if refs:
+        return _json(
+            {
+                "code": -1,
+                "msg": f"此文件正被以下角色設定使用，無法刪除：{'、'.join(refs)}。請先解除選取後再試。",
+            },
+            status=409,
+        )
     try:
         outcome = await state.llm.delete_document(
             DeleteDocumentRequest(dataset_id=dataset_id, document_id=document_id)
@@ -263,8 +343,9 @@ async def test_knowledge_retrieval(request: web.Request) -> web.Response:
                 roles = getattr(state, "roles", None)
                 if roles is None:
                     raise ValueError("角色設定服務尚未初始化")
+                loaded = await asyncio.to_thread(roles.store.load)
                 profile = next(
-                    (p for p in roles.store.load()["profiles"] if p["id"] == payload["profile_id"]),
+                    (p for p in loaded["profiles"] if p["id"] == payload["profile_id"]),
                     None,
                 )
                 if profile is None:
@@ -272,7 +353,7 @@ async def test_knowledge_retrieval(request: web.Request) -> web.Response:
                 selection = validate_selection(profile["rag"])
         else:
             avatar_id = _avatar_id(payload.get("avatar_id"))
-            selection = avatar_settings(avatar_id)
+            selection = await asyncio.to_thread(avatar_settings, avatar_id)
         if not selection["dataset_ids"]:
             raise ValueError("請先儲存知識庫選擇")
         if selection.get("document_scope") == "selected" and not selection.get("document_ids"):
