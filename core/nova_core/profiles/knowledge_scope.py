@@ -5,7 +5,7 @@
 
 These choices are profile data the core keeps (ADR 0027); the LLM layer only
 receives the chosen dataset ids and allowed domains with each request.
-Non-secret RAGFlow choices are stored independently for each avatar.
+Per-avatar knowledge choices are stored independently for each avatar.
 """
 from __future__ import annotations
 
@@ -21,9 +21,9 @@ from nova_core.utils.avatar_ids import is_safe_avatar_id
 from nova_core.utils.logging import logger
 from nova_core.utils.paths import get_config_dir
 
-SETTINGS_FILE = get_config_dir() / "ragflow_settings.yaml"
+SETTINGS_FILE = get_config_dir() / "knowledge_settings.yaml"
 _LOCK = RLock()
-_DATASET_ID = re.compile(r"[a-fA-F0-9]{32}")
+_KNOWLEDGE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 MAX_DATASETS = 8
 
 
@@ -35,7 +35,7 @@ def _load() -> dict[str, Any]:
         avatars = payload.get("avatars", {}) if isinstance(payload, dict) else {}
         return {"avatars": avatars if isinstance(avatars, dict) else {}}
     except Exception as exc:
-        logger.warning(f"讀取 RAGFlow 設定失敗: {type(exc).__name__}")
+        logger.warning(f"讀取知識範圍設定失敗: {type(exc).__name__}")
         return {"avatars": {}}
 
 
@@ -54,7 +54,7 @@ def avatar_settings(avatar_id: str) -> dict[str, Any]:
         "enabled": data.get("enabled") is True,
         "dataset_ids": [
             item for item in ids[:MAX_DATASETS]
-            if isinstance(item, str) and _DATASET_ID.fullmatch(item)
+            if isinstance(item, str) and _KNOWLEDGE_ID.fullmatch(item)
         ],
     }
 
@@ -66,7 +66,7 @@ def save_avatar_settings(avatar_id: str, *, enabled: Any, dataset_ids: Any) -> d
         raise ValueError("啟用狀態必須是布林值")
     if not isinstance(dataset_ids, list) or len(dataset_ids) > MAX_DATASETS:
         raise ValueError(f"最多只能選擇 {MAX_DATASETS} 個知識庫")
-    if any(not isinstance(item, str) or not _DATASET_ID.fullmatch(item) for item in dataset_ids):
+    if any(not isinstance(item, str) or not _KNOWLEDGE_ID.fullmatch(item) for item in dataset_ids):
         raise ValueError("知識庫識別碼不正確")
     if len(set(dataset_ids)) != len(dataset_ids):
         raise ValueError("知識庫不可重複選擇")
@@ -91,7 +91,7 @@ def save_avatar_settings(avatar_id: str, *, enabled: Any, dataset_ids: Any) -> d
                 delete=False,
             ) as handle:
                 temporary_path = handle.name
-                handle.write("# RAGFlow per-avatar choices; API credentials remain in the server environment.\n")
+                handle.write("# Per-avatar knowledge retrieval choices.\n")
                 yaml.safe_dump(payload, handle, allow_unicode=True, sort_keys=False)
                 handle.flush()
                 os.fsync(handle.fileno())
@@ -106,10 +106,14 @@ def save_avatar_settings(avatar_id: str, *, enabled: Any, dataset_ids: Any) -> d
     return {"enabled": enabled, "dataset_ids": list(dataset_ids)}
 
 
-def ragflow_id(value):
-    if not isinstance(value, str) or not _DATASET_ID.fullmatch(value):
+def knowledge_id(value: Any) -> str:
+    if not isinstance(value, str) or not _KNOWLEDGE_ID.fullmatch(value):
         raise ValueError("知識庫或文件識別碼不正確")
     return value
+
+
+# Temporary alias removed in ticket 05
+ragflow_id = knowledge_id
 
 
 def validate_selection(value):
@@ -127,7 +131,7 @@ def validate_selection(value):
         if not isinstance(ids, list) or len(ids) > limit:
             raise ValueError("知識庫最多 8 個、指定文件最多 200 份")
         for item in ids:
-            ragflow_id(item)
+            knowledge_id(item)
         if len(set(ids)) != len(ids):
             raise ValueError("知識庫或文件不可重複選擇")
     scope = value.get("document_scope", "selected" if documents else "all")

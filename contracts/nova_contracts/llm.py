@@ -557,27 +557,96 @@ class WeatherQuery(ContractModel):
     as_of: str = ""
 
 
-# ---------------------------------------------------------------- RAGFlow
+# ---------------------------------------------------------------- knowledge
 
 
-class RagFlowStatus(ContractModel):
+class KnowledgeStatus(ContractModel):
+    """Local knowledge store and embedding service readiness."""
+
     configured: bool
-    management_url: str
+    ready: bool = False
+    embedding_model: str = ""
+    embedding_dim: int = 0
+    embedding_url: str = ""
+    storage_path: str = ""
+    error: str = ""
 
 
-class RagFlowDatasets(ContractModel):
-    datasets: tuple[dict[str, Any], ...] = ()
+class DatasetSummary(ContractModel):
+    """One local knowledge base and the embedding model that indexed it."""
+
+    id: str
+    name: str
+    document_count: int = 0
+    chunk_count: int = 0
+    embedding_model: str = ""
+    embedding_dim: int = 0
+    needs_reindex: bool = False
+    created_at: str = ""
+
+
+class KnowledgeDatasets(ContractModel):
+    datasets: tuple[DatasetSummary, ...] = ()
+
+
+class CreateDatasetRequest(ContractModel):
+    name: str = Field(min_length=1, max_length=128)
+
+
+class DeleteDatasetRequest(ContractModel):
+    dataset_id: str
+
+
+class ReindexDatasetRequest(ContractModel):
+    dataset_id: str
+
+
+class ReindexResult(ContractModel):
+    dataset: DatasetSummary
+    indexed_documents: int = 0
+    failed_documents: int = 0
+    chunk_count: int = 0
 
 
 class DocumentsQuery(ContractModel):
     dataset_id: str
     page: int = 1
+    page_size: int = 100
 
 
-class RagFlowDocuments(ContractModel):
-    """One page of a dataset's documents, as RAGFlow's console listing shows it."""
+class DocumentSummary(ContractModel):
+    """One uploaded document inside a knowledge base."""
 
-    page: dict[str, Any]
+    id: str
+    dataset_id: str
+    name: str
+    status: Literal["ready", "empty", "failed"] = "ready"
+    chunk_count: int = 0
+    size_bytes: int = 0
+    error: str = ""
+    created_at: str = ""
+
+
+class KnowledgeDocuments(ContractModel):
+    """One page of a dataset's documents."""
+
+    dataset_id: str
+    documents: tuple[DocumentSummary, ...] = ()
+    total: int = 0
+    page: int = 1
+    page_size: int = 100
+    has_more: bool = False
+
+
+class UploadDocumentRequest(ContractModel):
+    dataset_id: str
+    filename: str = Field(min_length=1, max_length=255)
+    content_b64: str
+
+
+class DeleteDocumentRequest(ContractModel):
+    dataset_id: str
+    document_id: str
 
 
 class RetrievalRequest(ContractModel):
@@ -590,6 +659,24 @@ class RetrievalRequest(ContractModel):
 class Retrieval(ContractModel):
     status: str
     sources: tuple[RetrievedChunk, ...] = ()
+
+
+# Temporary alias removed in ticket 05
+class RagFlowStatus(ContractModel):
+    configured: bool
+    management_url: str
+
+
+# Temporary alias removed in ticket 05
+class RagFlowDatasets(ContractModel):
+    datasets: tuple[dict[str, Any], ...] = ()
+
+
+# Temporary alias removed in ticket 05
+class RagFlowDocuments(ContractModel):
+    """One page of a dataset's documents, as RAGFlow's console listing shows it."""
+
+    page: dict[str, Any]
 
 
 # ---------------------------------------------------------------- web search
@@ -785,20 +872,55 @@ class LlmService(Protocol):
         """``POST /tools/weather``: CWA facts for an accepted place."""
         ...
 
+    def knowledge_status(self) -> KnowledgeStatus:
+        """``GET /knowledge``: local knowledge store and embedding readiness."""
+        ...
+
+    async def list_datasets(self) -> KnowledgeDatasets:
+        """``GET /knowledge/datasets``: list local knowledge bases."""
+        ...
+
+    async def create_dataset(self, request: CreateDatasetRequest) -> DatasetSummary:
+        """``POST /knowledge/datasets``: create a local knowledge base."""
+        ...
+
+    async def delete_dataset(self, request: DeleteDatasetRequest) -> Outcome:
+        """``DELETE /knowledge/datasets``: delete a local knowledge base."""
+        ...
+
+    async def reindex_dataset(self, request: ReindexDatasetRequest) -> ReindexResult:
+        """``POST /knowledge/datasets/reindex``: rebuild dataset embeddings from stored files."""
+        ...
+
+    async def list_documents(self, query: DocumentsQuery) -> KnowledgeDocuments:
+        """``GET /knowledge/documents``: list one dataset's documents."""
+        ...
+
+    async def upload_document(self, request: UploadDocumentRequest) -> DocumentSummary:
+        """``POST /knowledge/documents``: store, parse and index one document."""
+        ...
+
+    async def delete_document(self, request: DeleteDocumentRequest) -> Outcome:
+        """``DELETE /knowledge/documents``: delete one document and its chunks."""
+        ...
+
+    async def retrieve(self, request: RetrievalRequest) -> Retrieval:
+        """``POST /knowledge/retrieval``: bounded knowledge-base retrieval."""
+        ...
+
+    # Temporary alias removed in ticket 05
     def ragflow_status(self) -> RagFlowStatus:
         """``GET /ragflow``."""
         ...
 
+    # Temporary alias removed in ticket 05
     async def list_ragflow_datasets(self) -> RagFlowDatasets:
         """``GET /ragflow/datasets``."""
         ...
 
+    # Temporary alias removed in ticket 05
     async def list_ragflow_documents(self, query: DocumentsQuery) -> RagFlowDocuments:
         """``GET /ragflow/documents``."""
-        ...
-
-    async def retrieve(self, request: RetrievalRequest) -> Retrieval:
-        """``POST /ragflow/retrieval``: bounded knowledge-base retrieval."""
         ...
 
     async def plan_web_search(self, request: WebSearchPlanRequest) -> WebSearchPlan:
@@ -898,14 +1020,34 @@ HTTP_API = HttpApi(
             response=WeatherTool),
         _op("POST", "/tools/weather", "query_weather", "CWA facts for an accepted place",
             request=WeatherQuery, response=WeatherReport),
-        _op("GET", "/ragflow", "ragflow_status", "RAGFlow configuration",
-            response=RagFlowStatus),
-        _op("GET", "/ragflow/datasets", "list_ragflow_datasets", "Knowledge bases",
-            response=RagFlowDatasets),
-        _op("GET", "/ragflow/documents", "list_ragflow_documents", "A dataset's documents",
-            query=DocumentsQuery, response=RagFlowDocuments),
-        _op("POST", "/ragflow/retrieval", "retrieve", "Retrieve knowledge for a question",
+        _op("GET", "/knowledge", "knowledge_status", "Knowledge store and embedding status",
+            response=KnowledgeStatus),
+        _op("GET", "/knowledge/datasets", "list_datasets", "List knowledge bases",
+            response=KnowledgeDatasets),
+        _op("POST", "/knowledge/datasets", "create_dataset", "Create a knowledge base",
+            request=CreateDatasetRequest, response=DatasetSummary),
+        _op("DELETE", "/knowledge/datasets", "delete_dataset", "Delete a knowledge base",
+            query=DeleteDatasetRequest, response=Outcome),
+        _op("POST", "/knowledge/datasets/reindex", "reindex_dataset",
+            "Rebuild a dataset index with the current embedding model",
+            request=ReindexDatasetRequest, response=ReindexResult),
+        _op("GET", "/knowledge/documents", "list_documents", "List a dataset's documents",
+            query=DocumentsQuery, response=KnowledgeDocuments),
+        _op("POST", "/knowledge/documents", "upload_document", "Upload and index a document",
+            request=UploadDocumentRequest, response=DocumentSummary),
+        _op("DELETE", "/knowledge/documents", "delete_document", "Delete a document",
+            query=DeleteDocumentRequest, response=Outcome),
+        _op("POST", "/knowledge/retrieval", "retrieve", "Retrieve knowledge for a question",
             request=RetrievalRequest, response=Retrieval),
+        # Temporary alias removed in ticket 05
+        _op("GET", "/ragflow", "ragflow_status", "Legacy RAGFlow configuration",
+            response=RagFlowStatus),
+        # Temporary alias removed in ticket 05
+        _op("GET", "/ragflow/datasets", "list_ragflow_datasets", "Legacy knowledge bases",
+            response=RagFlowDatasets),
+        # Temporary alias removed in ticket 05
+        _op("GET", "/ragflow/documents", "list_ragflow_documents", "Legacy dataset documents",
+            query=DocumentsQuery, response=RagFlowDocuments),
         _op("POST", "/web/plan", "plan_web_search", "Decide whether to search the web",
             request=WebSearchPlanRequest, response=WebSearchPlan),
         _op("POST", "/web/search", "search_web", "Search public web pages",
@@ -941,6 +1083,11 @@ __all__ = [
     "ContextCapacity",
     "ContextCapacityExceeded",
     "ContextCapacityQuery",
+    "CreateDatasetRequest",
+    "DatasetSummary",
+    "DeleteDatasetRequest",
+    "DeleteDocumentRequest",
+    "DocumentSummary",
     "DocumentsQuery",
     "FragmentReview",
     "FragmentReviewContext",
@@ -954,6 +1101,9 @@ __all__ = [
     "HandoffDecision",
     "HandoffRequest",
     "HistoryLimit",
+    "KnowledgeDatasets",
+    "KnowledgeDocuments",
+    "KnowledgeStatus",
     "LlmEngineSettings",
     "LlmService",
     "LlmSession",
@@ -975,6 +1125,8 @@ __all__ = [
     "RagFlowDatasets",
     "RagFlowDocuments",
     "RagFlowStatus",
+    "ReindexDatasetRequest",
+    "ReindexResult",
     "ReplyDone",
     "ReplyEvent",
     "ReplyMode",
@@ -1000,6 +1152,7 @@ __all__ = [
     "SpokenTurn",
     "TurnCommit",
     "TurnRef",
+    "UploadDocumentRequest",
     "WeatherQuery",
     "WeatherReport",
     "WeatherTool",

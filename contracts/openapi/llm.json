@@ -785,10 +785,356 @@
         }
       }
     },
+    "/knowledge": {
+      "get": {
+        "operationId": "knowledge_status",
+        "summary": "Knowledge store and embedding status",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeStatus"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused or failed; `detail` is shown to operators",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/knowledge/datasets": {
+      "get": {
+        "operationId": "list_datasets",
+        "summary": "List knowledge bases",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeDatasets"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused or failed; `detail` is shown to operators",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "create_dataset",
+        "summary": "Create a knowledge base",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDatasetRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetSummary"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused or failed; `detail` is shown to operators",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_dataset",
+        "summary": "Delete a knowledge base",
+        "parameters": [
+          {
+            "name": "dataset_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outcome"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused or failed; `detail` is shown to operators",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/knowledge/datasets/reindex": {
+      "post": {
+        "operationId": "reindex_dataset",
+        "summary": "Rebuild a dataset index with the current embedding model",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReindexDatasetRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReindexResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused or failed; `detail` is shown to operators",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/knowledge/documents": {
+      "get": {
+        "operationId": "list_documents",
+        "summary": "List a dataset's documents",
+        "parameters": [
+          {
+            "name": "dataset_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeDocuments"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused or failed; `detail` is shown to operators",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "upload_document",
+        "summary": "Upload and index a document",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadDocumentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentSummary"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused or failed; `detail` is shown to operators",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_document",
+        "summary": "Delete a document",
+        "parameters": [
+          {
+            "name": "dataset_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          },
+          {
+            "name": "document_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outcome"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused or failed; `detail` is shown to operators",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/knowledge/retrieval": {
+      "post": {
+        "operationId": "retrieve",
+        "summary": "Retrieve knowledge for a question",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetrievalRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Retrieval"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused or failed; `detail` is shown to operators",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/ragflow": {
       "get": {
         "operationId": "ragflow_status",
-        "summary": "RAGFlow configuration",
+        "summary": "Legacy RAGFlow configuration",
         "responses": {
           "200": {
             "description": "OK",
@@ -816,7 +1162,7 @@
     "/ragflow/datasets": {
       "get": {
         "operationId": "list_ragflow_datasets",
-        "summary": "Knowledge bases",
+        "summary": "Legacy knowledge bases",
         "responses": {
           "200": {
             "description": "OK",
@@ -844,7 +1190,7 @@
     "/ragflow/documents": {
       "get": {
         "operationId": "list_ragflow_documents",
-        "summary": "A dataset's documents",
+        "summary": "Legacy dataset documents",
         "parameters": [
           {
             "name": "dataset_id",
@@ -864,6 +1210,16 @@
               "title": "Page",
               "type": "integer"
             }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "title": "Page Size",
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -873,44 +1229,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RagFlowDocuments"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Refused or failed; `detail` is shown to operators",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/ragflow/retrieval": {
-      "post": {
-        "operationId": "retrieve",
-        "summary": "Retrieve knowledge for a question",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RetrievalRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Retrieval"
                 }
               }
             }
@@ -1598,6 +1916,160 @@
         "title": "ContextCapacityQuery",
         "type": "object"
       },
+      "CreateDatasetRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "CreateDatasetRequest",
+        "type": "object"
+      },
+      "DatasetSummary": {
+        "additionalProperties": false,
+        "description": "One local knowledge base and the embedding model that indexed it.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "document_count": {
+            "default": 0,
+            "title": "Document Count",
+            "type": "integer"
+          },
+          "chunk_count": {
+            "default": 0,
+            "title": "Chunk Count",
+            "type": "integer"
+          },
+          "embedding_model": {
+            "default": "",
+            "title": "Embedding Model",
+            "type": "string"
+          },
+          "embedding_dim": {
+            "default": 0,
+            "title": "Embedding Dim",
+            "type": "integer"
+          },
+          "needs_reindex": {
+            "default": false,
+            "title": "Needs Reindex",
+            "type": "boolean"
+          },
+          "created_at": {
+            "default": "",
+            "title": "Created At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "DatasetSummary",
+        "type": "object"
+      },
+      "DeleteDatasetRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "dataset_id": {
+            "title": "Dataset Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dataset_id"
+        ],
+        "title": "DeleteDatasetRequest",
+        "type": "object"
+      },
+      "DeleteDocumentRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "dataset_id": {
+            "title": "Dataset Id",
+            "type": "string"
+          },
+          "document_id": {
+            "title": "Document Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dataset_id",
+          "document_id"
+        ],
+        "title": "DeleteDocumentRequest",
+        "type": "object"
+      },
+      "DocumentSummary": {
+        "additionalProperties": false,
+        "description": "One uploaded document inside a knowledge base.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "dataset_id": {
+            "title": "Dataset Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "status": {
+            "default": "ready",
+            "enum": [
+              "ready",
+              "empty",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "chunk_count": {
+            "default": 0,
+            "title": "Chunk Count",
+            "type": "integer"
+          },
+          "size_bytes": {
+            "default": 0,
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "error": {
+            "default": "",
+            "title": "Error",
+            "type": "string"
+          },
+          "created_at": {
+            "default": "",
+            "title": "Created At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "dataset_id",
+          "name"
+        ],
+        "title": "DocumentSummary",
+        "type": "object"
+      },
       "DocumentsQuery": {
         "additionalProperties": false,
         "properties": {
@@ -1608,6 +2080,11 @@
           "page": {
             "default": 1,
             "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "default": 100,
+            "title": "Page Size",
             "type": "integer"
           }
         },
@@ -1977,6 +2454,109 @@
           "limit"
         ],
         "title": "HistoryLimit",
+        "type": "object"
+      },
+      "KnowledgeDatasets": {
+        "additionalProperties": false,
+        "properties": {
+          "datasets": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DatasetSummary"
+            },
+            "title": "Datasets",
+            "type": "array"
+          }
+        },
+        "title": "KnowledgeDatasets",
+        "type": "object"
+      },
+      "KnowledgeDocuments": {
+        "additionalProperties": false,
+        "description": "One page of a dataset's documents.",
+        "properties": {
+          "dataset_id": {
+            "title": "Dataset Id",
+            "type": "string"
+          },
+          "documents": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DocumentSummary"
+            },
+            "title": "Documents",
+            "type": "array"
+          },
+          "total": {
+            "default": 0,
+            "title": "Total",
+            "type": "integer"
+          },
+          "page": {
+            "default": 1,
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "default": 100,
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "has_more": {
+            "default": false,
+            "title": "Has More",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "dataset_id"
+        ],
+        "title": "KnowledgeDocuments",
+        "type": "object"
+      },
+      "KnowledgeStatus": {
+        "additionalProperties": false,
+        "description": "Local knowledge store and embedding service readiness.",
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "ready": {
+            "default": false,
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "embedding_model": {
+            "default": "",
+            "title": "Embedding Model",
+            "type": "string"
+          },
+          "embedding_dim": {
+            "default": 0,
+            "title": "Embedding Dim",
+            "type": "integer"
+          },
+          "embedding_url": {
+            "default": "",
+            "title": "Embedding Url",
+            "type": "string"
+          },
+          "storage_path": {
+            "default": "",
+            "title": "Storage Path",
+            "type": "string"
+          },
+          "error": {
+            "default": "",
+            "title": "Error",
+            "type": "string"
+          }
+        },
+        "required": [
+          "configured"
+        ],
+        "title": "KnowledgeStatus",
         "type": "object"
       },
       "LlmEngineSettings": {
@@ -2530,6 +3110,48 @@
           "management_url"
         ],
         "title": "RagFlowStatus",
+        "type": "object"
+      },
+      "ReindexDatasetRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "dataset_id": {
+            "title": "Dataset Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dataset_id"
+        ],
+        "title": "ReindexDatasetRequest",
+        "type": "object"
+      },
+      "ReindexResult": {
+        "additionalProperties": false,
+        "properties": {
+          "dataset": {
+            "$ref": "#/components/schemas/DatasetSummary"
+          },
+          "indexed_documents": {
+            "default": 0,
+            "title": "Indexed Documents",
+            "type": "integer"
+          },
+          "failed_documents": {
+            "default": 0,
+            "title": "Failed Documents",
+            "type": "integer"
+          },
+          "chunk_count": {
+            "default": 0,
+            "title": "Chunk Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dataset"
+        ],
+        "title": "ReindexResult",
         "type": "object"
       },
       "ReplyDone": {
@@ -3244,6 +3866,32 @@
           "turn_id"
         ],
         "title": "TurnRef",
+        "type": "object"
+      },
+      "UploadDocumentRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "dataset_id": {
+            "title": "Dataset Id",
+            "type": "string"
+          },
+          "filename": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Filename",
+            "type": "string"
+          },
+          "content_b64": {
+            "title": "Content B64",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dataset_id",
+          "filename",
+          "content_b64"
+        ],
+        "title": "UploadDocumentRequest",
         "type": "object"
       },
       "WeatherQuery": {

@@ -97,7 +97,7 @@ class RagFlowSettingsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             settings.save_avatar_settings("alpha", enabled=True, dataset_ids=[])
         with self.assertRaises(ValueError):
-            settings.save_avatar_settings("alpha", enabled=False, dataset_ids=["not-an-id"])
+            settings.save_avatar_settings("alpha", enabled=False, dataset_ids=["../not-an-id"])
         with self.assertRaises(ValueError):
             settings.save_avatar_settings("../alpha", enabled=False, dataset_ids=[])
 
