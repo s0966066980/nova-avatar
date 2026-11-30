@@ -151,6 +151,7 @@ class RetrievedChunk(ContractModel):
     document_name: str = ""
     document_id: str = ""
     dataset_id: str = ""
+    score: Optional[float] = None
 
 
 class WebSource(ContractModel):
@@ -565,9 +566,16 @@ class KnowledgeStatus(ContractModel):
 
     configured: bool
     ready: bool = False
+    engine: str = "Haystack + Qdrant"
+    dataset_count: int = 0
+    document_count: int = 0
+    chunk_count: int = 0
     embedding_model: str = ""
     embedding_dim: int = 0
+    embedding_pooling: str = ""
     embedding_url: str = ""
+    embedding_owned: bool = False
+    embedding_pid: Optional[int] = None
     storage_path: str = ""
     error: str = ""
 
@@ -593,6 +601,11 @@ class CreateDatasetRequest(ContractModel):
     name: str = Field(min_length=1, max_length=128)
 
 
+class UpdateDatasetRequest(ContractModel):
+    dataset_id: str
+    name: str = Field(min_length=1, max_length=128)
+
+
 class DeleteDatasetRequest(ContractModel):
     dataset_id: str
 
@@ -606,6 +619,14 @@ class ReindexResult(ContractModel):
     indexed_documents: int = 0
     failed_documents: int = 0
     chunk_count: int = 0
+
+
+class ReindexAllResult(ContractModel):
+    reindexed_datasets: int = 0
+    indexed_documents: int = 0
+    failed_documents: int = 0
+    chunk_count: int = 0
+    datasets: tuple[DatasetSummary, ...] = ()
 
 
 class DocumentsQuery(ContractModel):
@@ -644,9 +665,103 @@ class UploadDocumentRequest(ContractModel):
     content_b64: str
 
 
+class CreateTextDocumentRequest(ContractModel):
+    dataset_id: str
+    name: str = Field(min_length=1, max_length=255)
+    content: str
+
+
+class DocumentContentQuery(ContractModel):
+    dataset_id: str
+    document_id: str
+
+
+class DocumentContent(ContractModel):
+    dataset_id: str
+    document_id: str
+    name: str
+    content: str
+    editable: bool = True
+
+
+class UpdateDocumentRequest(ContractModel):
+    dataset_id: str
+    document_id: str
+    name: Optional[str] = None
+    content: Optional[str] = None
+    filename: Optional[str] = None
+    content_b64: Optional[str] = None
+
+
+class DocumentChunksQuery(ContractModel):
+    dataset_id: str
+    document_id: str
+
+
+class DocumentChunk(ContractModel):
+    index: int
+    content: str
+    char_count: int
+
+
+class DocumentChunks(ContractModel):
+    dataset_id: str
+    document_id: str
+    name: str
+    chunks: tuple[DocumentChunk, ...] = ()
+
+
 class DeleteDocumentRequest(ContractModel):
     dataset_id: str
     document_id: str
+
+
+class EmbeddingModelInfo(ContractModel):
+    """One curated or local GGUF embedding model weight and its status."""
+
+    id: str
+    name: str
+    filename: str
+    dim: int
+    pooling: str
+    context_size: int = 2048
+    languages: str = ""
+    license: str = ""
+    size_label: str = ""
+    source: Literal["curated", "local"] = "curated"
+    downloaded: bool = False
+    active: bool = False
+    download_status: Literal["idle", "downloading", "ready", "failed"] = "idle"
+    downloaded_bytes: int = 0
+    total_bytes: int = 0
+    error: str = ""
+    repo_id: str = ""
+
+
+class EmbeddingModelsResponse(ContractModel):
+    """Catalog of curated and local embedding weights plus server status."""
+
+    active_model_id: str = ""
+    embedding_url: str = ""
+    embedding_owned: bool = False
+    embedding_pid: Optional[int] = None
+    ready: bool = False
+    error: str = ""
+    models: tuple[EmbeddingModelInfo, ...] = ()
+
+
+class DownloadEmbeddingModelRequest(ContractModel):
+    model_id: str
+
+
+class ActivateEmbeddingModelRequest(ContractModel):
+    model_id: str
+    dim: Optional[int] = None
+    pooling: Optional[str] = None
+
+
+class DeleteEmbeddingWeightRequest(ContractModel):
+    model_id: str
 
 
 class RetrievalRequest(ContractModel):
@@ -866,12 +981,20 @@ class LlmService(Protocol):
         """``POST /knowledge/datasets``: create a local knowledge base."""
         ...
 
+    async def update_dataset(self, request: UpdateDatasetRequest) -> DatasetSummary:
+        """``PUT /knowledge/datasets``: rename a local knowledge base."""
+        ...
+
     async def delete_dataset(self, request: DeleteDatasetRequest) -> Outcome:
         """``DELETE /knowledge/datasets``: delete a local knowledge base."""
         ...
 
     async def reindex_dataset(self, request: ReindexDatasetRequest) -> ReindexResult:
         """``POST /knowledge/datasets/reindex``: rebuild dataset embeddings from stored files."""
+        ...
+
+    async def reindex_all(self) -> ReindexAllResult:
+        """``POST /knowledge/reindex-all``: rebuild every dataset needing reindex."""
         ...
 
     async def list_documents(self, query: DocumentsQuery) -> KnowledgeDocuments:
@@ -882,12 +1005,52 @@ class LlmService(Protocol):
         """``POST /knowledge/documents``: store, parse and index one document."""
         ...
 
+    async def create_text_document(self, request: CreateTextDocumentRequest) -> DocumentSummary:
+        """``POST /knowledge/documents/text``: create and index a plain-text or Markdown note."""
+        ...
+
+    async def get_document_content(self, query: DocumentContentQuery) -> DocumentContent:
+        """``GET /knowledge/documents/content``: read a text/Markdown document's raw content."""
+        ...
+
+    async def update_document(self, request: UpdateDocumentRequest) -> DocumentSummary:
+        """``PUT /knowledge/documents``: rename, edit text, or replace an uploaded document."""
+        ...
+
+    async def get_document_chunks(self, query: DocumentChunksQuery) -> DocumentChunks:
+        """``GET /knowledge/documents/chunks``: read-only preview of indexed chunks."""
+        ...
+
     async def delete_document(self, request: DeleteDocumentRequest) -> Outcome:
         """``DELETE /knowledge/documents``: delete one document and its chunks."""
         ...
 
     async def retrieve(self, request: RetrievalRequest) -> Retrieval:
         """``POST /knowledge/retrieval``: bounded knowledge-base retrieval."""
+        ...
+
+    async def list_embedding_models(self) -> EmbeddingModelsResponse:
+        """``GET /knowledge/models``: list curated and local embedding models and status."""
+        ...
+
+    async def download_embedding_model(
+        self, request: DownloadEmbeddingModelRequest
+    ) -> EmbeddingModelInfo:
+        """``POST /knowledge/models/download``: start downloading an allowlisted GGUF weight."""
+        ...
+
+    async def activate_embedding_model(
+        self, request: ActivateEmbeddingModelRequest
+    ) -> EmbeddingModelsResponse:
+        """``POST /knowledge/models/activate``: switch active embedding model and restart server."""
+        ...
+
+    async def delete_embedding_weight(self, request: DeleteEmbeddingWeightRequest) -> Outcome:
+        """``DELETE /knowledge/models``: move an unused embedding weight to the recycle bin."""
+        ...
+
+    def ensure_embedding_server(self) -> None:
+        """``POST /knowledge/embedding-server``: ensure the owned embedding server is running."""
         ...
 
     async def plan_web_search(self, request: WebSearchPlanRequest) -> WebSearchPlan:
@@ -993,19 +1156,50 @@ HTTP_API = HttpApi(
             response=KnowledgeDatasets),
         _op("POST", "/knowledge/datasets", "create_dataset", "Create a knowledge base",
             request=CreateDatasetRequest, response=DatasetSummary),
+        _op("PUT", "/knowledge/datasets", "update_dataset", "Rename a knowledge base",
+            request=UpdateDatasetRequest, response=DatasetSummary),
         _op("DELETE", "/knowledge/datasets", "delete_dataset", "Delete a knowledge base",
             query=DeleteDatasetRequest, response=Outcome),
         _op("POST", "/knowledge/datasets/reindex", "reindex_dataset",
             "Rebuild a dataset index with the current embedding model",
             request=ReindexDatasetRequest, response=ReindexResult),
+        _op("POST", "/knowledge/reindex-all", "reindex_all",
+            "Rebuild every dataset needing reindex",
+            response=ReindexAllResult),
         _op("GET", "/knowledge/documents", "list_documents", "List a dataset's documents",
             query=DocumentsQuery, response=KnowledgeDocuments),
         _op("POST", "/knowledge/documents", "upload_document", "Upload and index a document",
             request=UploadDocumentRequest, response=DocumentSummary),
+        _op("POST", "/knowledge/documents/text", "create_text_document",
+            "Create and index a plain-text or Markdown note",
+            request=CreateTextDocumentRequest, response=DocumentSummary),
+        _op("GET", "/knowledge/documents/content", "get_document_content",
+            "Read raw content of an editable document",
+            query=DocumentContentQuery, response=DocumentContent),
+        _op("PUT", "/knowledge/documents", "update_document",
+            "Rename, edit, or replace a document",
+            request=UpdateDocumentRequest, response=DocumentSummary),
+        _op("GET", "/knowledge/documents/chunks", "get_document_chunks",
+            "Read-only preview of indexed document chunks",
+            query=DocumentChunksQuery, response=DocumentChunks),
         _op("DELETE", "/knowledge/documents", "delete_document", "Delete a document",
             query=DeleteDocumentRequest, response=Outcome),
         _op("POST", "/knowledge/retrieval", "retrieve", "Retrieve knowledge for a question",
             request=RetrievalRequest, response=Retrieval),
+        _op("GET", "/knowledge/models", "list_embedding_models",
+            "List curated and local embedding models",
+            response=EmbeddingModelsResponse),
+        _op("POST", "/knowledge/models/download", "download_embedding_model",
+            "Download an allowlisted embedding model",
+            request=DownloadEmbeddingModelRequest, response=EmbeddingModelInfo),
+        _op("POST", "/knowledge/models/activate", "activate_embedding_model",
+            "Activate an embedding model and restart the owned server",
+            request=ActivateEmbeddingModelRequest, response=EmbeddingModelsResponse),
+        _op("DELETE", "/knowledge/models", "delete_embedding_weight",
+            "Move an unused embedding weight to the recycle bin",
+            query=DeleteEmbeddingWeightRequest, response=Outcome),
+        _op("POST", "/knowledge/embedding-server", "ensure_embedding_server",
+            "Ensure the owned embedding server is running"),
         _op("POST", "/web/plan", "plan_web_search", "Decide whether to search the web",
             request=WebSearchPlanRequest, response=WebSearchPlan),
         _op("POST", "/web/search", "search_web", "Search public web pages",
@@ -1031,6 +1225,7 @@ HTTP_API = HttpApi(
 
 
 __all__ = [
+    "ActivateEmbeddingModelRequest",
     "AssistantProfile",
     "Board",
     "BoardEntry",
@@ -1042,11 +1237,21 @@ __all__ = [
     "ContextCapacityExceeded",
     "ContextCapacityQuery",
     "CreateDatasetRequest",
+    "CreateTextDocumentRequest",
     "DatasetSummary",
     "DeleteDatasetRequest",
     "DeleteDocumentRequest",
+    "DeleteEmbeddingWeightRequest",
+    "DocumentChunk",
+    "DocumentChunks",
+    "DocumentChunksQuery",
+    "DocumentContent",
+    "DocumentContentQuery",
     "DocumentSummary",
     "DocumentsQuery",
+    "DownloadEmbeddingModelRequest",
+    "EmbeddingModelInfo",
+    "EmbeddingModelsResponse",
     "FragmentReview",
     "FragmentReviewContext",
     "FragmentReviewRequest",
@@ -1080,6 +1285,7 @@ __all__ = [
     "PrewarmResult",
     "Provider",
     "Question",
+    "ReindexAllResult",
     "ReindexDatasetRequest",
     "ReindexResult",
     "ReplyDone",
@@ -1089,8 +1295,8 @@ __all__ = [
     "ReplyRequest",
     "ReplyRules",
     "ReplyStarted",
-    "RetrievalRequest",
     "Retrieval",
+    "RetrievalRequest",
     "RetrievedChunk",
     "ReviewState",
     "ReviewedFragment",
@@ -1107,6 +1313,8 @@ __all__ = [
     "SpokenTurn",
     "TurnCommit",
     "TurnRef",
+    "UpdateDatasetRequest",
+    "UpdateDocumentRequest",
     "UploadDocumentRequest",
     "WeatherQuery",
     "WeatherReport",
