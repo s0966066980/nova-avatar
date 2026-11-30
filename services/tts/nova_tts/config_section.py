@@ -105,7 +105,8 @@ REFERENCE_AUDIO_ENGINES = voice_library.REFERENCE_AUDIO_ENGINES
 VOICE_MODEL_ENGINES = voice_library.VOICE_MODEL_ENGINES
 # Engines that speak en-US as well as zh-TW.
 ENGLISH_ENGINES = voice_library.ENGLISH_TTS_ENGINES
-# The Edge voices a conversation may switch to for en-US.
+# The Edge voices a conversation may switch to, for zh-TW and for en-US.
+EDGE_CHINESE_VOICES = voice_library.EDGE_TTS_ZH_TW_VOICES
 EDGE_ENGLISH_VOICES = voice_library.EDGE_TTS_EN_US_VOICES
 
 

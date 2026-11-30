@@ -20,11 +20,7 @@ from nova_tts import config_section as tts_section
 
 
 VOICES = {
-    'zh-TW': [
-        {'id': 'zh-TW-HsiaoChenNeural', 'label': '曉臻（女聲）'},
-        {'id': 'zh-TW-HsiaoYuNeural', 'label': '曉雨（女聲）'},
-        {'id': 'zh-TW-YunJheNeural', 'label': '雲哲（男聲）'},
-    ],
+    'zh-TW': [{'id': voice['id'], 'label': voice['label']} for voice in tts_section.EDGE_CHINESE_VOICES],
     'en-US': [dict(voice) for voice in tts_section.EDGE_ENGLISH_VOICES],
 }
 

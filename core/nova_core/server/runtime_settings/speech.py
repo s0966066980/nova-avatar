@@ -163,10 +163,9 @@ STT_DEVICES = stt_section.DEVICES
 TTS_ENGINE_META = tts_section.ENGINE_META
 
 
-EDGE_TTS_ZH_TW_VOICES = (
-    {"id": "zh-TW-HsiaoChenNeural", "name": "HsiaoChen", "gender": "female"},
-    {"id": "zh-TW-HsiaoYuNeural", "name": "HsiaoYu", "gender": "female"},
-    {"id": "zh-TW-YunJheNeural", "name": "YunJhe", "gender": "male"},
+EDGE_TTS_ZH_TW_VOICES = tuple(
+    {"id": voice["id"], "name": voice["name"], "gender": voice["gender"]}
+    for voice in tts_section.EDGE_CHINESE_VOICES
 )
 
 

@@ -49,6 +49,13 @@ VOICE_MODEL_ENGINES = frozenset({"matcha"})
 # Engines that speak en-US as well as zh-TW.
 ENGLISH_TTS_ENGINES = frozenset({"edgetts", "matcha"}) | TEST_TTS_ENGINES
 DEFAULT_EDGE_VOICE = "zh-TW-HsiaoChenNeural"
+# The Edge voices every list of choices is built from (the console, the conversation
+# settings and the voice-training teacher); the first one is the default.
+EDGE_TTS_ZH_TW_VOICES = (
+    {"id": "zh-TW-HsiaoChenNeural", "name": "HsiaoChen", "gender": "female", "label": "曉臻（女聲）"},
+    {"id": "zh-TW-HsiaoYuNeural", "name": "HsiaoYu", "gender": "female", "label": "曉雨（女聲）"},
+    {"id": "zh-TW-YunJheNeural", "name": "YunJhe", "gender": "male", "label": "雲哲（男聲）"},
+)
 EDGE_TTS_EN_US_VOICES = (
     {"id": "en-US-JennyNeural", "label": "Jenny（美式女聲）"},
     {"id": "en-US-AriaNeural", "label": "Aria（美式女聲）"},
