@@ -79,10 +79,7 @@ outputs/
 *.ckpt
 *.engine
 *.plan
-.scratch/**/*.onnx
-.scratch/**/*.npz
-.scratch/**/*.wav
-.scratch/**/*.mp3
+.scratch/
 
 # Recordings
 data/records/

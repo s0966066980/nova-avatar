@@ -36,7 +36,7 @@ Nova Avatar 是即時對話數位人系統。瀏覽器透過 WebRTC 傳送麥克
 
 ## 最近更新紀錄
 
-- **2026-12-01**：新增 opt-in **Google Cloud TTS** 雲端雙語語音合成引擎（伺服器端 Service Account 憑證隔離、`cmn-TW`／`en-US` 動態聲線自選與語速調整，並內建本地每月免費額度護欄：剩餘 ≤ 20% 控制台預警、≤ 5% 依階級硬性停用、可選超額開關與 US Pacific 跨月自動重置，見 [ADR-0021](docs/adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md)）；同步補強 `.gitignore`、`scripts/check-integration.py` 憑證／API key 防漏檢查，並重構 `README.md` 與架構／模型說明文件。
+- **2026-12-01**：新增 opt-in **Google Cloud TTS** 雲端雙語語音合成引擎（伺服器端 Service Account 憑證隔離、`cmn-TW`／`en-US` 動態聲線自選與語速調整，並內建本地每月免費額度護欄：剩餘 ≤ 20% 控制台預警、≤ 5% 依階級硬性停用、可選超額開關與 US Pacific 跨月自動重置，見 [ADR-0021](docs/adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md)）；同步補強 `.gitignore`（全面排除憑證與 `.scratch/`）、移除遠端追蹤的 `.scratch/` 暫存檔、強化 `scripts/check-integration.py` 防漏檢查，並重構 `README.md` 與架構／模型說明文件。
 - **2026-11-25**：根治 **Matcha-TTS** `zh-tw-hsiaochen-edge` 疊音與短句異常（移除訓練句首尾靜音填充、改採分桶無零填充裁切、凍結 `proj_w` 與 `decoder.down_blocks[0][0]`、加入非 CJK `mu_x` 與雙向 L2-SP 錨定並以 3 步 ODE + WiSE-FT `α=0.65` 匯出），同步更新 `tools/tts-distill/`、訓練工作台預設配方與 `eval_stability.py` 評測工具。
 - **2026-11-24**：修復離線 **Matcha-TTS** 台灣語音疊音與跳字問題，並將穩定訓練與匯出配方同步至控制台訓練工作台預設值與 ONNX 匯出工具；補齊 Matcha-TTS MIT 授權標註與文字正規化對齊。
 - **2026-11-23**：整合離線 **Matcha-TTS CPU 語音合成引擎**、中英雙語蒸餾微調流程（`tools/tts-distill/`）與控制台「**Matcha-TTS 語音蒸餾與微調工作台**」，並移除舊版高顯存本機 TTS 後端。
