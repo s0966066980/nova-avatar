@@ -469,7 +469,8 @@ export default {
     ttsErrorAfterCommit: 'Reply speech failed mid-turn; only spoken text was kept',
     playbackErrorBeforeCommit: 'Playback stopped before any audio; unspoken text was removed',
     playbackErrorAfterCommit: 'Playback stopped mid-turn; only spoken text was kept',
-    pipelineError: 'This reply turn failed'
+    pipelineError: 'This reply turn failed',
+    googleTtsQuotaExceeded: 'Google Cloud TTS free-tier quota guard stopped synthesis (tier <= 5% remaining or locked). Switch voice/engine or adjust quota settings.'
   },
   
   tooltips: {
