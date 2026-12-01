@@ -129,6 +129,31 @@ See LICENSE and NOTICE.
            頁面 A：即時演播控制台 (Studio Console View)
            ────────────────────────────────────────────────────────── -->
       <div class="page-view" :class="{ active: currentMainView === 'console' }" id="viewConsole">
+        <div
+          v-if="googleQuotaAlert.visible"
+          id="googleTtsQuotaBanner"
+          class="google-console-quota-banner"
+          :class="googleQuotaAlert.severity === 'danger' ? 'danger' : 'warning'"
+          role="alert"
+        >
+          <div class="google-console-quota-banner-content">
+            <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+            <div>
+              <strong>{{ googleQuotaAlert.headline }}</strong>
+              <span v-if="googleQuotaAlert.details.length" class="google-console-quota-banner-details">
+                {{ googleQuotaAlert.details.join(' · ') }}
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            class="sample-btn"
+            @click="switchMainView('settings', 'voice')"
+          >
+            <i class="bi bi-sliders"></i> 前往語音設定
+          </button>
+        </div>
+
         <div class="studio-layout">
 
           <!-- 左側：對話調度與互動區 (studio-chat-panel) -->
@@ -498,9 +523,22 @@ import { fetchAdminAuthStatus, loginAdmin, logoutAdmin } from './adminAuth.js'
 import { boardReopenPresentation, placeStageBoard, STAGE_BOARD_PREVIEW_ITEMS, STAGE_BOARD_PREVIEW_TITLE } from './stageBoardLayout.js'
 import { LEGACY_STORAGE_KEYS, STORAGE_KEYS, readMigratedStorage } from './storageKeys.js'
 import { renderSafeMarkdown } from './sanitizeHtml.js'
+import { shouldRefreshGoogleQuotaOnVoiceEvent } from './googleTtsQuota.js'
 
 const { t, setLocale, loadLocale } = useI18n()
-const { vad, vadDraft, loadVadSettings, applyVadSettings, runtime, isStageConfiguring, selectedBoardPreview } = useRuntimeSettings()
+const {
+  vad,
+  vadDraft,
+  loadVadSettings,
+  applyVadSettings,
+  runtime,
+  speech,
+  googleQuotaAlert,
+  loadSpeechSettings,
+  loadGoogleTtsQuota,
+  isStageConfiguring,
+  selectedBoardPreview
+} = useRuntimeSettings()
 const handsFreeTalk = computed(() => Boolean(vad.enabled))
 
 // 對話文字清理函式：過濾協定標記與 JSON 格式，避免 [speech 等符號洩漏到介面
@@ -656,8 +694,8 @@ const currentAvatarMeta = computed(() => {
 
 // 語音引擎狀態摘要 Badge
 const voiceEngineBadge = computed(() => {
-  const tts = runtime?.tts?.type
-  const stt = runtime?.stt?.type
+  const tts = speech?.tts?.type || runtime?.tts?.type
+  const stt = speech?.stt?.type || runtime?.stt?.type
   if (!tts && !stt) return ''
   return `${tts ? 'TTS: ' + tts : ''}${tts && stt ? ' · ' : ''}${stt ? 'STT: ' + stt : ''}`
 })
@@ -831,6 +869,9 @@ const getNotificationIcon = (type) => {
 const handleVoiceEvent = (event) => {
   composerRef.value?.receive(event)
   voiceTestPanelRef.value?.handleVoiceEvent(event)
+  if (shouldRefreshGoogleQuotaOnVoiceEvent(event, speech?.tts?.type)) {
+    void loadGoogleTtsQuota().catch(() => {})
+  }
   if (event.type === 'state') {
     voiceState.value = event.state
     isRecordingVoice.value = ['listening', 'speech_detected'].includes(event.state)
@@ -842,8 +883,9 @@ const handleVoiceEvent = (event) => {
         playback_error_before_commit: 'notifications.playbackErrorBeforeCommit',
         playback_error_after_commit: 'notifications.playbackErrorAfterCommit',
         pipeline_error: 'notifications.pipelineError',
+        google_tts_quota_exceeded: 'notifications.googleTtsQuotaExceeded',
       }[event.error]
-      showNotification(errorKey ? t(errorKey) : event.error, 'error')
+      showNotification(errorKey ? t(errorKey) : (event.error_message || event.error), 'error')
     }
     return
   }
@@ -1539,6 +1581,7 @@ const startConsoleSession = () => {
   }).catch((error) => {
     console.warn('讀取 VAD 設定失敗，按瀏覽器識別處理:', error.message)
   })
+  void loadSpeechSettings().catch(() => {})
 
   // 開始輪詢檢查後端是否就緒
   console.log('🔍 開始檢查後端狀態...')
@@ -1833,6 +1876,44 @@ onUnmounted(() => {
 .rag-turn-references ol { padding-left: 20px; display: grid; gap: 8px; max-height: 240px; overflow: auto; }
 .rag-turn-references li { overflow-wrap: anywhere; }
 .rag-turn-references p { white-space: pre-wrap; color: var(--text-secondary); margin: 3px 0 0; line-height: 1.45; }
+
+.google-console-quota-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  margin: 10px 16px 0;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  flex-shrink: 0;
+}
+
+.google-console-quota-banner.warning {
+  background: var(--warning-surface, rgba(245, 158, 11, 0.14));
+  border: 1px solid color-mix(in srgb, var(--warning, #f59e0b) 45%, transparent);
+  color: var(--warning, #f59e0b);
+}
+
+.google-console-quota-banner.danger {
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  color: var(--danger, #f87171);
+}
+
+.google-console-quota-banner-content {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.google-console-quota-banner-details {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
 
 @keyframes slideIn {
   from {

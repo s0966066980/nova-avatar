@@ -58,7 +58,7 @@ SPDX-License-Identifier: Apache-2.0
 | [0003](adr/0003-server-owned-conversation-turns.md) | 由伺服器編排完整對話輪次 |
 | [0004](adr/0004-do-not-retain-microphone-audio-by-default.md) | 預設不持久儲存麥克風音訊 |
 | [0005](adr/0005-use-faster-whisper-for-stt.md) | 使用 faster-whisper 執行語音轉文字 |
-| [0006](adr/0006-support-only-keyless-speech-engines.md) | 只支援不需外部憑證的語音引擎 |
+| [0006](adr/0006-support-only-keyless-speech-engines.md) | 只支援不需外部憑證的語音引擎（已被 ADR-0021 取代） |
 | [0007](adr/0007-stream-replies-with-turn-isolation-and-audio-clock.md) | 以輪次隔離與音訊主時鐘串流數位人回覆 |
 | [0008](adr/0008-use-visual-only-musetalk-mouth-continuity.md) | MuseTalk 段落邊界使用純視覺嘴型連續控制 |
 | [0009](adr/0009-bounded-stage-caption-window.md) | 以完整可播回覆片段維持有界舞台字幕窗口 |
@@ -73,3 +73,4 @@ SPDX-License-Identifier: Apache-2.0
 | [0018](adr/0018-session-owned-conversation-attachments.md) | 由各場對話持有分析附件 |
 | [0019](adr/0019-single-role-weather-tool-on-jetson.md) | 在 Jetson Orin 以單一角色與兩階段輕量閘門整合中央氣象署氣候工具 |
 | [0020](adr/0020-single-active-stage-takeover-and-session-guard.md) | `:8010` 單一入口、單一活躍舞台、跨裝置接管與會話識別保護 |
+| [0021](adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md) | 允許具備伺服器端憑證隔離與免費額度護欄之 opt-in 雲端 TTS 引擎 |

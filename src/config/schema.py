@@ -208,7 +208,7 @@ class ModelConfig:
 @dataclass
 class TTSConfig:
     """TTS 配置"""
-    type: str = "edgetts"  # edgetts | matcha
+    type: str = "edgetts"  # edgetts | matcha | googletts
     mode: str = "auto"
     ref_file: str = "zh-TW-HsiaoChenNeural"
     ref_text: Optional[str] = None
@@ -221,6 +221,7 @@ class TTSConfig:
     num_threads: int = 4
     length_scale: float = 1.0
     noise_scale: float = 0.667
+    speaking_rate: float = 1.0
     edge_persistent_worker: bool = True
     edge_prefetch: bool = True
     edge_connection_reuse: bool = True

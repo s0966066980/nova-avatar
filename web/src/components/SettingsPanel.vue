@@ -1332,6 +1332,7 @@
                 <select class="std-select" v-model="ttsDraft.type">
                   <option value="edgetts">Edge-TTS (雲端免顯存 · 低延遲)</option>
                   <option value="matcha">Matcha-TTS ONNX (本機 CPU · zh-TW/en-US 雙語)</option>
+                  <option value="googletts">Google Cloud TTS (雙語雲端 · 本機免費額度護欄)</option>
                 </select>
               </div>
             </div>
@@ -1365,6 +1366,90 @@
                   </select>
                 </div>
               </div>
+            </template>
+
+            <!-- Google Cloud TTS 雙語動態聲線與語速設定 -->
+            <template v-else-if="ttsDraft.type === 'googletts'">
+              <div
+                class="google-credential-status"
+                :class="speech.tts.google_credentials_ready ? 'ready' : 'pending'"
+                role="status"
+              >
+                <i :class="speech.tts.google_credentials_ready ? 'bi bi-check-circle-fill' : 'bi bi-exclamation-triangle-fill'" aria-hidden="true"></i>
+                <div>
+                  <strong>{{ speech.tts.google_credentials_ready ? '伺服器端憑證已就緒' : '伺服器端憑證尚未就緒' }}</strong>
+                  <p>
+                    {{ speech.tts.google_credentials_hint || '請於伺服器端設定 config/google_tts.env（參考 config/google_tts.env.example）或環境變數 NOVA_GOOGLE_TTS_CREDENTIALS。' }}
+                  </p>
+                </div>
+              </div>
+
+              <div class="setting-form-row">
+                <div class="field-label-group">
+                  <label for="tts-voice-zh-tw" class="field-main-label">中文語音設定 (cmn-TW)</label>
+                  <span class="field-sub-hint">依目前額度狀態顯示模型階級與剩餘免費百分比；停用階級無法選用。</span>
+                </div>
+                <div class="field-control-area google-voice-control">
+                  <select id="tts-voice-zh-tw" class="std-select" v-model="ttsDraft.ref_file">
+                    <option
+                      v-for="voice in googleZhVoiceOptions"
+                      :key="voice.id"
+                      :value="voice.id"
+                      :disabled="Boolean(voice.blocked)"
+                    >
+                      {{ formatGoogleVoiceOptionLabel(voice) }}
+                    </option>
+                  </select>
+                  <button
+                    type="button"
+                    id="btn-refresh-google-voices"
+                    class="btn-secondary"
+                    :disabled="refreshingGoogleVoices"
+                    @click="handleRefreshGoogleVoices"
+                  >
+                    <i class="bi bi-arrow-clockwise" :class="{ spin: refreshingGoogleVoices }"></i> 重新載入聲線
+                  </button>
+                </div>
+              </div>
+
+              <div class="setting-form-row">
+                <div class="field-label-group">
+                  <label for="tts-voice-en-us" class="field-main-label">英文語音設定 (en-US)</label>
+                  <span class="field-sub-hint">英文對話模式使用之 Google Cloud TTS 聲線</span>
+                </div>
+                <div class="field-control-area">
+                  <select id="tts-voice-en-us" class="std-select" v-model="ttsDraft.voice_en_us">
+                    <option
+                      v-for="voice in googleEnVoiceOptions"
+                      :key="voice.id"
+                      :value="voice.id"
+                      :disabled="Boolean(voice.blocked)"
+                    >
+                      {{ formatGoogleVoiceOptionLabel(voice) }}
+                    </option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="setting-form-row">
+                <div class="field-label-group">
+                  <label for="tts-google-speaking-rate" class="field-main-label">語速倍率 (speaking_rate)</label>
+                  <span class="field-sub-hint">支援 0.25 ~ 4.0（預設 1.0 為標準語速）</span>
+                </div>
+                <div class="field-control-area">
+                  <input
+                    id="tts-google-speaking-rate"
+                    type="number"
+                    min="0.25"
+                    max="4.0"
+                    step="0.05"
+                    class="std-input"
+                    v-model.number="ttsDraft.speaking_rate"
+                  />
+                </div>
+              </div>
+
+              <p v-if="googleVoicesError" class="google-voices-error" role="alert">{{ googleVoicesError }}</p>
             </template>
 
             <template v-else-if="ttsDraft.type === 'matcha'">
@@ -1425,6 +1510,16 @@
               </div>
             </template>
           </section>
+
+          <GoogleTtsQuotaCard
+            v-if="ttsDraft.type === 'googletts' || speech.tts.type === 'googletts'"
+            :quota="speech.tts.google_quota"
+            :alert="googleQuotaAlert"
+            :updating="updatingGoogleQuota"
+            :error-message="googleQuotaError"
+            @refresh="handleRefreshGoogleQuota"
+            @update-quota="handleUpdateGoogleQuota"
+          />
 
           <TtsTrainingPanel
             :active="activeSettingsTab === 'voice'"
@@ -1608,6 +1703,8 @@ import WeatherSettings from './WeatherSettings.vue'
 import PrerecordedAvatarPanel from './PrerecordedAvatarPanel.vue'
 import SpeechPathField from './SpeechPathField.vue'
 import TtsTrainingPanel from './TtsTrainingPanel.vue'
+import GoogleTtsQuotaCard from './GoogleTtsQuotaCard.vue'
+import { formatGoogleVoiceOptionLabel } from '../googleTtsQuota.js'
 import {
   boardReopenPresentation,
   micStyle,
@@ -1859,13 +1956,50 @@ const {
   ttsDirty,
   edgeVoiceOptions,
   edgeEnVoiceOptions,
+  googleZhVoiceOptions,
+  googleEnVoiceOptions,
+  googleQuotaAlert,
   applyingStt,
   applyingTts,
+  refreshingGoogleVoices,
+  updatingGoogleQuota,
   speechError,
+  googleQuotaError,
+  googleVoicesError,
   loadSpeechSettings,
   applySttSettings,
-  applyTtsSettings
+  applyTtsSettings,
+  loadGoogleTtsQuota,
+  updateGoogleTtsQuota,
+  refreshGoogleTtsVoices
 } = useRuntimeSettings()
+
+const handleRefreshGoogleVoices = async () => {
+  try {
+    await refreshGoogleTtsVoices()
+    emit('notification', '已重新載入 Google Cloud TTS 聲線清單', 'success')
+  } catch (error) {
+    emit('notification', error.message, 'error')
+  }
+}
+
+const handleRefreshGoogleQuota = async () => {
+  try {
+    await loadGoogleTtsQuota()
+    emit('notification', '已更新 Google Cloud TTS 額度狀態', 'success')
+  } catch (error) {
+    emit('notification', error.message, 'error')
+  }
+}
+
+const handleUpdateGoogleQuota = async (payload) => {
+  try {
+    await updateGoogleTtsQuota(payload)
+    emit('notification', 'Google Cloud TTS 額度護欄設定已更新', 'success')
+  } catch (error) {
+    emit('notification', error.message, 'error')
+  }
+}
 
 const handleApplyTrainedTtsModel = async (modelPath) => {
   await loadSpeechSettings().catch(() => {})
@@ -2647,6 +2781,51 @@ defineExpose({
   border-radius: var(--radius-sm);
   background: var(--bg-surface-elevated);
   border: 1px solid var(--border-subtle);
+}
+
+.google-credential-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border-radius: var(--radius-sm);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.google-credential-status.ready {
+  background: rgba(34, 197, 94, 0.1);
+  border: 1px solid rgba(34, 197, 94, 0.35);
+  color: var(--success, #22c55e);
+}
+
+.google-credential-status.pending {
+  background: var(--warning-surface, rgba(245, 158, 11, 0.14));
+  border: 1px solid color-mix(in srgb, var(--warning, #f59e0b) 45%, transparent);
+  color: var(--warning, #f59e0b);
+}
+
+.google-credential-status p {
+  margin: 2px 0 0;
+  color: var(--text-secondary);
+}
+
+.google-voice-control {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.google-voice-control .std-select {
+  flex: 1 1 240px;
+}
+
+.google-voices-error {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--danger, #f87171);
 }
 
 .runtime-state-banner {

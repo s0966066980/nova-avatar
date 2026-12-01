@@ -11,8 +11,25 @@ from typing import Iterable
 
 PAD_ID = 0
 _ASCII_WORD_RE = re.compile(r"[A-Za-z]+(?:'[A-Za-z]+)?")
+_DIGIT_RE = re.compile(r"[0-9]+")
 _CAMEL_BOUNDARY_RE = re.compile(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
-_ASCII_OR_ZH_RE = re.compile(r"[A-Za-z]+(?:'[A-Za-z]+)?|[\u4e00-\u9fff]+|[,.;:!?，。；：！？—…]")
+_CJK_DUNHAO_RE = re.compile(r"(?<=[\u4e00-\u9fff])\s*、\s*(?=[\u4e00-\u9fff])")
+_ASCII_OR_ZH_RE = re.compile(
+    r"[A-Za-z]+(?:'[A-Za-z]+)?|[0-9]+|[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+|[,.;:!?，。；：！？—…]"
+)
+_LEXICON_MAX_LEN_CACHE: dict[tuple[int, int, str], int] = {}
+
+# Synced with src/tts/engines/matcha.py so training and inference share identical wording.
+_SIMPLIFIED_LEXICON_REPLACEMENTS: dict[str, str] = {
+    "軟體": "软件",
+    "硬體": "硬件",
+    "記憶體": "内存",
+    "網路": "网络",
+    "伺服器": "服务器",
+    "資料庫": "数据库",
+    "滑鼠": "鼠标",
+    "螢幕": "屏幕",
+}
 
 _PUNCTUATION_MAP = {
     "，": ",",
@@ -21,7 +38,6 @@ _PUNCTUATION_MAP = {
     "？": "?",
     "；": ";",
     "：": ":",
-    "、": ",",
 }
 
 # Verified US-English IPA entries for single letters and Nova Avatar / Jetson
@@ -143,25 +159,100 @@ def _build_t2s():
     return OpenCC("t2s")
 
 
-def text_to_phoneme_ids(
-    text: str,
-    word_lexicon: dict[str, list[str]],
-    tok_to_id: dict[str, int],
-    *,
-    converter=None,
-) -> list[int]:
-    """Convert bilingual text into 1-indexed Matcha phoneme token IDs matching sherpa-onnx."""
+def normalize_lexicon_text(text: str, *, converter=None) -> str:
+    """Normalize Traditional Chinese vocabulary and CJK dunhao to match Matcha inference."""
+    cleaned = text
+    for src, dst in _SIMPLIFIED_LEXICON_REPLACEMENTS.items():
+        if src in cleaned:
+            cleaned = cleaned.replace(src, dst)
     if converter is None:
         converter = _build_t2s()
-    converted = converter.convert(text) if converter is not None else text
+    if converter is not None:
+        cleaned = converter.convert(cleaned)
+    return _CJK_DUNHAO_RE.sub("", cleaned)
+
+
+def compute_max_cjk_word_len(word_lexicon: dict[str, list[str]]) -> int:
+    """Return the longest CJK headword length in word_lexicon (matching sherpa-onnx greedy lookup)."""
+    if not word_lexicon:
+        return 1
+    if len(word_lexicon) > 512:
+        first_key = next(iter(word_lexicon))
+        cache_key = (id(word_lexicon), len(word_lexicon), first_key)
+        cached = _LEXICON_MAX_LEN_CACHE.get(cache_key)
+        if cached is not None:
+            return cached
+        best = max(
+            (len(w) for w in word_lexicon if any("\u3400" <= ch <= "\ufaff" for ch in w)),
+            default=1,
+        )
+        if len(_LEXICON_MAX_LEN_CACHE) >= 8:
+            _LEXICON_MAX_LEN_CACHE.clear()
+        _LEXICON_MAX_LEN_CACHE[cache_key] = best
+        return best
+    return max(
+        (len(w) for w in word_lexicon if any("\u3400" <= ch <= "\ufaff" for ch in w)),
+        default=1,
+    )
+
+
+def _record_oov(oov: list[str], seen: set[str], token: str) -> None:
+    if token not in seen:
+        seen.add(token)
+        oov.append(token)
+
+
+def _append_phonemes_or_oov(
+    phonemes: list[str],
+    oov: list[str],
+    seen_oov: set[str],
+    phons: Iterable[str],
+    token: str,
+    tok_to_id: dict[str, int] | None,
+) -> None:
+    phon_list = list(phons)
+    if tok_to_id is not None and not all(p in tok_to_id for p in phon_list):
+        _record_oov(oov, seen_oov, token)
+    else:
+        phonemes.extend(phon_list)
+
+
+def phonemize_with_oov(
+    text: str,
+    word_lexicon: dict[str, list[str]],
+    tok_to_id: dict[str, int] | None = None,
+    *,
+    converter=None,
+    max_word_len: int | None = None,
+) -> tuple[list[int], list[str]]:
+    """Convert bilingual text into phoneme IDs while also reporting any OOV tokens."""
+    converted = normalize_lexicon_text(text, converter=converter)
+    cjk_max_len = (
+        int(max_word_len)
+        if max_word_len is not None and int(max_word_len) > 0
+        else compute_max_cjk_word_len(word_lexicon)
+    )
 
     phonemes: list[str] = []
-    space_tok = " " if " " in tok_to_id else None
+    oov: list[str] = []
+    seen_oov: set[str] = set()
+    space_tok = " " if (tok_to_id is not None and " " in tok_to_id) else None
 
     for chunk in _ASCII_OR_ZH_RE.findall(converted):
         mapped_punct = _PUNCTUATION_MAP.get(chunk, chunk)
-        if mapped_punct in tok_to_id:
-            phonemes.append(mapped_punct)
+        if chunk in _PUNCTUATION_MAP or (
+            len(chunk) == 1 and chunk in ",.;:!?—…"
+        ):
+            if tok_to_id is None or mapped_punct in tok_to_id:
+                phonemes.append(mapped_punct)
+            continue
+        if _DIGIT_RE.fullmatch(chunk):
+            if chunk in word_lexicon:
+                _append_phonemes_or_oov(
+                    phonemes, oov, seen_oov, word_lexicon[chunk], chunk, tok_to_id
+                )
+            else:
+                _record_oov(oov, seen_oov, chunk)
             continue
         if _ASCII_WORD_RE.fullmatch(chunk):
             parts = [p for p in _CAMEL_BOUNDARY_RE.split(chunk) if p]
@@ -170,26 +261,73 @@ def text_to_phoneme_ids(
                 if phonemes and space_tok is not None and phonemes[-1] != space_tok:
                     phonemes.append(space_tok)
                 if low in word_lexicon:
-                    phonemes.extend(word_lexicon[low])
+                    _append_phonemes_or_oov(
+                        phonemes, oov, seen_oov, word_lexicon[low], piece, tok_to_id
+                    )
                 elif all(c in word_lexicon for c in low):
-                    for ch in low:
-                        phonemes.extend(word_lexicon[ch])
+                    piece_phons = (p for ch in low for p in word_lexicon[ch])
+                    _append_phonemes_or_oov(
+                        phonemes, oov, seen_oov, piece_phons, piece, tok_to_id
+                    )
+                else:
+                    _record_oov(oov, seen_oov, piece)
             continue
-        # Greedy longest match over CJK substring
+        # Greedy longest match over CJK substring using dynamic lexicon max length
         i = 0
         n = len(chunk)
         while i < n:
             matched = False
-            for end in range(min(n, i + 4), i, -1):
+            for end in range(min(n, i + cjk_max_len), i, -1):
                 sub = chunk[i:end]
                 if sub in word_lexicon:
-                    phonemes.extend(word_lexicon[sub])
+                    _append_phonemes_or_oov(
+                        phonemes, oov, seen_oov, word_lexicon[sub], sub, tok_to_id
+                    )
                     i = end
                     matched = True
                     break
             if not matched:
+                _record_oov(oov, seen_oov, chunk[i])
                 i += 1
 
-    if not phonemes:
-        return []
-    return [tok_to_id[p] for p in phonemes if p in tok_to_id]
+    if tok_to_id is None or not phonemes:
+        return [], oov
+    return [tok_to_id[p] for p in phonemes if p in tok_to_id], oov
+
+
+def find_oov_tokens(
+    text: str,
+    word_lexicon: dict[str, list[str]],
+    tok_to_id: dict[str, int] | None = None,
+    *,
+    converter=None,
+    max_word_len: int | None = None,
+) -> list[str]:
+    """Return unique OOV CJK chars, unmapped ASCII pieces, or raw digits in encounter order."""
+    _, oov = phonemize_with_oov(
+        text,
+        word_lexicon,
+        tok_to_id,
+        converter=converter,
+        max_word_len=max_word_len,
+    )
+    return oov
+
+
+def text_to_phoneme_ids(
+    text: str,
+    word_lexicon: dict[str, list[str]],
+    tok_to_id: dict[str, int],
+    *,
+    converter=None,
+    max_word_len: int | None = None,
+) -> list[int]:
+    """Convert bilingual text into 1-indexed Matcha phoneme token IDs matching sherpa-onnx."""
+    ids, _ = phonemize_with_oov(
+        text,
+        word_lexicon,
+        tok_to_id,
+        converter=converter,
+        max_word_len=max_word_len,
+    )
+    return ids

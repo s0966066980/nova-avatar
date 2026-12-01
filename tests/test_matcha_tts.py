@@ -29,6 +29,7 @@ from src.tts.engines.matcha import (
     discover_matcha_models,
     normalize_matcha_text,
     resolve_matcha_model_paths,
+    split_matcha_segments,
 )
 from src.tts.factory import create_tts_engine
 
@@ -65,7 +66,12 @@ class _DummyParent:
         self.failures.append((dict(eventpoint), reason))
 
 
-def _fake_sherpa_module(samples: np.ndarray, sample_rate: int = 16000):
+def _fake_sherpa_module(
+    samples: np.ndarray,
+    sample_rate: int = 16000,
+    *,
+    samples_factory=None,
+):
     mod = types.ModuleType("sherpa_onnx")
 
     class _Cfg:
@@ -87,10 +93,16 @@ def _fake_sherpa_module(samples: np.ndarray, sample_rate: int = 16000):
             _OfflineTts.last_instance = self
 
         def generate(self, text: str, sid: int = 0, speed: float = 1.0, callback=None):
+            call_index = len(self.calls)
             self.calls.append(text)
+            seg_samples = (
+                samples_factory(call_index, text)
+                if callable(samples_factory)
+                else samples
+            )
             if callable(callback):
-                callback(samples[: min(320, len(samples))], 0.5)
-            return _Audio(samples, sample_rate)
+                callback(seg_samples[: min(320, len(seg_samples))], 0.5)
+            return _Audio(seg_samples, sample_rate)
 
     mod.OfflineTtsMatchaModelConfig = _Cfg
     mod.OfflineTtsModelConfig = _Cfg
@@ -180,6 +192,115 @@ class MatchaTextNormalizationTests(unittest.TestCase):
         # Comma remains intact while CJK enumeration dunhao is elided
         self.assertIn("，", norm)
 
+    def test_fullwidth_symbols_dashes_ellipses_and_empty_sentences(self):
+        from opencc import OpenCC
+
+        lex = {"api", "gpu", "a", "p", "i", "g", "u"}
+        norm = normalize_matcha_text(
+            "「您好」——這是（２０２６年）的新功能……支援 ＡＰＩ！",
+            lexicon_words=lex,
+            converter=OpenCC("t2s"),
+        )
+        self.assertIn("2026年", norm)
+        self.assertIn("api", norm)
+        self.assertNotIn("—", norm)
+        self.assertNotIn("…", norm)
+        self.assertNotIn("「", norm)
+        self.assertNotIn("（", norm)
+        self.assertNotIn("２", norm)
+
+        # Punctuation-only inputs must collapse to empty string (no abnormal empty sentence)
+        for empty_like in ("...", "——", "……", "——……", "「」、，！", "   "):
+            self.assertEqual(normalize_matcha_text(empty_like), "")
+
+    def test_numbers_units_and_non_cjk_dunhao_preserve_content(self):
+        from opencc import OpenCC
+
+        lex = {"api", "gpu", "cpu", "webrtc", "wi-fi", "a", "b", "c", "p", "i", "g", "u", "t", "f"}
+        norm = normalize_matcha_text(
+            "2026年11月24日 14:30，氣溫20～25℃，零下-5°C，降雨機率30%，成功率98.5％。",
+            lexicon_words=lex,
+            converter=OpenCC("t2s"),
+        )
+        self.assertIn("2026年11月24日", norm)
+        self.assertIn("14:30", norm)
+        self.assertIn("20到25摄氏度", norm)
+        self.assertIn("零下5摄氏度", norm)
+        self.assertIn("百分之30", norm)
+        self.assertIn("百分之98.5", norm)
+        self.assertNotIn("%", norm)
+        self.assertNotIn("％", norm)
+        self.assertNotIn("℃", norm)
+        self.assertNotIn("°C", norm)
+
+        bilingual = normalize_matcha_text(
+            "支援 API、GPU、CPU 與 Wi-Fi，進行 A/B 測試及 UTF-8 編碼。",
+            lexicon_words=lex,
+            converter=OpenCC("t2s"),
+        )
+        self.assertIn("api", bilingual)
+        self.assertIn("gpu", bilingual)
+        self.assertIn("cpu", bilingual)
+        self.assertIn("wi-fi", bilingual)
+        self.assertIn("a b", bilingual)
+        self.assertIn("u t f 8", bilingual)
+        self.assertNotIn("、", bilingual)
+        self.assertNotIn("/", bilingual)
+
+    def test_plural_and_oov_acronyms_do_not_drop_or_mangle_letters(self):
+        lex = {
+            "web",
+            "a",
+            "p",
+            "i",
+            "g",
+            "u",
+            "r",
+            "t",
+            "c",
+            "s",
+            "d",
+            "k",
+            "f",
+        }
+        norm = normalize_matcha_text(
+            "使用 WebRTC 與多個 APIs、GPUs 及 pdf SDK。",
+            lexicon_words=lex,
+            converter=None,
+        )
+        self.assertIn("web r t c", norm)
+        # APIs must not be mangled into "a p is"
+        self.assertIn("a p i", norm)
+        self.assertNotIn("a p is", norm)
+        self.assertIn("g p u", norm)
+        self.assertIn("p d f", norm)
+        self.assertIn("s d k", norm)
+
+    def test_split_matcha_segments_preserves_decimals_and_handles_overlong_clauses(self):
+        short_with_commas = "今天天氣不錯，我們先確認進度，再安排下午的測試行程。"
+        self.assertEqual(split_matcha_segments(short_with_commas, max_chars=120), [short_with_commas])
+
+        with_decimal = (
+            "目前版本為3.14，效能提升明顯，適合在低資源環境下穩定運作。"
+            "下一階段將驗證98.5這個指標，確認長句切分不會把小數點拆開。"
+        )
+        segs = split_matcha_segments(with_decimal, max_chars=45)
+        self.assertEqual(len(segs), 2)
+        self.assertIn("3.14", segs[0])
+        self.assertIn("98.5", segs[1])
+
+        overlong_no_period = "，".join(f"第{i}個沒有句號的長子句內容" for i in range(1, 16))
+        self.assertGreater(len(overlong_no_period), 120)
+        fallback_segs = split_matcha_segments(overlong_no_period, max_chars=120)
+        self.assertGreater(len(fallback_segs), 1)
+        self.assertTrue(all(len(seg) <= 120 for seg in fallback_segs))
+        self.assertEqual("".join(fallback_segs), overlong_no_period)
+
+        overlong_unpunctuated = "甲" * 250
+        hard_segs = split_matcha_segments(overlong_unpunctuated, max_chars=120)
+        self.assertEqual([len(s) for s in hard_segs], [120, 120, 10])
+        self.assertEqual("".join(hard_segs), overlong_unpunctuated)
+
 
 class MatchaEngineSynthesisTests(unittest.TestCase):
     def test_factory_and_turn_aware_fragment_emission(self):
@@ -228,6 +349,106 @@ class MatchaEngineSynthesisTests(unittest.TestCase):
         self.assertEqual(last_ep["status"], "end")
         self.assertTrue(last_ep["fragment_end"])
         self.assertIn("a p i", fake_mod.OfflineTts.last_instance.calls[0])
+
+    def test_offline_tts_config_disables_comma_sentence_splitting(self):
+        wave = np.full(1600, 0.2, dtype=np.float32)
+        fake_mod = _fake_sherpa_module(wave, 16000)
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = _create_dummy_matcha_bundle(Path(tmp) / "zh-tw-custom")
+            cfg = Config()
+            cfg.tts.type = "matcha"
+            cfg.tts.model = str(bundle)
+            parent = _DummyParent()
+            with patch.dict(sys.modules, {"sherpa_onnx": fake_mod}):
+                engine = MatchaTTS(cfg, parent)
+                tts_inst = fake_mod.OfflineTts.last_instance
+                self.assertEqual(tts_inst.config.max_num_sentences, 0)
+                self.assertEqual(tts_inst.config.model.provider, "cpu")
+
+                fragment = PlayableFragment(
+                    envelope=TurnEnvelope(turn_id="t-comma", generation=1, stage="tts", sequence=0),
+                    text="今天天氣很好，我們可以先看重點，再一步步討論細節。",
+                    estimated_seconds=2.0,
+                )
+                engine.synthesize_fragment(fragment, chunk_guard=lambda _seq: True)
+
+        self.assertEqual(len(tts_inst.calls), 1)
+        self.assertIn("，", tts_inst.calls[0])
+
+    def test_long_text_splits_at_strong_sentence_boundaries_and_concatenates_audio(self):
+        seg_waves = [
+            np.full(640, 0.15, dtype=np.float32),
+            np.full(960, 0.35, dtype=np.float32),
+            np.full(320, 0.25, dtype=np.float32),
+        ]
+        fake_mod = _fake_sherpa_module(
+            seg_waves[0],
+            16000,
+            samples_factory=lambda idx, _txt: seg_waves[idx % len(seg_waves)],
+        )
+        # 3 sentences (~55 chars each, total > 120 chars), each containing commas
+        s1 = "這是一段完整的介紹說明，包含多個逗號子句，用來確認不會在逗號處被過度細拆，直到句尾才結束。"
+        s2 = "第二段內容也包含逗號停頓，我們希望系統在超過安全字數上限時，能夠在強句尾標點處切開嗎？"
+        s3 = "最後一段補足總字數，確保切分後的兩段或三段音訊能完整串接，並且保留所有原本的語意內容！"
+        long_text = s1 + s2 + s3
+        self.assertGreater(len(long_text), 120)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = _create_dummy_matcha_bundle(Path(tmp) / "zh-tw-custom")
+            cfg = Config()
+            cfg.tts.type = "matcha"
+            cfg.tts.model = str(bundle)
+            parent = _DummyParent()
+            with patch.dict(sys.modules, {"sherpa_onnx": fake_mod}):
+                engine = MatchaTTS(cfg, parent)
+                samples, sr = engine._synthesize_samples(long_text)
+                tts_inst = fake_mod.OfflineTts.last_instance
+
+        self.assertEqual(sr, 16000)
+        self.assertEqual(len(tts_inst.calls), 2)
+        self.assertTrue(all(len(call) <= 120 for call in tts_inst.calls))
+        # First segment must end on a strong sentence boundary, not on a comma
+        self.assertIn(tts_inst.calls[0][-1], "。！？.!?")
+        # Full text content preserved across segments
+        self.assertEqual("".join(tts_inst.calls), normalize_matcha_text(long_text, lexicon_words=engine._lexicon_words, converter=engine._converter))
+        # Concatenated waveform equals seg_waves[0] + seg_waves[1]
+        expected = np.concatenate([seg_waves[0], seg_waves[1]])
+        np.testing.assert_allclose(samples, expected, atol=1e-6)
+
+    def test_long_text_cancellation_stops_remaining_segments(self):
+        engine_holder: list[MatchaTTS] = []
+
+        def _cancel_on_first(idx: int, _txt: str) -> np.ndarray:
+            if idx == 0 and engine_holder:
+                engine_holder[0].flush_talk()
+            return np.full(640, 0.2, dtype=np.float32)
+
+        fake_mod = _fake_sherpa_module(
+            np.full(640, 0.2, dtype=np.float32),
+            16000,
+            samples_factory=_cancel_on_first,
+        )
+        long_text = (
+            "第一段話用來驗證取消語意，當這一輪對話被使用者插話中斷時，系統必須立即停止後續所有語音合成任務。"
+            "第二段話在第一段被取消之後不應該再進入語音合成模型，避免浪費純CPU推論時間並確保即時回應體驗。"
+            "第三段話同樣不應該被合成，必須嚴格遵守輪次隔離與即時取消契約。"
+        )
+        self.assertGreater(len(long_text), 120)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = _create_dummy_matcha_bundle(Path(tmp) / "zh-tw-custom")
+            cfg = Config()
+            cfg.tts.type = "matcha"
+            cfg.tts.model = str(bundle)
+            parent = _DummyParent()
+            with patch.dict(sys.modules, {"sherpa_onnx": fake_mod}):
+                engine = MatchaTTS(cfg, parent)
+                engine_holder.append(engine)
+                samples, _ = engine._synthesize_samples(long_text)
+                tts_inst = fake_mod.OfflineTts.last_instance
+
+        self.assertEqual(len(tts_inst.calls), 1)
+        self.assertEqual(samples.size, 0)
 
     def test_chunk_guard_cancels_emission(self):
         wave = np.full(3200, 0.2, dtype=np.float32)

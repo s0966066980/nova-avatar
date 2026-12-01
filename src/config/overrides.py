@@ -223,6 +223,11 @@ def persist_runtime_overrides(config) -> None:
             "device": tts.device,
             "num_threads": int(getattr(tts, "num_threads", 4) or 4),
             "length_scale": float(getattr(tts, "length_scale", 1.0) or 1.0),
+            "speaking_rate": float(
+                1.0
+                if getattr(tts, "speaking_rate", None) is None
+                else getattr(tts, "speaking_rate")
+            ),
         }
     weather = getattr(config, "weather", None)
     if weather is not None:

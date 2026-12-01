@@ -345,11 +345,12 @@ class VoiceTurnSession:
         from src.server.conversations import validate, check_language_support, configure_avatar, warm_voice
         from src.llm.service import set_session_history_limit
         async with self._settings_lock:
-            candidate = validate(values, self._conversation)
+            candidate = validate(values, self._conversation, config=self.config)
             language_change = any(candidate[key] != self._conversation[key]
                                   for key in ('locale', 'voice_zh_tw', 'voice_en_us'))
             if language_change:
-                if (getattr(self.config.tts, 'type', '') != 'edgetts'
+                tts_type = getattr(self.config.tts, 'type', '')
+                if (tts_type not in {'edgetts', 'googletts'}
                         and any(candidate[key] != self._conversation[key]
                                 for key in ('voice_zh_tw', 'voice_en_us'))):
                     raise ValueError('voice_controls_require_edge_tts')
@@ -363,12 +364,21 @@ class VoiceTurnSession:
                     if self._closed:
                         raise RuntimeError('對話已結束')
                     await warm_voice(self.config, candidate)
+                    if tts_type == 'googletts':
+                        for locale_key, voice_key in (('zh-TW', 'voice_zh_tw'), ('en-US', 'voice_en_us')):
+                            if locale_key != candidate['locale'] and candidate[voice_key] != self._conversation[voice_key]:
+                                await warm_voice(self.config, {**candidate, 'locale': locale_key})
                     if self._closed:
                         raise RuntimeError('對話已結束')
                     # Old media is fenced before changing the per-avatar config.
                     configure_avatar(self.avatar, candidate)
-                except Exception:
-                    self._emit('conversation_settings_error', error='voice_unavailable', **self._conversation)
+                except Exception as exc:
+                    err_code = (
+                        str(exc)
+                        if str(exc) in {'google_tts_quota_exceeded', 'google_credentials_not_ready'}
+                        else 'voice_unavailable'
+                    )
+                    self._emit('conversation_settings_error', error=err_code, **self._conversation)
                     raise
                 finally:
                     self._settings_switching = False
@@ -1165,6 +1175,12 @@ class VoiceTurnSession:
             sequence,
             reason,
         )
+        if reason == "google_tts_quota_exceeded":
+            self._fail_playback_turn(
+                reason_prefix="tts_error",
+                error_code="google_tts_quota_exceeded",
+            )
+            return
         self._fail_playback_turn(reason_prefix="tts_error")
 
     def fragment_playback_committed(self, eventpoint: dict) -> bool:
@@ -1259,7 +1275,12 @@ class VoiceTurnSession:
         has_pending_work = getattr(tts, "has_pending_work", None)
         return bool(has_pending_work()) if callable(has_pending_work) else False
 
-    def _fail_playback_turn(self, *, reason_prefix: str = "playback_error") -> None:
+    def _fail_playback_turn(
+        self,
+        *,
+        reason_prefix: str = "playback_error",
+        error_code: str | None = None,
+    ) -> None:
         turn_id = self._turn_id
         if not turn_id:
             return
@@ -1286,8 +1307,9 @@ class VoiceTurnSession:
         self._output_active = False
         self._silent_output_frames = 0
         self._tts_pending_silent_frames = 0
-        self._emit("turn_cancelled", turn_id=turn_id, reason=reason)
-        self._emit("state", state="error", error=reason, turn_id=turn_id)
+        cancel_extra = {"error_code": error_code} if error_code else {}
+        self._emit("turn_cancelled", turn_id=turn_id, reason=reason, **cancel_extra)
+        self._emit("state", state="error", error=(error_code or reason), turn_id=turn_id)
         self._turn_id = None
         self._turn_task = None
         self._refresh_gate()
