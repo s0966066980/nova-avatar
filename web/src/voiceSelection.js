@@ -5,6 +5,7 @@
 // Matcha names a voice model listed by the server.
 
 export const DEFAULT_EDGE_VOICE = 'zh-TW-HsiaoChenNeural'
+export const DEFAULT_EDGE_ENGLISH_VOICE = 'en-US-JennyNeural'
 export const DEFAULT_GOOGLE_VOICE = 'cmn-TW-Wavenet-A'
 export const DEFAULT_GOOGLE_ENGLISH_VOICE = 'en-US-Neural2-F'
 export const EDGE_VOICES = [
@@ -53,6 +54,10 @@ export function switchTtsEngine(tts, engine, engines) {
     }
   } else {
     tts.ref_file = DEFAULT_EDGE_VOICE
+    const enVoice = String(tts.voice_en_us || '').trim()
+    if (!enVoice || !/^en-.*Neural$/i.test(enVoice)) {
+      tts.voice_en_us = DEFAULT_EDGE_ENGLISH_VOICE
+    }
   }
 }
 

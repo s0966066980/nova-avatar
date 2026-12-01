@@ -186,9 +186,67 @@ def clamp_google_speaking_rate(value: object) -> float:
     return google_engine.clamp_speaking_rate(value)
 
 
+GOOGLE_LOCALE_VOICE_PREFIXES: dict[str, str] = {
+    "zh-TW": "cmn-TW-",
+    "en-US": "en-US-",
+}
+GOOGLE_LOCALE_DEFAULT_VOICES: dict[str, str] = {
+    "zh-TW": DEFAULT_GOOGLE_VOICE,
+    "en-US": DEFAULT_GOOGLE_EN_US_VOICE,
+}
+
+
 def is_usable_google_voice(voice_name: str) -> bool:
     """Return whether voice_name is a valid Google Cloud TTS voice ID."""
     return google_engine.is_usable_google_voice(voice_name)
+
+
+def is_google_voice_for_locale(voice_name: object, locale: str) -> bool:
+    """Return whether voice_name is a usable Google Cloud TTS voice ID for locale."""
+    prefix = GOOGLE_LOCALE_VOICE_PREFIXES.get(locale)
+    if prefix is None:
+        return False
+    name = str(voice_name or "").strip()
+    return is_usable_google_voice(name) and name.startswith(prefix)
+
+
+def is_google_zh_tw_voice(voice_name: object) -> bool:
+    """Return whether voice_name is a usable Google Cloud TTS zh-TW voice ID."""
+    return is_google_voice_for_locale(voice_name, "zh-TW")
+
+
+def is_google_en_us_voice(voice_name: object) -> bool:
+    """Return whether voice_name is a usable Google Cloud TTS en-US voice ID."""
+    return is_google_voice_for_locale(voice_name, "en-US")
+
+
+def resolve_google_voice_for_locale(
+    *candidates: object,
+    locale: str,
+    default: str | None = None,
+) -> str:
+    """Return the first usable Google Cloud TTS voice in candidates matching locale."""
+    for candidate in candidates:
+        name = str(candidate or "").strip()
+        if is_google_voice_for_locale(name, locale):
+            return name
+    if default is not None:
+        return default
+    return GOOGLE_LOCALE_DEFAULT_VOICES.get(locale, DEFAULT_GOOGLE_VOICE)
+
+
+def resolve_google_bilingual_voices(
+    *,
+    zh_tw: tuple[object, ...] = (),
+    en_us: tuple[object, ...] = (),
+    default_zh_tw: str | None = None,
+    default_en_us: str | None = None,
+) -> tuple[str, str]:
+    """Resolve (voice_zh_tw, voice_en_us) from ordered candidates with locale defaults."""
+    return (
+        resolve_google_voice_for_locale(*zh_tw, locale="zh-TW", default=default_zh_tw),
+        resolve_google_voice_for_locale(*en_us, locale="en-US", default=default_en_us),
+    )
 
 
 def google_credentials_status(*, project_root: Path | None = None) -> dict[str, Any]:

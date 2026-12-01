@@ -193,9 +193,9 @@ def validate_profile(value: dict, endpoints=None, *, require_endpoint=False, req
     except ValueError as exc:
         raise ProfileError(f"聲音設定：{exc}") from None
     if tts["type"] == "googletts":
-        if not tts_section.is_usable_google_voice(tts["ref_file"]) or not tts["ref_file"].startswith("cmn-TW-"):
+        if not tts_section.is_google_zh_tw_voice(tts["ref_file"]):
             raise ProfileError("聲音設定：請選擇可用的 Google Cloud TTS 台灣華語聲線（cmn-TW-*）")
-        if not tts_section.is_usable_google_voice(tts["voice_en_us"]) or not tts["voice_en_us"].startswith("en-US-"):
+        if not tts_section.is_google_en_us_voice(tts["voice_en_us"]):
             raise ProfileError("聲音設定：請選擇可用的 Google Cloud TTS 美式英語聲線（en-US-*）")
     if require_voice and tts["type"] in tts_section.VOICE_MODEL_ENGINES:
         _require_voice_model(tts, name)
@@ -350,9 +350,8 @@ class ProfileStore:
             defaults_path = defaults_path or Path(__file__).resolve().parents[3] / "config/avatar_profiles.defaults.yaml"
             defaults = yaml.safe_load(defaults_path.read_text("utf-8"))
             seed_tts = asdict(config.tts)
-            if seed_tts.get("type") == "googletts" and (
-                not tts_section.is_usable_google_voice(seed_tts.get("voice_en_us", ""))
-                or not str(seed_tts.get("voice_en_us", "")).startswith("en-US-")
+            if seed_tts.get("type") == "googletts" and not tts_section.is_google_en_us_voice(
+                seed_tts.get("voice_en_us", "")
             ):
                 seed_tts["voice_en_us"] = tts_section.DEFAULT_GOOGLE_EN_US_VOICE
             main = dict(id="main", name=config.llm.assistant_profile.assistant_name or config.model.avatar_id,

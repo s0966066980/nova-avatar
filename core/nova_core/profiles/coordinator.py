@@ -418,6 +418,14 @@ def _adopt_main_voice(config, library) -> None:
     """The default voice is the main role's; it is never saved anywhere else."""
     main = next(p for p in library["profiles"] if p["id"] == main_profile_id(library))
     config.tts = TTSConfig(**deepcopy(main["tts"]))
+    conv = getattr(config, "conversation", None)
+    if conv is not None and config.tts.type == "googletts":
+        zh_voice, en_voice = tts_section.resolve_google_bilingual_voices(
+            zh_tw=(config.tts.ref_file,),
+            en_us=(config.tts.voice_en_us,),
+        )
+        conv.voice_zh_tw = zh_voice
+        conv.voice_en_us = en_voice
 
 
 def adopt_saved_main_voice(config, path) -> bool:
@@ -557,9 +565,23 @@ class RoleCoordinator:
                     avatars=self.state.avatar_service)
                 self.assets = {}
             if config.tts.type != self.state.config.tts.type:
-                from nova_core.server.runtime_settings import apply_tts_settings
-                await asyncio.to_thread(apply_tts_settings, self.state.config,
-                    main["tts"], session_count=0, tts=self.state.tts)
+                from nova_core.server.runtime_settings import SettingsError, apply_tts_settings
+                try:
+                    await asyncio.to_thread(apply_tts_settings, self.state.config,
+                        main["tts"], session_count=0, tts=self.state.tts)
+                except SettingsError as exc:
+                    raise ProfileError(exc.message, exc.status, **exc.extra) from exc
+            elif config.tts.type == "googletts":
+                from nova_core.server.runtime_settings import (
+                    SettingsError,
+                    validate_google_tts_settings,
+                )
+                try:
+                    await asyncio.to_thread(
+                        validate_google_tts_settings, self.state.config, main["tts"]
+                    )
+                except SettingsError as exc:
+                    raise ProfileError(exc.message, exc.status, **exc.extra) from exc
             config = profile_config(self.state.config, main)
             # One copy per avatar, shared by every conversation and member;
             # avatars no longer in the composition go with the old cache.

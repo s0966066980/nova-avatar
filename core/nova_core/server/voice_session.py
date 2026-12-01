@@ -313,15 +313,11 @@ class VoiceTurnSession:
             raw_zh = getattr(tts_cfg, 'ref_file', '') or ''
             raw_en = getattr(tts_cfg, 'voice_en_us', '') or ''
             if getattr(tts_cfg, 'type', '') == 'googletts':
-                voice_zh = (
-                    raw_zh
-                    if tts_section.is_usable_google_voice(raw_zh) and raw_zh.startswith('cmn-TW-')
-                    else self._conversation['voice_zh_tw']
-                )
-                voice_en = (
-                    raw_en
-                    if tts_section.is_usable_google_voice(raw_en) and raw_en.startswith('en-US-')
-                    else self._conversation['voice_en_us']
+                voice_zh, voice_en = tts_section.resolve_google_bilingual_voices(
+                    zh_tw=(raw_zh,),
+                    en_us=(raw_en,),
+                    default_zh_tw=self._conversation['voice_zh_tw'],
+                    default_en_us=self._conversation['voice_en_us'],
                 )
             else:
                 voice_zh = raw_zh or self._conversation['voice_zh_tw']
@@ -515,7 +511,9 @@ class VoiceTurnSession:
     async def apply_conversation(self, values: dict) -> None:
         from nova_core.server.conversations import validate, check_language_support, configure_avatar, warm_voice
         async with self._settings_lock:
-            candidate = validate(values, self._conversation, self.config.tts.type)
+            candidate = await asyncio.to_thread(
+                validate, values, self._conversation, self.config.tts.type
+            )
             voice_change = any(candidate[key] != self._conversation[key] for key in ("voice_zh_tw", "voice_en_us"))
             language_change = any(candidate[key] != self._conversation[key]
                                   for key in ('locale', 'voice_zh_tw', 'voice_en_us'))

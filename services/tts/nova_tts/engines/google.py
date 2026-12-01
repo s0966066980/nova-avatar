@@ -157,23 +157,48 @@ def _parse_remote_voices(payload: Any) -> dict[str, list[dict[str, str]]]:
     }
 
 
-def _fetch_remote_voices(timeout_seconds: float = 10.0) -> dict[str, list[dict[str, str]]]:
+def _request_with_auth_retry(
+    send_request: Callable[[dict[str, str]], Any],
+    *,
+    base_headers: dict[str, str] | None = None,
+    before_attempt: Callable[[], bool] | None = None,
+    on_refresh: Callable[[], None] | None = None,
+) -> Any:
+    """Execute send_request with Google auth headers, retrying once on 401 after Bearer refresh."""
+    extra_headers = dict(base_headers or {})
+    response = None
     for attempt in range(2):
+        if before_attempt is not None and not before_attempt():
+            return None
         if attempt > 0:
             google_auth.clear_token_cache()
-        headers = google_auth.auth_headers(force_refresh=(attempt > 0))
-        response = requests.get(
+        auth = google_auth.auth_headers(force_refresh=(attempt > 0))
+        headers = {**extra_headers, **auth}
+        response = send_request(headers)
+        status_code = getattr(response, "status_code", None)
+        if status_code == 401 and attempt == 0 and "Authorization" in auth:
+            if on_refresh is not None:
+                on_refresh()
+            continue
+        return response
+    return response
+
+
+def _fetch_remote_voices(timeout_seconds: float = 10.0) -> dict[str, list[dict[str, str]]]:
+    response = _request_with_auth_retry(
+        lambda headers: requests.get(
             GOOGLE_TTS_VOICES_URL,
             headers=headers,
             timeout=timeout_seconds,
-        )
-        status_code = getattr(response, "status_code", None)
-        if status_code == 401 and attempt == 0 and "Authorization" in headers:
-            continue
-        if status_code != 200:
-            raise RuntimeError(f"Google Cloud TTS voices fetch failed (HTTP {status_code})")
-        return _parse_remote_voices(response.json())
-    raise RuntimeError("Google Cloud TTS voices fetch failed after token refresh")
+        ),
+        on_refresh=lambda: logger.warning(
+            "Google Cloud TTS voices fetch returned HTTP 401; refreshing OAuth2 token"
+        ),
+    )
+    status_code = getattr(response, "status_code", None)
+    if status_code != 200:
+        raise RuntimeError(f"Google Cloud TTS voices fetch failed (HTTP {status_code})")
+    return _parse_remote_voices(response.json())
 
 
 def _annotate_voices_with_quota(
@@ -377,11 +402,9 @@ class GoogleCloudTTS(PrefetchingTTS):
             },
         }
 
-        response = None
-        for attempt in range(2):
+        def _before_attempt() -> bool:
             if self.state != State.RUNNING or (alive is not None and not alive()):
-                return np.empty(0, dtype=np.float32)
-
+                return False
             status = google_quota.check_quota(voice_name, len(cleaned))
             if status.get("warning_active"):
                 logger.warning(
@@ -391,31 +414,32 @@ class GoogleCloudTTS(PrefetchingTTS):
                     status.get("free_limit"),
                     float(status.get("remaining_pct", 0.0)),
                 )
+            return True
 
-            if attempt > 0:
-                google_auth.clear_token_cache()
-            auth = google_auth.auth_headers(force_refresh=(attempt > 0))
-            headers = {"Content-Type": "application/json; charset=utf-8", **auth}
-
+        def _send_synthesis(headers: dict[str, str]):
             try:
-                response = self._post(ENDPOINT, headers=headers, json=body)
+                return self._post(ENDPOINT, headers=headers, json=body)
             except requests.RequestException as exc:
                 raise GoogleTtsUnavailable(f"Google Cloud TTS 連線失敗：{type(exc).__name__}") from exc
 
-            status_code = getattr(response, "status_code", None)
-            if status_code == 401 and attempt == 0 and "Authorization" in auth:
-                logger.warning("Google Cloud TTS returned HTTP 401; refreshing OAuth2 token")
-                continue
-            if status_code in (401, 403):
-                raise GoogleTtsUnavailable("Google Cloud TTS 金鑰無效或無權限")
-            if status_code == 429:
-                raise GoogleTtsUnavailable("Google Cloud TTS 請求過於頻繁，請稍後再試")
-            if status_code != 200:
-                raise GoogleTtsUnavailable(f"Google Cloud TTS 請求失敗（HTTP {status_code}）")
-            break
-
+        response = _request_with_auth_retry(
+            _send_synthesis,
+            base_headers={"Content-Type": "application/json; charset=utf-8"},
+            before_attempt=_before_attempt,
+            on_refresh=lambda: logger.warning(
+                "Google Cloud TTS returned HTTP 401; refreshing OAuth2 token"
+            ),
+        )
         if response is None:
             return np.empty(0, dtype=np.float32)
+
+        status_code = getattr(response, "status_code", None)
+        if status_code in (401, 403):
+            raise GoogleTtsUnavailable("Google Cloud TTS 金鑰無效或無權限")
+        if status_code == 429:
+            raise GoogleTtsUnavailable("Google Cloud TTS 請求過於頻繁，請稍後再試")
+        if status_code != 200:
+            raise GoogleTtsUnavailable(f"Google Cloud TTS 請求失敗（HTTP {status_code}）")
 
         try:
             payload = response.json()

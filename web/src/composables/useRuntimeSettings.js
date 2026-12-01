@@ -155,9 +155,6 @@ import {
   updatingGoogleQuota,
   googleQuotaError,
   googleVoicesError,
-  googleZhVoiceOptions,
-  googleEnVoiceOptions,
-  googleQuotaAlert,
   loadGoogleTtsQuota,
   updateGoogleTtsQuota,
   refreshGoogleTtsVoices
@@ -420,9 +417,6 @@ export function useRuntimeSettings() {
     updatingGoogleQuota,
     googleQuotaError,
     googleVoicesError,
-    googleZhVoiceOptions,
-    googleEnVoiceOptions,
-    googleQuotaAlert,
     loadGoogleTtsQuota,
     updateGoogleTtsQuota,
     refreshGoogleTtsVoices
