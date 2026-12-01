@@ -14,7 +14,6 @@ UNIT_TARGET="$SYSTEMD_USER_DIR/$UNIT_NAME"
 
 CONFIG_FILE="${NOVA_CONFIG_FILE:-config/config_jetson.yaml}"
 CPU_THREADS="${NOVA_AVATAR_CPU_THREADS:-1}"
-START_RAGFLOW="${NOVA_START_RAGFLOW:-0}"
 
 # shellcheck source=lib/server-config.sh
 . "$PROJECT_ROOT/scripts/lib/server-config.sh"
@@ -88,7 +87,6 @@ render_unit() {
         -v root="$PROJECT_ROOT" \
         -v spath="$service_path" \
         -v threads="$CPU_THREADS" \
-        -v ragflow="$START_RAGFLOW" \
         -v cfg="$CONFIG_FILE" \
         '{
             gsub(/%h\/nova-avatar/, root)
@@ -102,8 +100,6 @@ render_unit() {
                 print "Environment=MKL_NUM_THREADS=" threads
             } else if ($0 ~ /^Environment=OPENCV_FOR_THREADS_NUM=/) {
                 print "Environment=OPENCV_FOR_THREADS_NUM=" threads
-            } else if ($0 ~ /^Environment=NOVA_START_RAGFLOW=/) {
-                print "Environment=NOVA_START_RAGFLOW=" ragflow
             } else if ($0 ~ /^ExecStart=/) {
                 print "ExecStart=/usr/bin/env bash scripts/start-server.sh --systemd " cfg
             } else {
@@ -141,17 +137,12 @@ inspect_ollama() {
 
     local mem_desc
     mem_desc="$(awk -v kb="$total_kb" 'BEGIN { printf "%.0f MB (%.2f GB)", kb / 1024.0, kb / 1048576.0 }')"
-    if [ "$START_RAGFLOW" = "0" ]; then
-        printf '⚠ 偵測到外部 ollama 正在執行（systemd=%s, 程序數=%d, RSS=%s），而 NOVA_START_RAGFLOW=0。\n' \
-            "$sys_active" "$count" "$mem_desc"
-        printf '  Phase 1 若不使用知識庫/Ollama，建議手動停止並停用外部 ollama 以釋放統一記憶體：\n'
-        printf '    sudo systemctl stop ollama\n'
-        printf '    sudo systemctl disable --now ollama\n'
-        printf '  或執行明確停用指令：bash scripts/jetson-service.sh stop-ollama\n'
-    else
-        printf 'ℹ 偵測到外部 ollama 正在執行（systemd=%s, 程序數=%d, RSS=%s；NOVA_START_RAGFLOW=%s）。\n' \
-            "$sys_active" "$count" "$mem_desc" "$START_RAGFLOW"
-    fi
+    printf '⚠ 偵測到外部 ollama 正在執行（systemd=%s, 程序數=%d, RSS=%s）。\n' \
+        "$sys_active" "$count" "$mem_desc"
+    printf '  若未使用外部 Ollama 作為對話 LLM，建議手動停止並停用外部 ollama 以釋放統一記憶體：\n'
+    printf '    sudo systemctl stop ollama\n'
+    printf '    sudo systemctl disable --now ollama\n'
+    printf '  或執行明確停用指令：bash scripts/jetson-service.sh stop-ollama\n'
 }
 
 check_linger() {
@@ -178,7 +169,6 @@ run_check() {
     printf '=== Nova Avatar Jetson 服務前置檢查 ===\n'
     printf '專案目錄：%s\n' "$PROJECT_ROOT"
     printf '設定檔案：%s\n' "$cfg"
-    printf 'Phase 1 RAGFlow：NOVA_START_RAGFLOW=%s\n' "$START_RAGFLOW"
     printf '健康端點：%s\n' "$(health_url)"
     printf '日誌路徑：journalctl --user -u %s 及 %s/logs/\n' "$UNIT_NAME" "$PROJECT_ROOT"
 
@@ -332,7 +322,7 @@ cmd_stop_ollama() {
     else
         sudo systemctl disable --now ollama
     fi
-    printf '✓ 已停止並停用系統級 ollama 服務（若日後啟用 RAGFlow 共用模型可執行 sudo systemctl enable --now ollama）\n'
+    printf '✓ 已停止並停用系統級 ollama 服務（若日後需使用外部 Ollama 可執行 sudo systemctl enable --now ollama）\n'
 }
 
 case "${1:-}" in

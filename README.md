@@ -36,6 +36,7 @@ Nova Avatar 是即時對話數位人系統。瀏覽器透過 WebRTC 傳送麥克
 
 ## 最近更新紀錄
 
+- **2026-12-01**：將知識庫檢索由獨立 Docker Compose 外部服務全面替換為後端內嵌 **Haystack + Qdrant** 本機磁碟向量儲存（`data/knowledge/`）搭配按需啟動的純 CPU `Owned llama-server --embedding`（`-ngl 0`、`models/knowledge/`），於控制台新增「**知識庫工作台**」（`KnowledgeWorkbench.vue`，支援 `.txt`/`.md`/`.pdf`/`.docx` 上傳、線上筆記編輯、Chunks 預覽、檢索測試與 GGUF 嵌入模型管理）並保留逐角色 `strict_grounding` 確定性拒答、`2.0 秒`檢索預算與舊版知識庫拒答設定一次遷移（見 [ADR-0022](docs/adr/0022-use-embedded-haystack-qdrant-knowledge.md) 與 [knowledge.md](docs/knowledge.md)）。
 - **2026-12-01**：新增 opt-in **Google Cloud TTS** 雲端雙語語音合成引擎（伺服器端 Service Account 憑證隔離、`cmn-TW`／`en-US` 動態聲線自選與語速調整，並內建本地每月免費額度護欄：剩餘 ≤ 20% 控制台預警、≤ 5% 依階級硬性停用、可選超額開關與 US Pacific 跨月自動重置，見 [ADR-0021](docs/adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md)）；同步補強 `.gitignore`（全面排除憑證與 `.scratch/`）、移除遠端追蹤的 `.scratch/` 暫存檔、強化 `scripts/check-integration.py` 防漏檢查，並重構 `README.md` 與架構／模型說明文件。
 - **2026-11-25**：根治 **Matcha-TTS** `zh-tw-hsiaochen-edge` 疊音與短句異常（移除訓練句首尾靜音填充、改採分桶無零填充裁切、凍結 `proj_w` 與 `decoder.down_blocks[0][0]`、加入非 CJK `mu_x` 與雙向 L2-SP 錨定並以 3 步 ODE + WiSE-FT `α=0.65` 匯出），同步更新 `tools/tts-distill/`、訓練工作台預設配方與 `eval_stability.py` 評測工具。
 - **2026-11-24**：修復離線 **Matcha-TTS** 台灣語音疊音與跳字問題，並將穩定訓練與匯出配方同步至控制台訓練工作台預設值與 ONNX 匯出工具；補齊 Matcha-TTS MIT 授權標註與文字正規化對齊。
@@ -71,7 +72,7 @@ Nova Avatar 是即時對話數位人系統。瀏覽器透過 WebRTC 傳送麥克
 #### 知識庫、附件、天氣、安全與維運
 - **對話附件與舞台文字輸入**：支援上傳 PDF 或圖片進行多輪追問，逐輪勾選**本輪參考附件**；舞台可開啟文字與附件輸入框。
 - **中央氣象署天氣查詢（內建工具）**：兩階段輕量天氣閘門（一般對話 0 ms 額外延遲），支援場域預設地點與對話臨時地點查詢（需於 `config/cwa.env` 設定 `NOVA_CWA_API_KEY`）。
-- **知識庫檢索與嚴格依據拒答模式（RAGFlow，選用）**：整合原生 ARM64 RAGFlow v0.27.2（BGE-M3），支援**嚴格依據拒答模式**（`strict_grounding`）與自訂拒答訊息（[ADR-0013](docs/adr/0013-use-ragflow-for-retrieval-only.md)）。
+- **本機知識庫檢索與嚴格依據拒答模式（Haystack + Qdrant）**：後端內嵌 **Haystack + Qdrant** 本機磁碟向量儲存（`data/knowledge/`）與按需啟動之純 CPU `Owned llama-server --embedding`（`-ngl 0`、`models/knowledge/`），透過控制台「**知識庫工作台**」（`KnowledgeWorkbench.vue`）管理知識庫、`.txt`/`.md`/`.pdf`/`.docx` 文件、Chunks 與嵌入模型，並於「**知識庫檢索**」（`KnowledgeSettings.vue`）設定**嚴格依據拒答模式**（`strict_grounding`）與自訂拒答訊息（`2.0 秒`檢索預算，見 [ADR-0022](docs/adr/0022-use-embedded-haystack-qdrant-knowledge.md) 與 [knowledge.md](docs/knowledge.md)）。
 - **`:8010` 單一入口、單一活躍舞台與管理者邊界**：正式 Server 模式統一由 `:8010` HTTPS 提供靜態 `web/dist`、API 與 WebRTC；支援單一管理者密碼／PIN + HMAC `HttpOnly` Cookie 驗證（5 次失敗鎖定 60 秒）與跨裝置舞台接管（[ADR-0020](docs/adr/0020-single-active-stage-takeover-and-session-guard.md)）。
 - **前端 XSS 與 Git 憑證防漏**：控制台 Markdown 經 **DOMPurify** 消毒、獨立舞台看板採純 DOM `textContent` 組裝；`.gitignore` 與 `scripts/check-integration.py` 自動阻擋追蹤 `.env`、憑證 JSON 或私鑰／API Token。
 
@@ -81,7 +82,7 @@ Nova Avatar 是即時對話數位人系統。瀏覽器透過 WebRTC 傳送麥克
 flowchart LR
     Device["桌機 / 平板 / 手機<br/>(:8010 HTTPS 單一入口)"] -->|WebRTC 音訊 / 控制| VAD["Silero VAD"]
     VAD --> STT["STT<br/>faster-whisper / FunASR"]
-    STT --> Gate{"天氣 / RAGFlow<br/>/ 附件上下文"}
+    STT --> Gate{"天氣 / 本機知識庫 (Haystack + Qdrant)<br/>/ 附件上下文"}
     Gate --> LLM["LLM<br/>Owned llama-server (CUDA)"]
     LLM --> TTS["TTS<br/>Matcha-TTS / Edge TTS / Google Cloud TTS (額度護欄)"]
     TTS --> Avatar["數位人<br/>MuseTalk / 預錄呈現"]
@@ -100,7 +101,7 @@ flowchart LR
 | 語音辨識與 LLM | CUDA 13.2 + SM 8.7 原生編譯 CTranslate2 與 llama.cpp v0.5.0（`GGML_CUDA=ON`）；`torch.cuda.mem_get_info()` 作為顯存規劃 fallback（[jetson-orin.md](docs/jetson-orin.md)） |
 | CPU 爭用與緩衝 | 啟動腳本與 `systemd` unit 限制 OpenMP／OpenBLAS／MKL／OpenCV 執行緒為 1；瀏覽器接收端抖動緩衝目標 160 ms（[replyPlayout.js](web/src/replyPlayout.js)） |
 | 單一活躍舞台 | `max_session: 1` 搭配跨裝置佔用／接管，避免多路並發爭搶 Orin GPU（[ADR-0020](docs/adr/0020-single-active-stage-takeover-and-session-guard.md)） |
-| 知識庫與天氣 | 原生 ARM64 RAGFlow v0.27.2（BGE-M3 獨立 GPU 嵌入）與單角色輕量天氣閘門（[ragflow.md](docs/ragflow.md)、[ADR-0019](docs/adr/0019-single-role-weather-tool-on-jetson.md)） |
+| 知識庫與天氣 | 內嵌 Haystack + Qdrant 本機磁碟向量儲存搭配按需啟動純 CPU `Owned llama-server --embedding`（`-ngl 0`），與單角色輕量天氣閘門（[knowledge.md](docs/knowledge.md)、[ADR-0019](docs/adr/0019-single-role-weather-tool-on-jetson.md)、[ADR-0022](docs/adr/0022-use-embedded-haystack-qdrant-knowledge.md)） |
 
 - **已知限制**：即時 MuseTalk 模式下 2026-09-30 短測試兩輪首音延遲為 6.85 秒與 4.48 秒（未達 2.5 秒目標），且 1080×1920 綠幕背景合成中位數 35.3 ms（超過 30 ms 預算）；Phase A 商用交付基線預設改採**預錄呈現**（`prerecorded`）。
 - **對外商業銷售阻礙（Blocking）**：內部 POC 可暫用 Edge TTS 與測試角色 `musetalk_1`，對外商售前必須依 [商用交付前合規與授權檢查清單（Phase A）](docs/commercial-release-checklist.md) 替換為授權明確的商用 TTS 引擎（如完成授權與契約評估之本地／雲端方案）及自有肖像／聲音授權之預錄素材。
@@ -116,6 +117,7 @@ flowchart LR
 | 語音端點偵測（VAD） | **Silero VAD**（CUDA / CPU） | `silero-vad` 套件內附 JIT 模型（靜音 300 ms 判定發話結束） | 套件標示 MIT；隨附權重尚未獨立稽核 |
 | 語音合成（TTS） | **Matcha-TTS ONNX ／ Edge TTS ／ Google Cloud TTS（opt-in）** | 本機 `models/tts/<代號>/`（CPU ONNX）；Edge TTS 預設 `zh-TW-HsiaoChenNeural`；Google Cloud TTS 選用 `cmn-TW-*`／`en-US-*` 並由 `data/tts_quota/google_tts_usage.json` 控管額度 | `sherpa-onnx` Apache-2.0（Edge-TTS 蒸餾聲線標註 `Research / Non-commercial`）；`edge-tts` LGPLv3（僅限 POC）；Google Cloud TTS 須由營運主體自備 GCP 專案、憑證並遵守 Google Cloud 條款（[ADR-0021](docs/adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md)） |
 | 數位人呈現 | **`prerecorded`（預錄呈現，Phase A 基線）**／MuseTalk v1.5 | 預錄待機／說話影片或 `models/musetalk/` + FP16 TensorRT UNet + TAESD | MuseTalk 程式碼 MIT（TME）；TAESD MIT；權重未逐項稽核（測試角色 `musetalk_1` 僅限 POC） |
+| 知識庫檢索與嵌入 | **Haystack + Qdrant** + CPU 嵌入 GGUF（選用） | `data/knowledge/` 本機磁碟索引；`models/knowledge/`（推薦 `bge-m3-f16.gguf`，由 `-ngl 0` `llama-server` 載入） | `haystack-ai`／`qdrant-haystack` Apache-2.0；`pypdf` BSD-3-Clause；`python-docx` MIT；嵌入模型權重未在本 repo 獨立稽核（[knowledge.md](docs/knowledge.md)） |
 
 > 本機 `llama/` 與 `models/` 另可切換 Whisper `large-v3-turbo`／`base`、FunASR `paraformer-zh`、`LFM2.5`、`Granite-4.2-3B`、`Ministral-3-3B`、`Qwen3.5` 等（`config_commercial.yaml` 排除含年營收門檻之 `LFM2.5` 與未稽核之 `Qwen3.5`）。**Wav2Lip** 僅限 **Research / Non-commercial**，嚴禁納入商用發行。完整清單見 [使用的模型](docs/models.md)。
 
@@ -165,6 +167,7 @@ bash scripts/build-jetson-llama.sh
 | 語音辨識（預設 `whisper-small`） | `models/whisper-small/` | 準備 CTranslate2 格式 Whisper `small`（`base` 可於首次執行自動下載） |
 | 數位人角色素材 | `data/avatars/musetalk_1/` | 預設角色（含 `prerecorded/` 待機與說話影片素材） |
 | Matcha-TTS 聲線（選用） | `models/tts/<模型名稱>/` | 放置 ONNX 聲學模型＋Vocos＋詞表，或透過控制台工作台蒸餾匯出 |
+| 知識庫嵌入 GGUF（選用） | `models/knowledge/` | 於控制台「設定 → 知識庫工作台」一鍵下載建議模型（預設 `bge-m3`）或自行放入 `.gguf` |
 | MuseTalk 與即時嘴型權重（即時模式用） | `models/musetalk/`、`models/sd-vae/`、`models/face-parse-bisent/` | `bash scripts/download_musetalk_weights.sh` |
 | TAESD 與 TensorRT UNet（即時模式用） | `.local/jetson/taesd/`、`.local/jetson/musetalk-unet-fp16.engine` | 下載 TAESD（見下方指令），並依 [realtime-avatar.md](docs/realtime-avatar.md#本機檔案) 建置 engine |
 | CWA 天氣 API 金鑰（選用） | `config/cwa.env` | 複製 `config/cwa.env.example` 為 `config/cwa.env`，寫入 `NOVA_CWA_API_KEY=<氣象署授權碼>`（`chmod 600`） |
@@ -218,7 +221,7 @@ sequenceDiagram
     participant G as TTS + 額度護欄
     participant A as 數位人與背景合成
     U->>S: WebRTC 使用者發話串流
-    S->>M: Silero 切段 → STT → 品質閘門 → 上下文/天氣/RAGFlow → LLM
+    S->>M: Silero 切段 → STT → 品質閘門 → 上下文/天氣/本機知識庫 → LLM
     M-->>S: 可播回覆片段（或完整回覆）
     alt 使用 Google Cloud TTS
         S->>G: 檢查階級剩餘額度並預扣 len(text)
@@ -233,7 +236,7 @@ sequenceDiagram
 1. **前置檢查與啟動常駐服務**（約需 15–30 秒完成 CUDA 檢查與模型預熱）：
    ```bash
    bash scripts/jetson-service.sh check
-   # 若不啟用 RAGFlow 且背景執行系統級 ollama，可先執行：
+   # 若背景執行系統級 ollama 且未使用外部 Ollama LLM，可先停止釋放統一記憶體：
    # bash scripts/jetson-service.sh stop-ollama
    bash scripts/jetson-service.sh install --start --linger
    bash scripts/jetson-service.sh health
@@ -289,15 +292,9 @@ NOVA_ADMIN_PASSWORD=<管理者密碼> bash scripts/start-server.sh config/config
 
 - **控制台 Google Cloud TTS 額度管理**：進入「設定 → 語音設定」切換為 `Google Cloud TTS`，可載入／刷新 `/v1/voices` 雙語清單並各自選定 `zh-TW`（`cmn-TW-*`）與 `en-US`（`en-US-*`）聲線與語速；下方的**雲端語音額度護欄**卡片顯示各模型階級本月用量、95% 硬停用上限與下次重置時間，支援開啟該月超額開關或向上校正已用字元數。
 - **Matcha 語音蒸餾與微調工作台**：位於控制台「語音活動與辨識」，支援建立語料、選擇教師聲線試聽與合成、執行 CUDA 微調並匯出純 CPU ONNX 模型至 `models/tts/`（詳見 `tools/tts-distill/`）。
-- **選用知識庫檢索（RAGFlow）**：
-  ```bash
-  bash scripts/ragflow.sh build       # 建置原生 ARM64 映像（v0.27.2）
-  bash scripts/ragflow.sh up          # 啟動 RAGFlow 與 BGE-M3 GPU 嵌入服務
-  bash scripts/ragflow.sh pull-model  # 下載並預熱嵌入模型
-  bash scripts/ragflow.sh connect     # 自動連線並寫入 config/ragflow.env（0600，不入 Git）
-  bash scripts/ragflow.sh status      # 檢視狀態
-  ```
-  詳見 [ragflow.md](docs/ragflow.md)（若需在 `systemd` 中隨服務啟動，設 `NOVA_START_RAGFLOW=1`；遠端管理 RAGFlow `:8088` 請用 SSH port-forward）。
+- **本機知識庫工作台與嚴格依據拒答（Haystack + Qdrant）**：
+  - 於控制台「**設定 → 知識庫工作台**」（`KnowledgeWorkbench.vue`）管理知識庫、上傳 `.txt`／`.md`／`.pdf`／`.docx`（≤ 20 MB）、線上編輯 `.txt`／`.md` 筆記、預覽唯讀 Chunks、測試檢索與管理 `models/knowledge/` 中的 GGUF 嵌入模型（後端按需啟動純 CPU `Owned llama-server --embedding`，`-ngl 0`）。
+  - 於「**設定 → 知識庫檢索**」（`KnowledgeSettings.vue`）為數位人設定知識範圍、**嚴格依據拒答模式**（`strict_grounding`）與自訂拒答話術，保存於 `config/knowledge_settings.yaml`（詳見 [knowledge.md](docs/knowledge.md)）。
 
 ### 驗證與防漏檢查流程
 
@@ -324,8 +321,7 @@ nova-avatar/
 │   ├── config_commercial.yaml      # Phase A 商用審查設定檔基線
 │   ├── config_jetson*.yaml         # Jetson 對話、Matcha、朗讀與即時診斷設定檔
 │   ├── cwa.env.example             # 中央氣象署 API Key 範本（實機複製為 cwa.env，不入 Git）
-│   ├── google_tts.env.example      # Google Cloud TTS Service Account 路徑範本（實機複製為 google_tts.env）
-│   └── ragflow.env.example         # RAGFlow 連線設定範本
+│   └── google_tts.env.example      # Google Cloud TTS Service Account 路徑範本（實機複製為 google_tts.env）
 ├── src/                            # 後端核心原始碼
 │   ├── server/                     # aiohttp / WebRTC 服務、admin_auth.py、對話會話、routes/ 與 reply_streaming/
 │   ├── vad/                        # Silero 串流語音端點偵測
@@ -334,14 +330,14 @@ nova-avatar/
 │   ├── tts/                        # TTS 引擎工廠、PCM 輸出、google_auth.py、google_quota.py 與 engines/（edge、matcha、google）
 │   ├── avatars/                    # 數位人引擎（musetalk、prerecorded、wav2lip [非商用]、ernerf、talkinggaussian）
 │   ├── scene/                      # 綠幕色鍵去背與共用舞台背景合成
-│   ├── ragflow/                    # RAGFlow 檢索用戶端與逐角色知識庫設定
+│   ├── knowledge/                  # 內嵌 Haystack + Qdrant 知識庫服務、文件解析、EmbeddingSupervisor 與範圍設定
 │   ├── weather/                    # 中央氣象署天氣閘門與查詢工具
 │   ├── config/                     # 設定載入、出廠預設與 runtime_overrides.yaml 持久化
 │   └── utils/                      # 路徑、日誌與 WebRTC 工具
 ├── web/                            # Vue 3 + Vite 前端（控制台與獨立舞台）
 │   ├── index.html                  # Web 控制台入口（/）
 │   ├── stage.html                  # 訪客獨立舞台入口（/stage.html，純 DOM 看板）
-│   ├── src/                        # App.vue、components/（含 SettingsPanel、GoogleTtsQuotaCard、TtsTrainingPanel）、composables/、locales/
+│   ├── src/                        # App.vue、components/（含 SettingsPanel、KnowledgeWorkbench、KnowledgeSettings、GoogleTtsQuotaCard、TtsTrainingPanel）、composables/、locales/
 │   ├── tests/                      # 前端 node:test 單元與契約測試
 │   └── dist/                       # npm run build 產出的靜態頁面（由 :8010 直接提供）
 ├── scripts/                        # 環境建置、憑證、啟動、維運與驗證腳本
@@ -351,7 +347,6 @@ nova-avatar/
 │   ├── start-server.sh             # :8010 單一入口啟動腳本
 │   ├── start-jetson.sh             # 開發期雙埠（:8010 + :3000）與診斷模式啟動腳本
 │   ├── jetson-service.sh           # systemd --user 常駐服務檢查／安裝／健康檢查／日誌工具
-│   ├── ragflow.sh                  # ARM64 RAGFlow 建置與生命週期管理
 │   ├── check-cuda.py               # CUDA 與模型真實推論自檢
 │   ├── check-integration.py        # 品牌、授權、秘密防漏與商用基線離線檢查
 │   └── run_voice_soak.py           # 多輪語音與異常恢復 soak 壓測
@@ -359,13 +354,13 @@ nova-avatar/
 │   ├── tts-distill/                # Matcha-TTS 語料建置、蒸餾、清洗、CUDA 微調、WiSE-FT ONNX 匯出與 40 句穩定度評測
 │   └── skill-maintenance/          # 本地 Agent 技能同步與維護工具
 ├── integrations/                   # 外部服務整合模板
-│   ├── systemd/                    # nova-avatar.service systemd unit
-│   └── ragflow/                    # ARM64 RAGFlow Docker Compose 與設定
-├── models/                         # Whisper／FunASR／Matcha／MuseTalk 權重（不入 Git）
+│   └── systemd/                    # nova-avatar.service systemd unit
+├── models/                         # Whisper／FunASR／Matcha／MuseTalk／知識庫嵌入 GGUF（models/knowledge/，不入 Git）
 ├── llama/                          # GGUF 語言與視覺模型（不入 Git）
 ├── data/                           # 本機執行期資產與用量帳本（不入 Git）
 │   ├── avatars/                    # 數位人與預錄待機／說話素材
 │   ├── backgrounds/                # 舞台背景圖／影片素材
+│   ├── knowledge/                  # 本機知識庫文件與 Qdrant 磁碟向量索引
 │   ├── tts/                        # 蒸餾訓練暫存語料
 │   └── tts_quota/                  # Google Cloud TTS 每月用量帳本（google_tts_usage.json）
 ├── docs/                           # 系統文件、架構決策紀錄（ADR）與合規稽核清單
@@ -395,7 +390,7 @@ nova-avatar/
 | 對話模型、角色與回覆規則 | [llm-reply-rules.md](docs/llm-reply-rules.md) |
 | 對話附件與舞台文字輸入 | [conversation-attachments.md](docs/conversation-attachments.md) |
 | 預錄數位人與說話素材製作 | [prerecorded-avatars.md](docs/prerecorded-avatars.md) |
-| RAGFlow 知識庫檢索 | [ragflow.md](docs/ragflow.md) |
+| 本機知識庫整合（Haystack + Qdrant） | [knowledge.md](docs/knowledge.md) |
 | 即時生成與固定朗讀診斷 | [realtime-avatar.md](docs/realtime-avatar.md) / [fixed-read-aloud.md](docs/fixed-read-aloud.md) |
 | 領域詞彙與架構決策 | [CONTEXT.md](CONTEXT.md) / [ADR 目錄](docs/adr/) |
 
@@ -404,5 +399,5 @@ nova-avatar/
 - **Nova Avatar** 獨立撰寫的程式碼採 [Apache-2.0](LICENSE) 授權。
 - **MuseTalk** 程式碼採 MIT 授權（Copyright Tencent Music Entertainment Group）；其模型權重及相依套件另受各自條款約束。
 - 專案內整合的 **Wav2Lip** 僅供 **Research / Non-commercial**（學術與個人非商業用途），不得視為具商業許可。
-- RAGFlow、BGE-M3、中央氣象署 API、外部語音合成服務（Edge TTS、Google Cloud TTS）與各語言模型權重都有獨立授權；根目錄授權不涵蓋它們的權重與外部服務。
+- Haystack、Qdrant、pypdf、python-docx、`models/knowledge/` 嵌入模型（如 BGE-M3）、中央氣象署 API、外部語音合成服務（Edge TTS、Google Cloud TTS）與各語言模型權重都有獨立授權；根目錄授權不涵蓋它們的權重與外部服務。
 - 詳見 [NOTICE](NOTICE)、[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 與 [來源標註稽核](docs/source-attribution-audit.md)。
