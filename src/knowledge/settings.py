@@ -280,18 +280,27 @@ def save_avatar_settings(
     return dict(entry)
 
 
-def referencing_avatars(dataset_id: str) -> list[str]:
-    """Return sorted avatar IDs in knowledge_settings.yaml referencing ``dataset_id``."""
+def _avatars_referencing_id(target_id: str, field: str) -> list[str]:
     with _LOCK:
         avatars = _load()["avatars"]
     refs: list[str] = []
     for avatar_id, entry in avatars.items():
         if not isinstance(avatar_id, str) or not isinstance(entry, dict):
             continue
-        ids = entry.get("dataset_ids")
-        if isinstance(ids, list) and dataset_id in ids:
+        ids = entry.get(field)
+        if isinstance(ids, list) and target_id in ids:
             refs.append(avatar_id)
     return sorted(refs)
+
+
+def referencing_avatars(dataset_id: str) -> list[str]:
+    """Return sorted avatar IDs in knowledge_settings.yaml referencing ``dataset_id``."""
+    return _avatars_referencing_id(dataset_id, "dataset_ids")
+
+
+def referencing_document_avatars(document_id: str) -> list[str]:
+    """Return sorted avatar IDs in knowledge_settings.yaml referencing ``document_id``."""
+    return _avatars_referencing_id(document_id, "document_ids")
 
 
 def validate_selection(value: Any) -> dict[str, Any]:

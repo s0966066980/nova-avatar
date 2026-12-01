@@ -34,8 +34,10 @@ from src.llm.service import (
     session_history,
 )
 from src.llm.rules import snapshot_from_config
-from src.ragflow.client import RagFlowClient, retrieval_prompt
-from src.ragflow.settings import DEFAULT_REFUSAL_MESSAGE, avatar_settings, resolve_refusal_message
+from src.knowledge.config import retrieval_budget_seconds
+from src.knowledge.schemas import RetrievalRequest
+from src.knowledge.service import get_knowledge_service, retrieval_prompt
+from src.knowledge.settings import DEFAULT_REFUSAL_MESSAGE, avatar_settings, resolve_refusal_message
 from src.server.reply_streaming.circuit_breaker import ReplyCircuitBreaker
 from src.server.reply_streaming.metrics import TurnMetrics
 from src.server.reply_streaming.turn import TurnContext, TurnEnvelope, TurnState
@@ -53,6 +55,19 @@ from src.weather import (
 EventSink = Callable[[str], None]
 TestResultSink = Callable[[dict], object]
 OUTPUT_STALL_FRAMES = 50  # one second at the 20 ms audio commit clock
+
+
+def _normalize_retrieval_result(raw) -> dict:
+    if isinstance(raw, dict):
+        return {
+            "status": str(raw.get("status") or "empty"),
+            "sources": list(raw.get("sources") or []),
+        }
+    dumped = raw.model_dump(mode="json")
+    return {
+        "status": str(dumped.get("status") or "empty"),
+        "sources": list(dumped.get("sources") or []),
+    }
 
 
 def speech_input_rejection_reason(
@@ -140,6 +155,7 @@ class VoiceTurnSession:
         self._rag_snapshot = {
             "enabled": False,
             "dataset_ids": [],
+            "document_ids": [],
             "strict_grounding": True,
             "refusal_message": DEFAULT_REFUSAL_MESSAGE,
         }
@@ -765,13 +781,25 @@ class VoiceTurnSession:
         skip_rag = bool(weather_plan.get("pure_weather")) and not resolved
         if rag_selection["enabled"] and rag_selection["dataset_ids"] and not skip_rag:
             self._emit("state", state="retrieving", turn_id=turn_id)
+            budget = retrieval_budget_seconds()
             try:
-                rag_result = await RagFlowClient().retrieve(
-                    text, rag_selection["dataset_ids"]
+                raw_result = await asyncio.wait_for(
+                    get_knowledge_service().retrieve(
+                        RetrievalRequest(
+                            question=text,
+                            dataset_ids=tuple(rag_selection["dataset_ids"]),
+                            document_ids=tuple(rag_selection.get("document_ids") or ()),
+                        )
+                    ),
+                    timeout=budget,
                 )
+                rag_result = _normalize_retrieval_result(raw_result)
+            except asyncio.TimeoutError:
+                rag_result = {"status": "unavailable", "sources": []}
+                logger.warning("Knowledge retrieval timed out after %.2fs", budget)
             except Exception as exc:
                 rag_result = {"status": "unavailable", "sources": []}
-                logger.warning(f"RAGFlow retrieval unavailable: {type(exc).__name__}")
+                logger.warning("Knowledge retrieval unavailable: %s", type(exc).__name__)
             if not self._is_current(turn_id, generation):
                 if weather_task is not None:
                     weather_task.cancel()

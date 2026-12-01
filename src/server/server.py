@@ -19,6 +19,7 @@ from src.server.state import state
 from src.server import routes
 from src.server.admin_auth import admin_auth_middleware, register_admin_auth
 from src.llm.llamacpp import shutdown_llama_server
+from src.knowledge.service import close_knowledge_service
 from src.scene.service import scene_service
 from src.weather import routing_clients
 
@@ -50,6 +51,7 @@ async def on_shutdown(app):
 
     for label, sync_step in (
         ("llama-server", shutdown_llama_server),
+        ("知識庫與嵌入服務", close_knowledge_service),
         ("舞台背景服務", scene_service.close),
         ("氣象路徑查詢客戶端", routing_clients.close),
     ):
@@ -94,10 +96,39 @@ def create_app():
     app.router.add_get('/api/conversations', list_conversations)
     app.router.add_post('/api/conversations/defaults', save_defaults)
     app.router.add_post('/api/conversations/{sessionid:\\d+}', update_conversation)
-    app.router.add_get("/api/ragflow/settings", routes.get_ragflow_settings)
-    app.router.add_put("/api/ragflow/settings", routes.put_ragflow_settings)
-    app.router.add_get("/api/ragflow/datasets", routes.list_ragflow_datasets)
-    app.router.add_post("/api/ragflow/test", routes.test_ragflow_retrieval)
+    app.router.add_get("/api/knowledge/status", routes.knowledge_status)
+    app.router.add_get("/api/knowledge/settings", routes.get_knowledge_settings)
+    app.router.add_put("/api/knowledge/settings", routes.put_knowledge_settings)
+    app.router.add_get("/api/knowledge/datasets", routes.list_knowledge_datasets)
+    app.router.add_post("/api/knowledge/datasets", routes.create_knowledge_dataset)
+    app.router.add_patch("/api/knowledge/datasets/{dataset_id}", routes.update_knowledge_dataset)
+    app.router.add_delete("/api/knowledge/datasets/{dataset_id}", routes.delete_knowledge_dataset)
+    app.router.add_post("/api/knowledge/datasets/{dataset_id}/reindex", routes.reindex_knowledge_dataset)
+    app.router.add_post("/api/knowledge/reindex-all", routes.reindex_all_knowledge_datasets)
+    app.router.add_get("/api/knowledge/datasets/{dataset_id}/documents", routes.list_knowledge_documents)
+    app.router.add_post("/api/knowledge/datasets/{dataset_id}/documents", routes.upload_knowledge_document)
+    app.router.add_post("/api/knowledge/datasets/{dataset_id}/notes", routes.create_knowledge_note)
+    app.router.add_get(
+        "/api/knowledge/datasets/{dataset_id}/documents/{document_id}/content",
+        routes.get_knowledge_document_content,
+    )
+    app.router.add_put(
+        "/api/knowledge/datasets/{dataset_id}/documents/{document_id}",
+        routes.update_knowledge_document,
+    )
+    app.router.add_get(
+        "/api/knowledge/datasets/{dataset_id}/documents/{document_id}/chunks",
+        routes.get_knowledge_document_chunks,
+    )
+    app.router.add_delete(
+        "/api/knowledge/datasets/{dataset_id}/documents/{document_id}",
+        routes.delete_knowledge_document,
+    )
+    app.router.add_post("/api/knowledge/test", routes.test_knowledge_retrieval)
+    app.router.add_get("/api/knowledge/models", routes.list_knowledge_models)
+    app.router.add_post("/api/knowledge/models/download", routes.download_knowledge_model)
+    app.router.add_post("/api/knowledge/models/activate", routes.activate_knowledge_model)
+    app.router.add_delete("/api/knowledge/models/{model_id}", routes.delete_knowledge_model)
     app.router.add_get("/api/weather/settings", routes.get_weather_settings)
     app.router.add_put("/api/weather/settings", routes.put_weather_settings)
     app.router.add_post("/api/weather/test", routes.test_weather_query)
