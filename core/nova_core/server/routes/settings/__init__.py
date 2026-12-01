@@ -25,6 +25,9 @@ from nova_core.server.routes.settings.speech import (  # noqa: F401
     _voice_in_use,
     _archive_unused_voice_model,
     delete_tts_voice_model,
+    get_google_tts_quota,
+    set_google_tts_quota,
+    refresh_google_tts_voices,
 )
 from nova_core.server.routes.settings.stage import (  # noqa: F401
     get_stage_settings,
