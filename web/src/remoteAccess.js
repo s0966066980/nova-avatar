@@ -18,30 +18,6 @@ export function browserHostname() {
     : ''
 }
 
-export function ragflowAccessGuide({
-  hostname = browserHostname(),
-  isLocalClient = true,
-  managementUrl = ''
-} = {}) {
-  const local = isLoopbackHost(hostname) && isLocalClient !== false
-  const cleanUrl = typeof managementUrl === 'string' ? managementUrl.trim() : ''
-  if (local && cleanUrl) {
-    return {
-      canOpenDirect: true,
-      managementUrl: cleanUrl,
-      hint: '',
-      tunnelCommand: ''
-    }
-  }
-  const targetHost = (typeof hostname === 'string' && hostname.trim()) || '<jetson-host>'
-  return {
-    canOpenDirect: false,
-    managementUrl: '',
-    hint: 'RAGFlow 管理頁僅綁定於主機本機 loopback（127.0.0.1:8088）。從遠端裝置管理知識庫時，請在本機電腦執行 SSH port-forward 後再開啟 http://127.0.0.1:8088：',
-    tunnelCommand: `ssh -L 8088:127.0.0.1:8088 <user>@${targetHost}`
-  }
-}
-
 export function speechPathPickerState({
   hostname = browserHostname(),
   serverAvailable = true
