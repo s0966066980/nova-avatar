@@ -33,7 +33,7 @@ SPDX-License-Identifier: Apache-2.0
 
 | 評估項目 | 內部 POC 試用（Internal POC） | 對外商業銷售（External Commercial Sale） | 狀態 |
 | --- | --- | --- | --- |
-| **TTS 語音合成（`Edge TTS`）** | 可**暫時沿用** `Edge TTS`（`zh-TW-HsiaoChenNeural`）做內網功能、延遲與業務流程驗證 | **嚴禁使用 `Edge TTS`**（`edge-tts` 為 LGPLv3，且微軟線上服務與內建語音未授權商業再散佈）。必須改為授權明確且通過音質／延遲驗收之本機 TTS（優先評估免憑證方案如 `Fun-CosyVoice 3.0` 並審閱模型與 checkpoint 條款）或已簽署商業合約之付費雲端 TTS（並同步修訂 ADR-0006） | **Blocking** |
+| **TTS 語音合成（`Edge TTS`）** | 可**暫時沿用** `Edge TTS`（`zh-TW-HsiaoChenNeural`）做內網功能、延遲與業務流程驗證 | **嚴禁使用 `Edge TTS`**（`edge-tts` 為 LGPLv3，且微軟線上服務與內建語音未授權商業再散佈）。必須改為授權明確且通過音質／延遲驗收之本機 TTS（優先評估免憑證方案如 `Fun-CosyVoice 3.0` 並審閱模型與 checkpoint 條款）或已簽署商業合約之付費雲端 TTS（如依 [ADR-0021](adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md) 規範導入之 Google Cloud TTS） | **Blocking** |
 | **數位人素材（`musetalk_1`）** | 可暫時使用開發測試角色 `musetalk_1` 驗證互動與播放器 | **嚴禁交付 `musetalk_1`**（其 `avator_info.json` 標記 `source_type: "user_upload"`，無書面肖像權與聲音／演繹授權紀錄）。必須由客戶或授權人員重新錄製具完整肖像權與聲音授權書之專屬待機／說話影片（`prerecorded`） | **Blocking** |
 | **舞台背景與知識庫文件** | 可使用內部測試圖資與測試 PDF | 必須確認所有客戶現場背景圖／影片、歡迎詞、知識庫文件均具合法商業使用與再散佈權利 | **Blocking** |
 | **CWA OpenData API Key** | 可使用測試金鑰並設定場域預設地點 | 必須由商業營運主體自行申請正式 API Key（置於部署端 `config/cwa.env`，禁止進 Git），保留「交通部中央氣象署」出處標示並確認平台規範；不需天氣功能時可設 `weather.enabled: false` | 需部署前確認 |
