@@ -506,5 +506,3 @@ def test_google_tts_quota_exceeded_terminates_turn_preserving_played_commit_and_
     for forbidden in ("額度", "計費", "GCP", "Google"):
         assert forbidden not in serialized_events
     asyncio.run(session.close())
-
-
