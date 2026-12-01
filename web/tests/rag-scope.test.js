@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { normalizeRagSelection, toggleDataset, selectionError, ragScopeLabel } from '../src/ragScope.js'
+import { normalizeRagSelection, toggleDataset, selectionError, ragScopeLabel, formatScore, readJson } from '../src/ragScope.js'
 
 test('normalizeRagSelection 複製陣列並依 document_ids 推斷預設文本範圍', () => {
   const raw = { enabled: 1, dataset_ids: ['ds-1'], document_ids: ['doc-a'] }
@@ -51,5 +51,36 @@ test('selectionError 與 ragScopeLabel 回傳正確驗證與摘要文字', () =>
   assert.equal(
     ragScopeLabel({ enabled: true, dataset_ids: ['ds-1'], document_scope: 'selected', document_ids: ['d1', 'd2'] }),
     '1 個知識庫 · 指定 2 份文本'
+  )
+})
+
+test('formatScore 與 readJson 正確格式化分數並處理成功與錯誤回應', async () => {
+  assert.equal(formatScore(0.874), '相似度 0.874（87.4%）')
+  assert.equal(formatScore(null), '')
+  assert.equal(formatScore(Number.NaN), '')
+
+  const okData = await readJson({
+    ok: true,
+    status: 200,
+    json: async () => ({ code: 0, data: { ready: true } })
+  })
+  assert.deepEqual(okData, { ready: true })
+
+  await assert.rejects(
+    readJson({
+      ok: false,
+      status: 409,
+      json: async () => ({ code: -1, msg: '正被數位人使用' })
+    }),
+    /正被數位人使用/
+  )
+
+  await assert.rejects(
+    readJson({
+      ok: false,
+      status: 502,
+      json: async () => { throw new Error('invalid json') }
+    }),
+    /HTTP 502/
   )
 })

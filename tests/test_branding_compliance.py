@@ -169,6 +169,8 @@ class BrandingComplianceTests(unittest.TestCase):
         self.assertIn("檢索服務代答、替換回答模型", context_doc)
 
         self.assertIn("src/avatars/musetalk/", attribution_audit)
+        self.assertIn("src/knowledge/", attribution_audit)
+        self.assertNotIn("src/ragflow/", attribution_audit)
         self.assertIn("清除過往工作項目", workflow)
 
     def test_ragflow_legacy_artifacts_removed_and_knowledge_docs_synced(self):
@@ -191,7 +193,22 @@ class BrandingComplianceTests(unittest.TestCase):
         )
         for rel in removed_paths:
             with self.subTest(removed=rel):
-                self.assertFalse((ROOT / rel).exists(), f"Legacy RAGFlow path still exists: {rel}")
+                target = ROOT / rel
+                if target.is_dir():
+                    non_cache = [
+                        p
+                        for p in target.rglob("*")
+                        if p.is_file() and "__pycache__" not in p.parts
+                    ]
+                    self.assertEqual(
+                        non_cache, [], f"Legacy RAGFlow files still exist in {rel}: {non_cache}"
+                    )
+                else:
+                    self.assertFalse(target.exists(), f"Legacy RAGFlow path still exists: {rel}")
+
+        ragflow_dir = ROOT / "src/ragflow"
+        self.assertFalse((ragflow_dir / "client.py").exists())
+        self.assertEqual(list(ragflow_dir.rglob("*.py")) if ragflow_dir.exists() else [], [])
 
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         architecture = (ROOT / "docs/architecture.md").read_text(encoding="utf-8")

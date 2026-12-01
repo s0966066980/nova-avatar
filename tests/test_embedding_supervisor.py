@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 import yaml
 
+from src.knowledge import settings as knowledge_settings
 from src.knowledge.config import KnowledgeError
 from src.knowledge.embedding_supervisor import (
     CURATED_MODELS,
@@ -651,11 +652,12 @@ def test_save_embedding_section_serializes_with_sibling_flock(tmp_path: Path):
 
     def writer() -> None:
         try:
-            sup._save_embedding_section(
+            knowledge_settings.save_embedding_section(
                 model_id="qwen3-embedding-0.6b",
                 dim=1024,
                 pooling="last",
                 context_size=2048,
+                settings_path=settings_path,
             )
         except BaseException as exc:  # pragma: no cover
             errors.append(exc)
@@ -688,3 +690,67 @@ def test_save_embedding_section_serializes_with_sibling_flock(tmp_path: Path):
         assert data["embedding"]["model_id"] == "qwen3-embedding-0.6b"
     finally:
         sup.close()
+
+
+def test_probe_ready_distinguishes_standby_missing_binary_missing_weight_and_last_error(
+    tmp_path: Path,
+):
+    models_dir = tmp_path / "models" / "knowledge"
+    models_dir.mkdir(parents=True, exist_ok=True)
+    fake_bin = tmp_path / "bin" / "llama-server"
+    fake_bin.parent.mkdir(parents=True, exist_ok=True)
+    fake_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+
+    # 1. Missing binary -> actionable binary error
+    sup_no_bin = _make_supervisor(
+        tmp_path,
+        health_check=lambda _url: (False, "無法連線至本機嵌入服務"),
+        binary_finder=lambda: None,
+    )
+    try:
+        ok, err = sup_no_bin.probe_ready()
+        assert ok is False
+        assert "llama-server" in err
+    finally:
+        sup_no_bin.close()
+
+    # 2. Binary present, weight missing -> actionable download prompt
+    sup_no_weight = _make_supervisor(
+        tmp_path,
+        health_check=lambda _url: (False, "無法連線至本機嵌入服務"),
+        binary_finder=lambda: fake_bin,
+    )
+    try:
+        ok, err = sup_no_weight.probe_ready()
+        assert ok is False
+        assert "下載" in err
+    finally:
+        sup_no_weight.close()
+
+    # 3. Binary & weight present -> clean standby (ready=False, error="")
+    (models_dir / "bge-m3-f16.gguf").write_bytes(b"GGUF-bge-m3")
+    sup_standby = _make_supervisor(
+        tmp_path,
+        health_check=lambda _url: (False, "無法連線至本機嵌入服務"),
+        binary_finder=lambda: fake_bin,
+    )
+    try:
+        assert sup_standby.probe_ready() == (False, "")
+
+        # 4. Crashed / timed-out previous startup exposes _last_error
+        sup_standby._last_error = "本機嵌入服務啟動後即退出"
+        assert sup_standby.probe_ready() == (False, "本機嵌入服務啟動後即退出")
+    finally:
+        sup_standby.close()
+
+    # 5. External URL failure surfaces probe error
+    sup_external = _make_supervisor(
+        tmp_path,
+        env={"NOVA_EMBEDDING_URL": "http://127.0.0.1:29999/v1"},
+        health_check=lambda _url: (False, "無法連線至本機嵌入服務"),
+        binary_finder=lambda: fake_bin,
+    )
+    try:
+        assert sup_external.probe_ready() == (False, "無法連線至本機嵌入服務")
+    finally:
+        sup_external.close()

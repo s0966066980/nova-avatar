@@ -25,12 +25,18 @@
       啟用狀態、知識庫範圍與嚴格拒答設定只套用於目前數位人；新增、編輯、上傳文本與切換嵌入模型請至「知識庫工作台」操作。
     </p>
     <p v-if="loadError" class="rag-alert" role="alert">{{ loadError }}</p>
-    <p v-else-if="!loading && !ready" class="rag-alert" role="alert">
-      {{ statusError || '知識庫嵌入服務目前無法使用，請確認本機嵌入服務狀態。' }}
+    <p v-else-if="!loading && !configured" class="rag-alert" role="alert">
+      {{ statusError || '尚未設定知識庫嵌入服務。' }}
+    </p>
+    <p v-else-if="!loading && !ready && statusError" class="rag-alert" role="alert">
+      {{ statusError }}
     </p>
     <p v-else-if="ready" class="rag-connected status-chip is-ok" role="status">
       <span class="status-dot" aria-hidden="true"></span>
       知識庫已就緒<template v-if="embeddingModel"> · 嵌入模型：{{ embeddingModel }}</template>
+    </p>
+    <p v-else-if="!loading && configured" class="rag-hint" role="status">
+      嵌入服務按需待命，將於首次查詢、測試檢索或開啟工作台時自動啟動<template v-if="embeddingModel">（模型：{{ embeddingModel }}）</template>。
     </p>
 
     <div class="rag-toggle-row">
@@ -98,7 +104,7 @@
             </div>
           </div>
         </div>
-        <p v-if="!loading && ready && !datasets.length" class="rag-hint">
+        <p v-if="!loading && configured && datasetsLoaded && !datasets.length" class="rag-hint">
           目前沒有知識庫，請點擊上方按鈕前往知識庫工作台建立並上傳文件。
         </p>
         <div v-for="id in missingDatasets" :key="id" class="rag-alert">
@@ -213,7 +219,7 @@
         <button
           type="button"
           class="rag-primary"
-          :disabled="disabled || testing || !ready || Boolean(scopeError) || !testQuestion.trim()"
+          :disabled="disabled || testing || !configured || Boolean(statusError) || Boolean(scopeError) || !testQuestion.trim()"
           :aria-busy="testing"
           @click="runTest"
         >
@@ -241,7 +247,14 @@
 
 <script setup>
 import { computed, onUnmounted, reactive, ref, watch } from 'vue'
-import { normalizeRagSelection, toggleDataset, selectionError, ragScopeLabel } from '../ragScope.js'
+import {
+  normalizeRagSelection,
+  toggleDataset,
+  selectionError,
+  ragScopeLabel,
+  formatScore,
+  readJson
+} from '../ragScope.js'
 
 const DEFAULT_REFUSAL_MESSAGE = '抱歉，目前的知識庫中找不到足夠的相關資料，無法確認此問題，建議洽詢現場或客服人員。'
 
@@ -271,6 +284,7 @@ const saved = reactive({
 
 const configured = ref(false)
 const ready = ref(false)
+const datasetsLoaded = ref(false)
 const loading = ref(false)
 const loadError = ref('')
 const statusError = ref('')
@@ -312,7 +326,7 @@ const dirty = computed(() => (
 ))
 
 const missingDatasets = computed(() => (
-  ready.value ? draft.datasetIds.filter(id => !datasets.value.some(d => d.id === id)) : []
+  datasetsLoaded.value ? draft.datasetIds.filter(id => !datasets.value.some(d => d.id === id)) : []
 ))
 const missingDocuments = computed(() => (
   draft.documentIds.filter(id => !Object.values(documentLists.value).some(list => list.documents.some(d => d.id === id)))
@@ -321,13 +335,15 @@ const statusChipClass = computed(() => {
   if (loading.value) return 'is-busy'
   if (ready.value) return 'is-ok'
   if (!configured.value) return ''
-  return 'is-warn'
+  if (statusError.value) return 'is-warn'
+  return ''
 })
 const statusChipText = computed(() => {
   if (loading.value) return '檢查中…'
   if (ready.value) return '知識庫已就緒'
-  if (!configured.value) return '尚未啟用'
-  return '嵌入服務未就緒'
+  if (!configured.value) return '尚未設定'
+  if (statusError.value) return '嵌入服務異常'
+  return '按需待命（首次查詢或開啟工作台時啟動）'
 })
 
 const datasetName = id => datasets.value.find(d => d.id === id)?.name || id
@@ -367,11 +383,6 @@ function chooseDocument(id, checked) {
     : draft.documentIds.filter(x => x !== id)
 }
 
-function formatScore(score) {
-  if (typeof score !== 'number' || !Number.isFinite(score)) return ''
-  return `相似度 ${score.toFixed(3)}（${(score * 100).toFixed(1)}%）`
-}
-
 function documentStatus(doc) {
   const count = `${doc.chunk_count ?? 0} 個片段`
   if (doc.status === 'ready') return `解析完成 · ${count}`
@@ -383,19 +394,6 @@ function documentStatus(doc) {
     return doc.error ? `解析失敗：${doc.error} · ${count}` : `解析失敗 · ${count}`
   }
   return `解析狀態未知 · ${count}`
-}
-
-async function readJson(response) {
-  let body = null
-  try {
-    body = await response.json()
-  } catch {
-    throw new Error(`伺服器回應格式錯誤（HTTP ${response.status}）`)
-  }
-  if (!response.ok || body?.code !== 0) {
-    throw new Error(body?.msg || '知識庫請求失敗')
-  }
-  return body.data
 }
 
 async function loadDocuments(id, page = 1, generation = loadGeneration) {
@@ -426,6 +424,7 @@ async function load() {
   saving.value = false
   testing.value = false
   ready.value = false
+  datasetsLoaded.value = false
   loadError.value = ''
   statusError.value = ''
   saveNotice.value = ''
@@ -440,16 +439,17 @@ async function load() {
     if (generation !== loadGeneration) return
     applySettingsSnapshot(settingsData)
     configured.value = Boolean(statusData.configured)
+    ready.value = Boolean(statusData.ready)
     embeddingModel.value = statusData.embedding_model || settingsData.embedding_model || ''
     statusError.value = statusData.error || ''
-    if (!configured.value || !statusData.ready) {
+    if (!configured.value) {
       datasets.value = []
       return
     }
     const datasetData = await readJson(await fetch('/api/knowledge/datasets'))
     if (generation !== loadGeneration) return
     datasets.value = datasetData.datasets || []
-    ready.value = true
+    datasetsLoaded.value = true
     await Promise.all(draft.datasetIds.map(id => loadDocuments(id, 1, generation)))
   } catch (error) {
     if (generation === loadGeneration) loadError.value = error.message
@@ -506,7 +506,11 @@ async function runTest() {
         document_ids: draft.documentScope === 'selected' ? draft.documentIds : []
       })
     }))
-    if (current === testGeneration) testResult.value = result
+    if (current === testGeneration) {
+      testResult.value = result
+      ready.value = true
+      statusError.value = ''
+    }
   } catch (error) {
     if (current === testGeneration) testError.value = error.message
   } finally {
@@ -516,7 +520,7 @@ async function runTest() {
 
 watch(() => [props.active, props.avatarId], load, { immediate: true })
 watch(() => draft.datasetIds.join(','), () => {
-  if (ready.value) {
+  if (configured.value) {
     for (const id of draft.datasetIds) {
       if (!documentLists.value[id]) loadDocuments(id)
     }

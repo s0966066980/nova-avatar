@@ -835,6 +835,7 @@
 
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { formatScore, readJson } from '../ragScope.js'
 
 const props = defineProps({
   active: { type: Boolean, default: true }
@@ -977,19 +978,6 @@ function setNotice(message) {
   emit('notification', message, 'success')
 }
 
-async function readJson(response) {
-  let body = null
-  try {
-    body = await response.json()
-  } catch {
-    throw Error(`伺服器回應格式錯誤（HTTP ${response.status}）`)
-  }
-  if (!response.ok || body?.code !== 0) {
-    throw Error(body?.msg || `請求失敗（HTTP ${response.status}）`)
-  }
-  return body.data
-}
-
 function formatBytes(bytes) {
   const n = Number(bytes) || 0
   if (n <= 0) return '0 B'
@@ -997,11 +985,6 @@ function formatBytes(bytes) {
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
   if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`
   return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`
-}
-
-function formatScore(score) {
-  if (typeof score !== 'number' || !Number.isFinite(score)) return ''
-  return `相似度 ${score.toFixed(3)}（${(score * 100).toFixed(1)}%）`
 }
 
 function isTextDocument(name = '') {
@@ -1078,7 +1061,7 @@ function ensureModelPolling() {
 async function loadStatus() {
   loadingStatus.value = true
   try {
-    const data = await readJson(await fetch('/api/knowledge/status'))
+    const data = await readJson(await fetch('/api/knowledge/status?ensure=1'))
     if (unmounted) return
     status.value = { ...status.value, ...data }
     emit('status-updated', { ...status.value })
@@ -1655,8 +1638,12 @@ async function deleteModelWeight(model) {
 }
 
 watch(() => props.active, isActive => {
-  if (isActive) ensureModelPolling()
-  else stopModelPolling()
+  if (isActive) {
+    ensureModelPolling()
+    if (!loadingStatus.value && !status.value.ready) loadStatus()
+  } else {
+    stopModelPolling()
+  }
 })
 
 onMounted(() => {

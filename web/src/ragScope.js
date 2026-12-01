@@ -30,3 +30,21 @@ export function ragScopeLabel(value) {
     ? `${value.dataset_ids.length} 個知識庫 · 指定 ${value.document_ids.length} 份文本`
     : `${value.dataset_ids.length} 個知識庫 · 全部文件`
 }
+
+export function formatScore(score) {
+  if (typeof score !== 'number' || !Number.isFinite(score)) return ''
+  return `相似度 ${score.toFixed(3)}（${(score * 100).toFixed(1)}%）`
+}
+
+export async function readJson(response, fallbackMsg = '知識庫請求失敗') {
+  let body = null
+  try {
+    body = await response.json()
+  } catch {
+    throw new Error(`伺服器回應格式錯誤（HTTP ${response.status}）`)
+  }
+  if (!response.ok || body?.code !== 0) {
+    throw new Error(body?.msg || `${fallbackMsg}（HTTP ${response.status}）`)
+  }
+  return body.data
+}

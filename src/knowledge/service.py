@@ -25,7 +25,7 @@ from haystack.utils import Secret
 from haystack_integrations.components.retrievers.qdrant import QdrantEmbeddingRetriever
 from haystack_integrations.document_stores.qdrant import QdrantDocumentStore
 
-from src.knowledge.config import KnowledgeConfig, KnowledgeError
+from src.knowledge.config import KnowledgeConfig, KnowledgeError, archive_to_deleted
 from src.knowledge.embedding_supervisor import ActiveEmbeddingConfig, EmbeddingSupervisor
 from src.knowledge.parsers import (
     DocumentParseError,
@@ -74,10 +74,6 @@ _EDITABLE_EXTENSIONS = frozenset({".txt", ".md"})
 
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-
-
-def _utc_trash_stamp() -> str:
-    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
 
 def _empty_text_error(ext: str) -> str:
@@ -238,38 +234,6 @@ class KnowledgeService:
     @property
     def _deleted_dir(self) -> Path:
         return self._config.storage_dir / ".deleted"
-
-    def _archive_to_deleted(
-        self,
-        source: Path,
-        item_id: str,
-        *,
-        name: str | None = None,
-        copy: bool = False,
-    ) -> Path:
-        """Archive a deleted or superseded dataset/document into ``.deleted/``."""
-        self._deleted_dir.mkdir(parents=True, exist_ok=True)
-        stamp = _utc_trash_stamp()
-        if name:
-            safe_name = Path(re.sub(r"[\x00-\x1f\x7f/\\]", "_", name)).name or source.name
-            dest = self._deleted_dir / f"{stamp}-{item_id}-{safe_name}"
-            if dest.exists():
-                dest = self._deleted_dir / f"{stamp}-{item_id}-{uuid4().hex[:6]}-{safe_name}"
-        else:
-            suffix = source.suffix if source.is_file() else ""
-            base_name = f"{stamp}-{item_id}"
-            dest = self._deleted_dir / f"{base_name}{suffix}"
-            if dest.exists():
-                dest = self._deleted_dir / f"{base_name}-{uuid4().hex[:6]}{suffix}"
-        if copy:
-            shutil.copy2(str(source), str(dest))
-        else:
-            shutil.move(str(source), str(dest))
-        return dest
-
-    def _move_to_deleted(self, source: Path, item_id: str) -> Path:
-        """Move a deleted dataset directory or document file into ``.deleted/``."""
-        return self._archive_to_deleted(source, item_id, copy=False)
 
     # ------------------------------------------------------------ public API
 
@@ -620,7 +584,7 @@ class KnowledgeService:
             self._delete_qdrant_chunks(dataset_id=request.dataset_id, dims=dims)
             dataset_files = self._files_dir / request.dataset_id
             if dataset_files.is_dir():
-                self._move_to_deleted(dataset_files, request.dataset_id)
+                archive_to_deleted(dataset_files, self._deleted_dir, item_id=request.dataset_id)
             del registry["datasets"][request.dataset_id]
             self._save_registry(registry)
             return Outcome(done=True)
@@ -658,6 +622,7 @@ class KnowledgeService:
         document_name: str,
         text: str,
         emb: ActiveEmbeddingConfig,
+        ensure_supervisor: bool = True,
     ) -> list[Document]:
         chunks = split_document(
             text,
@@ -671,7 +636,8 @@ class KnowledgeService:
             return []
         for idx, chunk in enumerate(chunks):
             chunk.meta["chunk_index"] = idx
-        self._ensure_supervisor_running()
+        if ensure_supervisor:
+            self._ensure_supervisor_running()
         try:
             embedded = self._document_embedder(emb).run(documents=chunks)
         except Exception as exc:
@@ -696,6 +662,7 @@ class KnowledgeService:
         document_name: str,
         text: str,
         emb: ActiveEmbeddingConfig,
+        ensure_supervisor: bool = True,
     ) -> int:
         embedded_docs = self._embed_chunks(
             dataset_id=dataset_id,
@@ -703,6 +670,7 @@ class KnowledgeService:
             document_name=document_name,
             text=text,
             emb=emb,
+            ensure_supervisor=ensure_supervisor,
         )
         if not embedded_docs:
             return 0
@@ -727,6 +695,37 @@ class KnowledgeService:
             dataset = registry["datasets"].get(dataset_id)
             if dataset is None:
                 raise KnowledgeError("找不到指定的知識庫", status_code=404)
+            if self._dataset_needs_reindex(dataset, emb) and dataset.get("documents"):
+                raise KnowledgeError(
+                    "此知識庫的嵌入模型與目前設定不符，請先執行重建索引後再上傳文件"
+                )
+
+        try:
+            text = parse_document_bytes(safe_name, raw_bytes)
+        except DocumentParseError as exc:
+            raise KnowledgeError(str(exc)) from exc
+
+        doc_id = uuid4().hex
+        stored_rel = f"{dataset_id}/{doc_id}{ext}"
+        embedded_docs: list[Document] = []
+        if text:
+            self._ensure_supervisor_running()
+            emb = self._active_embedding()
+            embedded_docs = self._embed_chunks(
+                dataset_id=dataset_id,
+                document_id=doc_id,
+                document_name=safe_name,
+                text=text,
+                emb=emb,
+                ensure_supervisor=False,
+            )
+
+        with self._lock:
+            emb = self._active_embedding()
+            registry = self._load_registry()
+            dataset = registry["datasets"].get(dataset_id)
+            if dataset is None:
+                raise KnowledgeError("找不到指定的知識庫", status_code=404)
             if self._dataset_needs_reindex(dataset, emb):
                 if dataset.get("documents"):
                     raise KnowledgeError(
@@ -735,13 +734,6 @@ class KnowledgeService:
                 dataset["embedding_model"] = emb.model_id
                 dataset["embedding_dim"] = emb.dim
 
-            try:
-                text = parse_document_bytes(safe_name, raw_bytes)
-            except DocumentParseError as exc:
-                raise KnowledgeError(str(exc)) from exc
-
-            doc_id = uuid4().hex
-            stored_rel = f"{dataset_id}/{doc_id}{ext}"
             stored_path = self._files_dir / stored_rel
             stored_path.parent.mkdir(parents=True, exist_ok=True)
             stored_path.write_bytes(raw_bytes)
@@ -763,17 +755,13 @@ class KnowledgeService:
                 return self._document_summary(doc_record)
 
             try:
-                chunk_count = self._embed_and_write_chunks(
-                    dataset_id=dataset_id,
-                    document_id=doc_id,
-                    document_name=safe_name,
-                    text=text,
-                    emb=emb,
-                )
+                if embedded_docs:
+                    self._get_store(emb.dim).write_documents(embedded_docs)
             except Exception:
                 stored_path.unlink(missing_ok=True)
                 raise
 
+            chunk_count = len(embedded_docs)
             doc_record = {
                 "id": doc_id,
                 "dataset_id": dataset_id,
@@ -914,43 +902,57 @@ class KnowledgeService:
                     "此知識庫的嵌入模型與目前設定不符，請先執行重建索引後再更新文件"
                 )
 
-            if has_file:
-                assert request.filename is not None and request.content_b64 is not None
-                try:
-                    safe_name, new_ext = normalize_filename(request.filename)
-                except DocumentParseError as exc:
-                    raise KnowledgeError(str(exc)) from exc
-                raw_bytes = _decode_b64_payload(request.content_b64, self._config.max_upload_bytes)
-                display_name = safe_name
-                if request.name is not None:
-                    display_name, _ = _normalize_rename(request.name, old_ext=new_ext)
-                try:
-                    text = parse_document_bytes(safe_name, raw_bytes)
-                except DocumentParseError as exc:
-                    raise KnowledgeError(str(exc)) from exc
+        if has_file:
+            assert request.filename is not None and request.content_b64 is not None
+            try:
+                safe_name, new_ext = normalize_filename(request.filename)
+            except DocumentParseError as exc:
+                raise KnowledgeError(str(exc)) from exc
+            raw_bytes = _decode_b64_payload(request.content_b64, self._config.max_upload_bytes)
+            display_name = safe_name
+            if request.name is not None:
+                display_name, _ = _normalize_rename(request.name, old_ext=new_ext)
+            try:
+                text = parse_document_bytes(safe_name, raw_bytes)
+            except DocumentParseError as exc:
+                raise KnowledgeError(str(exc)) from exc
+        else:
+            assert request.content is not None
+            if old_ext not in _EDITABLE_EXTENSIONS:
+                raise KnowledgeError("僅支援線上編輯 .txt 與 .md 文件")
+            if request.name is not None:
+                display_name, new_ext = _normalize_text_filename(
+                    request.name, default_ext=old_ext
+                )
             else:
-                assert request.content is not None
-                if old_ext not in _EDITABLE_EXTENSIONS:
-                    raise KnowledgeError("僅支援線上編輯 .txt 與 .md 文件")
-                if request.name is not None:
-                    display_name, new_ext = _normalize_text_filename(
-                        request.name, default_ext=old_ext
-                    )
-                else:
-                    display_name, new_ext = old_name, old_ext
-                raw_bytes = request.content.encode("utf-8")
-                if len(raw_bytes) > self._config.max_upload_bytes:
-                    raise KnowledgeError("檔案大小超過上限")
-                text = request.content.strip()
+                display_name, new_ext = old_name, old_ext
+            raw_bytes = request.content.encode("utf-8")
+            if len(raw_bytes) > self._config.max_upload_bytes:
+                raise KnowledgeError("檔案大小超過上限")
+            text = request.content.strip()
 
-            embedded_docs: list[Document] = []
-            if text:
-                embedded_docs = self._embed_chunks(
-                    dataset_id=request.dataset_id,
-                    document_id=request.document_id,
-                    document_name=display_name,
-                    text=text,
-                    emb=emb,
+        embedded_docs: list[Document] = []
+        if text:
+            self._ensure_supervisor_running()
+            emb = self._active_embedding()
+            embedded_docs = self._embed_chunks(
+                dataset_id=request.dataset_id,
+                document_id=request.document_id,
+                document_name=display_name,
+                text=text,
+                emb=emb,
+                ensure_supervisor=False,
+            )
+
+        with self._lock:
+            emb = self._active_embedding()
+            registry = self._load_registry()
+            dataset, doc_record = self._require_dataset_and_document(
+                registry, request.dataset_id, request.document_id
+            )
+            if self._dataset_needs_reindex(dataset, emb):
+                raise KnowledgeError(
+                    "此知識庫的嵌入模型與目前設定不符，請先執行重建索引後再更新文件"
                 )
 
             dims = {emb.dim, int(dataset.get("embedding_dim") or 0)}
@@ -973,18 +975,20 @@ class KnowledgeService:
                     os.fsync(handle.fileno())
                 if old_stored_path is not None and old_stored_path.is_file():
                     if old_stored_path == new_stored_path:
-                        self._archive_to_deleted(
+                        archive_to_deleted(
                             old_stored_path,
-                            request.document_id,
+                            self._deleted_dir,
+                            item_id=request.document_id,
                             name=old_name,
                             copy=True,
                         )
                         os.replace(tmp_file, new_stored_path)
                     else:
                         os.replace(tmp_file, new_stored_path)
-                        self._archive_to_deleted(
+                        archive_to_deleted(
                             old_stored_path,
-                            request.document_id,
+                            self._deleted_dir,
+                            item_id=request.document_id,
                             name=old_name,
                             copy=False,
                         )
@@ -1085,7 +1089,7 @@ class KnowledgeService:
             if isinstance(stored_rel, str) and stored_rel:
                 stored_path = self._files_dir / stored_rel
                 if stored_path.is_file():
-                    self._move_to_deleted(stored_path, request.document_id)
+                    archive_to_deleted(stored_path, self._deleted_dir, item_id=request.document_id)
             del docs[request.document_id]
             self._save_registry(registry)
             return Outcome(done=True)
@@ -1093,6 +1097,55 @@ class KnowledgeService:
     def _reindex_dataset_sync(self, request: ReindexDatasetRequest) -> ReindexResult:
         with self._lock:
             emb = self._active_embedding()
+            registry = self._load_registry()
+            dataset = registry["datasets"].get(request.dataset_id)
+            if dataset is None:
+                raise KnowledgeError("找不到指定的知識庫", status_code=404)
+            docs_snapshot = [
+                (doc_id, dict(doc_record))
+                for doc_id, doc_record in (dataset.get("documents") or {}).items()
+            ]
+
+        if docs_snapshot:
+            self._ensure_supervisor_running()
+            emb = self._active_embedding()
+
+        prepared: dict[str, tuple[str, int, str, list[Document]]] = {}
+        for doc_id, doc_record in docs_snapshot:
+            stored_rel = doc_record.get("stored_rel")
+            stored_path = (
+                self._files_dir / stored_rel
+                if isinstance(stored_rel, str) and stored_rel
+                else None
+            )
+            if stored_path is None or not stored_path.is_file():
+                prepared[doc_id] = ("failed", 0, "找不到原始上傳檔案", [])
+                continue
+            try:
+                raw_bytes = stored_path.read_bytes()
+                text = parse_document_bytes(str(doc_record["name"]), raw_bytes)
+            except (OSError, DocumentParseError) as exc:
+                prepared[doc_id] = ("failed", 0, str(exc), [])
+                continue
+            if not text:
+                ext = Path(str(doc_record["name"])).suffix.lower()
+                prepared[doc_id] = ("empty", 0, _empty_text_error(ext), [])
+                continue
+            try:
+                embedded_docs = self._embed_chunks(
+                    dataset_id=request.dataset_id,
+                    document_id=doc_id,
+                    document_name=str(doc_record["name"]),
+                    text=text,
+                    emb=emb,
+                    ensure_supervisor=False,
+                )
+            except KnowledgeError as exc:
+                prepared[doc_id] = ("failed", 0, str(exc), [])
+                continue
+            prepared[doc_id] = ("ready", len(embedded_docs), "", embedded_docs)
+
+        with self._lock:
             registry = self._load_registry()
             dataset = registry["datasets"].get(request.dataset_id)
             if dataset is None:
@@ -1106,56 +1159,22 @@ class KnowledgeService:
             failed_documents = 0
             total_chunks = 0
             docs = dataset.get("documents") or {}
+            store = self._get_store(emb.dim) if any(v[3] for v in prepared.values()) else None
             for doc_id, doc_record in docs.items():
-                stored_rel = doc_record.get("stored_rel")
-                stored_path = (
-                    self._files_dir / stored_rel
-                    if isinstance(stored_rel, str) and stored_rel
-                    else None
-                )
-                if stored_path is None or not stored_path.is_file():
-                    doc_record["status"] = "failed"
-                    doc_record["chunk_count"] = 0
-                    doc_record["error"] = "找不到原始上傳檔案"
+                outcome_item = prepared.get(doc_id)
+                if outcome_item is None:
+                    continue
+                status_val, chunk_count, err_msg, embedded_docs = outcome_item
+                if status_val == "ready" and embedded_docs and store is not None:
+                    store.write_documents(embedded_docs)
+                doc_record["status"] = status_val
+                doc_record["chunk_count"] = chunk_count
+                doc_record["error"] = err_msg
+                if status_val == "ready":
+                    indexed_documents += 1
+                    total_chunks += chunk_count
+                elif status_val == "failed":
                     failed_documents += 1
-                    continue
-                try:
-                    raw_bytes = stored_path.read_bytes()
-                    text = parse_document_bytes(str(doc_record["name"]), raw_bytes)
-                except (OSError, DocumentParseError) as exc:
-                    doc_record["status"] = "failed"
-                    doc_record["chunk_count"] = 0
-                    doc_record["error"] = str(exc)
-                    failed_documents += 1
-                    continue
-
-                if not text:
-                    ext = Path(str(doc_record["name"])).suffix.lower()
-                    doc_record["status"] = "empty"
-                    doc_record["chunk_count"] = 0
-                    doc_record["error"] = _empty_text_error(ext)
-                    continue
-
-                try:
-                    chunks = self._embed_and_write_chunks(
-                        dataset_id=request.dataset_id,
-                        document_id=doc_id,
-                        document_name=str(doc_record["name"]),
-                        text=text,
-                        emb=emb,
-                    )
-                except KnowledgeError as exc:
-                    doc_record["status"] = "failed"
-                    doc_record["chunk_count"] = 0
-                    doc_record["error"] = str(exc)
-                    failed_documents += 1
-                    continue
-
-                doc_record["status"] = "ready"
-                doc_record["chunk_count"] = chunks
-                doc_record["error"] = ""
-                indexed_documents += 1
-                total_chunks += chunks
 
             if failed_documents == 0:
                 dataset["embedding_model"] = emb.model_id
@@ -1180,17 +1199,20 @@ class KnowledgeService:
                 )
                 if self._dataset_needs_reindex(record, emb)
             ]
-            reindexed_datasets = 0
-            indexed_documents = 0
-            failed_documents = 0
-            total_chunks = 0
-            for ds_id in stale_ids:
-                res = self._reindex_dataset_sync(ReindexDatasetRequest(dataset_id=ds_id))
-                reindexed_datasets += 1
-                indexed_documents += res.indexed_documents
-                failed_documents += res.failed_documents
-                total_chunks += res.chunk_count
 
+        reindexed_datasets = 0
+        indexed_documents = 0
+        failed_documents = 0
+        total_chunks = 0
+        for ds_id in stale_ids:
+            res = self._reindex_dataset_sync(ReindexDatasetRequest(dataset_id=ds_id))
+            reindexed_datasets += 1
+            indexed_documents += res.indexed_documents
+            failed_documents += res.failed_documents
+            total_chunks += res.chunk_count
+
+        with self._lock:
+            emb = self._active_embedding()
             final_registry = self._load_registry()
             summaries = [
                 self._dataset_summary(record, emb)
@@ -1226,15 +1248,17 @@ class KnowledgeService:
                     f"知識庫（{names}）使用的嵌入模型與目前設定不符，請先至控制台重建索引"
                 )
 
-            self._ensure_supervisor_running()
-            try:
-                embedded = self._text_embedder(emb).run(text=question)
-            except Exception as exc:
-                raise KnowledgeError(f"嵌入查詢失敗：{type(exc).__name__}") from exc
-            query_embedding = embedded.get("embedding")
-            if not isinstance(query_embedding, list) or len(query_embedding) != emb.dim:
-                raise KnowledgeError("嵌入查詢回傳的向量維度與目前設定不符")
+        self._ensure_supervisor_running()
+        emb = self._active_embedding()
+        try:
+            embedded = self._text_embedder(emb).run(text=question)
+        except Exception as exc:
+            raise KnowledgeError(f"嵌入查詢失敗：{type(exc).__name__}") from exc
+        query_embedding = embedded.get("embedding")
+        if not isinstance(query_embedding, list) or len(query_embedding) != emb.dim:
+            raise KnowledgeError("嵌入查詢回傳的向量維度與目前設定不符")
 
+        with self._lock:
             dim_dir = self._qdrant_root / f"d{emb.dim}"
             if not dim_dir.is_dir() and emb.dim not in self._stores:
                 return Retrieval(status="empty", sources=())

@@ -191,6 +191,18 @@ test('嵌入服務不可用時顯示清楚錯誤並停用測試按鈕', async t 
           error: '無法連線至嵌入服務 127.0.0.1:11437'
         })
       }
+      if (url === '/api/knowledge/datasets') {
+        return response({
+          status: 'ready',
+          datasets: [{
+            id: dataset, name: '場域服務知識', document_count: 1, chunk_count: 3,
+            embedding_model: 'bge-m3', embedding_dim: 1024, needs_reindex: false
+          }]
+        })
+      }
+      if (url.includes('/documents?')) {
+        return response({ dataset_id: dataset, documents: [], total: 0, page: 1, page_size: 100, has_more: false })
+      }
     }
   ])
 
@@ -199,7 +211,82 @@ test('嵌入服務不可用時顯示清楚錯誤並停用測試按鈕', async t 
   await settle()
 
   assert.match(textContent(view.root), /無法連線至嵌入服務 127\.0\.0\.1:11437/)
+  assert.match(textContent(view.root), /場域服務知識/)
   assert.equal(button(view.root, '測試目前草稿').props.disabled, true)
+})
+
+test('按需待命（ready=false 且無錯誤）時仍載入知識庫與文件，並允許勾選與測試檢索', async t => {
+  const Component = await loadComponent(new URL('../src/components/KnowledgeSettings.vue', import.meta.url))
+  const testRequests = []
+  const restoreFetch = installFetchMock([
+    async (url, method, options) => {
+      if (url.startsWith('/api/knowledge/settings?')) {
+        return response({
+          avatar_id: 'luna', enabled: false, dataset_ids: [dataset], document_ids: [],
+          strict_grounding: true, refusal_message: DEFAULT_REFUSAL, configured: true, ready: false
+        })
+      }
+      if (url === '/api/knowledge/status') {
+        return response({
+          configured: true, ready: false, embedding_model: 'bge-m3', embedding_dim: 1024, error: ''
+        })
+      }
+      if (url === '/api/knowledge/datasets') {
+        return response({
+          status: 'ready',
+          datasets: [{
+            id: dataset, name: '場域服務知識', document_count: 1, chunk_count: 3,
+            embedding_model: 'bge-m3', embedding_dim: 1024, needs_reindex: false
+          }]
+        })
+      }
+      if (url.includes('/documents?')) {
+        return response({
+          dataset_id: dataset,
+          documents: [{ id: documentId, dataset_id: dataset, name: '接待流程.txt', status: 'ready', chunk_count: 3, size_bytes: 120, error: '' }],
+          total: 1, page: 1, page_size: 100, has_more: false
+        })
+      }
+      if (url === '/api/knowledge/test' && method === 'POST') {
+        testRequests.push(JSON.parse(options.body))
+        return response({
+          status: 'matched',
+          sources: [{
+            document_name: '接待流程.txt',
+            document_id: documentId,
+            dataset_id: dataset,
+            content: '一樓服務台提供導覽手冊。',
+            score: 0.912
+          }]
+        })
+      }
+    }
+  ])
+
+  const view = mount(Component, { avatarId: 'luna', active: true })
+  t.after(() => { view.unmount(); restoreFetch() })
+  await settle()
+
+  const text = textContent(view.root)
+  assert.match(text, /按需待命（首次查詢或開啟工作台時啟動）/)
+  assert.match(text, /場域服務知識/)
+  assert.match(text, /接待流程\.txt/)
+  assert.equal(all(view.root, n => n.props.role === 'alert').length, 0, '按需待命時不應顯示錯誤警告')
+
+  const dsCheckbox = all(view.root, n => n.type === 'input' && n.props.type === 'checkbox' && !n.props.id)[1]
+  assert.equal(dsCheckbox.props.disabled, false)
+
+  const questionInput = all(view.root, n => n.props.id === 'rag-test-question')[0]
+  questionInput.props['onUpdate:modelValue']('服務台在哪？')
+  await settle()
+
+  const testBtn = button(view.root, '測試目前草稿')
+  assert.equal(testBtn.props.disabled, false, '按需待命時應允許點擊測試檢索，由後端自動啟動')
+  await testBtn.props.onClick()
+  await settle()
+
+  assert.equal(testRequests.length, 1)
+  assert.match(textContent(view.root), /一樓服務台提供導覽手冊/)
 })
 
 test('範圍檢索試測使用目前草稿，顯示相似度並捨棄過時測試結果', async t => {

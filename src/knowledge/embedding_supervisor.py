@@ -7,19 +7,15 @@ from __future__ import annotations
 import atexit
 import os
 import re
-import shutil
 import subprocess
 import threading
 import time
 import weakref
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping, Optional
-from uuid import uuid4
 
 import requests
-import yaml
 
 from src.knowledge import settings as knowledge_settings
 from src.knowledge.config import (
@@ -30,6 +26,7 @@ from src.knowledge.config import (
     DEFAULT_EMBEDDING_PORT,
     DEFAULT_MODELS_DIR,
     KnowledgeError,
+    archive_to_deleted,
 )
 from src.knowledge.schemas import EmbeddingModelInfo, EmbeddingModelsResponse, Outcome
 from src.llm import llamacpp
@@ -138,10 +135,6 @@ _CURATED_SPECS: tuple[CuratedEmbeddingModel, ...] = (
 
 CURATED_MODELS: dict[str, CuratedEmbeddingModel] = {spec.id: spec for spec in _CURATED_SPECS}
 _CURATED_FILENAMES: frozenset[str] = frozenset(spec.filename for spec in _CURATED_SPECS)
-
-
-def _utc_trash_stamp() -> str:
-    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
 
 def _format_bytes(size: int) -> str:
@@ -280,66 +273,11 @@ class EmbeddingSupervisor:
     def _is_owned_running(self) -> bool:
         return self._proc is not None and self._proc.poll() is None
 
-    def _load_yaml_document(self) -> dict[str, Any]:
-        if not self._settings_path.is_file():
-            return {}
-        try:
-            loaded = yaml.safe_load(self._settings_path.read_text(encoding="utf-8"))
-        except Exception as exc:
-            logger.warning("讀取知識設定檔失敗：%s", type(exc).__name__)
-            return {}
-        return loaded if isinstance(loaded, dict) else {}
-
-    def _load_embedding_section(self) -> dict[str, Any]:
-        doc = self._load_yaml_document()
-        section = doc.get("embedding")
-        return section if isinstance(section, dict) else {}
-
-    def _save_embedding_section(
-        self,
-        *,
-        model_id: str,
-        dim: int,
-        pooling: str,
-        context_size: int,
-        is_local: bool = False,
-    ) -> None:
-        self._settings_path.parent.mkdir(parents=True, exist_ok=True)
-        with knowledge_settings._settings_file_lock(self._settings_path):
-            if (
-                self._settings_path == knowledge_settings.SETTINGS_FILE
-                and not self._settings_path.exists()
-                and knowledge_settings._legacy_settings_path().is_file()
-            ):
-                migrated = knowledge_settings._migrate_legacy_ragflow_settings_unlocked()
-                payload = migrated if migrated is not None else {}
-            else:
-                payload = self._load_yaml_document()
-            existing_section = payload.get("embedding")
-            section: dict[str, Any] = (
-                dict(existing_section) if isinstance(existing_section, dict) else {}
-            )
-            local_models = section.get("local_models")
-            local_map: dict[str, Any] = dict(local_models) if isinstance(local_models, dict) else {}
-            if is_local:
-                local_map[model_id] = {
-                    "dim": int(dim),
-                    "pooling": str(pooling),
-                    "context_size": int(context_size),
-                }
-            section["model_id"] = str(model_id)
-            section["dim"] = int(dim)
-            section["pooling"] = str(pooling)
-            section["context_size"] = int(context_size)
-            if local_map:
-                section["local_models"] = local_map
-            payload["embedding"] = section
-
-            knowledge_settings._atomic_write_yaml(self._settings_path, payload)
-
     def active_config(self) -> ActiveEmbeddingConfig:
         with self._lock:
-            section = self._load_embedding_section()
+            section = knowledge_settings.load_embedding_section(
+                settings_path=self._settings_path
+            )
             env_url = self._getenv("NOVA_EMBEDDING_URL").rstrip("/")
             env_model = self._getenv("NOVA_EMBEDDING_MODEL")
             env_dim_raw = self._getenv("NOVA_EMBEDDING_DIM")
@@ -450,9 +388,24 @@ class EmbeddingSupervisor:
         cfg = self.active_config()
         probe_url = f"{cfg.url}/models" if cfg.external else self.local_health_url
         ok, err = self._health_probe(probe_url)
-        if not ok and self._last_error and not err:
+        if ok:
+            return True, ""
+        if cfg.external:
+            return False, err
+        if self._last_error:
             return False, self._last_error
-        return ok, err
+        if self._binary_finder() is None:
+            return (
+                False,
+                "找不到 llama-server 執行檔，請確認 llama.cpp 已安裝或置於 .local/jetson/llama.cpp/build/bin/",
+            )
+        entry = self._find_model_entry(cfg.model_id)
+        if entry is None or not entry[0].downloaded or not entry[1].is_file():
+            return (
+                False,
+                "嵌入模型權重尚未下載，請先至「知識庫工作台 → 嵌入模型與權重」下載並啟用",
+            )
+        return False, ""
 
     # ------------------------------------------------------------ catalog & scan
 
@@ -590,7 +543,7 @@ class EmbeddingSupervisor:
         if spec is not None:
             info = self._curated_model_info(spec, active_id=cfg.model_id)
             return info, self._models_dir / spec.filename
-        section = self._load_embedding_section()
+        section = knowledge_settings.load_embedding_section(settings_path=self._settings_path)
         for info, path in self._scan_local_models(active_id=cfg.model_id, section=section):
             if info.id == model_id:
                 return info, path
@@ -599,7 +552,9 @@ class EmbeddingSupervisor:
     def list_models(self) -> EmbeddingModelsResponse:
         with self._lock:
             cfg = self.active_config()
-            section = self._load_embedding_section()
+            section = knowledge_settings.load_embedding_section(
+                settings_path=self._settings_path
+            )
             models: list[EmbeddingModelInfo] = [
                 self._curated_model_info(spec, active_id=cfg.model_id)
                 for spec in _CURATED_SPECS
@@ -924,12 +879,13 @@ class EmbeddingSupervisor:
                 context_size=effective_ctx,
             )
 
-            self._save_embedding_section(
+            knowledge_settings.save_embedding_section(
                 model_id=clean_id,
                 dim=effective_dim,
                 pooling=effective_pooling,
                 context_size=effective_ctx,
                 is_local=(info.source == "local"),
+                settings_path=self._settings_path,
             )
             self._runtime_selection = (
                 clean_id,
@@ -966,13 +922,7 @@ class EmbeddingSupervisor:
                 return Outcome(done=False)
 
             resolved = self._safe_weight_path(info.filename)
-            trash_dir = self._models_dir / ".deleted"
-            trash_dir.mkdir(parents=True, exist_ok=True)
-            base_name = f"{_utc_trash_stamp()}-{resolved.name}"
-            dest = trash_dir / base_name
-            if dest.exists():
-                dest = trash_dir / f"{_utc_trash_stamp()}-{uuid4().hex[:6]}-{resolved.name}"
-            shutil.move(str(resolved), str(dest))
+            archive_to_deleted(resolved, self._models_dir / ".deleted")
             self._downloads.pop(clean_id, None)
             return Outcome(done=True)
 

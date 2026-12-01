@@ -350,3 +350,50 @@ class KnowledgeTurnIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(
             [e for e in self.events if e["type"] == "rag_retrieval" and e["turn_id"] == old["turn_id"]]
         )
+
+    async def test_prepare_warms_embedding_server_when_knowledge_enabled_and_is_non_fatal(self):
+        ensure_calls = 0
+
+        def fake_ensure():
+            nonlocal ensure_calls
+            ensure_calls += 1
+
+        fake_service = SimpleNamespace(ensure_embedding_server=fake_ensure)
+        with patch.object(self.session, "_prepare_sync"), patch(
+            "src.server.voice_session.get_knowledge_service", return_value=fake_service
+        ):
+            await self.session.prepare()
+        self.assertEqual(ensure_calls, 1)
+        self.assertEqual(self.session._prepare_error, "")
+
+        # Non-fatal if ensure_embedding_server raises
+        def failing_ensure():
+            nonlocal ensure_calls
+            ensure_calls += 1
+            raise RuntimeError("embedding binary missing")
+
+        with patch.object(self.session, "_prepare_sync"), patch(
+            "src.server.voice_session.get_knowledge_service",
+            return_value=SimpleNamespace(ensure_embedding_server=failing_ensure),
+        ):
+            await self.session.prepare()
+        self.assertEqual(ensure_calls, 2)
+        self.assertEqual(self.session._prepare_error, "")
+        self.assertFalse(any(e.get("state") == "degraded" for e in self.events))
+
+        # Disabled knowledge does not warm embedding server
+        settings.save_avatar_settings("alpha", enabled=False, dataset_ids=[DATASET_A])
+        with patch.object(self.session, "_prepare_sync"), patch(
+            "src.server.voice_session.get_knowledge_service", return_value=fake_service
+        ):
+            await self.session.prepare()
+        self.assertEqual(ensure_calls, 2)
+
+        # Text-only / vad-disabled session still warms when knowledge is enabled
+        settings.save_avatar_settings("alpha", enabled=True, dataset_ids=[DATASET_A])
+        self.session.config.vad.enabled = False
+        with patch.object(self.session, "_prepare_sync"), patch(
+            "src.server.voice_session.get_knowledge_service", return_value=fake_service
+        ):
+            await self.session.prepare()
+        self.assertEqual(ensure_calls, 3)

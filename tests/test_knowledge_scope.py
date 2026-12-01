@@ -420,3 +420,77 @@ def test_knowledge_schema_models_validate_and_reject_unknown_fields():
         schemas.KnowledgeStatus(configured=True, unknown_field="nope")
     with pytest.raises(ValidationError):
         schemas.CreateDatasetRequest(name="")
+
+
+def test_load_and_save_embedding_section_migrates_legacy_and_preserves_avatars(tmp_path):
+    settings_path = tmp_path / "knowledge_settings.yaml"
+    legacy_path = tmp_path / "ragflow_settings.yaml"
+    legacy_path.write_text(
+        yaml.safe_dump(
+            {
+                "avatars": {
+                    "guide": {
+                        "enabled": True,
+                        "dataset_ids": ["old-uuid"],
+                        "strict_grounding": False,
+                        "refusal_message": "自訂拒答",
+                    }
+                }
+            },
+            allow_unicode=True,
+        ),
+        encoding="utf-8",
+    )
+
+    assert settings.load_embedding_section(settings_path=settings_path) == {}
+    saved = settings.save_embedding_section(
+        model_id="local-custom",
+        dim=768,
+        pooling="mean",
+        context_size=2048,
+        is_local=True,
+        settings_path=settings_path,
+    )
+    assert saved["model_id"] == "local-custom"
+    assert saved["local_models"]["local-custom"] == {
+        "dim": 768,
+        "pooling": "mean",
+        "context_size": 2048,
+    }
+
+    loaded = settings.load_embedding_section(settings_path=settings_path)
+    assert loaded == saved
+
+    doc = yaml.safe_load(settings_path.read_text(encoding="utf-8"))
+    assert doc["avatars"]["guide"] == {
+        "enabled": False,
+        "dataset_ids": [],
+        "document_ids": [],
+        "strict_grounding": False,
+        "refusal_message": "自訂拒答",
+    }
+
+
+def test_archive_to_deleted_moves_copies_and_disambiguates_collisions(tmp_path):
+    deleted_root = tmp_path / ".deleted"
+    src_file = tmp_path / "sample.txt"
+    src_file.write_text("hello", encoding="utf-8")
+
+    copied = knowledge_config.archive_to_deleted(
+        src_file, deleted_root, item_id="doc1", name="sample.txt", copy=True
+    )
+    assert copied.is_file()
+    assert src_file.is_file()
+    assert copied.parent == deleted_root
+    assert copied.name.endswith("-doc1-sample.txt")
+
+    copied_again = knowledge_config.archive_to_deleted(
+        src_file, deleted_root, item_id="doc1", name="sample.txt", copy=True
+    )
+    assert copied_again.is_file()
+    assert copied_again != copied
+
+    moved = knowledge_config.archive_to_deleted(src_file, deleted_root)
+    assert moved.is_file()
+    assert not src_file.exists()
+    assert moved.name.endswith("-sample.txt")

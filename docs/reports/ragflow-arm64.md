@@ -64,7 +64,7 @@ RAGFlow 網頁；mini-racer JavaScript 實際執行也通過。RAGFlow 本身沒
 
 一般 `bash scripts/start-jetson.sh` 會自動帶起已準備的 RAGFlow。
 `NOVA_START_RAGFLOW=0` 可略過；兩種朗讀專用模式仍略過。
-重建、部署與連線指令見 [部署文件](../ragflow.md)。
+重建、部署與連線指令原見已移除的 `docs/ragflow.md`；現行知識庫架構見 [知識庫文件](../knowledge.md)。
 
 ## 專案檢查
 

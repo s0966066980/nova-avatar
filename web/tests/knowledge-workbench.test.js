@@ -128,9 +128,11 @@ test('頂部引擎狀態橫幅顯示 Haystack + Qdrant、嵌入模型與 KPI，�
   const Component = await loadComponent(new URL('../src/components/KnowledgeWorkbench.vue', import.meta.url))
   const previousFetch = globalThis.fetch
   let statusCalls = 0
+  const statusUrls = []
   globalThis.fetch = async url => {
-    if (url === '/api/knowledge/status') {
+    if (url.startsWith('/api/knowledge/status')) {
       statusCalls++
+      statusUrls.push(url)
       return ok(baseStatus({ chunk_count: statusCalls === 1 ? 14 : 20 }))
     }
     if (url === '/api/knowledge/datasets') return ok({ status: 'ready', datasets: baseDatasets() })
@@ -156,6 +158,7 @@ test('頂部引擎狀態橫幅顯示 Haystack + Qdrant、嵌入模型與 KPI，�
   await checkBtn.props.onClick()
   await settle()
   assert.equal(statusCalls, 2)
+  assert.deepEqual(statusUrls, ['/api/knowledge/status?ensure=1', '/api/knowledge/status?ensure=1'])
   assert.match(textContent(view.root), /20/)
 })
 
@@ -167,7 +170,7 @@ test('知識庫建立（含內聯驗證）、重新命名、刪除 409 提示與
   globalThis.fetch = async (url, options = {}) => {
     const method = options.method || 'GET'
     calls.push({ method, url, body: options.body })
-    if (url === '/api/knowledge/status') return ok(baseStatus({ dataset_count: datasets.length }))
+    if (url.startsWith('/api/knowledge/status')) return ok(baseStatus({ dataset_count: datasets.length }))
     if (url === '/api/knowledge/datasets' && method === 'GET') return ok({ status: 'ready', datasets })
     if (url === '/api/knowledge/datasets' && method === 'POST') {
       const { name } = JSON.parse(options.body)
@@ -251,7 +254,7 @@ test('文件上傳、新增筆記、線上編輯 .md、覆蓋上傳 .pdf、唯�
   globalThis.fetch = async (url, options = {}) => {
     const method = options.method || 'GET'
     calls.push({ method, url, body: options.body })
-    if (url === '/api/knowledge/status') return ok(baseStatus())
+    if (url.startsWith('/api/knowledge/status')) return ok(baseStatus())
     if (url === '/api/knowledge/datasets') return ok({ status: 'ready', datasets: [baseDatasets()[0]] })
     if (url.includes('/api/knowledge/datasets/ds-venue/documents?')) {
       return ok({ dataset_id: 'ds-venue', documents: docs, total: docs.length, page: 1, page_size: 100, has_more: false })
@@ -408,7 +411,7 @@ test('嵌入模型分頁：下載進度輪詢與卸載停止、本機自訂模�
   globalThis.fetch = async (url, options = {}) => {
     const method = options.method || 'GET'
     calls.push({ method, url, body: options.body })
-    if (url === '/api/knowledge/status') return ok(baseStatus())
+    if (url.startsWith('/api/knowledge/status')) return ok(baseStatus())
     if (url === '/api/knowledge/datasets') return ok({ status: 'ready', datasets })
     if (url.includes('/documents?')) return ok({ dataset_id: 'ds-venue', documents: [], total: 0, page: 1, page_size: 100, has_more: false })
     if (url === '/api/knowledge/models' && method === 'GET') {
@@ -540,7 +543,7 @@ test('嵌入服務狀態卡區分三種狀態：Owned 執行中、本機未啟�
 
   async function mountWithModelState(modelOverrides, statusOverrides = {}) {
     globalThis.fetch = async url => {
-      if (url === '/api/knowledge/status') return ok(baseStatus(statusOverrides))
+      if (url.startsWith('/api/knowledge/status')) return ok(baseStatus(statusOverrides))
       if (url === '/api/knowledge/datasets') return ok({ status: 'ready', datasets: [] })
       if (url === '/api/knowledge/models') return ok(baseModels(modelOverrides))
       throw Error(`Unexpected endpoint: ${url}`)

@@ -102,17 +102,21 @@ def resolve_refusal_message(settings_snapshot: dict[str, Any] | None, locale: st
     return message
 
 
-def _legacy_settings_path() -> Path:
-    if LEGACY_SETTINGS_FILE != _DEFAULT_LEGACY_FILE:
+def _legacy_settings_path(settings_path: Path | None = None) -> Path:
+    target = settings_path or SETTINGS_FILE
+    if target == SETTINGS_FILE:
+        if LEGACY_SETTINGS_FILE != _DEFAULT_LEGACY_FILE:
+            return LEGACY_SETTINGS_FILE
+        if SETTINGS_FILE != _DEFAULT_SETTINGS_FILE:
+            return SETTINGS_FILE.with_name("ragflow_settings.yaml")
         return LEGACY_SETTINGS_FILE
-    if SETTINGS_FILE != _DEFAULT_SETTINGS_FILE:
-        return SETTINGS_FILE.with_name("ragflow_settings.yaml")
-    return LEGACY_SETTINGS_FILE
+    return target.with_name("ragflow_settings.yaml")
 
 
-def _migrate_legacy_ragflow_settings_unlocked() -> dict[str, Any] | None:
-    legacy_path = _legacy_settings_path()
-    if SETTINGS_FILE.exists() or not legacy_path.is_file():
+def _migrate_legacy_ragflow_settings_unlocked(settings_path: Path | None = None) -> dict[str, Any] | None:
+    target = settings_path or SETTINGS_FILE
+    legacy_path = _legacy_settings_path(target)
+    if target.exists() or not legacy_path.is_file():
         return None
     try:
         raw = yaml.safe_load(legacy_path.read_text(encoding="utf-8")) or {}
@@ -139,7 +143,7 @@ def _migrate_legacy_ragflow_settings_unlocked() -> dict[str, Any] | None:
             }
     payload: dict[str, Any] = {"avatars": migrated_avatars}
     _atomic_write_yaml(
-        SETTINGS_FILE,
+        target,
         payload,
         header="# Per-avatar knowledge retrieval choices (migrated from ragflow_settings.yaml).\n",
     )
@@ -147,11 +151,12 @@ def _migrate_legacy_ragflow_settings_unlocked() -> dict[str, Any] | None:
     return payload
 
 
-def _read_yaml_unlocked() -> dict[str, Any]:
-    if not SETTINGS_FILE.exists():
+def _read_yaml_unlocked(settings_path: Path | None = None) -> dict[str, Any]:
+    target = settings_path or SETTINGS_FILE
+    if not target.exists():
         return {"avatars": {}}
     try:
-        payload = yaml.safe_load(SETTINGS_FILE.read_text(encoding="utf-8")) or {}
+        payload = yaml.safe_load(target.read_text(encoding="utf-8")) or {}
         if not isinstance(payload, dict):
             return {"avatars": {}}
         result = dict(payload)
@@ -172,6 +177,56 @@ def _load() -> dict[str, Any]:
                     return migrated
             return _read_yaml_unlocked()
     return _read_yaml_unlocked()
+
+
+def load_embedding_section(settings_path: Path | None = None) -> dict[str, Any]:
+    """Return the persisted ``embedding`` section from ``knowledge_settings.yaml``."""
+    target = Path(settings_path) if settings_path is not None else SETTINGS_FILE
+    with _LOCK:
+        doc = _read_yaml_unlocked(target)
+    section = doc.get("embedding")
+    return dict(section) if isinstance(section, dict) else {}
+
+
+def save_embedding_section(
+    *,
+    model_id: str,
+    dim: int,
+    pooling: str,
+    context_size: int,
+    is_local: bool = False,
+    settings_path: Path | None = None,
+) -> dict[str, Any]:
+    """Atomically persist the active embedding model settings while preserving avatar scopes."""
+    target = Path(settings_path) if settings_path is not None else SETTINGS_FILE
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with _LOCK, _settings_file_lock(target):
+        if not target.exists() and _legacy_settings_path(target).is_file():
+            migrated = _migrate_legacy_ragflow_settings_unlocked(target)
+            payload = migrated if migrated is not None else {"avatars": {}}
+        else:
+            payload = _read_yaml_unlocked(target)
+        existing_section = payload.get("embedding")
+        section: dict[str, Any] = (
+            dict(existing_section) if isinstance(existing_section, dict) else {}
+        )
+        local_models = section.get("local_models")
+        local_map: dict[str, Any] = dict(local_models) if isinstance(local_models, dict) else {}
+        if is_local:
+            local_map[str(model_id)] = {
+                "dim": int(dim),
+                "pooling": str(pooling),
+                "context_size": int(context_size),
+            }
+        section["model_id"] = str(model_id)
+        section["dim"] = int(dim)
+        section["pooling"] = str(pooling)
+        section["context_size"] = int(context_size)
+        if local_map:
+            section["local_models"] = local_map
+        payload["embedding"] = section
+        _atomic_write_yaml(target, payload)
+    return dict(section)
 
 
 def knowledge_id(value: Any) -> str:

@@ -19,8 +19,10 @@ import pytest
 from docx import Document as DocxDocument
 from pypdf import PdfWriter
 
+from src.knowledge import settings as knowledge_settings
 from src.knowledge.config import KnowledgeConfig, KnowledgeError
-from src.knowledge.embedding_supervisor import EmbeddingSupervisor
+from src.knowledge.embedding_supervisor import ActiveEmbeddingConfig, EmbeddingSupervisor
+from src.knowledge.service import KnowledgeService
 from src.knowledge.parsers import MAX_SPLIT_CHARS
 from src.knowledge.schemas import (
     ActivateEmbeddingModelRequest,
@@ -960,7 +962,13 @@ def test_reindex_all_and_supervisor_lazy_start_integration(tmp_path: Path):
         startup_timeout=2.0,
         poll_interval=0.01,
     )
-    sup._save_embedding_section(model_id="bge-m3", dim=64, pooling="cls", context_size=2048)
+    knowledge_settings.save_embedding_section(
+        model_id="bge-m3",
+        dim=64,
+        pooling="cls",
+        context_size=2048,
+        settings_path=sup._settings_path,
+    )
 
     service = KnowledgeService(
         config=KnowledgeConfig(
@@ -1054,3 +1062,102 @@ def test_reindex_all_and_supervisor_lazy_start_integration(tmp_path: Path):
         server_v1.close()
         server_v2.close()
     assert spawned[-1].poll() == 0
+
+
+def test_slow_supervisor_startup_does_not_block_knowledge_service_lock(
+    tmp_path: Path,
+    embedding_server: _MockEmbeddingServer,
+):
+    entered = threading.Event()
+    release = threading.Event()
+    port = embedding_server._server.server_address[1]
+
+    class _SlowSupervisor:
+        def active_config(self) -> ActiveEmbeddingConfig:
+            return ActiveEmbeddingConfig(
+                model_id="bge-m3",
+                dim=32,
+                pooling="cls",
+                context_size=2048,
+                url=embedding_server.base_url,
+                owned=True,
+                pid=1234,
+                external=False,
+            )
+
+        def probe_ready(self) -> tuple[bool, str]:
+            return True, ""
+
+        def ensure_running(self) -> None:
+            entered.set()
+            assert release.wait(timeout=5.0)
+
+        def close(self) -> None:
+            pass
+
+    service = KnowledgeService(
+        config=KnowledgeConfig(
+            embedding_url=embedding_server.base_url,
+            embedding_model="bge-m3",
+            embedding_dim=32,
+            storage_dir=tmp_path / "knowledge",
+            similarity_threshold=0.1,
+        ),
+        supervisor=_SlowSupervisor(),  # type: ignore[arg-type]
+    )
+    assert port > 0
+    try:
+        ds = asyncio.run(service.create_dataset(CreateDatasetRequest(name="並發測試庫")))
+
+        # 1. Slow cold-start during retrieve() must not hold KnowledgeService._lock
+        retrieve_errors: list[BaseException] = []
+        retrieve_result: list[Any] = []
+
+        def run_retrieve() -> None:
+            try:
+                retrieve_result.append(
+                    service._retrieve_sync(RetrievalRequest(question="開放時間", dataset_ids=(ds.id,)))
+                )
+            except BaseException as exc:  # pragma: no cover
+                retrieve_errors.append(exc)
+
+        t1 = threading.Thread(target=run_retrieve)
+        t1.start()
+        assert entered.wait(timeout=2.0)
+
+        listed_during_retrieve = service._list_datasets_sync()
+        assert len(listed_during_retrieve.datasets) == 1
+        status_during_retrieve = service.status()
+        assert status_during_retrieve.dataset_count == 1
+
+        release.set()
+        t1.join(timeout=3.0)
+        assert not retrieve_errors
+        assert len(retrieve_result) == 1
+
+        # 2. Slow cold-start during document indexing must not hold KnowledgeService._lock
+        entered.clear()
+        release.clear()
+        index_errors: list[BaseException] = []
+
+        def run_index() -> None:
+            try:
+                service._create_text_document_sync(
+                    CreateTextDocumentRequest(dataset_id=ds.id, name="faq.md", content="九點開門。")
+                )
+            except BaseException as exc:  # pragma: no cover
+                index_errors.append(exc)
+
+        t2 = threading.Thread(target=run_index)
+        t2.start()
+        assert entered.wait(timeout=2.0)
+
+        listed_during_index = service._list_datasets_sync()
+        assert len(listed_during_index.datasets) == 1
+
+        release.set()
+        t2.join(timeout=3.0)
+        assert not index_errors
+    finally:
+        release.set()
+        service.close()
