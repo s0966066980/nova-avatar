@@ -13,7 +13,8 @@ from unittest.mock import patch
 
 from aiohttp.test_utils import TestClient, TestServer
 
-from src.server.routes.ragflow import get_ragflow_settings
+from src.knowledge.schemas import KnowledgeStatus
+from src.server.routes.knowledge import get_knowledge_settings
 from src.server.routes.settings import get_speech_settings, pick_speech_path
 from src.server.server import create_app
 from src.server.state import state
@@ -123,17 +124,37 @@ class RemoteSpeechPathPickerTests(unittest.IsolatedAsyncioTestCase):
             state.config = previous_config
 
 
-class RemoteRagFlowSettingsTests(unittest.IsolatedAsyncioTestCase):
-    async def test_ragflow_settings_hides_loopback_management_url_from_remote_clients(self):
-        with patch("src.server.routes.ragflow.avatar_settings", return_value={"enabled": False, "dataset_ids": []}):
+class SingleOriginKnowledgeSettingsTests(unittest.IsolatedAsyncioTestCase):
+    async def test_knowledge_settings_serves_single_origin_without_external_management_url(self):
+        fake_service = SimpleNamespace(
+            status=lambda: KnowledgeStatus(
+                configured=True,
+                ready=True,
+                embedding_model="bge-m3",
+                embedding_dim=1024,
+                embedding_url="http://127.0.0.1:11437/v1",
+                storage_path="data/knowledge",
+            )
+        )
+        snapshot = {
+            "enabled": False,
+            "dataset_ids": [],
+            "document_ids": [],
+            "strict_grounding": True,
+            "refusal_message": "找不到相關資料。",
+        }
+        with patch("src.server.routes.knowledge.get_knowledge_service", return_value=fake_service), patch(
+            "src.server.routes.knowledge.avatar_settings", return_value=snapshot
+        ):
             remote_req = SimpleNamespace(query={"avatar_id": "alpha"}, remote="192.168.1.50", headers={})
-            remote_resp = await get_ragflow_settings(remote_req)
+            remote_resp = await get_knowledge_settings(remote_req)
             remote_data = json.loads(remote_resp.text)["data"]
-            self.assertFalse(remote_data["is_local_client"])
-            self.assertIsNone(remote_data["management_url"])
+            self.assertNotIn("management_url", remote_data)
+            self.assertTrue(remote_data["configured"])
+            self.assertTrue(remote_data["strict_grounding"])
 
             local_req = SimpleNamespace(query={"avatar_id": "alpha"}, remote="127.0.0.1", headers={})
-            local_resp = await get_ragflow_settings(local_req)
+            local_resp = await get_knowledge_settings(local_req)
             local_data = json.loads(local_resp.text)["data"]
-            self.assertTrue(local_data["is_local_client"])
-            self.assertEqual(local_data["management_url"], "http://127.0.0.1:8088")
+            self.assertNotIn("management_url", local_data)
+            self.assertEqual(local_data["embedding_model"], "bge-m3")

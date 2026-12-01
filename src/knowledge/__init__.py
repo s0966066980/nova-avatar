@@ -27,7 +27,12 @@ from src.knowledge.embedding_supervisor import (
     CuratedEmbeddingModel,
     EmbeddingSupervisor,
 )
-from src.knowledge.service import KnowledgeService, retrieval_prompt
+from src.knowledge.service import (
+    KnowledgeService,
+    close_knowledge_service,
+    get_knowledge_service,
+    retrieval_prompt,
+)
 
 __all__ = [
     "ActiveEmbeddingConfig",
@@ -49,6 +54,8 @@ __all__ = [
     "KnowledgeConfig",
     "KnowledgeError",
     "KnowledgeService",
+    "close_knowledge_service",
+    "get_knowledge_service",
     "retrieval_budget_seconds",
     "retrieval_prompt",
 ]

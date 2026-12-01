@@ -1274,3 +1274,26 @@ class KnowledgeService:
                 )
             )
         return Retrieval(status="matched" if sources else "empty", sources=tuple(sources))
+
+
+_SERVICE_LOCK = threading.RLock()
+_DEFAULT_SERVICE: KnowledgeService | None = None
+
+
+def get_knowledge_service() -> KnowledgeService:
+    """Return the process-wide lazy KnowledgeService singleton."""
+    global _DEFAULT_SERVICE
+    with _SERVICE_LOCK:
+        if _DEFAULT_SERVICE is None:
+            _DEFAULT_SERVICE = KnowledgeService()
+        return _DEFAULT_SERVICE
+
+
+def close_knowledge_service() -> None:
+    """Close the process-wide KnowledgeService and stop its owned embedding server."""
+    global _DEFAULT_SERVICE
+    with _SERVICE_LOCK:
+        service = _DEFAULT_SERVICE
+        _DEFAULT_SERVICE = None
+    if service is not None:
+        service.close()
