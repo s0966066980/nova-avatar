@@ -29,6 +29,8 @@ venv/
 ENV/
 env/
 .env
+.env.*
+!.env.example
 
 # IDE
 .vscode/
@@ -53,6 +55,14 @@ config/knowledge_settings.yaml
 config/cwa.env
 config/brave.env
 config/google_tts.env
+config/*.env
+!config/*.env.example
+config/*.json
+secrets/
+*service-account*.json
+*service_account*.json
+*-credentials.json
+*_credentials.json
 config/admin.env
 config/avatar_profiles.yaml
 config/avatar_profiles.yaml.*.bak
