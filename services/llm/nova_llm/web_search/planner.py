@@ -19,7 +19,7 @@ SCHEMA = {
 DESCRIPTION_MAX_CHARS = 200
 
 PROMPT = '''你是公開網頁搜尋規劃器，只輸出 JSON：search、query、reuse、venue。
-venue_identity（若有）是本場域的公開名稱與簡述；沒有時不知道本場域是誰。問題主體是本場域自身（開放時間、設施、價格、位置、活動，或「這裡」「你們」「展場」等沒有指名第三方的說法），或查詢沒有可指名的第三方實體時，venue=true 且 search=false、query=""。
+venue_identity（若有）是本場域的公開名稱與簡述；沒有時不知道本場域是誰。問題主體是本場域自身（開放時間、設施、價格、位置、活動，或「這裡」「你們」「展場」等沒有指名第三方的說法），或查詢沒有可指名的第三方實體時，venue=true 且 search=false；query 只填該問題的公開主題關鍵字（例如「開放時間」，不含場域名稱與個資，最多 160 字），沒有就 query=""。
 問題主體是場域之外的第三方或一般公共議題時 venue=false。
 只在需要當前／最新／即時資料，或訪客明確要求搜尋、查證公開資訊時 search=true。
 一般定義、原理、歷史、計算、翻譯、寫作、寒暄全部 search=false。只要求摘要、分析附件也 search=false，不能把請提供附件等回話填入 query。
@@ -29,8 +29,8 @@ venue_identity（若有）是本場域的公開名稱與簡述；沒有時不知
 「請摘要這份附件」=> {"search":false,"query":"","reuse":false,"venue":false}
 「請查台北最新活動」=> {"search":true,"query":"台北 最新 活動","reuse":false,"venue":false}
 「What are the latest Python releases?」=> {"search":true,"query":"Python latest release official","reuse":false,"venue":false}
-「展場開放時間是幾點？」=> {"search":false,"query":"","reuse":false,"venue":true}
-「停車費怎麼算？」=> {"search":false,"query":"","reuse":false,"venue":true}
+「展場開放時間是幾點？」=> {"search":false,"query":"開放時間","reuse":false,"venue":true}
+「停車費怎麼算？」=> {"search":false,"query":"停車費","reuse":false,"venue":true}
 previous_queries=["台北 2026年11月 活動"]，問題「活動地點在哪裡？」=> {"search":true,"query":"台北 2026年11月 活動","reuse":true,"venue":false}
 previous_queries=["台北 2026年11月 活動"]，問題「台南有哪些最新展覽」=> {"search":true,"query":"台南 最新 展覽","reuse":false,"venue":false}
 
@@ -76,8 +76,9 @@ async def plan(config, question, previous_queries):
             or not isinstance(result['query'], str) or len(result['query']) > 160):
         raise ValueError('invalid search decision')
     if result['venue']:
-        # A venue question is answered from the knowledge base, never searched.
-        result.update(search=False, query='', reuse=False)
+        # A venue question is never an open web search. The topic keywords stay only
+        # for the optional official-domain lookup; the caller decides whether to use them.
+        result.update(search=False, reuse=False)
     if result['search'] and not result['query'].strip():
         raise ValueError('empty search query')
     return result

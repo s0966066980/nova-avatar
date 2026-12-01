@@ -56,7 +56,8 @@ def test_venue_question_is_marked_and_not_searched():
 def test_venue_flag_forces_search_off_even_if_model_says_search():
     decision, _, _ = _run(_config(), "展場開放時間是幾點？",
                           {"search": True, "query": "展場 開放時間", "reuse": False, "venue": True})
-    assert decision["venue"] is True and decision["search"] is False and decision["query"] == ""
+    # The topic keywords survive for an official-domain lookup; search itself stays off.
+    assert decision["venue"] is True and decision["search"] is False and decision["query"] == "展場 開放時間"
 
 
 def test_public_data_question_keeps_search():

@@ -26,6 +26,7 @@ class FakeLlm:
         self.sources = sources
         self.summary = summary
         self.calls = []
+        self.requests = []
 
     async def plan_web_search(self, request):
         self.calls.append("plan")
@@ -33,6 +34,7 @@ class FakeLlm:
 
     async def search_web(self, request):
         self.calls.append("search")
+        self.requests.append(request)
         found = ((WebSource(id="s1", title="t", url="https://a.example/x", snippet="s", kind="snippet"),)
                  if self.sources else ())
         return WebSearchResult(status="snippets" if found else "timeout", query="q", sources=found)
@@ -45,11 +47,14 @@ class FakeLlm:
                           quote="the quote")
 
 
-def make_ctx(llm, locale="zh-TW"):
+def make_ctx(llm, locale="zh-TW", official=(), allowed=(), name=""):
     cache = SimpleNamespace(previous=lambda role, policy: None, put=lambda *a: None)
     return SimpleNamespace(
         llm=llm, locale=locale, web_cache=cache, attachments=SimpleNamespace(selection=None),
-        config=SimpleNamespace(profile_web_search={"enabled": True}, profile_id="r"),
+        config=SimpleNamespace(
+            profile_web_search={"enabled": True, "allowed_domains": list(allowed)}, profile_id="r",
+            llm=SimpleNamespace(venue_identity=SimpleNamespace(
+                name=name, description="", official_domains=list(official)))),
         emit=lambda *a, **k: None, stage_start=lambda n: None, stage_end=lambda n: None, is_current=lambda: True)
 
 
@@ -59,8 +64,9 @@ def _settings(monkeypatch):
         provider="llamacpp", base_url="http://x/v1", model="m"))
 
 
-def run(llm, question, rag, locale="zh-TW"):
-    return asyncio.run(stage.web_search_stage(make_ctx(llm, locale), AnswerInputs(question, rag), question, None))
+def run(llm, question, rag, locale="zh-TW", **venue):
+    return asyncio.run(stage.web_search_stage(
+        make_ctx(llm, locale, **venue), AnswerInputs(question, rag), question, None))
 
 
 def test_matched_knowledge_skips_planner_and_search():
@@ -129,3 +135,55 @@ def test_adapter_marks_the_web_unverified_only_when_knowledge_answers():
     assert "未查證" in _message(request((chunk,))).request_instructions
     assert str(_message(request(()))) == "開放時間"
     assert not hasattr(_message(request(())), "request_instructions")
+
+
+OFFICIAL = ("venue.example",)
+
+
+def test_venue_question_searches_only_official_domains_when_configured():
+    llm = FakeLlm(plan=WebSearchPlan(search=False, venue=True, query="開放時間", reuse=False), summary="ok")
+    outcome = run(llm, "展場開放時間", EMPTY, official=OFFICIAL, allowed=("public.example",), name="海景展館")
+    assert llm.calls == ["plan", "search", "summarize"]
+    # Official domains stand alone: allowed_domains never joins or replaces them.
+    assert llm.requests[0].allowed_domains == OFFICIAL
+    assert "開放時間" in llm.requests[0].query and "海景展館" in llm.requests[0].query
+    assert isinstance(outcome, Speak) and outcome.text == "the quote"
+
+
+def test_venue_official_search_failure_falls_back_to_no_data_reply():
+    for llm in (FakeLlm(plan=WebSearchPlan(search=False, venue=True, query="停車費", reuse=False), sources=False),
+                FakeLlm(plan=WebSearchPlan(search=False, venue=True, query="停車費", reuse=False), summary="fail")):
+        outcome = run(llm, "停車費多少", EMPTY, official=OFFICIAL)
+        assert isinstance(outcome, Speak) and "現場人員" in outcome.text
+        assert llm.calls.count("search") == 1 and llm.requests[0].allowed_domains == OFFICIAL
+
+
+def test_venue_official_query_falls_back_to_name_and_blocks_without_either():
+    plan = WebSearchPlan(search=False, venue=True, query="", reuse=False)
+    llm = FakeLlm(plan=plan, summary="ok")
+    run(llm, "停車費多少", EMPTY, official=OFFICIAL, name="海景展館")
+    assert llm.requests[0].query == "海景展館"
+    blocked = FakeLlm(plan=plan)
+    outcome = run(blocked, "停車費多少", EMPTY, official=OFFICIAL)
+    assert "search" not in blocked.calls and isinstance(outcome, Speak) and "現場人員" in outcome.text
+
+
+def test_venue_official_result_is_not_cached_for_public_questions():
+    puts = []
+    ctx = make_ctx(FakeLlm(plan=WebSearchPlan(search=False, venue=True, query="開放時間", reuse=False),
+                           summary="ok"), official=OFFICIAL)
+    ctx.web_cache.put = lambda *a: puts.append(a)
+    asyncio.run(stage.web_search_stage(ctx, AnswerInputs("q", EMPTY), "q", None))
+    assert puts == []
+
+
+def test_venue_refresh_with_knowledge_still_skips_search_even_with_official_domains():
+    llm = FakeLlm(plan=WebSearchPlan(search=False, venue=True, query="開放時間", reuse=False))
+    outcome = run(llm, "請重新查最新開放時間", MATCHED, official=OFFICIAL)
+    assert "search" not in llm.calls and isinstance(outcome, AnswerInputs) and outcome.rag_result == MATCHED
+
+
+def test_public_search_keeps_allowed_domains_even_when_official_domains_exist():
+    llm = FakeLlm(summary="ok")
+    run(llm, "Python 最新版本", EMPTY, official=OFFICIAL, allowed=("public.example",))
+    assert llm.requests[0].allowed_domains == ("public.example",)
