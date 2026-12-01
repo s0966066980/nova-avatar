@@ -1766,13 +1766,28 @@
       #catPanel-avatar { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); }
       #catPanel-interaction {
         grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-rows: auto;
+        align-content: start;
         align-items: start;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+      }
+      #catPanel-interaction > .setting-card {
+        min-height: auto;
+        overflow: visible;
+      }
+      #catPanel-interaction > .setting-card > .card-title-row {
+        position: static;
+        margin-top: 0;
+        padding-top: 0;
+      }
+      #catPanel-interaction > .google-quota-card {
+        grid-column: 2 / -1;
       }
       #catPanel-experience {
         grid-template-columns: repeat(2, minmax(0, 1fr));
         align-items: start;
       }
-      #catPanel-interaction > .setting-card,
       #catPanel-experience > .setting-card { max-height: 100%; }
       /* 舞台：設定欄在左、9:16 預覽在右。較窄時設定欄整欄捲動 */
       #settings-panel-stage { grid-template-columns: minmax(0, 1fr) minmax(280px, 0.5fr); }

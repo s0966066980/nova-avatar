@@ -85,7 +85,9 @@ const messages = {
   analysis_capacity: ['分析內容超過模型容量，請縮小頁碼範圍。', 'Analysis exceeds model capacity. Choose fewer pages.'],
   analysis_unreadable: ['未能取得可靠的頁面分析，請指定較小頁碼範圍或重試。', 'Unable to read the page reliably. Choose a smaller page range or retry.'],
   context_capacity: ['對話內容超過模型容量，請減少參考頁面、縮短問題或清空對話。', 'Context is full. Select fewer pages, shorten the question or clear the conversation.'],
-  pipeline_error: ['分析或回覆失敗，已保留問題與附件，可修改後重試。', 'Analysis or reply failed. Your question and attachments are available for retry.']
+  pipeline_error: ['分析或回覆失敗，已保留問題與附件，可修改後重試。', 'Analysis or reply failed. Your question and attachments are available for retry.'],
+  google_tts_quota_exceeded: ['語音服務暫時無法使用，已保留問題與附件，請稍後再試或聯絡管理員。', 'Voice service is temporarily unavailable. Your question and attachments are kept; please ask an administrator to check speech settings.'],
+  google_credentials_not_ready: ['語音服務尚未就緒，已保留問題與附件，請聯絡管理員檢查語音設定。', 'Voice service is not ready yet. Your question and attachments are kept; please ask an administrator to check speech settings.']
 }
 function fail(value) { error.value = messages[value]?.[props.locale === 'en-US' ? 1 : 0] || value }
 let lastLayout = ''

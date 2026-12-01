@@ -97,10 +97,12 @@ test('切換設定檔保留各自草稿，複製互不影響，只送設定檔�
   assert.ok(textContent(view.root).includes('下一場對話採用'))
 })
 
-test('數位人設定檔只選擇伺服器設定的 LLM 端點，不能填寫服務網址', () => {
+test('數位人設定檔只選擇伺服器設定的 LLM 端點，不能填寫服務網址，且不暴露 Google 金鑰欄位', () => {
   const editor = readFileSync(new URL('../src/components/AvatarProfileEditor.vue', import.meta.url), 'utf8')
   assert.match(editor, /v-model="profile\.llm\.endpoint"/)
   assert.doesNotMatch(editor, /v-model="profile\.llm\.(base_url|provider)"/)
+  assert.match(editor, /profile-tts-speaking-rate/)
+  assert.doesNotMatch(editor, /api[_-]?key|service[_-]?account/i)
 })
 
 test('Matcha 設定檔未選聲線模型時阻擋儲存並提示，不送出儲存或套用', async t => {

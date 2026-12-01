@@ -150,7 +150,17 @@ import {
   previewProfileVoice,
   loadVadSettings,
   compareVadEngines,
-  applyVadSettings
+  applyVadSettings,
+  refreshingGoogleVoices,
+  updatingGoogleQuota,
+  googleQuotaError,
+  googleVoicesError,
+  googleZhVoiceOptions,
+  googleEnVoiceOptions,
+  googleQuotaAlert,
+  loadGoogleTtsQuota,
+  updateGoogleTtsQuota,
+  refreshGoogleTtsVoices
 } from '../settings/speech.js'
 
 const loadingSettings = ref(false)
@@ -405,6 +415,16 @@ export function useRuntimeSettings() {
     applyingStt,
     speechError,
     loadSpeechSettings,
-    applySttSettings
+    applySttSettings,
+    refreshingGoogleVoices,
+    updatingGoogleQuota,
+    googleQuotaError,
+    googleVoicesError,
+    googleZhVoiceOptions,
+    googleEnVoiceOptions,
+    googleQuotaAlert,
+    loadGoogleTtsQuota,
+    updateGoogleTtsQuota,
+    refreshGoogleTtsVoices
   }
 }

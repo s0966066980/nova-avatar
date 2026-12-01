@@ -6,18 +6,25 @@
 
 export const DEFAULT_EDGE_VOICE = 'zh-TW-HsiaoChenNeural'
 export const DEFAULT_GOOGLE_VOICE = 'cmn-TW-Wavenet-A'
+export const DEFAULT_GOOGLE_ENGLISH_VOICE = 'en-US-Neural2-F'
 export const EDGE_VOICES = [
   { id: DEFAULT_EDGE_VOICE, name: 'HsiaoChen', isDefault: true },
   { id: 'zh-TW-HsiaoYuNeural', name: 'HsiaoYu', isDefault: false },
   { id: 'zh-TW-YunJheNeural', name: 'YunJhe', isDefault: false }
 ]
 export const GOOGLE_VOICES = [
-  { id: DEFAULT_GOOGLE_VOICE, name: 'cmn-TW-Wavenet-A', label: '台灣華語 WaveNet A（女聲）' },
-  { id: 'cmn-TW-Wavenet-B', name: 'cmn-TW-Wavenet-B', label: '台灣華語 WaveNet B（男聲）' },
-  { id: 'cmn-TW-Wavenet-C', name: 'cmn-TW-Wavenet-C', label: '台灣華語 WaveNet C（男聲）' },
-  { id: 'cmn-TW-Standard-A', name: 'cmn-TW-Standard-A', label: '台灣華語 Standard A（女聲）' },
-  { id: 'cmn-TW-Standard-B', name: 'cmn-TW-Standard-B', label: '台灣華語 Standard B（男聲）' },
-  { id: 'cmn-TW-Standard-C', name: 'cmn-TW-Standard-C', label: '台灣華語 Standard C（男聲）' }
+  { id: DEFAULT_GOOGLE_VOICE, name: 'cmn-TW-Wavenet-A', gender: 'female', label: '台灣華語 WaveNet A（女聲）' },
+  { id: 'cmn-TW-Wavenet-B', name: 'cmn-TW-Wavenet-B', gender: 'male', label: '台灣華語 WaveNet B（男聲）' },
+  { id: 'cmn-TW-Wavenet-C', name: 'cmn-TW-Wavenet-C', gender: 'male', label: '台灣華語 WaveNet C（男聲）' },
+  { id: 'cmn-TW-Standard-A', name: 'cmn-TW-Standard-A', gender: 'female', label: '台灣華語 Standard A（女聲）' },
+  { id: 'cmn-TW-Standard-B', name: 'cmn-TW-Standard-B', gender: 'male', label: '台灣華語 Standard B（男聲）' },
+  { id: 'cmn-TW-Standard-C', name: 'cmn-TW-Standard-C', gender: 'male', label: '台灣華語 Standard C（男聲）' }
+]
+export const GOOGLE_ENGLISH_VOICES = [
+  { id: DEFAULT_GOOGLE_ENGLISH_VOICE, name: 'en-US-Neural2-F', gender: 'female', label: 'Neural2 F（美式女聲）' },
+  { id: 'en-US-Neural2-D', name: 'en-US-Neural2-D', gender: 'male', label: 'Neural2 D（美式男聲）' },
+  { id: 'en-US-Wavenet-F', name: 'en-US-Wavenet-F', gender: 'female', label: 'WaveNet F（美式女聲）' },
+  { id: 'en-US-Wavenet-D', name: 'en-US-Wavenet-D', gender: 'male', label: 'WaveNet D（美式男聲）' }
 ]
 // What an engine's voice is chosen from, as the server's engine catalog declares
 // it (``speech.tts.engines[].voice_source``); the console never names an engine.
@@ -33,9 +40,20 @@ export function switchTtsEngine(tts, engine, engines) {
   if (tts.type === engine) return
   tts.type = engine
   const source = voiceSourceOf(engines, engine)
-  if (source === VOICE_SOURCE.MODEL) tts.ref_file = ''
-  else if (source === VOICE_SOURCE.GOOGLE) tts.ref_file = DEFAULT_GOOGLE_VOICE
-  else tts.ref_file = DEFAULT_EDGE_VOICE
+  if (source === VOICE_SOURCE.MODEL) {
+    tts.ref_file = ''
+  } else if (source === VOICE_SOURCE.GOOGLE) {
+    tts.ref_file = DEFAULT_GOOGLE_VOICE
+    const enVoice = String(tts.voice_en_us || '').trim()
+    if (!enVoice || /Neural$/i.test(enVoice) || !enVoice.startsWith('en-US-')) {
+      tts.voice_en_us = DEFAULT_GOOGLE_ENGLISH_VOICE
+    }
+    if (tts.speaking_rate === undefined || tts.speaking_rate === null || !Number.isFinite(Number(tts.speaking_rate))) {
+      tts.speaking_rate = 1.0
+    }
+  } else {
+    tts.ref_file = DEFAULT_EDGE_VOICE
+  }
 }
 
 // A voice model's name followed by its usage label, e.g. "Development only".
@@ -60,8 +78,21 @@ export function voiceModelMeasurement(t, id) {
 // voice models; ``engines`` is the server's engine catalog, which says what the
 // engine's voice comes from.
 export function ttsVoiceProblem(tts, voiceModels = [], engines = []) {
-  if (voiceSourceOf(engines, tts?.type) !== VOICE_SOURCE.MODEL) return ''
-  return voiceModelProblem(tts.ref_file, voiceModels)
+  const source = voiceSourceOf(engines, tts?.type)
+  if (source === VOICE_SOURCE.MODEL) {
+    return voiceModelProblem(tts.ref_file, voiceModels)
+  }
+  if (source === VOICE_SOURCE.GOOGLE) {
+    if (!tts?.ref_file) return '請選擇 Google Cloud TTS 聲線'
+    const rawRate = tts.speaking_rate
+    if (rawRate !== undefined && rawRate !== null && rawRate !== '') {
+      const rate = Number(rawRate)
+      if (typeof rawRate === 'boolean' || !Number.isFinite(rate) || rate < 0.25 || rate > 4.0) {
+        return '語速倍率須介於 0.25 到 4.0 之間'
+      }
+    }
+  }
+  return ''
 }
 
 function voiceModelProblem(id, voiceModels) {

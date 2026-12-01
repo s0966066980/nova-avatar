@@ -45,10 +45,10 @@
         <select v-model="draft.locale" class="std-select" :disabled="saving"><option value="zh-TW">繁體中文</option><option value="en-US">English</option></select>
       </label>
       <label>中文聲音
-        <select v-model="draft.voice_zh_tw" class="std-select" :disabled="saving"><option v-for="voice in voices['zh-TW']" :key="voice.id" :value="voice.id">{{ voice.label }}</option></select>
+        <select v-model="draft.voice_zh_tw" class="std-select" :disabled="saving"><option v-for="voice in voices['zh-TW']" :key="voice.id" :value="voice.id" :disabled="Boolean(voice.blocked)">{{ voiceOptionLabel(voice) }}</option></select>
       </label>
       <label>英文聲音
-        <select v-model="draft.voice_en_us" class="std-select" :disabled="saving"><option v-for="voice in voices['en-US']" :key="voice.id" :value="voice.id">{{ voice.label }}</option></select>
+        <select v-model="draft.voice_en_us" class="std-select" :disabled="saving"><option v-for="voice in voices['en-US']" :key="voice.id" :value="voice.id" :disabled="Boolean(voice.blocked)">{{ voiceOptionLabel(voice) }}</option></select>
       </label>
       <p id="history-limit-hint" class="memory-note form-hint">使用者與助手各算一則，20 則通常約 10 組問答。調高上限不會恢復已移出的內容；Context 容量仍限制實際可用空間。</p>
       <button class="sample-btn" type="submit" :disabled="saving || !loaded || !dirty">{{ saving ? '正在套用…' : target === 'defaults' ? '儲存新對話預設' : '套用至此場次' }}</button>
@@ -61,6 +61,15 @@
 
 <script setup>
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { formatGoogleVoiceOptionLabel } from '../googleTtsQuota.js'
+
+function voiceOptionLabel(voice) {
+  if (!voice) return ''
+  if (voice.tier || Number.isFinite(Number(voice.remaining_pct)) || voice.blocked !== undefined) {
+    return formatGoogleVoiceOptionLabel(voice)
+  }
+  return voice.label || voice.name || voice.id || ''
+}
 const props = defineProps({ sessionId: { type: Number, default: 0 } })
 const emit = defineEmits(['session-summary'])
 const target = ref('defaults'), sessions = ref([]), voices = ref({}), defaults = ref({}), deployment = ref({})
@@ -109,7 +118,12 @@ async function save() {
   try {
     const response = await fetch(`/api/conversations/${target.value}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(draft) })
     const result = await response.json()
-    if (!response.ok || result.code !== 0) throw new Error(({ english_requires_edge_tts: '英文對話需要目前數位人使用 Edge TTS，請在數位人設定檔的「聲音」改選並套用', voice_controls_require_edge_tts: '此聲音選擇適用 Edge TTS，請在數位人設定檔的「聲音」改選 Edge TTS 並套用' })[result.msg] || result.msg || '套用失敗')
+    if (!response.ok || result.code !== 0) throw new Error(({
+      english_requires_edge_tts: '英文對話需要目前數位人使用 Edge TTS 或 Google Cloud TTS，請在數位人設定檔的「聲音」改選並套用',
+      voice_controls_require_edge_tts: '此聲音選擇適用 Edge TTS 或 Google Cloud TTS，請在數位人設定檔的「聲音」改選並套用',
+      google_tts_quota_exceeded: 'Google Cloud TTS 免費額度已達停止門檻或階級已鎖定，請切換語音引擎／聲線或於額度護欄調整',
+      google_credentials_not_ready: 'Google Cloud TTS 伺服器端憑證尚未就緒，請先完成伺服器憑證設定'
+    })[result.msg] || result.msg || '套用失敗')
     baseline.value = JSON.stringify(draft)
     feedback.value = target.value === 'defaults' ? '已儲存，之後的新對話會使用此預設。' : '已套用；保留上限若有變更，會在目前輪次結束後生效。'
   } catch (e) { error.value = e.message }
