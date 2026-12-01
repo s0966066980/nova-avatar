@@ -7,6 +7,7 @@ const ERROR_REASONS = new Set([
   'playback_error_before_commit',
   'playback_error_after_commit',
   'pipeline_error',
+  'google_tts_quota_exceeded',
 ])
 
 export function isTurnCommitError(reason) {

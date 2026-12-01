@@ -45,6 +45,8 @@ const english = {
   'context_capacity': 'Conversation context is full. Reduce the history limit, shorten your question or clear the conversation from the console.',
   'pipeline_error': 'The reply could not be completed. Please try again.',
   'english_requires_edge_tts': 'English conversation requires Edge TTS. Select it in the console first.',
+  'google_tts_quota_exceeded': 'Voice service is temporarily unavailable. Please ask the administrator to check speech engine settings.',
+  'google_credentials_not_ready': 'Voice service is not ready yet. Please ask the administrator to check speech engine settings.',
   '請先在設定中選擇並套用數字人引擎與角色': 'Select and apply an avatar in the console first.',
   '正在準備對話，請稍後再連線': 'Preparing conversation. Please try again shortly.',
   '正在製作或切換數位人，請稍候': 'The avatar is being prepared. Please wait.',
@@ -54,6 +56,8 @@ const chineseErrors = {
   pipeline_error: '回覆未能完成，請重試。',
   voice_unavailable: '所選聲音暫時無法使用，已保留原設定，請重試。',
   english_requires_edge_tts: '英文對話需先在控制台套用 Edge TTS。',
+  google_tts_quota_exceeded: '語音服務暫時無法使用，請管理員檢查語音引擎設定。',
+  google_credentials_not_ready: '語音服務尚未就緒，請管理員檢查語音引擎設定。',
 }
 export function stageText(text, locale = 'zh-TW') {
   if (/^(tts_error|playback_error)/.test(text)) {
