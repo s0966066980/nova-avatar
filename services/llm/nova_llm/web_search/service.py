@@ -199,9 +199,19 @@ def reference_prompt(result, selection=None):
 ''' + json.dumps(evidence, ensure_ascii=False)
 
 
-def answer_instructions(result, selection=None, *, today: str) -> str:
+_KNOWLEDGE_FIRST = (
+    '本輪也有知識庫資料：知識庫與網頁資料不一致時以知識庫為準，並簡短說明兩者差異。')
+
+
+def unverified_instructions(*, today: str) -> str:
+    """Request-only note for an answer that rests on the knowledge base after the web failed."""
+    return ('[本輪嘗試查詢公開網頁但未取得可用資料；查詢基準日期：' + today + ']\n'
+            '請依本輪知識庫資料回答原問題，並簡短說明網頁資料未查證，不要編造網頁內容。')
+
+
+def answer_instructions(result, selection=None, *, today: str, knowledge_matched: bool = False) -> str:
     """Request-only instructions for an answer that must rely on this turn's web evidence."""
-    return reference_prompt(result, selection) + '\n\n' + (
+    return reference_prompt(result, selection) + '\n\n' + (_KNOWLEDGE_FIRST + '\n' if knowledge_matched else '') + (
         '[本輪已取得公開網頁參考資料；查詢基準日期：' + today + ']\n'
         '請根據本輪資料重新回答原問題。歷史回答中「不能上網、沒有即時資料」的說法可能已過時，'
         '不能以此代替核對本輪來源；資料不足則明確說明，不捏造。'

@@ -28,6 +28,9 @@ class AnswerInputs:
     web_selection: Optional[dict] = None
     # A verified quote that answers the question by itself.
     web_quote: Optional[str] = None
+    # How the web-search stage resolved the turn (``venue_blocked``,
+    # ``web_failed_fallback_rag``); ``None`` when it needs no label.
+    path: Optional[str] = None
 
 
 @dataclass(frozen=True)

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+from dataclasses import replace
 from typing import Optional
 
 from nova_contracts.llm import WebSearchPlanRequest, WebSearchRequest, WebSearchResult, WebSummaryRequest
@@ -31,6 +32,11 @@ async def search(ctx: StageContext, inputs: AnswerInputs, question: str,
         return inputs
     role = getattr(ctx.config, 'profile_id', '')
     previous = ctx.web_cache.previous(role, policy)
+    rag_matched = bool(inputs.rag_result and inputs.rag_result.get('status') == 'matched')
+    refresh = bool(_REFRESH.search(question))
+    if rag_matched and not refresh:
+        # Venue facts the knowledge base already holds need no web, and no planner call.
+        return inputs
     ctx.emit('state', state='search_planning')
     ctx.stage_start('web_search_plan')
     try:
@@ -44,11 +50,14 @@ async def search(ctx: StageContext, inputs: AnswerInputs, question: str,
     ctx.stage_end('web_search_plan')
     if not ctx.is_current():
         return None
+    if decision is not None and decision.get('venue'):
+        # A venue question is answered from the knowledge base alone: a match
+        # (kept here only by an explicit refresh) goes ahead, no match says so.
+        return inputs if rag_matched else replace(inputs, path='venue_blocked')
     if decision is not None and not decision['search']:
         return inputs
     ctx.emit('state', state='searching')
     ctx.stage_start('web_search')
-    refresh = bool(_REFRESH.search(question))
     if decision is None:
         result = {'status': 'planning_failed', 'query': '', 'sources': [], 'reused': False}
     elif previous and decision['reuse'] and not refresh:
@@ -83,7 +92,13 @@ async def search(ctx: StageContext, inputs: AnswerInputs, question: str,
         ctx.stage_end('web_synthesis')
         if not ctx.is_current():
             return None
-    return AnswerInputs(inputs.text, inputs.rag_result, result, selection, quote)
+    if rag_matched:
+        quote = None  # a quote must never stand in for what the knowledge base says
+        if not result.get('sources') or (selection is not None and not selection.get('items')):
+            # The web yielded nothing usable: answer from the knowledge base and say
+            # the web is unverified (an empty source list is the signal the reply stage reads).
+            return replace(inputs, web_result={**result, 'sources': []}, path='web_failed_fallback_rag')
+    return replace(inputs, web_result=result, web_selection=selection, web_quote=quote)
 
 
 def fixed_reply(ctx: StageContext, inputs: AnswerInputs) -> Optional[str]:
@@ -93,6 +108,11 @@ def fixed_reply(ctx: StageContext, inputs: AnswerInputs) -> Optional[str]:
     empty or failed search, so these localized replies are authoritative.
     """
     english = ctx.locale == 'en-US'
+    if inputs.path == 'venue_blocked':
+        return ('I do not have this information on hand. Please ask the on-site staff.'
+                if english else '目前沒有這項資料，建議洽詢現場人員。')
+    if inputs.path == 'web_failed_fallback_rag':
+        return None
     if inputs.web_selection is not None and not inputs.web_selection.get('items'):
         return ('I found web sources, but could not organize enough reliable evidence to answer this question.'
                 if english else '已找到網頁來源，但目前未能整理出足以可靠回答這個問題的資料。')
