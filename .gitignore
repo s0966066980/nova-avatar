@@ -59,6 +59,7 @@ config/runtime_overrides.yaml
 config/ragflow_settings.yaml
 config/ragflow.env
 config/cwa.env
+config/google_tts.env
 .local/ragflow/
 .local/toolchains/
 .local/jetson/
