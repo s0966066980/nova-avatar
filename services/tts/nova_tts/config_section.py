@@ -20,10 +20,15 @@ on disk. Refusals are ``ValueError`` whose text is shown to the administrator.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from nova_contracts.tts import TtsEngineSettings, TtsVoice
-from nova_tts import voice_catalog
+from nova_tts import google_auth, google_quota, voice_catalog
+from nova_tts.engines import google as google_engine
+from nova_tts.google_auth import GoogleAuthError
+from nova_tts.google_quota import GoogleTTSQuotaExceededError
 from nova_tts.training.asr import WHISPER_MODELS
 from nova_tts.voice_catalog import REMOVED_TTS_FIELDS, migrate_tts_config
 
@@ -35,6 +40,7 @@ class TTSConfig:
     type: str = "edgetts"  # edgetts | matcha | googletts
     # Edge 聲線名稱、Google Cloud 聲線名稱，或 Matcha 的聲線模型 ID（models/tts/<id>）
     ref_file: str = "zh-TW-HsiaoChenNeural"
+    speaking_rate: float = 1.0
     edge_persistent_worker: bool = True
     edge_prefetch: bool = True
     edge_connection_reuse: bool = True
@@ -83,9 +89,10 @@ ENGINE_META = {
         "module": "requests",
         "description": (
             "雲端商用 API：Google Cloud Text-to-Speech，支援台灣華語與美式英語，"
-            "需於伺服器設定檔或環境變數提供 API 金鑰（config/google_tts.env）"
+            "建議於伺服器端設定 Service Account JSON（NOVA_GOOGLE_TTS_CREDENTIALS 或 config/google_tts.env），"
+            "亦相容 API 金鑰，並內建本機免費額度護欄"
         ),
-        "setup": "執行 uv run python services/tts/scripts/configure-google-tts.py 設定 API 金鑰（或設定 NOVA_GOOGLE_TTS_API_KEY 環境變數）",
+        "setup": "執行 uv run python services/tts/scripts/configure-google-tts.py 設定 Service Account JSON 或 API 金鑰",
         "voice_source": VOICE_SOURCE_GOOGLE,
     },
 }
@@ -108,6 +115,7 @@ EDGE_ENGLISH_VOICES = voice_catalog.EDGE_TTS_EN_US_VOICES
 GOOGLE_CHINESE_VOICES = voice_catalog.GOOGLE_TTS_ZH_TW_VOICES
 GOOGLE_ENGLISH_VOICES = voice_catalog.GOOGLE_TTS_EN_US_VOICES
 DEFAULT_GOOGLE_VOICE = voice_catalog.DEFAULT_GOOGLE_VOICE
+DEFAULT_GOOGLE_EN_US_VOICE = voice_catalog.DEFAULT_GOOGLE_EN_US_VOICE
 
 
 def migrate_config(section: dict[str, Any]) -> dict[str, Any]:
@@ -166,10 +174,70 @@ def voice(tts: Any) -> TtsVoice:
     return TtsVoice(
         engine=str(tts.type).strip().lower(),  # type: ignore[arg-type]  # validated by TtsVoice
         voice=str(tts.ref_file or "").strip(),
+        speaking_rate=clamp_google_speaking_rate(getattr(tts, "speaking_rate", 1.0)),
         edge_persistent_worker=bool(tts.edge_persistent_worker),
         edge_prefetch=bool(tts.edge_prefetch),
         edge_connection_reuse=bool(tts.edge_connection_reuse),
     )
+
+
+def clamp_google_speaking_rate(value: object) -> float:
+    """Clamp Google Cloud TTS speakingRate to [0.25, 4.0]."""
+    return google_engine.clamp_speaking_rate(value)
+
+
+def is_usable_google_voice(voice_name: str) -> bool:
+    """Return whether voice_name is a valid Google Cloud TTS voice ID."""
+    return google_engine.is_usable_google_voice(voice_name)
+
+
+def google_credentials_status(*, project_root: Path | None = None) -> dict[str, Any]:
+    """Return server-side Google Cloud TTS credentials readiness without leaking secrets."""
+    return google_auth.credentials_status(project_root=project_root)
+
+
+def google_quota_snapshot(*, now: datetime | None = None) -> dict[str, Any]:
+    """Return the current monthly Google Cloud TTS quota snapshot."""
+    return google_quota.quota_snapshot(now=now)
+
+
+def update_google_quota_settings(
+    *,
+    allow_overage: bool | None = None,
+    tier: str | None = None,
+    used_offset: int | None = None,
+    locked: bool | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Atomically update Google Cloud TTS quota guard settings."""
+    return google_quota.update_quota_settings(
+        allow_overage=allow_overage,
+        tier=tier,
+        used_offset=used_offset,
+        locked=locked,
+        now=now,
+    )
+
+
+def list_google_voices(refresh: bool = False) -> dict[str, Any]:
+    """Return bilingual Google Cloud TTS voices annotated with live quota guard status."""
+    return google_engine.list_google_voices(refresh=refresh)
+
+
+def clear_google_voices_cache() -> None:
+    """Clear the cached Google Cloud TTS voice catalog."""
+    google_engine.clear_google_voices_cache()
+
+
+def check_google_voice_ready(voice_name: str, *, char_count: int = 0) -> dict[str, Any]:
+    """Validate Google Cloud TTS credentials and local quota guard for voice_name."""
+    status = google_auth.credentials_status()
+    if not status.get("ready"):
+        raise GoogleAuthError(
+            str(status.get("reason") or "Google Cloud TTS server credentials are not ready.")
+        )
+    target_voice = str(voice_name or "").strip() or DEFAULT_GOOGLE_VOICE
+    return google_quota.check_quota(target_voice, char_count)
 
 
 def engine_settings(config: Any) -> TtsEngineSettings:
