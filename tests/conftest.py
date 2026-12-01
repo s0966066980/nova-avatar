@@ -27,6 +27,7 @@ AREA_BY_FILE = {
     "test_editable_llm_rules.py": "llm",
     "test_funasr.py": "speech",
     "test_google_tts_auth.py": "speech",
+    "test_google_tts_engine.py": "speech",
     "test_google_tts_quota.py": "speech",
     "test_health_route.py": "runtime",
     "test_integration_check.py": "governance",
