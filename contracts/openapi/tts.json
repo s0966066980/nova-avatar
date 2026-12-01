@@ -2502,7 +2502,7 @@
       },
       "TtsVoice": {
         "additionalProperties": false,
-        "description": "The voice a role speaks with: its engine and what that engine needs.\n\n``voice`` is an Edge voice name or a voice-model ID (Matcha), an ID the core\nvalidated (CODING_STANDARDS rule 1), never a path.",
+        "description": "The voice a role speaks with: its engine and what that engine needs.\n\n``voice`` is an Edge voice name, a Google Cloud voice name, or a voice-model\nID (Matcha), an ID the core validated (CODING_STANDARDS rule 1), never a path.",
         "properties": {
           "engine": {
             "enum": [
@@ -2518,6 +2518,13 @@
             "default": "",
             "title": "Voice",
             "type": "string"
+          },
+          "speaking_rate": {
+            "default": 1.0,
+            "maximum": 4.0,
+            "minimum": 0.25,
+            "title": "Speaking Rate",
+            "type": "number"
           },
           "edge_persistent_worker": {
             "default": true,

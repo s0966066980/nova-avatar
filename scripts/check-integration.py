@@ -13,6 +13,8 @@ from __future__ import annotations
 import argparse
 import asyncio
 import importlib.util
+import re
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -81,6 +83,66 @@ def check_project_contract() -> None:
         _fail(f"缺少已宣告的 Python 依賴: {', '.join(missing_modules)}")
     print(f"{OK} 品牌、授權與 release 文件契約正常")
     print(f"{OK} 核心 Python 整合依賴可匯入")
+
+
+def check_no_tracked_secrets(root: Path = ROOT) -> None:
+    """Reject tracked credential files or private-key/API-token secrets in Git."""
+    if not (root / ".git").exists():
+        return
+    proc = subprocess.run(
+        ["git", "ls-files", "-z"],
+        cwd=root,
+        capture_output=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return
+    tracked = [
+        item.decode("utf-8", errors="replace")
+        for item in proc.stdout.split(b"\0")
+        if item
+    ]
+    forbidden_exact = {
+        "config/runtime_overrides.yaml",
+        "config/ragflow_settings.yaml",
+    }
+    secret_patterns = (
+        re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"),
+        re.compile(r"\bAIza[0-9A-Za-z_-]{30,}\b"),
+        re.compile(r"\b(?:ghp|gho|ghu|ghs)_[0-9A-Za-z]{20,}\b"),
+        re.compile(r"\bgithub_pat_[0-9A-Za-z_]{20,}\b"),
+        re.compile(r"\bsk-[0-9A-Za-z]{20,}\b"),
+    )
+    for rel in tracked:
+        norm = rel.replace("\\", "/")
+        name = Path(norm).name
+        if norm in forbidden_exact:
+            _fail(f"禁止追蹤執行期秘密或覆蓋檔案: {norm}")
+        if (name == ".env" or norm.endswith(".env")) and not norm.endswith(".env.example"):
+            _fail(f"禁止追蹤 .env 憑證檔案: {norm}")
+        if norm.startswith("config/") and norm.endswith(".json"):
+            _fail(f"禁止追蹤 config/ 下之憑證 JSON 檔案: {norm}")
+        if norm.startswith("secrets/") or (
+            any(
+                marker in name.lower()
+                for marker in ("service-account", "service_account", "-credentials", "_credentials")
+            )
+            and name.lower().endswith(".json")
+        ):
+            _fail(f"禁止追蹤憑證檔案: {norm}")
+        if norm.startswith("tests/") or norm.startswith(".scratch/"):
+            continue
+        file_path = root / norm
+        if not file_path.is_file():
+            continue
+        try:
+            content = file_path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        for pattern in secret_patterns:
+            if pattern.search(content):
+                _fail(f"偵測到疑似 API key 或私鑰內容於已追蹤檔案: {norm}")
+    print(f"{OK} Git 追蹤檔案無外洩憑證或 API key")
 
 
 def check_selected_runtime_dependencies(cfg) -> None:
@@ -184,6 +246,7 @@ def main(argv: list[str] | None = None) -> int:
     print("=" * 54)
     cfg = check_config(args.config)
     check_project_contract()
+    check_no_tracked_secrets()
     check_selected_runtime_dependencies(cfg)
     check_commercial_profile()
     if args.smoke:

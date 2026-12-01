@@ -297,6 +297,8 @@ protected_modules = [
     "nova_tts.edge_endpoint",
     "nova_tts.engines",
     "nova_tts.factory",
+    "nova_tts.google_auth",
+    "nova_tts.google_quota",
     "nova_tts.pcm_emitter",
     "nova_tts.retry",
     "nova_tts.training",

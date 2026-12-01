@@ -127,12 +127,13 @@ class PlayableFragment(ContractModel):
 class TtsVoice(ContractModel):
     """The voice a role speaks with: its engine and what that engine needs.
 
-    ``voice`` is an Edge voice name or a voice-model ID (Matcha), an ID the core
-    validated (CODING_STANDARDS rule 1), never a path.
+    ``voice`` is an Edge voice name, a Google Cloud voice name, or a voice-model
+    ID (Matcha), an ID the core validated (CODING_STANDARDS rule 1), never a path.
     """
 
     engine: TtsEngine
     voice: str = ""
+    speaking_rate: float = Field(default=1.0, ge=0.25, le=4.0)
     edge_persistent_worker: bool = True
     edge_prefetch: bool = True
     edge_connection_reuse: bool = True

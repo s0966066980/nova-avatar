@@ -304,9 +304,22 @@ classification in its label.
 
 - Usage classification: **Paid API**
 - Role: optional cloud TTS engine (`googletts`) calling the documented Google
-  Cloud Text-to-Speech REST API (`https://texttospeech.googleapis.com/v1/text:synthesize`)
-  using the operator's own API key (`config/google_tts.env` / `NOVA_GOOGLE_TTS_API_KEY`)
-  or Application Default Credentials.
+  Cloud Text-to-Speech REST API (`https://texttospeech.googleapis.com/v1/text:synthesize`
+  and `https://texttospeech.googleapis.com/v1/voices`).
+- Server-side credentials: Service Account JSON (`NOVA_GOOGLE_TTS_CREDENTIALS`,
+  `GOOGLE_APPLICATION_CREDENTIALS`, or git-ignored `config/google_tts.env`;
+  symlinks rejected, RS256 JWT exchanged for an OAuth2 Bearer token) as the
+  primary path, with backward-compatible fallback to an operator API key
+  (`NOVA_GOOGLE_TTS_API_KEY` / `GOOGLE_TTS_API_KEY`) or Application Default
+  Credentials. Credentials are kept strictly on the server and are never
+  accepted from or returned to the browser.
+- Local free-tier quota guardrail: tracks monthly synthesized characters per
+  voice tier (`standard`/`wavenet` 4M, `neural2`/`polyglot`/`chirp3-hd`/`studio`
+  1M, `instant-custom` 0) in `data/tts_quota/google_tts_usage.json`, resetting on
+  the 1st of each month in `America/Los_Angeles`, with 80% warning, 95% hard
+  stop, manual tier locking, and explicit current-month overage opt-in. This
+  local ledger is a safety guardrail and does not replace Google Cloud Console
+  quotas or billing alerts.
 - Usage, billing, and commercial terms are governed by the operator's Google
   Cloud Platform service agreement.
 

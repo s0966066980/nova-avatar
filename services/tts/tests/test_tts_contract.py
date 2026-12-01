@@ -83,6 +83,16 @@ def test_a_voice_names_a_known_engine_and_nothing_else():
         TtsVoice(engine="edgetts", ref_path="/etc/passwd")  # type: ignore[call-arg]
 
 
+def test_a_voice_speaking_rate_has_default_and_bounds():
+    assert TtsVoice(engine="googletts").speaking_rate == 1.0
+    assert TtsVoice(engine="googletts", speaking_rate=0.25).speaking_rate == 0.25
+    assert TtsVoice(engine="googletts", speaking_rate=4.0).speaking_rate == 4.0
+    with pytest.raises(ValidationError):
+        TtsVoice(engine="googletts", speaking_rate=0.24)
+    with pytest.raises(ValidationError):
+        TtsVoice(engine="googletts", speaking_rate=4.01)
+
+
 def test_engine_settings_refuse_impossible_values():
     with pytest.raises(ValidationError):
         TtsEngineSettings(matcha_threads=0)

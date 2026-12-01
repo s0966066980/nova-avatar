@@ -39,6 +39,50 @@ class IntegrationCheckTests(unittest.TestCase):
     def test_runtime_module_contract_covers_selected_optional_engines(self):
         self.assertEqual(integration_check.RUNTIME_MODULES["musetalk"], ("einops", "ffmpeg"))
 
+    def test_check_no_tracked_secrets_passes_on_repo(self):
+        integration_check.check_no_tracked_secrets()
+
+    def test_check_no_tracked_secrets_rejects_secret_files_and_keys(self):
+        import subprocess
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run(["git", "init"], cwd=root, check=True, capture_output=True)
+
+            # .env.example templates must be allowed
+            (root / "config").mkdir()
+            (root / "config/google_tts.env.example").write_text(
+                "NOVA_GOOGLE_TTS_CREDENTIALS=\nNOVA_GOOGLE_TTS_API_KEY=\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "config/google_tts.env.example"], cwd=root, check=True, capture_output=True)
+            integration_check.check_no_tracked_secrets(root)
+
+            (root / "config/google_tts.env").write_text("NOVA_GOOGLE_TTS_CREDENTIALS=x.json\n", encoding="utf-8")
+            subprocess.run(["git", "add", "config/google_tts.env"], cwd=root, check=True, capture_output=True)
+            with self.assertRaisesRegex(RuntimeError, r"\.env"):
+                integration_check.check_no_tracked_secrets(root)
+
+            subprocess.run(["git", "rm", "-f", "config/google_tts.env"], cwd=root, check=True, capture_output=True)
+            (root / "config").mkdir(exist_ok=True)
+            (root / "config/google-sa.json").write_text("{}", encoding="utf-8")
+            subprocess.run(["git", "add", "config/google-sa.json"], cwd=root, check=True, capture_output=True)
+            with self.assertRaisesRegex(RuntimeError, "JSON"):
+                integration_check.check_no_tracked_secrets(root)
+
+            subprocess.run(["git", "rm", "-f", "config/google-sa.json"], cwd=root, check=True, capture_output=True)
+            (root / "my_service-account.json").write_text("{}", encoding="utf-8")
+            subprocess.run(["git", "add", "my_service-account.json"], cwd=root, check=True, capture_output=True)
+            with self.assertRaisesRegex(RuntimeError, "憑證檔案"):
+                integration_check.check_no_tracked_secrets(root)
+
+            subprocess.run(["git", "rm", "-f", "my_service-account.json"], cwd=root, check=True, capture_output=True)
+            (root / "leaked.py").write_text('KEY = "-----BEGIN PRIVATE KEY-----"\n', encoding="utf-8")
+            subprocess.run(["git", "add", "leaked.py"], cwd=root, check=True, capture_output=True)
+            with self.assertRaisesRegex(RuntimeError, "API key|私鑰"):
+                integration_check.check_no_tracked_secrets(root)
+
 
 if __name__ == "__main__":
     unittest.main()
