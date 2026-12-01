@@ -171,7 +171,7 @@ def test_real_turn_uses_raw_question_not_attachment_or_rag_and_cancels_stale_res
         try:
             planner = AsyncMock(return_value={'search': True, 'query': '台北活動', 'reuse': False})
             with patch('nova_llm.web_search.planner.plan', planner), patch('nova_llm.web_search.service.search', AsyncMock(return_value=deepcopy(RESULT))), patch.object(
-                    voice, '_answer_inputs', AsyncMock(return_value=AnswerInputs('PRIVATE ATTACHMENT', {'status': 'matched', 'sources': []}))):
+                    voice, '_answer_inputs', AsyncMock(return_value=AnswerInputs('PRIVATE ATTACHMENT', {'status': 'no_match', 'sources': []}))):
                 await voice.start_text_turn('台北有什麼活動')
                 await voice._turn_task
                 assert planner.call_args.args[1] == '台北有什麼活動'

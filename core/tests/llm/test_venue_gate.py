@@ -1,0 +1,131 @@
+# Copyright (c) 2026 HongXian0903
+# SPDX-License-Identifier: Apache-2.0
+
+"""Venue facts come from the knowledge base first; the web never overrides or replaces them (ADR 0024)."""
+from __future__ import annotations
+
+import asyncio
+from types import SimpleNamespace
+
+import pytest
+
+from nova_contracts.llm import LlmSettings, WebEvidenceSelection, WebQuote, WebSearchPlan, WebSearchResult, WebSource, WebSummary
+from nova_core.server.answer_stages import AnswerInputs, Speak
+from nova_core.server.answer_stages import web_search as stage
+
+pytestmark = pytest.mark.conversation
+
+MATCHED = {"status": "matched", "sources": [{"document_name": "venue", "content": "展場開放時間為9：00到18：00"}]}
+EMPTY = {"status": "no_match", "sources": []}
+VENUE_PLAN = WebSearchPlan(search=False, venue=True, query="", reuse=False)
+
+
+class FakeLlm:
+    def __init__(self, plan=None, sources=True, summary="fail"):
+        self.plan = plan or WebSearchPlan(search=True, query="q", reuse=False)
+        self.sources = sources
+        self.summary = summary
+        self.calls = []
+
+    async def plan_web_search(self, request):
+        self.calls.append("plan")
+        return self.plan
+
+    async def search_web(self, request):
+        self.calls.append("search")
+        found = ((WebSource(id="s1", title="t", url="https://a.example/x", snippet="s", kind="snippet"),)
+                 if self.sources else ())
+        return WebSearchResult(status="snippets" if found else "timeout", query="q", sources=found)
+
+    async def summarize_web(self, request):
+        self.calls.append("summarize")
+        if self.summary == "fail":
+            raise RuntimeError("boom")
+        return WebSummary(selection=WebEvidenceSelection(mode="quote", items=(WebQuote(source_id="s1", quote="x"),)),
+                          quote="the quote")
+
+
+def make_ctx(llm, locale="zh-TW"):
+    cache = SimpleNamespace(previous=lambda role, policy: None, put=lambda *a: None)
+    return SimpleNamespace(
+        llm=llm, locale=locale, web_cache=cache, attachments=SimpleNamespace(selection=None),
+        config=SimpleNamespace(profile_web_search={"enabled": True}, profile_id="r"),
+        emit=lambda *a, **k: None, stage_start=lambda n: None, stage_end=lambda n: None, is_current=lambda: True)
+
+
+@pytest.fixture(autouse=True)
+def _settings(monkeypatch):
+    monkeypatch.setattr(stage, "llm_settings", lambda config: LlmSettings(
+        provider="llamacpp", base_url="http://x/v1", model="m"))
+
+
+def run(llm, question, rag, locale="zh-TW"):
+    return asyncio.run(stage.web_search_stage(make_ctx(llm, locale), AnswerInputs(question, rag), question, None))
+
+
+def test_matched_knowledge_skips_planner_and_search():
+    llm = FakeLlm()
+    outcome = run(llm, "展場開放時間", MATCHED)
+    assert llm.calls == []
+    assert outcome == AnswerInputs("展場開放時間", MATCHED)
+
+
+def test_venue_question_without_knowledge_says_no_data_and_never_searches():
+    llm = FakeLlm(plan=VENUE_PLAN)
+    outcome = run(llm, "停車費多少", EMPTY)
+    assert llm.calls == ["plan"]
+    assert isinstance(outcome, Speak) and "現場人員" in outcome.text
+    english = run(FakeLlm(plan=VENUE_PLAN), "parking fee", EMPTY, "en-US")
+    assert isinstance(english, Speak) and "staff" in english.text
+
+
+def test_refresh_with_knowledge_falls_back_to_knowledge_when_web_fails():
+    llm = FakeLlm(summary="fail")
+    outcome = run(llm, "請重新查最新開放時間", MATCHED)
+    assert llm.calls == ["plan", "search", "summarize"]
+    assert isinstance(outcome, AnswerInputs)
+    assert outcome.rag_result == MATCHED
+    assert outcome.web_quote is None
+    assert outcome.web_result is not None and not outcome.web_result["sources"]
+    assert outcome.path == "web_failed_fallback_rag"
+
+
+def test_refresh_with_empty_search_also_falls_back_to_knowledge():
+    outcome = run(FakeLlm(sources=False), "latest opening hours", MATCHED)
+    assert isinstance(outcome, AnswerInputs) and outcome.path == "web_failed_fallback_rag"
+
+
+def test_knowledge_match_disables_direct_web_quote():
+    outcome = run(FakeLlm(summary="ok"), "重新查最新版本", MATCHED)
+    assert isinstance(outcome, AnswerInputs)
+    assert outcome.web_quote is None and outcome.web_selection["items"]
+
+
+def test_public_question_without_knowledge_is_unchanged():
+    outcome = run(FakeLlm(summary="ok"), "Python 最新版本", EMPTY)
+    assert isinstance(outcome, Speak) and outcome.text == "the quote"
+    failed = run(FakeLlm(summary="fail"), "Python 最新版本", EMPTY)
+    assert isinstance(failed, Speak) and "未能整理出" in failed.text
+
+
+def test_reply_prompt_says_knowledge_wins_and_web_is_unverified():
+    from nova_llm.web_search.service import answer_instructions, unverified_instructions
+    result = {"status": "snippets", "query": "q", "sources": []}
+    assert "以知識庫為準" in answer_instructions(result, None, today="2026-12-01", knowledge_matched=True)
+    assert "以知識庫為準" not in answer_instructions(result, None, today="2026-12-01")
+    assert "未查證" in unverified_instructions(today="2026-12-01")
+
+
+def test_adapter_marks_the_web_unverified_only_when_knowledge_answers():
+    from nova_contracts.llm import Question, ReplyRequest, RetrievedChunk, WebEvidence
+    from nova_llm.adapter import _message
+
+    def request(retrieval):
+        return ReplyRequest.model_construct(
+            question=Question(text="開放時間"), retrieval=retrieval,
+            web=WebEvidence(result=WebSearchResult(status="timeout")))
+
+    chunk = RetrievedChunk(content="9:00-18:00")
+    assert "未查證" in _message(request((chunk,))).request_instructions
+    assert str(_message(request(()))) == "開放時間"
+    assert not hasattr(_message(request(())), "request_instructions")

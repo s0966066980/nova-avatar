@@ -1135,7 +1135,9 @@ class VoiceTurnSession:
             if role_plan.get("weather") is not None:
                 weather = WeatherReport(facts=role_plan["weather"])
         web = None
-        if inputs.web_result and inputs.web_result.get('sources'):
+        # A result without sources reaches here only when the knowledge base answers
+        # after a failed web search (see the web-search stage); the reply says so.
+        if inputs.web_result:
             web = WebEvidence(
                 result=WebSearchResult.model_validate(inputs.web_result),
                 selection=(WebEvidenceSelection.model_validate(inputs.web_selection)
