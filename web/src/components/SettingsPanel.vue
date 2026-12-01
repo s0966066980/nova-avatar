@@ -95,7 +95,7 @@
             </div>
           </header>
           <div v-show="roleSegment === 'profiles'" class="role-seg-panel" id="roleSeg-profiles" role="tabpanel" aria-labelledby="roleSegTab-profiles">
-            <AvatarProfiles ref="profilesRef" :initial-section="roleInitialSection" @open-knowledge-workbench="selectSettingsTab('knowledge')" />
+            <AvatarProfiles ref="profilesRef" :initial-section="roleInitialSection" @open-knowledge-workbench="selectSettingsTab('knowledge')" @open-google-quota="openGoogleQuotaSettings" />
           </div>
           <div v-show="roleSegment === 'compose'" class="role-seg-panel" id="roleSeg-compose" role="tabpanel" aria-labelledby="roleSegTab-compose">
             <RoleComposition v-if="composeVisited" ref="compositionRef" @edit-profile="editRoleProfile" @notification="(message, type) => emit('notification', message, type)" />
@@ -273,6 +273,7 @@
 
             <!-- 雲端語音額度護欄與聲線更新 -->
             <GoogleTtsQuotaCard
+              id="googleTtsQuotaCard"
               :quota="speech.tts.google_tts_quota"
               :credentials="speech.tts.google_tts_credentials"
               :alert="googleQuotaCardAlert"
@@ -1521,6 +1522,13 @@ const editRoleProfile = (profileId, section) => {
 const openProfilesForVoice = () => {
   selectSettingsTab('roles')
   selectRoleSegment('profiles')
+}
+
+const openGoogleQuotaSettings = () => {
+  selectSettingsTab('interaction')
+  nextTick(() => {
+    globalThis.document?.getElementById?.('googleTtsQuotaCard')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+  })
 }
 
 const selectSettingsTab = (tabId) => {

@@ -548,3 +548,10 @@ test('App.vue 顯示控制台限定 Google TTS 額度警戒橫幅與錯誤映射
 
   assert.doesNotMatch(stageHtml, /googleQuotaAlert|google_quota|google_tts_quota|allow_overage|googleTtsQuotaBanner|GCP\s*計費/)
 })
+
+test('AvatarProfileEditor 選擇 googletts 時顯示雲端語音額度護欄摘要與跳轉入口', () => {
+  const editor = readFileSync(new URL('../src/components/AvatarProfileEditor.vue', import.meta.url), 'utf8')
+  assert.match(editor, /open-google-quota/)
+  assert.match(editor, /前往管理額度護欄/)
+  assert.match(editor, /雲端語音額度護欄/)
+})

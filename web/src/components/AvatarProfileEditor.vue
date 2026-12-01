@@ -88,6 +88,15 @@
       </div>
       <p v-if="ttsEngineDescription">{{ ttsEngineDescription }}</p>
       <template v-if="usesGoogleVoice">
+        <div class="profile-quota-summary">
+          <div class="profile-quota-summary-text">
+            <strong>雲端語音額度護欄</strong>
+            <span>{{ googleQuotaSummaryText }}</span>
+          </div>
+          <button type="button" class="profile-quota-btn" :disabled="disabled" @click="$emit('open-google-quota')">
+            <i class="bi bi-shield-check" aria-hidden="true"></i> 前往管理額度護欄
+          </button>
+        </div>
         <p v-if="googleCredentialsMissing" class="profile-alert" role="status">{{ googleCredentialsNotice }}</p>
         <p v-if="googleProfileAlert.visible" class="profile-alert" :role="googleProfileAlert.severity === 'danger' ? 'alert' : 'status'">{{ googleProfileAlert.headline }}<template v-if="googleProfileAlert.details.length">：{{ googleProfileAlert.details.join('；') }}</template></p>
       </template>
@@ -129,13 +138,13 @@
 import { computed, ref, watch } from 'vue'
 import KnowledgeSettings from './KnowledgeSettings.vue'
 import { EDGE_VOICES, GOOGLE_ENGLISH_VOICES, GOOGLE_VOICES, VOICE_SOURCE, missingVoiceModelLabel, switchTtsEngine, ttsVoiceProblem, voiceModelLabel, voiceModelMeasurement, voiceSourceOf } from '../voiceSelection.js'
-import { annotateGoogleVoicesWithQuota, evaluateGoogleQuotaAlert, formatGoogleVoiceOptionLabel, googleCredentialsHint } from '../googleTtsQuota.js'
+import { annotateGoogleVoicesWithQuota, classifyGoogleVoiceTier, evaluateGoogleQuotaAlert, formatGoogleVoiceOptionLabel, formatRemainingPct, googleCredentialsHint } from '../googleTtsQuota.js'
 import { useI18n } from '../composables/useI18n.js'
 import { useRuntimeSettings } from '../composables/useRuntimeSettings'
 import { STORAGE_KEYS, LEGACY_STORAGE_KEYS, readMigratedStorage } from '../storageKeys.js'
 const profile = defineModel({ type: Object, required: true })
 const props = defineProps({ avatars: { type: Array, default: () => [] }, endpoints: { type: Array, default: () => [] }, initialSection: { type: String, default: 'identity' }, disabled: Boolean })
-defineEmits(['restore-rules', 'open-knowledge-workbench'])
+defineEmits(['restore-rules', 'open-knowledge-workbench', 'open-google-quota'])
 const section = ref(props.initialSection)
 function updateWeb(patch) { profile.value.web_search = { enabled: false, allowed_domains: [], ...profile.value.web_search, ...patch } }
 // Profiles saved before the venue identity existed have no block; treat it as empty.
@@ -184,6 +193,15 @@ const googleEnglishVoiceOptions = computed(() => {
 })
 const googleCredentialsMissing = computed(() => Boolean(speech.tts.google_tts_credentials && !speech.tts.google_tts_credentials.ready))
 const googleCredentialsNotice = computed(() => `伺服器端憑證尚未就緒：${googleCredentialsHint(speech.tts.google_tts_credentials)}`)
+const googleQuotaSummaryText = computed(() => {
+  const credReady = speech.tts.google_tts_credentials?.ready
+  const credText = credReady ? '憑證已就緒' : '憑證尚未就緒'
+  const tier = classifyGoogleVoiceTier(profile.value.tts.ref_file)
+  const tierInfo = speech.tts.google_tts_quota?.tiers?.[tier]
+  if (!tierInfo) return `${credText} · 可至「訪客互動與語音辨識」分頁檢視各階級免費額度`
+  const pct = formatRemainingPct(tierInfo.remaining_pct)
+  return `${credText} · 目前聲線階級（${tier}）剩餘 ${pct}`
+})
 const googleProfileAlert = computed(() => evaluateGoogleQuotaAlert({
   type: profile.value.tts.type,
   ref_file: profile.value.tts.ref_file,
@@ -259,5 +277,6 @@ defineExpose({ openSection: value => { section.value = value } })
 <style scoped>
 .profile-sections{display:flex;gap:8px;flex-wrap:wrap;border-bottom:1px solid var(--border-default);padding-bottom:18px}.profile-sections button{display:flex;gap:7px;align-items:center}.profile-sections button[aria-pressed=true]{border-color:var(--brand-light);color:var(--brand-light);background:var(--bg-surface-elevated)}.profile-section{padding-top:24px}.profile-section h3{font-size:18px;margin:0 0 10px}.profile-section h4{font-size:15px;margin:16px 0}.profile-section p{font-size:13px;line-height:1.7;color:var(--text-secondary)}.profile-section label{display:flex;flex-direction:column;gap:8px;margin:16px 0;font-size:13px}.profile-section .profile-check{flex-direction:row;align-items:center}.profile-section .profile-alert{color:var(--warning);font-weight:600}.profile-section .profile-alert[role=alert]{color:var(--danger)}.profile-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 20px}.profile-section input,.profile-section textarea,.profile-section select{width:100%;padding:10px 12px;border:1px solid var(--border-default);border-radius:var(--radius-sm);background:var(--bg-input);color:var(--text-primary);font:inherit;box-sizing:border-box}.profile-section .profile-check input{width:auto}.profile-section textarea{resize:vertical;min-height:90px}.profile-section small{font-size:12px;color:var(--text-secondary)}.profile-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}.profile-editor button{padding:9px 12px;border:1px solid var(--border-default);border-radius:var(--radius-sm);background:var(--bg-surface);color:var(--text-primary);font-size:13px;cursor:pointer}.profile-editor :focus-visible{outline:2px solid var(--focus-ring);outline-offset:3px}.profile-editor summary{font-size:13px;cursor:pointer;padding:12px 0}@media(min-width:1280px) and (min-height:640px){.profile-sections{position:sticky;top:0;z-index:2;margin-top:-12px;padding-top:12px;background:var(--bg-surface)}}
 .profile-preview{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:16px 0;font-size:13px;color:var(--text-secondary)}.profile-preview button{display:flex;gap:7px;align-items:center}.profile-preview button:disabled{opacity:.55;cursor:not-allowed}.profile-section audio{display:block;width:100%;max-width:420px;margin:8px 0 16px}
+.profile-quota-summary{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:12px 0;padding:10px 12px;border:1px solid var(--border-default);border-radius:var(--radius-sm);background:var(--bg-surface-elevated)}.profile-quota-summary-text{display:flex;flex-direction:column;gap:2px;font-size:12.5px;color:var(--text-secondary)}.profile-quota-summary-text strong{color:var(--text-primary);font-size:13px}.profile-quota-btn{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 @media(max-width:700px){.profile-grid{grid-template-columns:1fr}.profile-sections button{flex:1;justify-content:center}}
 </style>

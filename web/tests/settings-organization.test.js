@@ -7,9 +7,10 @@ import { loadComponent, mount, all, button, textContent, settle } from './helper
 import { useRuntimeSettings } from '../src/composables/useRuntimeSettings.js'
 
 const saves = []
-const Profiles = { default: { emits: ['open-knowledge-workbench'], setup: (_, { emit }) => () => h('div', [
+const Profiles = { default: { emits: ['open-knowledge-workbench', 'open-google-quota'], setup: (_, { emit }) => () => h('div', [
   '數位人設定檔',
-  h('button', { type: 'button', onClick: () => emit('open-knowledge-workbench') }, '前往知識庫工作台')
+  h('button', { type: 'button', onClick: () => emit('open-knowledge-workbench') }, '前往知識庫工作台'),
+  h('button', { type: 'button', onClick: () => emit('open-google-quota') }, '前往管理額度護欄')
 ]) } }
 const Panel = await loadComponent(new URL('../src/components/SettingsPanel.vue', import.meta.url), {
   './ConversationComposer.vue': { default: { setup: () => () => h('div', '舞台文字輸入預覽') } },
@@ -56,6 +57,9 @@ test('設定導覽直接提供閒置招呼；訪客互動是數位人設定的�
   assert.equal(all(view.root, node => node.type === 'footer')[0].style.display, 'none')
   await all(rail, node => node.props.id === 'railTab-roles')[0].props.onClick()
   await settle()
+  await button(view.root, '前往管理額度護欄').props.onClick()
+  await settle()
+  assert.equal(button(view.root, '訪客互動與語音辨識').props['aria-selected'], true, '數位人設定檔可一鍵切換至 Google Cloud TTS 額度護欄所在分頁')
   await button(view.root, '前往知識庫工作台').props.onClick()
   await settle()
   assert.equal(all(rail, node => node.props.id === 'railTab-knowledge')[0].props['aria-selected'], true, '數位人設定檔可一鍵切換至知識庫與檢索分頁')
