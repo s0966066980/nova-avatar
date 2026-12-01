@@ -51,7 +51,6 @@ AREA_BY_FILE = {
     "test_optional_runtime_extras.py": "runtime",
     "test_playback_commit.py": "conversation",
     "test_prerecorded_avatar.py": "avatar",
-    "test_ragflow_integration.py": "ragflow",
     "test_realtime_avatar.py": "avatar",
     "test_reply_streaming.py": "conversation",
     "test_reply_latency.py": "conversation",

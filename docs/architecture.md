@@ -39,7 +39,7 @@ flowchart LR
 
     subgraph Local["本機與外部選用服務"]
         Llama["llama.cpp<br/>CUDA llama-server"]
-        RAG["RAGFlow (選用)<br/>BGE-M3 嵌入"]
+        Knowledge["本機知識庫 (選用)<br/>Haystack + Qdrant + CPU 嵌入"]
         Weather["中央氣象署 API (選用)<br/>兩階段輕量天氣閘門"]
         OCR["附件分析<br/>PDF 轉頁、OCR、視覺模型"]
     end
@@ -48,7 +48,7 @@ flowchart LR
     RTC --> VAD --> STT --> Gate --> Session
     Session --> LLM
     LLM <--> Llama
-    LLM -. 檢索輔助回答 .-> RAG
+    LLM -. 檢索輔助回答 .-> Knowledge
     LLM -. 天氣查詢 .-> Weather
     LLM -. 對話附件 .-> OCR
     LLM --> TTS --> Avatar --> Scene --> RTC
@@ -133,7 +133,7 @@ MuseTalk 綠幕角色可在伺服器端做**綠幕色鍵去背**，再放到共�
 
 | 功能 | 說明 | 文件 |
 | --- | --- | --- |
-| 知識庫檢索 | 獨立部署的 RAGFlow 只提供檢索片段，由 Nova 的 LLM 總結成回答，並支援嚴格依據拒答模式（[ADR-0013](adr/0013-use-ragflow-for-retrieval-only.md)） | [ragflow.md](ragflow.md) |
+| 知識庫檢索 | 內嵌 Haystack + Qdrant 本機磁碟向量儲存與按需啟動之純 CPU `Owned llama-server --embedding`（`-ngl 0`），只提供檢索片段並支援嚴格依據拒答模式（[ADR-0022](adr/0022-use-embedded-haystack-qdrant-knowledge.md)） | [knowledge.md](knowledge.md) |
 | 中央氣象署天氣查詢 | 以兩階段輕量閘門查詢台灣即時天氣與預報，一般對話 0 ms 額外延遲（[ADR-0019](adr/0019-single-role-weather-tool-on-jetson.md)） | [CONTEXT.md](../CONTEXT.md) |
 | 對話附件 | 使用者可在一場對話附上 PDF 或圖片供分析與追問，本機 OCR，不自動成為永久知識庫（[ADR-0018](adr/0018-session-owned-conversation-attachments.md)） | [conversation-attachments.md](conversation-attachments.md) |
 | 舞台語系 | 每場舞台對話各自選擇繁體中文或 English，涵蓋介面、辨識、回覆與聲音（[ADR-0017](adr/0017-session-owned-stage-language.md)） | [CONTEXT.md](../CONTEXT.md) |
@@ -143,7 +143,7 @@ MuseTalk 綠幕角色可在伺服器端做**綠幕色鍵去背**，再放到共�
 
 | 路徑 | 職責 |
 | --- | --- |
-| `src/server/` | aiohttp 服務、`admin_auth.py`、`session_guard.py`、`voice_session.py`（單輪次會話）、`tts_training_jobs.py`、`routes/`（WebRTC、聊天、設定／Google 額度、附件、預錄、RAGFlow、天氣、語音驗證、健康檢查） |
+| `src/server/` | aiohttp 服務、`admin_auth.py`、`session_guard.py`、`voice_session.py`（單輪次會話）、`tts_training_jobs.py`、`routes/`（WebRTC、聊天、設定／Google 額度、知識庫、附件、預錄、天氣、語音驗證、健康檢查） |
 | `src/server/reply_streaming/` | 回覆語音串流：片段切分、有界通道、媒體債務、重試、輪次與電路斷路器 |
 | `src/vad/` | Silero 串流端點偵測與切句 |
 | `src/asr/` | 語音轉文字引擎：`whisper.py`（faster-whisper）、`funasr.py` |
@@ -151,21 +151,21 @@ MuseTalk 綠幕角色可在伺服器端做**綠幕色鍵去背**，再放到共�
 | `src/tts/` | TTS 工廠、`pcm_emitter.py`、`edge_connection.py`、`google_auth.py`（JWT OAuth2）、`google_quota.py`（額度護欄）與 `engines/`（`edge.py`、`matcha.py`、`google.py`） |
 | `src/avatars/` | 數位人引擎工廠與目錄；`musetalk/`（含嘴型連續控制、TAESD 與 TensorRT 加速）、`prerecorded.py`、`presentation.py` |
 | `src/scene/` | 共用舞台背景，在數位人渲染執行緒之外解碼 |
-| `src/ragflow/` | RAGFlow 檢索用戶端與逐角色的非機密設定 |
+| `src/knowledge/` | 內嵌 Haystack + Qdrant 檢索服務、文件解析、EmbeddingSupervisor 與逐角色知識庫範圍設定 |
 | `src/weather/` | 中央氣象署天氣查詢與兩階段關鍵字／LLM 路由 |
 | `src/config/` | 設定載入、出廠預設與 `runtime_overrides.yaml` 執行期覆蓋持久化 |
-| `web/` | Vue 3 + Vite 控制台（`App.vue`、`SettingsPanel.vue`、`GoogleTtsQuotaCard.vue`、`TtsTrainingPanel.vue`）與 `stage.html` 獨立舞台 |
+| `web/` | Vue 3 + Vite 控制台（`App.vue`、`SettingsPanel.vue`、`KnowledgeWorkbench.vue`、`KnowledgeSettings.vue`、`GoogleTtsQuotaCard.vue`、`TtsTrainingPanel.vue`）與 `stage.html` 獨立舞台 |
 | `tools/` | `tts-distill/`（Matcha 語料建立、清洗、微調、WiSE-FT 匯出與 40 句穩定度評測）、`skill-maintenance/` |
-| `config/` | `config_commercial.yaml`、`config_jetson*.yaml` 與 `cwa.env.example` / `google_tts.env.example` / `ragflow.env.example` |
-| `scripts/` | Jetson 建置、憑證、`:8010` 單一入口（`start-server.sh`）、`systemd` 管理（`jetson-service.sh`）、秘密與整合檢查（`check-integration.py`）與 RAGFlow 腳本 |
-| `integrations/` | `systemd/nova-avatar.service` 與 ARM64 RAGFlow Compose 模板 |
-| `data/` | 角色與預錄素材（`avatars/`）、背景（`backgrounds/`）與 Google Cloud TTS 用量帳本（`tts_quota/`，不入 Git） |
+| `config/` | `config_commercial.yaml`、`config_jetson*.yaml` 與 `cwa.env.example` / `google_tts.env.example` |
+| `scripts/` | Jetson 建置、憑證、`:8010` 單一入口（`start-server.sh`）、`systemd` 管理（`jetson-service.sh`）與秘密／整合檢查（`check-integration.py`） |
+| `integrations/` | `systemd/nova-avatar.service` |
+| `data/` | 角色與預錄素材（`avatars/`）、背景（`backgrounds/`）、本機知識庫與 Qdrant 索引（`knowledge/`）及 Google Cloud TTS 用量帳本（`tts_quota/`，不入 Git） |
 
 ## 設定的層次
 
 1. **出廠預設設定**：`config/config_commercial.yaml`（Phase A 商用審查基線）、`config/config_jetson.yaml`（一般）、`config/config_jetson_read_aloud.yaml`、`config/config_jetson_realtime.yaml`。
-2. **執行期覆蓋設定**：控制台保存到 `config/runtime_overrides.yaml`（不入 Git），啟動時覆蓋 `llm`、`model`、`video`、`reply_streaming`、`vad`、`asr`、`tts`、`stage`、`weather`。`--read-aloud` 與 `--realtime` 會忽略它（`NOVA_AVATAR_RUNTIME_OVERRIDES_ENABLED=0`）。
-3. **本機秘密設定檔（不入 Git）**：`config/cwa.env`、`config/google_tts.env`、`config/ragflow.env`。
+2. **執行期覆蓋設定**：控制台保存到 `config/runtime_overrides.yaml`（不入 Git），啟動時覆蓋 `llm`、`model`、`video`、`reply_streaming`、`vad`、`asr`、`tts`、`stage`、`weather`；知識庫與數位人範圍設定則保存於 `config/knowledge_settings.yaml`（不入 Git）。`--read-aloud` 與 `--realtime` 會忽略 `runtime_overrides.yaml`（`NOVA_AVATAR_RUNTIME_OVERRIDES_ENABLED=0`）。
+3. **本機秘密設定檔（不入 Git）**：`config/cwa.env`、`config/google_tts.env`。
 
 模型的完整清單見 [models.md](models.md)。
 
@@ -175,8 +175,8 @@ MuseTalk 綠幕角色可在伺服器端做**綠幕色鍵去背**，再放到共�
 | --- | --- | --- |
 | 正式單一入口 | `https://<orin-host>:8010/` 與 `/stage.html` | 控制台、獨立舞台、WebRTC 信令、HTTP API 與 `/health` |
 | 開發期前端（僅 Vite） | `https://<orin-host>:3000/` | 僅於 `start-jetson.sh` 開發模式使用，正式部署不啟動 |
-| llama.cpp | `http://127.0.0.1:8080/v1` | 由後端以 `Popen` 啟動並持有（**Owned llama-server**），正常關閉時一併停止 |
-| RAGFlow | `http://127.0.0.1:8088` | 選用，僅本機 loopback（遠端請走 SSH port-forward） |
+| llama.cpp（對話 LLM） | `http://127.0.0.1:8080/v1` | 由後端以 `Popen` 啟動並持有（**Owned llama-server**），正常關閉時一併停止 |
+| llama.cpp（CPU 嵌入服務） | `http://127.0.0.1:11437/v1` | 選用，按需啟動之純 CPU `Owned llama-server --embedding`（`-ngl 0`），正常關閉時一併停止 |
 
 HTTPS 是瀏覽器取得麥克風權限所需，憑證由 `scripts/create_ssl_certs.sh` 產生。
 

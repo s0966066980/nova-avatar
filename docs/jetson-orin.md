@@ -14,7 +14,7 @@ cd nova-avatar
 
 後續 Jetson 提交留在此分支，推送到自己的 Nova Avatar 倉庫；`main`
 保留原有版本。此分支提供建置程式與設定，模型權重、TensorRT engine、
-Docker 映像、資料庫、憑證及本機偏好需在目標主機另行準備。
+憑證及本機偏好需在目標主機另行準備。
 
 這份流程適用於本機的 AGX Orin 64GB、Ubuntu 24.04 ARM64、Jetson Linux
 R39.2.1、CUDA Toolkit 13.2 和 cuDNN 9。它不是 JetPack 6 的安裝流程；不要
@@ -132,10 +132,10 @@ ASR／VAD 裝置與 LLM 設定調整為 Orin 環境；之前的設定備份在
 Jetson 的 `.local/jetson/llama.cpp/build/bin/llama-server` 也可在沒有
 PATH launcher 時直接被偵測。更新程式後需重新啟動後端才會生效。
 
-RAGFlow 使用原生 ARM64 v0.27.2 映像，一般 Jetson 模式會自動帶起已準備的部署。
-重建可執行 `bash scripts/ragflow.sh build`；部署與連線步驟見
-[RAGFlow 本機檢索整合](ragflow.md)。`NOVA_START_RAGFLOW=0` 可略過，
-`--read-aloud` 與 `--realtime` 朗讀模式仍略過。
+知識庫檢索改採內嵌 **Haystack + Qdrant** 本機磁碟向量儲存（`data/knowledge/`），並透過
+`.local/jetson/llama.cpp/build/bin/llama-server --embedding` 以 **`-ngl 0` 純 CPU 模式**按需啟動
+（監聽 `127.0.0.1:11437`），避免搶佔對話 LLM 與 MuseTalk 的 GPU 顯存；操作與
+`models/knowledge/` 嵌入模型管理見 [本機知識庫整合（Haystack + Qdrant）](knowledge.md)。
 Wav2Lip、ER-NeRF、TalkingGaussian 等其他 Avatar 尚未驗證 ARM64 相依套件。
 
 ## 常駐服務（systemd --user）與背景資源管理
@@ -154,8 +154,8 @@ bash scripts/jetson-service.sh logs       # 檢視 journalctl --user -u nova-ava
 bash scripts/jetson-service.sh stop       # 優雅停止（SIGTERM -> 關閉 WebRTC 會話與 owned llama-server）
 ```
 
-- **Phase 1 資源基線**：unit 預設設定 `NOVA_START_RAGFLOW=0` 與單執行緒限制（`OMP_NUM_THREADS=1`、`OPENBLAS_NUM_THREADS=1`、`MKL_NUM_THREADS=1`、`OPENCV_FOR_THREADS_NUM=1`），避免未啟用知識庫時常駐 Docker／RAGFlow。
-- **外部 `ollama` 記憶體控管**：Orin 上若另有系統級 `ollama.service` 常駐（可能佔用約 1.7 GB 統一記憶體）且 Phase 1 不使用 RAGFlow 嵌入，請依 `check`／`status` 提示手動停止並停用：
+- **資源基線與按需嵌入**：unit 預設設定單執行緒限制（`OMP_NUM_THREADS=1`、`OPENBLAS_NUM_THREADS=1`、`MKL_NUM_THREADS=1`、`OPENCV_FOR_THREADS_NUM=1`）；知識庫改採內嵌 Haystack + Qdrant 搭配按需啟動之純 CPU `Owned llama-server --embedding`（`-ngl 0`），不常駐額外 Docker／容器服務。
+- **外部 `ollama` 記憶體控管**：Orin 上若另有系統級 `ollama.service` 常駐（可能佔用約 1.7 GB 統一記憶體）且未使用外部 Ollama 作為對話 LLM，請依 `check`／`status` 提示手動停止並停用：
   ```bash
   sudo systemctl disable --now ollama
   # 或執行：bash scripts/jetson-service.sh stop-ollama

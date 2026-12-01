@@ -35,9 +35,6 @@ env/
 .env.*
 !.env.example
 
-# uv
-uv.lock
-
 # IDE
 .vscode/
 .idea/

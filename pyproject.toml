@@ -104,7 +104,6 @@ markers = [
     "conversation: reply protocol, streaming, media, playback, and voice-session behavior",
     "governance: branding, licensing, packaging, and integration audit contracts",
     "llm: model routing, profiles, normalization, and local model lifecycle",
-    "ragflow: optional RAGFlow integration behavior",
     "runtime: server health, runtime settings, and optional dependency contracts",
     "speech: ASR, VAD, TTS, and speech worker behavior",
     "slow: deterministic tests that normally take at least one second",

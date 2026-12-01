@@ -27,7 +27,6 @@ individual regression tests.
 | `conversation` | Reply protocol, streaming, media fencing, playback, and voice sessions |
 | `governance` | Branding, licensing, packaging, and integration audit contracts |
 | `llm` | Model routing, profiles, normalization, and local llama.cpp lifecycle |
-| `ragflow` | Optional RAGFlow deployment, settings, client, and turn integration |
 | `runtime` | Server health, runtime settings, and optional dependency contracts |
 | `speech` | ASR, VAD, TTS engines, and Edge TTS worker lifecycle |
 

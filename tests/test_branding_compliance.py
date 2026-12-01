@@ -171,6 +171,58 @@ class BrandingComplianceTests(unittest.TestCase):
         self.assertIn("src/avatars/musetalk/", attribution_audit)
         self.assertIn("清除過往工作項目", workflow)
 
+    def test_ragflow_legacy_artifacts_removed_and_knowledge_docs_synced(self):
+        removed_paths = (
+            "src/ragflow",
+            "src/server/routes/ragflow.py",
+            "web/src/components/RagFlowSettings.vue",
+            "integrations/ragflow",
+            "config/ragflow.env.example",
+            "tests/test_ragflow_integration.py",
+            "scripts/ragflow.sh",
+            "scripts/ragflow_arm64_assets.py",
+            "scripts/ragflow_connection.py",
+            "scripts/ragflow_embedding.sh",
+            "scripts/ragflow_prepare.py",
+            "scripts/ragflow_validate.py",
+            "scripts/ragflow_warm_embedding.py",
+            "scripts/build-jetson-ragflow.sh",
+            "scripts/setup-ragflow-embedding.sh",
+        )
+        for rel in removed_paths:
+            with self.subTest(removed=rel):
+                self.assertFalse((ROOT / rel).exists(), f"Legacy RAGFlow path still exists: {rel}")
+
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        architecture = (ROOT / "docs/architecture.md").read_text(encoding="utf-8")
+        jetson_doc = (ROOT / "docs/jetson-orin.md").read_text(encoding="utf-8")
+        pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+        conftest = (ROOT / "tests/conftest.py").read_text(encoding="utf-8")
+
+        for doc_name, text in (("README.md", readme), ("docs/architecture.md", architecture)):
+            with self.subTest(doc=doc_name):
+                self.assertNotIn("ragflow", text.lower())
+                self.assertIn("Haystack", text)
+                self.assertIn("Qdrant", text)
+                self.assertIn("knowledge.md", text)
+                self.assertIn("knowledge/", text)
+
+        self.assertIn("src/knowledge/", architecture)
+        self.assertIn("models/knowledge/", readme)
+        self.assertIn("data/knowledge/", readme)
+        self.assertIn("KnowledgeWorkbench.vue", readme)
+
+        self.assertNotIn("NOVA_START_RAGFLOW", jetson_doc)
+        self.assertNotIn("ragflow.sh", jetson_doc)
+        self.assertNotIn("ragflow.md", jetson_doc)
+        self.assertIn("Haystack", jetson_doc)
+        self.assertIn("Qdrant", jetson_doc)
+        self.assertIn("knowledge.md", jetson_doc)
+        self.assertIn("-ngl 0", jetson_doc)
+
+        self.assertNotIn("ragflow", pyproject.lower())
+        self.assertNotIn("ragflow", conftest.lower())
+
 
 if __name__ == "__main__":
     unittest.main()
