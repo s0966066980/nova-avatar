@@ -29,6 +29,7 @@ AREA_BY_FILE = {
     "test_google_tts_auth.py": "speech",
     "test_google_tts_engine.py": "speech",
     "test_google_tts_quota.py": "speech",
+    "test_google_tts_settings.py": "runtime",
     "test_health_route.py": "runtime",
     "test_integration_check.py": "governance",
     "test_jetson_weather_integration.py": "conversation",
