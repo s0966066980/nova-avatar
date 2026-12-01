@@ -2508,6 +2508,7 @@
             "enum": [
               "edgetts",
               "matcha",
+              "googletts",
               "fake"
             ],
             "title": "Engine",

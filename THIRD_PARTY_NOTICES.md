@@ -294,11 +294,21 @@ controlling for those files.
 
 ## Optional TTS backends
 
-The TTS engines are Edge TTS and Matcha voice models.
+The TTS engines are Edge TTS, Matcha voice models, and Google Cloud Text-to-Speech.
 Verify the exact
 code, service, voice, model, and checkpoint terms before redistribution or
 commercial packaging. The Console engine catalog shows each engine's usage
 classification in its label.
+
+### Google Cloud Text-to-Speech
+
+- Usage classification: **Paid API**
+- Role: optional cloud TTS engine (`googletts`) calling the documented Google
+  Cloud Text-to-Speech REST API (`https://texttospeech.googleapis.com/v1/text:synthesize`)
+  using the operator's own API key (`config/google_tts.env` / `NOVA_GOOGLE_TTS_API_KEY`)
+  or Application Default Credentials.
+- Usage, billing, and commercial terms are governed by the operator's Google
+  Cloud Platform service agreement.
 
 ### Edge TTS
 

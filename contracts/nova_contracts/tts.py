@@ -37,7 +37,7 @@ if TYPE_CHECKING:  # numpy is the caller's dependency, never this package's.
 
 # "fake" speaks silence of a known length (spec decision 15): a configuration may
 # name it for tests and rehearsals, but no console lists it.
-TtsEngine = Literal["edgetts", "matcha", "fake"]
+TtsEngine = Literal["edgetts", "matcha", "googletts", "fake"]
 # The three preset sentences of a voice-model preview; callers never send text.
 PreviewSentence = Literal["zh", "digits", "en"]
 

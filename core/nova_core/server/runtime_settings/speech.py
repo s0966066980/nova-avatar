@@ -237,6 +237,8 @@ def speech_snapshot(config, *, tts: TtsService) -> Dict[str, Any]:
             "engines": _catalog(TTS_ENGINE_META),
             "edge_voices": [dict(voice) for voice in EDGE_TTS_ZH_TW_VOICES],
             "edge_english_voices": [dict(voice) for voice in tts_section.EDGE_ENGLISH_VOICES],
+            "google_voices": [dict(voice) for voice in tts_section.GOOGLE_CHINESE_VOICES],
+            "google_english_voices": [dict(voice) for voice in tts_section.GOOGLE_ENGLISH_VOICES],
             # Matcha voice models with their usage labels; profiles name one by ID.
             "voice_models": [model.model_dump(mode="json") for model in catalog.voice_models],
             # Saved settings that named a removed engine and now use Edge TTS.
@@ -351,6 +353,9 @@ def apply_tts_settings(
     if _voice_source(engine) == tts_section.VOICE_SOURCE_EDGE:
         if ref_file not in EDGE_TTS_ZH_TW_VOICE_IDS:
             raise SettingsError("請選擇可用的 Edge TTS 台灣華語聲線")
+    elif _voice_source(engine) == tts_section.VOICE_SOURCE_GOOGLE:
+        if not ref_file:
+            raise SettingsError("請選擇 Google Cloud TTS 聲線")
     else:
         _require_matcha_voice_model(ref_file)
 
@@ -414,6 +419,9 @@ def preview_profile_voice(config, params: Dict[str, Any], *, tts: TtsService) ->
     if _voice_source(engine) == tts_section.VOICE_SOURCE_EDGE:
         if not ref_file:
             raise SettingsError("請先填寫 Edge TTS 聲線")
+    elif _voice_source(engine) == tts_section.VOICE_SOURCE_GOOGLE:
+        if not ref_file:
+            raise SettingsError("請選擇 Google Cloud TTS 聲線")
     else:
         _require_matcha_voice_model(ref_file)
     return _preview_tts(config, engine=engine, ref_file=ref_file, tts=tts, text=PROFILE_PREVIEW_TEXT)

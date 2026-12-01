@@ -11,6 +11,7 @@
 
 from nova_tts.base import BaseTTS, State
 from .edge import EdgeTTS
+from .google import GoogleCloudTTS
 from .matcha import MatchaTTS
 from .fake import FakeTTS
 
@@ -18,6 +19,7 @@ __all__ = [
     "BaseTTS",
     "State",
     "EdgeTTS",
+    "GoogleCloudTTS",
     "MatchaTTS",
     "FakeTTS",
 ]

@@ -55,6 +55,7 @@ services/tts/
 |---|---|---|
 | Edge TTS | `edgetts` | 雲端服務；預設，可選 zh-TW 與 en-US 聲音 |
 | Matcha（聲線模型） | `matcha` | CPU 的 sherpa-onnx 執行；聲線模型由聲線訓練產生，權重放在 `models/` 之下 |
+| Google Cloud TTS | `googletts` | 雲端商用 API；需於 `config/google_tts.env` 或環境變數 `NOVA_GOOGLE_TTS_API_KEY` 提供金鑰 |
 | fake | `fake` | 只供測試與演練，輸出靜音 PCM，不出現在控制台 |
 
 ### 新增一個引擎

@@ -20,7 +20,7 @@ from nova_core.utils.logging import logger
 # Edge voice names name voices on the server side.
 SERVER_SIDE_REFERENCE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}")
 # The TTS engines a console offers (the engine lists and the voice catalog).
-TTS_ENGINES = frozenset({"edgetts", "matcha"})
+TTS_ENGINES = frozenset({"edgetts", "matcha", "googletts"})
 # Engines a configuration may name without any console offering them: the
 # silent fake of tests and rehearsals (spec decision 15).
 TEST_TTS_ENGINES = frozenset({"fake"})
@@ -29,8 +29,9 @@ CONFIGURABLE_TTS_ENGINES = TTS_ENGINES | TEST_TTS_ENGINES
 # Engines whose ``ref_file`` is a voice-model ID (nova_tts.voice_models).
 VOICE_MODEL_ENGINES = frozenset({"matcha"})
 # Engines that speak en-US as well as zh-TW.
-ENGLISH_TTS_ENGINES = frozenset({"edgetts", "matcha"}) | TEST_TTS_ENGINES
+ENGLISH_TTS_ENGINES = frozenset({"edgetts", "matcha", "googletts"}) | TEST_TTS_ENGINES
 DEFAULT_EDGE_VOICE = "zh-TW-HsiaoChenNeural"
+DEFAULT_GOOGLE_VOICE = "cmn-TW-Wavenet-A"
 # The Edge voices every list of choices is built from (the console, the conversation
 # settings and the voice-training teacher); the first one is the default.
 EDGE_TTS_ZH_TW_VOICES = (
@@ -42,6 +43,20 @@ EDGE_TTS_EN_US_VOICES = (
     {"id": "en-US-JennyNeural", "label": "Jenny（美式女聲）"},
     {"id": "en-US-AriaNeural", "label": "Aria（美式女聲）"},
     {"id": "en-US-GuyNeural", "label": "Guy（美式男聲）"},
+)
+GOOGLE_TTS_ZH_TW_VOICES = (
+    {"id": "cmn-TW-Wavenet-A", "name": "cmn-TW-Wavenet-A", "gender": "female", "label": "台灣華語 WaveNet A（女聲）"},
+    {"id": "cmn-TW-Wavenet-B", "name": "cmn-TW-Wavenet-B", "gender": "male", "label": "台灣華語 WaveNet B（男聲）"},
+    {"id": "cmn-TW-Wavenet-C", "name": "cmn-TW-Wavenet-C", "gender": "male", "label": "台灣華語 WaveNet C（男聲）"},
+    {"id": "cmn-TW-Standard-A", "name": "cmn-TW-Standard-A", "gender": "female", "label": "台灣華語 Standard A（女聲）"},
+    {"id": "cmn-TW-Standard-B", "name": "cmn-TW-Standard-B", "gender": "male", "label": "台灣華語 Standard B（男聲）"},
+    {"id": "cmn-TW-Standard-C", "name": "cmn-TW-Standard-C", "gender": "male", "label": "台灣華語 Standard C（男聲）"},
+)
+GOOGLE_TTS_EN_US_VOICES = (
+    {"id": "en-US-Neural2-F", "label": "Neural2 F（美式女聲）"},
+    {"id": "en-US-Neural2-D", "label": "Neural2 D（美式男聲）"},
+    {"id": "en-US-Wavenet-F", "label": "WaveNet F（美式女聲）"},
+    {"id": "en-US-Wavenet-D", "label": "WaveNet D（美式男聲）"},
 )
 # Settings of TTS engines removed over time; dropped from saved settings on load.
 REMOVED_TTS_FIELDS = ("mode", "language", "speaker", "instruct", "device",
@@ -142,6 +157,8 @@ def migrate_tts_values(values: dict, *, where: str) -> bool:
             else:
                 if engine == "edgetts":
                     updated = DEFAULT_EDGE_VOICE
+                elif engine == "googletts":
+                    updated = DEFAULT_GOOGLE_VOICE
                 logger.warning("%s 的 tts.ref_file 不是有效的聲線，已改為「%s」：%r", where, updated, current)
         if updated != current:
             values["ref_file"] = updated

@@ -527,7 +527,7 @@ class SpeechSettingsTests(unittest.TestCase):
         ids = {item["id"] for item in speech_snapshot(Config(), tts=in_process_tts())["tts"]["engines"]}
         self.assertEqual(
             ids,
-            {"edgetts", "matcha"},
+            {"edgetts", "matcha", "googletts"},
         )
         self.assertTrue(ids.isdisjoint({"azuretts", "cosyvoice_api", "doubao", "tencent"}))
 

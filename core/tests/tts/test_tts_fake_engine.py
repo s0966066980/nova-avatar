@@ -176,7 +176,7 @@ def test_no_console_list_offers_the_fake_engine(tts):
 
     snapshot = speech_snapshot(config, tts=tts)["tts"]
 
-    assert {item["id"] for item in snapshot["engines"]} == {"edgetts", "matcha"}
+    assert {item["id"] for item in snapshot["engines"]} == {"edgetts", "matcha", "googletts"}
     assert "fake" not in str(tts.catalog().model_dump(mode="json"))
     with pytest.raises(SettingsError):
         apply_tts_settings(config, {"type": "fake"}, session_count=0, tts=tts)

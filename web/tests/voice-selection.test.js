@@ -225,3 +225,11 @@ test('設定檔編輯器：已儲存但未安裝的聲線模型仍顯示為目�
   assert.ok('disabled' in missing.props && missing.props.disabled !== false, '不能再選回未安裝的聲線模型')
   assert.match(all(view.root, n => n.props.role === 'alert').map(textContent).join('\n'), /不在已安裝的聲線模型中/)
 })
+
+test('切到 Google Cloud TTS 會帶入預設 Google 聲線', () => {
+  const catalog = [...engines, { id: 'googletts', voice_source: 'google_voice' }]
+  const tts = { type: 'edgetts', ref_file: 'zh-TW-HsiaoChenNeural' }
+  switchTtsEngine(tts, 'googletts', catalog)
+  assert.deepEqual(tts, { type: 'googletts', ref_file: 'cmn-TW-Wavenet-A' })
+  assert.equal(ttsVoiceProblem(tts, [], catalog), '')
+})

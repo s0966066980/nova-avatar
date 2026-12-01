@@ -5,14 +5,23 @@
 // Matcha names a voice model listed by the server.
 
 export const DEFAULT_EDGE_VOICE = 'zh-TW-HsiaoChenNeural'
+export const DEFAULT_GOOGLE_VOICE = 'cmn-TW-Wavenet-A'
 export const EDGE_VOICES = [
   { id: DEFAULT_EDGE_VOICE, name: 'HsiaoChen', isDefault: true },
   { id: 'zh-TW-HsiaoYuNeural', name: 'HsiaoYu', isDefault: false },
   { id: 'zh-TW-YunJheNeural', name: 'YunJhe', isDefault: false }
 ]
+export const GOOGLE_VOICES = [
+  { id: DEFAULT_GOOGLE_VOICE, name: 'cmn-TW-Wavenet-A', label: '台灣華語 WaveNet A（女聲）' },
+  { id: 'cmn-TW-Wavenet-B', name: 'cmn-TW-Wavenet-B', label: '台灣華語 WaveNet B（男聲）' },
+  { id: 'cmn-TW-Wavenet-C', name: 'cmn-TW-Wavenet-C', label: '台灣華語 WaveNet C（男聲）' },
+  { id: 'cmn-TW-Standard-A', name: 'cmn-TW-Standard-A', label: '台灣華語 Standard A（女聲）' },
+  { id: 'cmn-TW-Standard-B', name: 'cmn-TW-Standard-B', label: '台灣華語 Standard B（男聲）' },
+  { id: 'cmn-TW-Standard-C', name: 'cmn-TW-Standard-C', label: '台灣華語 Standard C（男聲）' }
+]
 // What an engine's voice is chosen from, as the server's engine catalog declares
 // it (``speech.tts.engines[].voice_source``); the console never names an engine.
-export const VOICE_SOURCE = { EDGE: 'edge_voice', MODEL: 'voice_model' }
+export const VOICE_SOURCE = { EDGE: 'edge_voice', MODEL: 'voice_model', GOOGLE: 'google_voice' }
 
 export const voiceSourceOf = (engines, type) =>
   (Array.isArray(engines) ? engines : []).find(item => item.id === type)?.voice_source || VOICE_SOURCE.EDGE
@@ -23,7 +32,10 @@ export const voiceSourceOf = (engines, type) =>
 export function switchTtsEngine(tts, engine, engines) {
   if (tts.type === engine) return
   tts.type = engine
-  tts.ref_file = voiceSourceOf(engines, engine) === VOICE_SOURCE.MODEL ? '' : DEFAULT_EDGE_VOICE
+  const source = voiceSourceOf(engines, engine)
+  if (source === VOICE_SOURCE.MODEL) tts.ref_file = ''
+  else if (source === VOICE_SOURCE.GOOGLE) tts.ref_file = DEFAULT_GOOGLE_VOICE
+  else tts.ref_file = DEFAULT_EDGE_VOICE
 }
 
 // A voice model's name followed by its usage label, e.g. "Development only".

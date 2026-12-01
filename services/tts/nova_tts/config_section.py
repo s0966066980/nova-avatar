@@ -32,8 +32,8 @@ from nova_tts.voice_catalog import REMOVED_TTS_FIELDS, migrate_tts_config
 class TTSConfig:
     voice_en_us: str = "en-US-JennyNeural"
     """TTS 配置"""
-    type: str = "edgetts"  # edgetts | matcha
-    # Edge 聲線名稱，或 Matcha 的聲線模型 ID（models/tts/<id>）
+    type: str = "edgetts"  # edgetts | matcha | googletts
+    # Edge 聲線名稱、Google Cloud 聲線名稱，或 Matcha 的聲線模型 ID（models/tts/<id>）
     ref_file: str = "zh-TW-HsiaoChenNeural"
     edge_persistent_worker: bool = True
     edge_prefetch: bool = True
@@ -49,10 +49,11 @@ class MatchaConfig:
 
 
 # What each engine speaks with, which the console uses to show the right voice picker:
-# an Edge voice name or one of the installed voice models (Matcha). A new engine
-# declares its kind here.
+# an Edge voice name, a Google Cloud voice name, or one of the installed voice models (Matcha).
+# A new engine declares its kind here.
 VOICE_SOURCE_EDGE = "edge_voice"
 VOICE_SOURCE_MODEL = "voice_model"
+VOICE_SOURCE_GOOGLE = "google_voice"
 
 # The engines the console offers, with their label (which carries the usage restriction),
 # the Python module that must be installed, and what the engine needs.
@@ -77,6 +78,16 @@ ENGINE_META = {
         "setup": "把聲線模型（含 voice.json 使用限制標示）手動複製到 models/tts/<聲線模型 ID>/",
         "voice_source": VOICE_SOURCE_MODEL,
     },
+    "googletts": {
+        "label": "Google Cloud TTS (Paid API)",
+        "module": "requests",
+        "description": (
+            "雲端商用 API：Google Cloud Text-to-Speech，支援台灣華語與美式英語，"
+            "需於伺服器設定檔或環境變數提供 API 金鑰（config/google_tts.env）"
+        ),
+        "setup": "執行 uv run python services/tts/scripts/configure-google-tts.py 設定 API 金鑰（或設定 NOVA_GOOGLE_TTS_API_KEY 環境變數）",
+        "voice_source": VOICE_SOURCE_GOOGLE,
+    },
 }
 
 
@@ -93,6 +104,10 @@ ENGLISH_ENGINES = voice_catalog.ENGLISH_TTS_ENGINES
 # The Edge voices a conversation may switch to, for zh-TW and for en-US.
 EDGE_CHINESE_VOICES = voice_catalog.EDGE_TTS_ZH_TW_VOICES
 EDGE_ENGLISH_VOICES = voice_catalog.EDGE_TTS_EN_US_VOICES
+# The Google Cloud TTS voices offered in the profile voice picker.
+GOOGLE_CHINESE_VOICES = voice_catalog.GOOGLE_TTS_ZH_TW_VOICES
+GOOGLE_ENGLISH_VOICES = voice_catalog.GOOGLE_TTS_EN_US_VOICES
+DEFAULT_GOOGLE_VOICE = voice_catalog.DEFAULT_GOOGLE_VOICE
 
 
 def migrate_config(section: dict[str, Any]) -> dict[str, Any]:

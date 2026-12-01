@@ -40,18 +40,20 @@ def clean_notice():
 
 
 def test_only_edge_tts_and_matcha_are_offered():
-    assert set(TTS_ENGINE_META) == {"edgetts", "matcha"}
+    assert set(TTS_ENGINE_META) == {"edgetts", "matcha", "googletts"}
     engines = {item["id"] for item in speech_snapshot(Config(), tts=in_process_tts())["tts"]["engines"]}
-    assert engines == {"edgetts", "matcha"}
+    assert engines == {"edgetts", "matcha", "googletts"}
     assert voice_catalog.TTS_ENGINES == frozenset(TTS_ENGINE_META)
 
 
 def test_every_engine_tells_the_console_what_its_voice_is_chosen_from():
-    from nova_tts.config_section import VOICE_SOURCE_EDGE, VOICE_SOURCE_MODEL
+    from nova_tts.config_section import VOICE_SOURCE_EDGE, VOICE_SOURCE_GOOGLE, VOICE_SOURCE_MODEL
 
     catalog = {item["id"]: item for item in speech_snapshot(Config(), tts=in_process_tts())["tts"]["engines"]}
     assert {key: item["voice_source"] for key, item in catalog.items()} == {
-        "edgetts": VOICE_SOURCE_EDGE, "matcha": VOICE_SOURCE_MODEL,
+        "edgetts": VOICE_SOURCE_EDGE,
+        "matcha": VOICE_SOURCE_MODEL,
+        "googletts": VOICE_SOURCE_GOOGLE,
     }
 
 
