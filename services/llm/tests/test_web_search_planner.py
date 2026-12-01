@@ -105,3 +105,22 @@ def test_prompt_and_schema_describe_venue():
 
 def test_contract_plan_defaults_venue_false():
     assert WebSearchPlan(search=False).venue is False
+
+
+def test_prompt_blocks_only_questions_whose_subject_is_the_venue():
+    _, _, prompt = _run(_config(), "hi", {"search": False, "query": "", "reuse": False, "venue": False})
+    # No standalone "names no third party" block: public topics without an entity may search.
+    assert "沒有可指名的第三方實體" not in prompt
+    assert "「請查最新新聞」=>" in prompt
+
+
+def test_prompt_treats_clearly_self_referential_questions_as_venue_without_identity():
+    _, _, prompt = _run(_config(name="", description=""), "hi",
+                        {"search": False, "query": "", "reuse": False, "venue": False})
+    assert "你們" in prompt and "本館" in prompt
+
+
+def test_contract_plan_rejects_venue_with_search():
+    with pytest.raises(ValueError):
+        WebSearchPlan(search=True, venue=True, query="q")
+    assert WebSearchPlan(search=False, venue=True).venue is True

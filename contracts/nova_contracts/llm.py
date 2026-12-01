@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Iterator, Literal, Optional, Protocol, Union, runtime_checkable
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from nova_contracts.common import ContractModel, ServiceError, ServiceHealth
 from nova_contracts.http import (
@@ -789,9 +789,15 @@ class WebSearchPlan(ContractModel):
     search: bool
     query: str = ""
     reuse: bool = False
-    # The question is about the venue itself, or names no third party: answer
-    # from the knowledge base. Always comes with ``search=False``.
+    # The question's subject is the venue itself: answer from the knowledge base.
+    # Never comes with ``search=True`` (enforced below).
     venue: bool = False
+
+    @model_validator(mode="after")
+    def _venue_is_never_searched(self) -> "WebSearchPlan":
+        if self.venue and self.search:
+            raise ValueError("a venue question must not be searched on the open web")
+        return self
 
 
 class WebSearchRequest(ContractModel):

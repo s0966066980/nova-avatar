@@ -29,6 +29,11 @@ _LOCK = RLock()
 _KNOWLEDGE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 _MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 MAX_DATASETS = 8
+# Venue identity limits. The web-search planner reads only a shorter slice of the
+# description (DESCRIPTION_MAX_CHARS in nova_llm), because it cannot import the core.
+VENUE_NAME_MAX_CHARS = 80
+VENUE_DESCRIPTION_MAX_CHARS = 500
+MAX_OFFICIAL_DOMAINS = 10
 
 
 @contextmanager
@@ -208,8 +213,10 @@ def venue_identity(value=None):
     if not isinstance(name, str) or not isinstance(description, str) or not isinstance(domains, list):
         raise ValueError('場域身分設定不正確')
     name, description = name.strip(), description.strip()
-    if len(name) > 80 or len(description) > 500 or len(domains) > 10:
-        raise ValueError('場域名稱最多 80 字、簡述最多 500 字、官方網域最多 10 個')
+    if (len(name) > VENUE_NAME_MAX_CHARS or len(description) > VENUE_DESCRIPTION_MAX_CHARS
+            or len(domains) > MAX_OFFICIAL_DOMAINS):
+        raise ValueError(f'場域名稱最多 {VENUE_NAME_MAX_CHARS} 字、簡述最多 {VENUE_DESCRIPTION_MAX_CHARS} 字、'
+                         f'官方網域最多 {MAX_OFFICIAL_DOMAINS} 個')
     return {'name': name, 'description': description, 'official_domains': public_domains(domains)}
 
 

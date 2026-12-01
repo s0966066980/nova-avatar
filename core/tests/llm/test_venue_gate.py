@@ -17,7 +17,7 @@ from nova_core.server.answer_stages import web_search as stage
 pytestmark = pytest.mark.conversation
 
 MATCHED = {"status": "matched", "sources": [{"document_name": "venue", "content": "展場開放時間為9：00到18：00"}]}
-EMPTY = {"status": "no_match", "sources": []}
+EMPTY = {"status": "empty", "sources": []}
 VENUE_PLAN = WebSearchPlan(search=False, venue=True, query="", reuse=False)
 
 
@@ -178,10 +178,54 @@ def test_venue_official_result_is_not_cached_for_public_questions():
     assert puts == []
 
 
-def test_venue_refresh_with_knowledge_still_skips_search_even_with_official_domains():
+def test_venue_refresh_with_knowledge_and_no_official_domains_keeps_knowledge_without_search():
     llm = FakeLlm(plan=WebSearchPlan(search=False, venue=True, query="開放時間", reuse=False))
-    outcome = run(llm, "請重新查最新開放時間", MATCHED, official=OFFICIAL)
+    outcome = run(llm, "請重新查最新開放時間", MATCHED)
     assert "search" not in llm.calls and isinstance(outcome, AnswerInputs) and outcome.rag_result == MATCHED
+
+
+def test_venue_refresh_with_knowledge_searches_official_domains_only():
+    llm = FakeLlm(plan=WebSearchPlan(search=False, venue=True, query="開放時間", reuse=False), summary="ok")
+    outcome = run(llm, "請重新查最新開放時間", MATCHED, official=OFFICIAL, allowed=("public.example",), name="海景展館")
+    assert llm.calls == ["plan", "search", "summarize"]
+    assert llm.requests[0].allowed_domains == OFFICIAL
+    # The knowledge base stays the authority: the web quote must not replace it.
+    assert isinstance(outcome, AnswerInputs) and outcome.rag_result == MATCHED
+    assert outcome.web_quote is None and outcome.path == "venue_official_web"
+
+
+def test_venue_refresh_with_knowledge_falls_back_to_knowledge_when_official_search_fails():
+    for llm in (FakeLlm(plan=WebSearchPlan(search=False, venue=True, query="開放時間", reuse=False), sources=False),
+                FakeLlm(plan=WebSearchPlan(search=False, venue=True, query="開放時間", reuse=False), summary="fail")):
+        outcome = run(llm, "請重新查最新開放時間", MATCHED, official=OFFICIAL)
+        assert isinstance(outcome, AnswerInputs) and outcome.path == "web_failed_fallback_rag"
+        assert outcome.web_result is not None and not outcome.web_result["sources"]
+
+
+def test_matched_knowledge_without_refresh_still_skips_planner_with_official_domains():
+    llm = FakeLlm()
+    run(llm, "展場開放時間", MATCHED, official=OFFICIAL)
+    assert llm.calls == []
+
+
+def test_failed_knowledge_lookup_for_a_venue_question_says_cannot_look_up_now():
+    for status in ("timeout", "unavailable"):
+        rag = {"status": status, "sources": []}
+        outcome = run(FakeLlm(plan=VENUE_PLAN), "停車費多少", rag)
+        assert isinstance(outcome, Speak) and "暫時無法查詢" in outcome.text and "沒有這項資料" not in outcome.text
+        english = run(FakeLlm(plan=VENUE_PLAN), "parking fee", rag, "en-US")
+        assert isinstance(english, Speak) and "right now" in english.text and "do not have" not in english.text
+
+
+def test_unconfigured_or_empty_knowledge_keeps_the_no_data_reply():
+    for rag in (None, EMPTY):
+        outcome = run(FakeLlm(plan=VENUE_PLAN), "停車費多少", rag)
+        assert isinstance(outcome, Speak) and "沒有這項資料" in outcome.text
+
+
+def test_public_question_is_not_blocked_by_failed_knowledge_lookup():
+    outcome = run(FakeLlm(summary="ok"), "Python 最新版本", {"status": "timeout", "sources": []})
+    assert isinstance(outcome, Speak) and outcome.text == "the quote"
 
 
 def test_public_search_keeps_allowed_domains_even_when_official_domains_exist():
@@ -227,7 +271,7 @@ def test_missing_scores_log_none(caplog):
 
 def test_venue_blocked_is_logged(caplog):
     lines = run_logged(caplog, FakeLlm(plan=VENUE_PLAN), SECRET, EMPTY)
-    assert lines == ["Turn answer path: rag_status=no_match top_score=None path=venue_blocked"]
+    assert lines == ["Turn answer path: rag_status=empty top_score=None path=venue_blocked"]
     assert SECRET not in caplog.text
 
 
@@ -243,13 +287,13 @@ def test_public_web_answer_logs_web(caplog):
             return WebSummary(selection=WebEvidenceSelection(
                 mode="quote", items=(WebQuote(source_id="s1", quote="x"),)), quote=None)
     lines = run_logged(caplog, Selecting(), SECRET, EMPTY)
-    assert lines == ["Turn answer path: rag_status=no_match top_score=None path=web"]
+    assert lines == ["Turn answer path: rag_status=empty top_score=None path=web"]
     assert SECRET not in caplog.text
 
 
 def test_fixed_reply_is_logged(caplog):
     lines = run_logged(caplog, FakeLlm(sources=False), SECRET, EMPTY)
-    assert lines == ["Turn answer path: rag_status=no_match top_score=None path=fixed_reply"]
+    assert lines == ["Turn answer path: rag_status=empty top_score=None path=fixed_reply"]
 
 
 def test_web_failed_fallback_rag_is_logged(caplog):
@@ -261,7 +305,7 @@ def test_web_failed_fallback_rag_is_logged(caplog):
 def test_planner_no_search_logs_no_path_label(caplog):
     plan = WebSearchPlan(search=False, query="", reuse=False)
     lines = run_logged(caplog, FakeLlm(plan=plan), SECRET, EMPTY)
-    assert lines == ["Turn answer path: rag_status=no_match top_score=None path=none"]
+    assert lines == ["Turn answer path: rag_status=empty top_score=None path=none"]
 
 
 def test_disabled_web_search_logs_nothing(caplog):
