@@ -37,7 +37,7 @@ the root Apache-2.0 grant.
 | Avatar | Wav2Lip | **Research / Non-commercial** | Do not include its integration (`src/avatars/wav2lip/`) or upstream weights in a commercial Nova Avatar distribution. |
 | Avatar | ER-NeRF, TalkingGaussian, UltraLight | Optional, license review required | Do not infer commercial rights from the root license. |
 | Scene | Server-side green-screen compositor (`src/scene/`) | Supported for MuseTalk green-screen avatars | Background images, videos, GIFs, and source footage need their own rights review. |
-| Retrieval | RAGFlow `v0.27.2` with BGE-M3 via a dedicated Ollama process | Optional, disabled by default | Separate Docker Compose project; `BGE-M3` weights are un-audited in this repo and companion images retain separate licenses/EULAs. See [ragflow.md](ragflow.md). |
+| Retrieval | Embedded Haystack (`haystack-ai`) + local Qdrant (`qdrant-haystack`) with CPU `llama-server` embedding | Optional, disabled by default | Haystack and Qdrant are Apache-2.0, `pypdf` is BSD-3-Clause, `python-docx` is MIT; `BGE-M3` and other `models/knowledge/` GGUF weights require separate rights review before commercial delivery. See [knowledge.md](knowledge.md). |
 | Weather | CWA OpenData (`src/weather/`) | Optional external Taiwan open-data API | External service (`https://opendata.cwa.gov.tw/`), not bundled weights. Requires `交通部中央氣象署` attribution, operator-owned production API key, and OGDL/CWA terms review. |
 
 ## External runtime requirements
@@ -51,7 +51,6 @@ the root Apache-2.0 grant.
 - NVIDIA driver/CUDA-compatible runtime where the selected Avatar or ML engine
   needs it. CUDA requirements differ by engine.
 - An Ollama or llama.cpp endpoint when the configured LLM uses one.
-- Docker with Compose only when the optional RAGFlow retrieval is enabled.
 
 ## Commercial review profile (Phase A baseline)
 

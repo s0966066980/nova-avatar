@@ -39,8 +39,19 @@ class BrandingComplianceTests(unittest.TestCase):
         self.assertIn("Copyright (c) 2024 Tencent Music Entertainment Group", third_party)
         self.assertRegex(third_party, r"Wav2Lip[\s\S]+Research / Non-commercial")
         self.assertRegex(third_party, r"Wav2Lip[\s\S]+not permitted")
-        for required in ("Silero VAD", "CWA OpenData", "opendata.cwa.gov.tw", "BGE-M3", "Edge TTS"):
+        for required in (
+            "Silero VAD",
+            "CWA OpenData",
+            "opendata.cwa.gov.tw",
+            "BGE-M3",
+            "Edge TTS",
+            "Haystack",
+            "Qdrant",
+            "pypdf",
+            "python-docx",
+        ):
             self.assertIn(required, third_party)
+        self.assertNotIn("RAGFlow", third_party)
         self.assertTrue((ROOT / "third_party/licenses/MuseTalk-LICENSE.txt").is_file())
 
     def test_user_visible_surfaces_do_not_show_old_brand(self):
@@ -128,8 +139,34 @@ class BrandingComplianceTests(unittest.TestCase):
         ):
             self.assertIn(required, checklist)
 
-        for required in ("CWA OpenData", "Silero VAD", "BGE-M3", "Edge TTS", "musetalk_1"):
+        for required in ("CWA OpenData", "Silero VAD", "BGE-M3", "Edge TTS", "musetalk_1", "Haystack", "Qdrant"):
             self.assertIn(required, models_doc)
+        self.assertIn("knowledge.md", models_doc)
+        self.assertNotIn("RAGFlow", models_doc)
+
+        for required in ("Haystack", "Qdrant", "knowledge.md"):
+            self.assertIn(required, stack)
+        self.assertNotIn("RAGFlow", stack)
+
+        for required in ("Haystack", "Qdrant"):
+            self.assertIn(required, checklist)
+        self.assertNotIn("RAGFlow", checklist)
+
+        self.assertFalse((ROOT / "docs/ragflow.md").exists())
+        self.assertTrue((ROOT / "docs/knowledge.md").is_file())
+        self.assertIn("knowledge.md", docs_readme)
+        self.assertIn("0022", docs_readme)
+
+        adr_0013 = (ROOT / "docs/adr/0013-use-ragflow-for-retrieval-only.md").read_text(encoding="utf-8")
+        adr_0022 = (ROOT / "docs/adr/0022-use-embedded-haystack-qdrant-knowledge.md").read_text(encoding="utf-8")
+        context_doc = (ROOT / "CONTEXT.md").read_text(encoding="utf-8")
+        self.assertIn("status: superseded by ADR-0022", adr_0013)
+        self.assertIn("Haystack", adr_0022)
+        self.assertIn("Qdrant", adr_0022)
+        self.assertIn("strict_grounding", adr_0022)
+        self.assertIn("**知識庫工作台**", context_doc)
+        self.assertIn("**嵌入模型**", context_doc)
+        self.assertIn("檢索服務代答、替換回答模型", context_doc)
 
         self.assertIn("src/avatars/musetalk/", attribution_audit)
         self.assertIn("清除過往工作項目", workflow)

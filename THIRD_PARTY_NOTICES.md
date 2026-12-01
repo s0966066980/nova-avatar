@@ -99,28 +99,34 @@ must not be included in or used for a commercial Nova Avatar distribution.
 - Tested Ubuntu package copyright/license notices and upstream license texts:
   [`third_party/licenses/tesseract/`](third_party/licenses/tesseract/).
 
-## RAGFlow and dedicated embedding service
+## Local knowledge retrieval (Haystack, Qdrant, document parsers, and embedding service)
 
-- RAGFlow role: optional, separately deployed document retrieval service
-- RAGFlow version: v0.27.2; code license: Apache-2.0
-- RAGFlow source: <https://github.com/infiniflow/ragflow>
-- ARM64 build: pinned upstream source, native Python API/task executor,
-  DeepDoc models and Debian Chromium/ChromeDriver; upstream notices retained
-- Ollama role: separate GPU embedding process; existing host installation or
-  locally downloaded official ARM64 v0.35.1 and JetPack CUDA runner
-- Ollama source: <https://github.com/ollama/ollama>
-- BGE-M3 role: optional multilingual embedding model (not audited in this
-  repository; verify upstream model card and weight terms before commercial
-  knowledge-base delivery)
-- BGE-M3 source and model card: <https://huggingface.co/BAAI/bge-m3>
-- Native runtime packages retain their respective licenses; the Microsoft ODBC
-  driver is distributed under Microsoft's separate EULA, not Nova's Apache-2.0
+- `haystack-ai`: embedded indexing and dense-retrieval pipeline framework;
+  license: Apache-2.0; source: <https://github.com/deepset-ai/haystack>
+- `qdrant-haystack` and `qdrant-client`: local disk-backed vector store
+  integration (`QdrantDocumentStore`); license: Apache-2.0; sources:
+  <https://github.com/qdrant/qdrant-haystack>,
+  <https://github.com/qdrant/qdrant-client>
+- `pypdf`: text-layer PDF extraction for uploaded knowledge documents;
+  license: BSD-3-Clause; source: <https://github.com/py-pdf/pypdf>
+- `python-docx`: `.docx` text extraction for uploaded knowledge documents;
+  license: MIT; source: <https://github.com/python-openxml/python-docx>
+- Embedding server: the host's llama.cpp `llama-server` (`src/llm/llamacpp.py`),
+  launched on demand CPU-only (`-ngl 0`) on loopback (`127.0.0.1:11437`)
+  (MIT; <https://github.com/ggml-org/llama.cpp>)
+- Embedding models (`models/knowledge/`):
+  - `BGE-M3` (recommended multilingual embedding model): upstream model card
+    declares MIT, <https://huggingface.co/BAAI/bge-m3>; quantized GGUF packaged
+    via <https://huggingface.co/gpustack/bge-m3-GGUF>
+  - `BGE-Small-ZH v1.5`: MIT (<https://huggingface.co/CompendiumLabs/bge-small-zh-v1.5-gguf>)
+  - `Qwen3-Embedding-0.6B`: Apache-2.0 (<https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF>)
+  - `Nomic-Embed-Text v1.5`: Apache-2.0 (<https://huggingface.co/nomic-ai/nomic-embed-text-v1.5-GGUF>)
 
-RAGFlow and model images are fetched on the host, not bundled in the Nova
-repository. Check their exact image and model licenses before redistribution;
-the Nova Apache-2.0 license does not relicense them.
-The accompanying Elasticsearch, MySQL, MinIO-compatible, and Valkey images
-also retain their respective upstream license and distribution terms.
+Embedding model weights and uploaded documents are not bundled in the Nova
+Avatar repository, and weight/training-data provenance is **not audited** in
+this repository. Installed Python package metadata and licenses remain in the
+Python environment; verify model cards and document rights before commercial
+redistribution, as the root Apache-2.0 license does not relicense them.
 
 ## ER-NeRF, TalkingGaussian, and UltraLight
 
