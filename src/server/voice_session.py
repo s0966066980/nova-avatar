@@ -218,11 +218,23 @@ class VoiceTurnSession:
                 on_llm_chunk=self._on_llm_chunk,
             )
 
+    async def _warm_knowledge_embedding(self) -> None:
+        avatar_id = str(getattr(getattr(self.config, "model", None), "avatar_id", "") or "")
+        if not avatar_id:
+            return
+        try:
+            rag_cfg = await asyncio.to_thread(avatar_settings, avatar_id)
+            if rag_cfg.get("enabled") and rag_cfg.get("dataset_ids"):
+                await asyncio.to_thread(get_knowledge_service().ensure_embedding_server)
+        except Exception as exc:
+            logger.warning("Knowledge embedding warm-up skipped: %s", type(exc).__name__)
+
     async def prepare(self) -> None:
         """Prewarm Silero and STT before the session may announce listening."""
         if not bool(getattr(self.config.vad, "enabled", True)):
             self._preparing = False
             self._close_gate()
+            await self._warm_knowledge_embedding()
             self._emit("state", state="paused")
             return
         self._preparing = True
@@ -234,6 +246,7 @@ class VoiceTurnSession:
             if self._conversation['locale'] == 'en-US':
                 from src.server.conversations import warm_voice
                 await warm_voice(self.config, self._conversation)
+            await self._warm_knowledge_embedding()
         except Exception as exc:
             self._preparing = False
             self._prepare_error = str(exc)

@@ -5,8 +5,12 @@
 from __future__ import annotations
 
 import os
+import re
+import shutil
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
+from uuid import uuid4
 
 from src.utils.paths import get_data_dir, get_models_dir
 
@@ -108,3 +112,37 @@ class KnowledgeConfig:
     @property
     def configured(self) -> bool:
         return bool(self.embedding_url and self.embedding_model and self.embedding_dim > 0)
+
+
+def archive_to_deleted(
+    source: Path,
+    deleted_root: Path,
+    *,
+    item_id: str = "",
+    name: str | None = None,
+    copy: bool = False,
+) -> Path:
+    """Archive a deleted or superseded file or directory into ``deleted_root``."""
+    deleted_root.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    if name:
+        safe_name = Path(re.sub(r"[\x00-\x1f\x7f/\\]", "_", name)).name or source.name
+        prefix = f"{stamp}-{item_id}-" if item_id else f"{stamp}-"
+        dest = deleted_root / f"{prefix}{safe_name}"
+        if dest.exists():
+            dest = deleted_root / f"{prefix}{uuid4().hex[:6]}-{safe_name}"
+    elif item_id:
+        suffix = source.suffix if source.is_file() else ""
+        base_name = f"{stamp}-{item_id}"
+        dest = deleted_root / f"{base_name}{suffix}"
+        if dest.exists():
+            dest = deleted_root / f"{base_name}-{uuid4().hex[:6]}{suffix}"
+    else:
+        dest = deleted_root / f"{stamp}-{source.name}"
+        if dest.exists():
+            dest = deleted_root / f"{stamp}-{uuid4().hex[:6]}-{source.name}"
+    if copy:
+        shutil.copy2(str(source), str(dest))
+    else:
+        shutil.move(str(source), str(dest))
+    return dest

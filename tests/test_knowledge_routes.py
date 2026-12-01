@@ -818,3 +818,82 @@ async def test_app_shutdown_closes_knowledge_service(isolated_env):
         async with TestClient(TestServer(app)):
             pass
     close_mock.assert_called_once_with()
+
+
+@pytest.mark.anyio
+async def test_knowledge_status_ensure_and_put_settings_lazy_warm(isolated_env):
+    service = _mock_service()
+    ready_state = {"ready": False}
+    warm_entered = threading.Event()
+    warm_release = threading.Event()
+
+    def dynamic_status():
+        return KnowledgeStatus(
+            configured=True,
+            ready=ready_state["ready"],
+            embedding_model="bge-m3",
+            embedding_dim=1024,
+            embedding_pooling="cls",
+            embedding_url="http://127.0.0.1:11437/v1",
+            storage_path="data/knowledge",
+        )
+
+    def ensure_server():
+        warm_entered.set()
+        warm_release.wait(timeout=2.0)
+        ready_state["ready"] = True
+
+    service.status = Mock(side_effect=dynamic_status)
+    service.ensure_embedding_server = Mock(side_effect=ensure_server)
+
+    with patch("src.server.routes.knowledge.get_knowledge_service", return_value=service):
+        app = create_app()
+        async with TestClient(TestServer(app)) as client:
+            # 1. Plain status check stays passive
+            plain = await client.get("/api/knowledge/status")
+            assert plain.status == 200
+            assert (await plain.json())["data"]["ready"] is False
+            service.ensure_embedding_server.assert_not_called()
+
+            # 2. ?ensure=1 warms embedding server before returning updated status
+            warm_release.set()
+            ensured = await client.get("/api/knowledge/status?ensure=1")
+            assert ensured.status == 200
+            assert (await ensured.json())["data"]["ready"] is True
+            assert service.ensure_embedding_server.call_count == 1
+
+            # 3. PUT disabled does NOT warm
+            service.ensure_embedding_server.reset_mock()
+            disabled_put = await client.put(
+                "/api/knowledge/settings",
+                json={"avatar_id": "alpha", "enabled": False, "dataset_ids": ["kb_alpha"]},
+            )
+            assert disabled_put.status == 200
+            await asyncio.sleep(0.05)
+            service.ensure_embedding_server.assert_not_called()
+
+            # 4. PUT enabled with datasets warms non-blockingly in background & tolerates errors
+            warm_entered.clear()
+            warm_release.clear()
+
+            def failing_slow_warm():
+                warm_entered.set()
+                warm_release.wait(timeout=2.0)
+                raise RuntimeError("warm failed")
+
+            service.ensure_embedding_server = Mock(side_effect=failing_slow_warm)
+            enabled_put = await asyncio.wait_for(
+                client.put(
+                    "/api/knowledge/settings",
+                    json={"avatar_id": "alpha", "enabled": True, "dataset_ids": ["kb_alpha"]},
+                ),
+                timeout=1.0,
+            )
+            assert enabled_put.status == 200
+            for _ in range(100):
+                if warm_entered.is_set():
+                    break
+                await asyncio.sleep(0.01)
+            assert warm_entered.is_set()
+            warm_release.set()
+            await asyncio.sleep(0.05)

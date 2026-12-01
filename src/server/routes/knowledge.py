@@ -14,6 +14,11 @@ from aiohttp import web
 
 from src.avatars.catalog import is_safe_avatar_id
 from src.knowledge.config import DEFAULT_MAX_UPLOAD_BYTES, KnowledgeError
+from src.knowledge.embedding_supervisor import (
+    MAX_EMBEDDING_DIM,
+    MIN_EMBEDDING_DIM,
+    VALID_POOLING_MODES,
+)
 from src.knowledge.schemas import (
     ActivateEmbeddingModelRequest,
     CreateDatasetRequest,
@@ -33,23 +38,19 @@ from src.knowledge.schemas import (
 )
 from src.knowledge.service import get_knowledge_service
 from src.knowledge.settings import (
-    MAX_DATASETS,
-    MAX_DOCUMENTS,
     avatar_settings,
     knowledge_id,
     model_id as validate_model_id,
     referencing_avatars,
     referencing_document_avatars,
     save_avatar_settings,
+    validate_selection,
 )
 
 ALLOWED_DOCUMENT_EXTENSIONS = frozenset({".txt", ".md", ".pdf", ".docx"})
 MAX_DOCUMENT_BYTES = DEFAULT_MAX_UPLOAD_BYTES
 MAX_NOTE_BYTES = 5 * 1024 * 1024
 _MAX_DOCUMENT_B64_CHARS = ((MAX_DOCUMENT_BYTES + 2) // 3) * 4
-ALLOWED_EMBEDDING_POOLINGS = frozenset({"cls", "mean", "last"})
-MIN_EMBEDDING_DIM = 64
-MAX_EMBEDDING_DIM = 8192
 
 
 def _json(data: dict, status: int = 200) -> web.Response:
@@ -234,8 +235,28 @@ async def _parse_document_update(
     )
 
 
+_BACKGROUND_WARM_TASKS: set[asyncio.Task[None]] = set()
+
+
+def _schedule_embedding_warm(service) -> None:
+    """Warm the local embedding server in background without blocking the request."""
+
+    async def _run() -> None:
+        try:
+            await asyncio.to_thread(service.ensure_embedding_server)
+        except Exception:
+            pass
+
+    task = asyncio.create_task(_run())
+    _BACKGROUND_WARM_TASKS.add(task)
+    task.add_done_callback(_BACKGROUND_WARM_TASKS.discard)
+
+
 async def knowledge_status(request: web.Request) -> web.Response:
     service = get_knowledge_service()
+    ensure = request.query.get("ensure", "").strip().lower() in {"1", "true", "yes"}
+    if ensure:
+        await asyncio.to_thread(service.ensure_embedding_server)
     status = await asyncio.to_thread(service.status)
     return _json({"code": 0, "data": status.model_dump()})
 
@@ -283,6 +304,8 @@ async def put_knowledge_settings(request: web.Request) -> web.Response:
         )
     except (ValueError, json.JSONDecodeError) as exc:
         return _json({"code": -1, "msg": str(exc)}, status=400)
+    if settings.get("enabled") and settings.get("dataset_ids"):
+        _schedule_embedding_warm(get_knowledge_service())
     return _json({"code": 0, "data": {"avatar_id": avatar_id, **settings}})
 
 
@@ -335,6 +358,17 @@ async def update_knowledge_dataset(request: web.Request) -> web.Response:
     return _json({"code": 0, "data": dataset.model_dump()})
 
 
+def _delete_reference_conflict(resource_label: str, refs: list[str]) -> web.Response:
+    labels = "、".join(f"數位人 {aid}" for aid in refs)
+    return _json(
+        {
+            "code": -1,
+            "msg": f"此{resource_label}正被以下數位人設定使用，無法刪除：{labels}。請先解除選取後再試。",
+        },
+        status=409,
+    )
+
+
 async def delete_knowledge_dataset(request: web.Request) -> web.Response:
     try:
         dataset_id = knowledge_id(request.match_info["dataset_id"])
@@ -342,14 +376,7 @@ async def delete_knowledge_dataset(request: web.Request) -> web.Response:
         return _json({"code": -1, "msg": str(exc)}, status=400)
     refs = await asyncio.to_thread(referencing_avatars, dataset_id)
     if refs:
-        labels = "、".join(f"數位人 {aid}" for aid in refs)
-        return _json(
-            {
-                "code": -1,
-                "msg": f"此知識庫正被以下數位人設定使用，無法刪除：{labels}。請先解除選取後再試。",
-            },
-            status=409,
-        )
+        return _delete_reference_conflict("知識庫", refs)
     try:
         outcome = await get_knowledge_service().delete_dataset(
             DeleteDatasetRequest(dataset_id=dataset_id)
@@ -492,14 +519,7 @@ async def delete_knowledge_document(request: web.Request) -> web.Response:
         return _json({"code": -1, "msg": str(exc)}, status=400)
     refs = await asyncio.to_thread(referencing_document_avatars, document_id)
     if refs:
-        labels = "、".join(f"數位人 {aid}" for aid in refs)
-        return _json(
-            {
-                "code": -1,
-                "msg": f"此文件正被以下數位人設定使用，無法刪除：{labels}。請先解除選取後再試。",
-            },
-            status=409,
-        )
+        return _delete_reference_conflict("文件", refs)
     try:
         outcome = await get_knowledge_service().delete_document(
             DeleteDocumentRequest(dataset_id=dataset_id, document_id=document_id)
@@ -522,24 +542,15 @@ def _is_in_use_error(exc: KnowledgeError) -> bool:
 
 
 def _validate_direct_retrieval_scope(payload: dict) -> dict:
-    raw_datasets = payload.get("dataset_ids")
-    if not isinstance(raw_datasets, list) or not raw_datasets or len(raw_datasets) > MAX_DATASETS:
-        raise ValueError(f"請選擇 1 至 {MAX_DATASETS} 個知識庫")
-    dataset_ids = [knowledge_id(item) for item in raw_datasets]
-    if len(set(dataset_ids)) != len(dataset_ids):
-        raise ValueError("知識庫不可重複選擇")
     raw_documents = payload.get("document_ids")
-    document_ids: list[str] = []
-    if raw_documents is not None:
-        if not isinstance(raw_documents, list) or len(raw_documents) > MAX_DOCUMENTS:
-            raise ValueError(f"指定文件最多 {MAX_DOCUMENTS} 份")
-        document_ids = [knowledge_id(item) for item in raw_documents]
-        if len(set(document_ids)) != len(document_ids):
-            raise ValueError("文件不可重複選擇")
-    return {
-        "dataset_ids": dataset_ids,
-        "document_ids": document_ids,
+    scope_input: dict = {
+        "enabled": True,
+        "dataset_ids": payload.get("dataset_ids"),
+        "document_ids": [] if raw_documents is None else raw_documents,
     }
+    if "document_scope" in payload:
+        scope_input["document_scope"] = payload.get("document_scope")
+    return validate_selection(scope_input)
 
 
 async def test_knowledge_retrieval(request: web.Request) -> web.Response:
@@ -617,7 +628,7 @@ async def activate_knowledge_model(request: web.Request) -> web.Response:
             if not isinstance(raw_pooling, str):
                 raise ValueError("池化模式僅支援 cls、mean 或 last")
             pooling = raw_pooling.strip().lower()
-            if pooling not in ALLOWED_EMBEDDING_POOLINGS:
+            if pooling not in VALID_POOLING_MODES:
                 raise ValueError("池化模式僅支援 cls、mean 或 last")
     except (ValueError, json.JSONDecodeError) as exc:
         return _json({"code": -1, "msg": str(exc)}, status=400)

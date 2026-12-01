@@ -64,7 +64,7 @@ bash scripts/start-jetson.sh --realtime
 ```
 
 此入口自動忽略控制台保存的覆蓋設定，選用加速 profile；不啟動
-LLM 或 RAGFlow。profile 停用語音輸入，因此連線也不載入 VAD／ASR，
+LLM 或知識庫嵌入服務。profile 停用語音輸入，因此連線也不載入 VAD／ASR，
 只使用網頁的「朗讀模式」。啟動前停止原服務，避免兩個 renderer
 競爭同一顆 GPU。`bash scripts/start-jetson.sh` 恢復原對話設定。
 

@@ -36,6 +36,7 @@ Nova Avatar 是即時對話數位人系統。瀏覽器透過 WebRTC 傳送麥克
 
 ## 最近更新紀錄
 
+- **2026-12-01**：完成 Haystack + Qdrant 知識庫審查修復：解除 `KnowledgeService` 冷啟動鎖定競爭、於工作台開啟（`?ensure=1`）、啟用角色檢索與 `VoiceTurnSession.prepare()` 觸發非阻塞嵌入預熱、修復 `KnowledgeSettings.vue` 按需待命期間隱藏知識庫與封鎖測試的問題，並抽離共用設定／封存／驗證工具與同步文件。
 - **2026-12-01**：將知識庫檢索由獨立 Docker Compose 外部服務全面替換為後端內嵌 **Haystack + Qdrant** 本機磁碟向量儲存（`data/knowledge/`）搭配按需啟動的純 CPU `Owned llama-server --embedding`（`-ngl 0`、`models/knowledge/`），於控制台新增「**知識庫工作台**」（`KnowledgeWorkbench.vue`，支援 `.txt`/`.md`/`.pdf`/`.docx` 上傳、線上筆記編輯、Chunks 預覽、檢索測試與 GGUF 嵌入模型管理）並保留逐角色 `strict_grounding` 確定性拒答、`2.0 秒`檢索預算與舊版知識庫拒答設定一次遷移（見 [ADR-0022](docs/adr/0022-use-embedded-haystack-qdrant-knowledge.md) 與 [knowledge.md](docs/knowledge.md)）。
 - **2026-12-01**：新增 opt-in **Google Cloud TTS** 雲端雙語語音合成引擎（伺服器端 Service Account 憑證隔離、`cmn-TW`／`en-US` 動態聲線自選與語速調整，並內建本地每月免費額度護欄：剩餘 ≤ 20% 控制台預警、≤ 5% 依階級硬性停用、可選超額開關與 US Pacific 跨月自動重置，見 [ADR-0021](docs/adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md)）；同步補強 `.gitignore`（全面排除憑證與 `.scratch/`）、移除遠端追蹤的 `.scratch/` 暫存檔、強化 `scripts/check-integration.py` 防漏檢查，並重構 `README.md` 與架構／模型說明文件。
 - **2026-11-25**：根治 **Matcha-TTS** `zh-tw-hsiaochen-edge` 疊音與短句異常（移除訓練句首尾靜音填充、改採分桶無零填充裁切、凍結 `proj_w` 與 `decoder.down_blocks[0][0]`、加入非 CJK `mu_x` 與雙向 L2-SP 錨定並以 3 步 ODE + WiSE-FT `α=0.65` 匯出），同步更新 `tools/tts-distill/`、訓練工作台預設配方與 `eval_stability.py` 評測工具。
