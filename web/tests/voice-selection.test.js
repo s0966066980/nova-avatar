@@ -226,7 +226,7 @@ test('設定檔編輯器：已儲存但未安裝的聲線模型仍顯示為目�
   assert.match(all(view.root, n => n.props.role === 'alert').map(textContent).join('\n'), /不在已安裝的聲線模型中/)
 })
 
-test('切到 Google Cloud TTS 會帶入預設雙語 Google 聲線與 speaking_rate 1.0', () => {
+test('切到 Google Cloud TTS 會帶入預設雙語 Google 聲線與 speaking_rate 1.0，切回 Edge 時重設英文聲線', () => {
   const catalog = [...engines, { id: 'googletts', voice_source: 'google_voice' }]
   const tts = { type: 'edgetts', ref_file: 'zh-TW-HsiaoChenNeural', voice_en_us: 'en-US-JennyNeural' }
   switchTtsEngine(tts, 'googletts', catalog)
@@ -239,6 +239,19 @@ test('切到 Google Cloud TTS 會帶入預設雙語 Google 聲線與 speaking_ra
   assert.equal(ttsVoiceProblem(tts, [], catalog), '')
   assert.match(ttsVoiceProblem({ ...tts, speaking_rate: 0.1 }, [], catalog), /0\.25.*4\.0/)
   assert.match(ttsVoiceProblem({ ...tts, speaking_rate: 4.5 }, [], catalog), /0\.25.*4\.0/)
+
+  switchTtsEngine(tts, 'edgetts', catalog)
+  assert.equal(tts.type, 'edgetts')
+  assert.equal(tts.ref_file, 'zh-TW-HsiaoChenNeural')
+  assert.equal(tts.voice_en_us, 'en-US-JennyNeural')
+
+  const emptyEn = { type: 'googletts', ref_file: 'cmn-TW-Standard-A', voice_en_us: '' }
+  switchTtsEngine(emptyEn, 'edgetts', catalog)
+  assert.equal(emptyEn.voice_en_us, 'en-US-JennyNeural')
+
+  const validEdgeEn = { type: 'matcha', ref_file: 'zh-tw-hsiaochen-edge', voice_en_us: 'en-US-AriaNeural' }
+  switchTtsEngine(validEdgeEn, 'edgetts', catalog)
+  assert.equal(validEdgeEn.voice_en_us, 'en-US-AriaNeural')
 })
 
 test('設定檔編輯器：Google Cloud TTS 顯示雙語聲線（含階級與額度停用狀態）、語速控制與精簡憑證／額度提示', async t => {

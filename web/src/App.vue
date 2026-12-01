@@ -956,7 +956,7 @@ const handleVoiceEvent = (event) => {
     void loadGoogleTtsQuota().catch(() => {})
   }
   if (event.type === 'conversation_settings_error') {
-    const code = event.error || event.reason || ''
+    const code = event.error_code || event.error || event.reason || ''
     const errorKey = {
       google_tts_quota_exceeded: 'notifications.googleTtsQuotaExceeded',
       google_credentials_not_ready: 'notifications.googleCredentialsNotReady',
@@ -972,7 +972,8 @@ const handleVoiceEvent = (event) => {
     voiceState.value = event.state
     isRecordingVoice.value = ['listening', 'speech_detected'].includes(event.state)
     isThinking.value = ['stt', 'retrieving', 'search_planning', 'searching', 'summarizing', 'llm', 'tts_ready'].includes(event.state)
-    if (event.state === 'error' && event.error) {
+    if (event.state === 'error' && (event.error || event.error_code)) {
+      const code = event.error_code || event.error
       const errorKey = {
         tts_error_before_commit: 'notifications.ttsErrorBeforeCommit',
         tts_error_after_commit: 'notifications.ttsErrorAfterCommit',
@@ -981,8 +982,8 @@ const handleVoiceEvent = (event) => {
         pipeline_error: 'notifications.pipelineError',
         google_tts_quota_exceeded: 'notifications.googleTtsQuotaExceeded',
         google_credentials_not_ready: 'notifications.googleCredentialsNotReady',
-      }[event.error]
-      showNotification(errorKey ? t(errorKey) : (event.error_message || event.error), 'error')
+      }[code]
+      showNotification(errorKey ? t(errorKey) : (event.error_message || code), 'error')
     }
     return
   }
@@ -993,7 +994,11 @@ const handleVoiceEvent = (event) => {
     }
   } else if (event.type === 'turn_cancelled') {
     if (event.turn_id) delete ragByTurn[event.turn_id]
-    if (event.reason === 'google_tts_quota_exceeded') {
+    if (
+      event.error_code === 'google_tts_quota_exceeded'
+      || event.error === 'google_tts_quota_exceeded'
+      || event.reason === 'google_tts_quota_exceeded'
+    ) {
       showNotification(t('notifications.googleTtsQuotaExceeded'), 'error')
     }
   } else if (event.type === 'user_transcript' && event.text) {

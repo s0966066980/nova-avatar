@@ -439,6 +439,35 @@ def test_list_google_voices_static_fallback_and_live_cache_with_quota(
         assert len(api_calls) == 3
         assert fourth["cached"] is False
 
+    # 401 on /v1/voices triggers Bearer token refresh once
+    clear_google_voices_cache()
+    get_auths: list[str] = []
+
+    def _fake_get_401_then_ok(url: str, *, headers=None, timeout=None):
+        del url, timeout
+        get_auths.append(headers["Authorization"])
+        if len(get_auths) == 1:
+            return _FakeResponse(401, {"error": {"code": 401}})
+        return _FakeResponse(200, api_payload)
+
+    with patch.object(
+        google_auth,
+        "credentials_status",
+        return_value={"configured": True, "ready": True, "source": "env", "reason": "ok"},
+    ), patch.object(
+        google_auth,
+        "auth_headers",
+        side_effect=lambda *, force_refresh=False, **_kw: {
+            "Authorization": f"Bearer {'fresh-v' if force_refresh else 'stale-v'}"
+        },
+    ), patch.object(google_auth, "clear_token_cache") as mock_clear, patch(
+        "nova_tts.engines.google.requests.get", side_effect=_fake_get_401_then_ok
+    ):
+        refreshed = list_google_voices(refresh=True)
+    mock_clear.assert_called_once()
+    assert get_auths == ["Bearer stale-v", "Bearer fresh-v"]
+    assert refreshed["source"] == "api"
+
 
 
 def test_config_section_exposes_speaking_rate_and_google_helpers(
@@ -455,6 +484,16 @@ def test_config_section_exposes_speaking_rate_and_google_helpers(
     assert config_section.clamp_google_speaking_rate(0.1) == pytest.approx(0.25)
     assert config_section.is_usable_google_voice("cmn-TW-Wavenet-A") is True
     assert config_section.is_usable_google_voice("zh-TW-HsiaoChenNeural") is False
+    assert config_section.is_google_zh_tw_voice("cmn-TW-Wavenet-A") is True
+    assert config_section.is_google_zh_tw_voice("en-US-Neural2-F") is False
+    assert config_section.is_google_zh_tw_voice("zh-TW-HsiaoChenNeural") is False
+    assert config_section.is_google_en_us_voice("en-US-Neural2-F") is True
+    assert config_section.is_google_en_us_voice("en-US-JennyNeural") is False
+    assert config_section.is_google_en_us_voice("cmn-TW-Standard-A") is False
+    assert config_section.resolve_google_bilingual_voices(
+        zh_tw=("zh-TW-HsiaoChenNeural", "cmn-TW-Wavenet-B"),
+        en_us=("en-US-JennyNeural", ""),
+    ) == ("cmn-TW-Wavenet-B", config_section.DEFAULT_GOOGLE_EN_US_VOICE)
 
     guard = GoogleTTSQuotaGuard(ledger_path=tmp_path / "quota.json")
     monkeypatch.setattr(google_quota, "get_default_quota_guard", lambda: guard)

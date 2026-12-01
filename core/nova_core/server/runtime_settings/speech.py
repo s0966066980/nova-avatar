@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import base64
+from dataclasses import dataclass
 from io import BytesIO
 import math
 from typing import Any, Dict
@@ -396,15 +397,21 @@ def _parse_google_speaking_rate(raw_value: object) -> float:
     return rate
 
 
+@dataclass(frozen=True)
+class _ResolvedGoogleTtsSettings:
+    ref_file: str
+    preview_ref_file: str
+    voice_zh_tw: str
+    voice_en_us: str
+    speaking_rate: float
+
+
 def _resolve_google_voice_default(raw_voice: object, ref_file: str, *, locale: str) -> str:
-    prefix = "en-US-" if locale == "en-US" else "cmn-TW-"
-    fallback = tts_section.DEFAULT_GOOGLE_EN_US_VOICE if locale == "en-US" else tts_section.DEFAULT_GOOGLE_VOICE
-    candidate = str(raw_voice or "").strip()
-    if tts_section.is_usable_google_voice(candidate) and candidate.startswith(prefix):
-        return candidate
-    if tts_section.is_usable_google_voice(ref_file) and ref_file.startswith(prefix):
-        return ref_file
-    return fallback
+    return tts_section.resolve_google_voice_for_locale(
+        raw_voice,
+        ref_file,
+        locale=locale,
+    )
 
 
 def _validate_google_voice_choice(
@@ -414,9 +421,9 @@ def _validate_google_voice_choice(
     catalog: Dict[str, Any],
     cred_status: Dict[str, Any],
 ) -> None:
-    prefix = "en-US-" if locale == "en-US" else "cmn-TW-"
+    prefix = tts_section.GOOGLE_LOCALE_VOICE_PREFIXES.get(locale, "cmn-TW-")
     locale_label = "美式英語" if locale == "en-US" else "台灣華語"
-    if not tts_section.is_usable_google_voice(voice) or not voice.startswith(prefix):
+    if not tts_section.is_google_voice_for_locale(voice, locale):
         raise SettingsError(f"請選擇可用的 Google Cloud TTS {locale_label}聲線（{prefix}*）")
     known_ids = {item["id"] for item in catalog.get(locale, ())}
     if voice not in known_ids and catalog.get("source") == "api":
@@ -444,7 +451,7 @@ def _resolve_google_tts_settings(
     params: Dict[str, Any],
     *,
     ref_file: str,
-) -> tuple[str, str, str, str, float]:
+) -> _ResolvedGoogleTtsSettings:
     cred = tts_section.google_credentials_status()
     if not cred.get("ready"):
         raise SettingsError(
@@ -495,21 +502,27 @@ def _resolve_google_tts_settings(
             preview_ref_file = voice_en_us
         else:
             preview_ref_file = voice_zh_tw
-        preview_locale = "en-US" if preview_ref_file.startswith("en-US-") else "zh-TW"
+        preview_locale = "en-US" if tts_section.is_google_en_us_voice(preview_ref_file) else "zh-TW"
         _validate_google_voice_choice(
             preview_ref_file, locale=preview_locale, catalog=catalog, cred_status=cred
         )
         final_ref_file = voice_en_us if locale == "en-US" else voice_zh_tw
-        return final_ref_file, preview_ref_file, voice_zh_tw, voice_en_us, speaking_rate
+        return _ResolvedGoogleTtsSettings(
+            ref_file=final_ref_file,
+            preview_ref_file=preview_ref_file,
+            voice_zh_tw=voice_zh_tw,
+            voice_en_us=voice_en_us,
+            speaking_rate=speaking_rate,
+        )
 
     if "ref_file" in params and ref_file:
-        if ref_file.startswith("en-US-"):
+        if tts_section.is_google_en_us_voice(ref_file):
             _validate_google_voice_choice(
                 ref_file, locale="en-US", catalog=catalog, cred_status=cred
             )
             voice_en_us = ref_file
             voice_zh_tw = prev_zh
-        elif ref_file.startswith("cmn-TW-"):
+        elif tts_section.is_google_zh_tw_voice(ref_file):
             _validate_google_voice_choice(
                 ref_file, locale="zh-TW", catalog=catalog, cred_status=cred
             )
@@ -517,16 +530,42 @@ def _resolve_google_tts_settings(
             voice_en_us = prev_en
         else:
             raise SettingsError("請選擇可用的 Google Cloud TTS 台灣華語或美式英語聲線")
-        return ref_file, ref_file, voice_zh_tw, voice_en_us, speaking_rate
+        return _ResolvedGoogleTtsSettings(
+            ref_file=ref_file,
+            preview_ref_file=ref_file,
+            voice_zh_tw=voice_zh_tw,
+            voice_en_us=voice_en_us,
+            speaking_rate=speaking_rate,
+        )
 
     voice_zh_tw = prev_zh
     voice_en_us = prev_en
     final_ref_file = voice_en_us if locale == "en-US" else voice_zh_tw
-    target_locale = "en-US" if final_ref_file.startswith("en-US-") else "zh-TW"
+    target_locale = "en-US" if tts_section.is_google_en_us_voice(final_ref_file) else "zh-TW"
     _validate_google_voice_choice(
         final_ref_file, locale=target_locale, catalog=catalog, cred_status=cred
     )
-    return final_ref_file, final_ref_file, voice_zh_tw, voice_en_us, speaking_rate
+    return _ResolvedGoogleTtsSettings(
+        ref_file=final_ref_file,
+        preview_ref_file=final_ref_file,
+        voice_zh_tw=voice_zh_tw,
+        voice_en_us=voice_en_us,
+        speaking_rate=speaking_rate,
+    )
+
+
+def validate_google_tts_settings(config, params: Dict[str, Any]) -> None:
+    """Validate Google Cloud TTS profile settings (voices, rate, credentials, quota) without preview."""
+    sources = validate_tts_sources(config, params)
+    engine = sources["type"]
+    meta = TTS_ENGINE_META[engine]
+    if not _engine_available(meta):
+        raise SettingsError(
+            f"{meta['label']} 依賴未安裝",
+            extra={"missing_package": meta["module"]},
+        )
+    if _voice_source(engine) == tts_section.VOICE_SOURCE_GOOGLE:
+        _resolve_google_tts_settings(config, params, ref_file=sources["ref_file"])
 
 
 def apply_tts_settings(
@@ -555,15 +594,18 @@ def apply_tts_settings(
             raise SettingsError("請選擇可用的 Edge TTS 台灣華語聲線")
         voice_zh_tw = ref_file
     elif _voice_source(engine) == tts_section.VOICE_SOURCE_GOOGLE:
-        ref_file, preview_ref_file, voice_zh_tw, voice_en_us, speaking_rate = (
-            _resolve_google_tts_settings(config, params, ref_file=ref_file)
-        )
+        resolved = _resolve_google_tts_settings(config, params, ref_file=ref_file)
+        ref_file = resolved.ref_file
+        preview_ref_file = resolved.preview_ref_file
+        voice_zh_tw = resolved.voice_zh_tw
+        voice_en_us = resolved.voice_en_us
+        speaking_rate = resolved.speaking_rate
     else:
         _require_matcha_voice_model(ref_file)
 
     is_english_preview = (
         (engine == "edgetts" and preview_ref_file in EDGE_TTS_EN_US_VOICE_IDS)
-        or (engine == "googletts" and preview_ref_file.startswith("en-US-"))
+        or (engine == "googletts" and tts_section.is_google_en_us_voice(preview_ref_file))
     )
     preview_text = "Voice configuration complete" if is_english_preview else "語音設定完成"
     preview_audio = _preview_tts(
@@ -587,12 +629,12 @@ def apply_tts_settings(
             is_en = (
                 ref_file in EDGE_TTS_EN_US_VOICE_IDS
                 if engine == "edgetts"
-                else ref_file.startswith("en-US-") and "ref_file" in params
+                else tts_section.is_google_en_us_voice(ref_file) and "ref_file" in params
             )
             is_zh = (
                 ref_file in EDGE_TTS_ZH_TW_VOICE_IDS
                 if engine == "edgetts"
-                else ref_file.startswith("cmn-TW-") and "ref_file" in params
+                else tts_section.is_google_zh_tw_voice(ref_file) and "ref_file" in params
             )
             if is_en:
                 conv.locale = "en-US"
@@ -678,7 +720,7 @@ def preview_profile_voice(config, params: Dict[str, Any], *, tts: TtsService) ->
         speaking_rate = _parse_google_speaking_rate(params.get("speaking_rate", 1.0))
         if not ref_file:
             raise SettingsError("請選擇 Google Cloud TTS 聲線")
-        locale = "en-US" if ref_file.startswith("en-US-") else "zh-TW"
+        locale = "en-US" if tts_section.is_google_en_us_voice(ref_file) else "zh-TW"
         catalog = tts_section.list_google_voices(refresh=False)
         _validate_google_voice_choice(
             ref_file, locale=locale, catalog=catalog, cred_status=cred

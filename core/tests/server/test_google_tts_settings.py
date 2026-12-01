@@ -11,6 +11,7 @@ from copy import deepcopy
 import io
 import json
 from pathlib import Path
+import threading
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 import wave
@@ -724,5 +725,161 @@ def test_http_preview_voice_googletts_returns_400_and_429_with_reason(
             )
             assert ok_resp.status == 200
             assert (await ok_resp.json())["data"]["audio"].startswith("data:audio/wav;base64,")
+
+    asyncio.run(run())
+
+
+def test_apply_conversation_runs_validate_off_event_loop(
+    tmp_path: Path, monkeypatch
+) -> None:
+    clear_google_voices_cache()
+    guard = GoogleTTSQuotaGuard(ledger_path=tmp_path / "quota.json")
+    cfg = Config()
+    cfg.tts.type = "googletts"
+    cfg.tts.ref_file = "cmn-TW-Wavenet-A"
+    cfg.tts.voice_en_us = "en-US-Neural2-C"
+    cfg.conversation.voice_zh_tw = "cmn-TW-Wavenet-A"
+    cfg.conversation.voice_en_us = "en-US-Neural2-C"
+    cfg.stage.idle_reset_seconds = 0
+
+    monkeypatch.setattr(google_quota, "get_default_quota_guard", lambda: guard)
+    monkeypatch.setattr(google_auth, "credentials_status", lambda **_kw: _READY_CREDS)
+    monkeypatch.setattr(google_auth, "auth_headers", lambda **_kw: {"Authorization": "Bearer tok"})
+
+    loop_thread_id: int | None = None
+    observed_threads: list[int] = []
+
+    def _blocking_get(*_args, **_kwargs):
+        observed_threads.append(threading.get_ident())
+        return _FakeResponse(
+            200,
+            {
+                "voices": [
+                    {"languageCodes": ["cmn-TW"], "name": "cmn-TW-Wavenet-A", "ssmlGender": "FEMALE"},
+                    {"languageCodes": ["en-US"], "name": "en-US-Neural2-C", "ssmlGender": "FEMALE"},
+                    {"languageCodes": ["en-US"], "name": "en-US-Neural2-D", "ssmlGender": "MALE"},
+                ]
+            },
+        )
+
+    monkeypatch.setattr("nova_tts.engines.google.requests.get", _blocking_get)
+
+    async def run() -> None:
+        nonlocal loop_thread_id
+        loop_thread_id = threading.get_ident()
+        avatar = SimpleNamespace(config=deepcopy(cfg), flush_talk=Mock())
+        session = VoiceTurnSession(
+            13, cfg, avatar, presenter="stage", llm=FakeLlm(), tts=in_process_tts()
+        )
+        await session.apply_conversation({"locale": "en-US", "voice_en_us": "en-US-Neural2-D"})
+        assert observed_threads
+        assert all(tid != loop_thread_id for tid in observed_threads)
+        await session.close()
+
+    asyncio.run(run())
+
+
+def test_role_coordinator_reapply_googletts_validates_and_syncs_without_preview(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from nova_core.profiles.coordinator import RoleCoordinator
+
+    clear_google_voices_cache()
+    guard = GoogleTTSQuotaGuard(ledger_path=tmp_path / "quota.json")
+    monkeypatch.setattr(google_quota, "get_default_quota_guard", lambda: guard)
+    cred_state = {"value": _READY_CREDS}
+    monkeypatch.setattr(google_auth, "credentials_status", lambda **_kw: cred_state["value"])
+    monkeypatch.setattr(
+        "nova_tts.engines.google.requests.get",
+        lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("offline")),
+    )
+    monkeypatch.setattr(
+        "nova_tts.engines.google.requests.post",
+        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("re-apply must not run network preview")),
+    )
+    monkeypatch.setattr("nova_render.catalog.avatar_bootable", lambda *_: (True, ""))
+    monkeypatch.setattr("nova_render.catalog.avatar_uses_green_screen", lambda *_: True)
+
+    store, cfg, library = _init_profile_store(tmp_path, monkeypatch)
+    library["profiles"][0]["tts"].update(
+        {
+            "type": "googletts",
+            "ref_file": "cmn-TW-Standard-A",
+            "voice_en_us": "en-US-Standard-C",
+            "speaking_rate": 1.0,
+        }
+    )
+    saved = store.save_profiles(
+        library["profiles"], expected_revision=library["profiles_revision"]
+    )
+    cfg.tts.type = "googletts"
+    cfg.tts.ref_file = "cmn-TW-Standard-A"
+    cfg.tts.voice_en_us = "en-US-Standard-C"
+    cfg.conversation.voice_zh_tw = "cmn-TW-Standard-A"
+    cfg.conversation.voice_en_us = "en-US-Standard-C"
+
+    fake_state = SimpleNamespace(
+        config=cfg,
+        avatar_streams={},
+        voice_sessions={},
+        avatar=SimpleNamespace(config=deepcopy(cfg)),
+        avatar_service=SimpleNamespace(
+            bootable=lambda *_a, **_k: SimpleNamespace(bootable=True, reason=""),
+            uses_green_screen=lambda *_a, **_k: True,
+        ),
+        tts=in_process_tts(),
+        llm=FakeLlm(),
+        switching=False,
+        settings_applying=False,
+    )
+    coordinator = RoleCoordinator(
+        fake_state,
+        store,
+        saved,
+        loader=lambda _cfg: object(),
+    )
+
+    async def run() -> None:
+        updated = deepcopy(saved)
+        updated["profiles"][0]["tts"].update(
+            {
+                "type": "googletts",
+                "ref_file": "cmn-TW-Wavenet-B",
+                "voice_en_us": "en-US-Neural2-C",
+                "speaking_rate": 1.4,
+            }
+        )
+        updated["revision"] += 1
+        await coordinator.apply(updated)
+
+        assert fake_state.config.tts.type == "googletts"
+        assert fake_state.config.tts.ref_file == "cmn-TW-Wavenet-B"
+        assert fake_state.config.tts.voice_en_us == "en-US-Neural2-C"
+        assert fake_state.config.tts.speaking_rate == pytest.approx(1.4)
+        assert fake_state.config.conversation.voice_zh_tw == "cmn-TW-Wavenet-B"
+        assert fake_state.config.conversation.voice_en_us == "en-US-Neural2-C"
+        conv_defaults = conversations.defaults(fake_state.config)
+        assert conv_defaults["voice_zh_tw"] == "cmn-TW-Wavenet-B"
+        assert conv_defaults["voice_en_us"] == "en-US-Neural2-C"
+
+        # Locked quota tier must be rejected without mutating state.config
+        guard.set_tier_locked("wavenet", True)
+        locked_target = deepcopy(coordinator.library)
+        locked_target["profiles"][0]["tts"]["ref_file"] = "cmn-TW-Wavenet-A"
+        locked_target["revision"] += 1
+        with pytest.raises(ProfileError) as quota_exc:
+            await coordinator.apply(locked_target)
+        assert quota_exc.value.status == 429
+        assert quota_exc.value.extra.get("reason") == "google_tts_quota_exceeded"
+        assert fake_state.config.tts.ref_file == "cmn-TW-Wavenet-B"
+
+        # Missing credentials must also be rejected when re-applying googletts
+        guard.set_tier_locked("wavenet", False)
+        cred_state["value"] = _MISSING_CREDS
+        with pytest.raises(ProfileError) as cred_exc:
+            await coordinator.apply(locked_target)
+        assert cred_exc.value.status == 400
+        assert cred_exc.value.extra.get("reason") == "google_credentials_not_ready"
+        assert fake_state.config.tts.ref_file == "cmn-TW-Wavenet-B"
 
     asyncio.run(run())

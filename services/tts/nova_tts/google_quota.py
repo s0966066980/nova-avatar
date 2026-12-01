@@ -488,12 +488,7 @@ class GoogleTTSQuotaGuard:
         now: datetime | None = None,
     ) -> dict[str, Any]:
         """Toggle whether overage beyond free-tier limits is permitted for the current month."""
-        with self._locked_ledger():
-            state, pacific_now = self._load_for_now(now)
-            state["allow_overage"] = bool(enabled)
-            state["updated_at"] = pacific_now.astimezone(UTC_TZ).isoformat()
-            self._write_state_atomic(state)
-            return self._build_snapshot(state, pacific_now)
+        return self.update_quota_settings(allow_overage=bool(enabled), now=now)
 
     def adjust_used_offset(
         self,
@@ -505,23 +500,8 @@ class GoogleTTSQuotaGuard:
         """Manually increase a tier's used character offset; downward or zero resets are rejected."""
         _validate_tier(tier)
         _validate_non_negative_int(new_used, "new_used")
-
-        with self._locked_ledger():
-            state, pacific_now = self._load_for_now(now)
-            tier_entry = state["tiers"][tier]
-            current_used = int(tier_entry["used"])
-            if new_used <= current_used:
-                raise ValueError(
-                    f"new_used ({new_used}) must be strictly greater than current used ({current_used})"
-                )
-            tier_entry["used"] = new_used
-            state["updated_at"] = pacific_now.astimezone(UTC_TZ).isoformat()
-            self._write_state_atomic(state)
-            return _build_tier_status(
-                tier,
-                tier_entry,
-                allow_overage=bool(state.get("allow_overage", False)),
-            )
+        snapshot = self.update_quota_settings(tier=tier, used_offset=new_used, now=now)
+        return snapshot["tiers"][tier]
 
     def set_tier_locked(
         self,
@@ -532,18 +512,8 @@ class GoogleTTSQuotaGuard:
     ) -> dict[str, Any]:
         """Manually lock or unlock a voice tier."""
         _validate_tier(tier)
-
-        with self._locked_ledger():
-            state, pacific_now = self._load_for_now(now)
-            tier_entry = state["tiers"][tier]
-            tier_entry["manually_locked"] = bool(locked)
-            state["updated_at"] = pacific_now.astimezone(UTC_TZ).isoformat()
-            self._write_state_atomic(state)
-            return _build_tier_status(
-                tier,
-                tier_entry,
-                allow_overage=bool(state.get("allow_overage", False)),
-            )
+        snapshot = self.update_quota_settings(tier=tier, locked=bool(locked), now=now)
+        return snapshot["tiers"][tier]
 
 
 def _validate_tier(tier: str) -> None:

@@ -42,19 +42,10 @@ def defaults(config) -> dict:
     if str(getattr(tts_cfg, 'type', '') or '').strip().lower() == 'googletts':
         ref_file = str(getattr(tts_cfg, 'ref_file', '') or '').strip()
         cfg_en = str(getattr(tts_cfg, 'voice_en_us', '') or '').strip()
-        if not tts_section.is_usable_google_voice(base.get('voice_zh_tw', '')) or not base['voice_zh_tw'].startswith('cmn-TW-'):
-            base['voice_zh_tw'] = (
-                ref_file
-                if tts_section.is_usable_google_voice(ref_file) and ref_file.startswith('cmn-TW-')
-                else tts_section.DEFAULT_GOOGLE_VOICE
-            )
-        if not tts_section.is_usable_google_voice(base.get('voice_en_us', '')) or not base['voice_en_us'].startswith('en-US-'):
-            if tts_section.is_usable_google_voice(cfg_en) and cfg_en.startswith('en-US-'):
-                base['voice_en_us'] = cfg_en
-            elif tts_section.is_usable_google_voice(ref_file) and ref_file.startswith('en-US-'):
-                base['voice_en_us'] = ref_file
-            else:
-                base['voice_en_us'] = tts_section.DEFAULT_GOOGLE_EN_US_VOICE
+        base['voice_zh_tw'], base['voice_en_us'] = tts_section.resolve_google_bilingual_voices(
+            zh_tw=(base.get('voice_zh_tw', ''), ref_file),
+            en_us=(base.get('voice_en_us', ''), cfg_en, ref_file),
+        )
     return base
 
 
@@ -77,13 +68,12 @@ def validate(values: dict, current: dict, engine: str = 'edgetts') -> dict:
     voice_source = tts_section.ENGINE_META.get(normalized_engine, {}).get('voice_source')
     if voice_source == tts_section.VOICE_SOURCE_GOOGLE:
         catalog = tts_section.list_google_voices(refresh=False)
-        for locale, key, prefix in [('zh-TW', 'voice_zh_tw', 'cmn-TW-'), ('en-US', 'voice_en_us', 'en-US-')]:
+        for locale, key in [('zh-TW', 'voice_zh_tw'), ('en-US', 'voice_en_us')]:
             voice = str(candidate.get(key) or '').strip()
             known_ids = {voice_item['id'] for voice_item in catalog.get(locale, ())}
             valid_fallback = (
                 catalog.get('source') != 'api'
-                and tts_section.is_usable_google_voice(voice)
-                and voice.startswith(prefix)
+                and tts_section.is_google_voice_for_locale(voice, locale)
             )
             if voice not in known_ids and not valid_fallback:
                 raise ValueError('聲音與語系不符，請從聲音清單選擇')

@@ -67,7 +67,10 @@ SPDX-License-Identifier: Apache-2.0
 
     <div class="google-quota-meta">
       <span>帳務週期：<strong>{{ quota?.month || quota?.period || '—' }}</strong>（{{ quota?.timezone || 'America/Los_Angeles' }}）</span>
-      <span>下次重置時間（本地）：<strong>{{ resetTimeLabel || '—' }}</strong></span>
+      <span>
+        下次重置時間（本地）：<strong>{{ resetTimeLabel || '—' }}</strong>
+        <template v-if="resetCountdownLabel">（{{ resetCountdownLabel }}）</template>
+      </span>
     </div>
 
     <div class="setting-form-row google-overage-row">
@@ -186,6 +189,7 @@ import { computed, ref, watch } from 'vue'
 import {
   GOOGLE_QUOTA_TIER_ORDER,
   formatRemainingPct,
+  formatResetCountdown,
   formatResetTimeLocal,
   formatTierDisplayName,
   googleCredentialsHint,
@@ -217,6 +221,7 @@ const tierRows = computed(() => {
 })
 
 const resetTimeLabel = computed(() => formatResetTimeLocal(props.quota?.next_reset_at))
+const resetCountdownLabel = computed(() => formatResetCountdown(props.quota?.next_reset_at))
 
 const selectedTierCurrentUsed = computed(() => {
   const row = props.quota?.tiers?.[selectedOffsetTier.value]

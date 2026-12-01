@@ -96,6 +96,25 @@ export function formatResetTimeLocal(nextResetAt, locale = 'zh-TW') {
   }
 }
 
+export function formatResetCountdown(nextResetAt, now = Date.now()) {
+  if (!nextResetAt || typeof nextResetAt !== 'object') return ''
+  const iso = nextResetAt.utc || nextResetAt.pacific || nextResetAt.taipei
+  if (!iso) return ''
+  const targetMs = new Date(iso).getTime()
+  const nowMs = now instanceof Date ? now.getTime() : new Date(now).getTime()
+  if (!Number.isFinite(targetMs) || !Number.isFinite(nowMs)) return ''
+  const diffMs = targetMs - nowMs
+  if (diffMs <= 0) return '即將重置'
+  const totalMinutes = Math.floor(diffMs / 60_000)
+  if (totalMinutes <= 0) return '即將重置'
+  const days = Math.floor(totalMinutes / (24 * 60))
+  const hours = Math.floor((totalMinutes % (24 * 60)) / 60)
+  const minutes = totalMinutes % 60
+  if (days > 0) return `剩餘 ${days} 天 ${hours} 小時`
+  if (hours > 0) return `剩餘 ${hours} 小時 ${minutes} 分鐘`
+  return `剩餘 ${minutes} 分鐘`
+}
+
 export function googleCredentialsHint(credentials) {
   if (!credentials || typeof credentials !== 'object' || !credentials.ready) {
     return '請於伺服器端設定 config/google_tts.env（參考 config/google_tts.env.example）或環境變數 NOVA_GOOGLE_TTS_CREDENTIALS。'
@@ -250,15 +269,23 @@ export function evaluateGoogleQuotaAlert(ttsState) {
   }
 }
 
+function isGoogleQuotaExceededEvent(event) {
+  return (
+    event.error_code === 'google_tts_quota_exceeded'
+    || event.error === 'google_tts_quota_exceeded'
+    || event.reason === 'google_tts_quota_exceeded'
+  )
+}
+
 export function shouldRefreshGoogleQuotaOnVoiceEvent(event, ttsType) {
   if (!event || typeof event !== 'object') return false
-  if (event.type === 'state' && event.state === 'error' && event.error === 'google_tts_quota_exceeded') {
+  if (event.type === 'state' && event.state === 'error' && isGoogleQuotaExceededEvent(event)) {
     return true
   }
-  if (event.type === 'turn_cancelled' && event.reason === 'google_tts_quota_exceeded') {
+  if (event.type === 'turn_cancelled' && isGoogleQuotaExceededEvent(event)) {
     return true
   }
-  if (event.type === 'conversation_settings_error' && event.error === 'google_tts_quota_exceeded') {
+  if (event.type === 'conversation_settings_error' && isGoogleQuotaExceededEvent(event)) {
     return true
   }
   if (String(ttsType || '').trim().toLowerCase() !== 'googletts') {

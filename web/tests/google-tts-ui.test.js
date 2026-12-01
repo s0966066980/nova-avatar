@@ -9,6 +9,7 @@ import {
   classifyGoogleVoiceTier,
   evaluateGoogleQuotaAlert,
   formatGoogleVoiceOptionLabel,
+  formatResetCountdown,
   formatResetTimeLocal,
   googleCredentialsHint,
   shouldRefreshGoogleQuotaOnVoiceEvent,
@@ -175,14 +176,21 @@ test('validateUpwardUsedOffset 僅允許大於目前用量的正整數', () => {
   assert.equal(ok.value, 250)
 })
 
-test('formatResetTimeLocal 回傳有效的本地重置時間字串', () => {
-  const formatted = formatResetTimeLocal({
+test('formatResetTimeLocal 與 formatResetCountdown 回傳本地重置時間與剩餘倒數', () => {
+  const nextResetAt = {
     utc: '2027-01-01T08:00:00+00:00',
     pacific: '2027-01-01T00:00:00-08:00',
-  }, 'zh-TW')
+  }
+  const formatted = formatResetTimeLocal(nextResetAt, 'zh-TW')
   assert.ok(formatted.length > 0)
   assert.match(formatted, /2027/)
   assert.equal(formatResetTimeLocal(null), '')
+
+  assert.equal(formatResetCountdown(nextResetAt, '2026-12-16T04:00:00+00:00'), '剩餘 16 天 4 小時')
+  assert.equal(formatResetCountdown(nextResetAt, '2027-01-01T02:30:00+00:00'), '剩餘 5 小時 30 分鐘')
+  assert.equal(formatResetCountdown(nextResetAt, '2027-01-01T07:45:00+00:00'), '剩餘 15 分鐘')
+  assert.equal(formatResetCountdown(nextResetAt, '2027-01-01T08:00:00+00:00'), '即將重置')
+  assert.equal(formatResetCountdown(null), '')
 })
 
 test('googleCredentialsHint 顯示就緒狀態但不外洩路徑或金鑰', () => {
@@ -204,6 +212,27 @@ test('shouldRefreshGoogleQuotaOnVoiceEvent 在 Google TTS 輪次結束／idle／
   )
   assert.equal(
     shouldRefreshGoogleQuotaOnVoiceEvent({ type: 'turn_cancelled', reason: 'google_tts_quota_exceeded' }, 'edgetts'),
+    true
+  )
+  assert.equal(
+    shouldRefreshGoogleQuotaOnVoiceEvent(
+      { type: 'turn_cancelled', reason: 'tts_error_before_commit', error_code: 'google_tts_quota_exceeded' },
+      'edgetts'
+    ),
+    true
+  )
+  assert.equal(
+    shouldRefreshGoogleQuotaOnVoiceEvent(
+      { type: 'turn_cancelled', reason: 'tts_error_after_commit', error_code: 'google_tts_quota_exceeded' },
+      'edgetts'
+    ),
+    true
+  )
+  assert.equal(
+    shouldRefreshGoogleQuotaOnVoiceEvent(
+      { type: 'turn_cancelled', reason: 'tts_error_before_commit', error: 'google_tts_quota_exceeded' },
+      'edgetts'
+    ),
     true
   )
   assert.equal(shouldRefreshGoogleQuotaOnVoiceEvent({ type: 'turn_committed' }, 'edgetts'), false)
@@ -345,14 +374,14 @@ test('useRuntimeSettings 支援 Google TTS 額度查詢、更新 allow_overage�
   await withGoogleSpeechFetch(async ({ settings, requests }) => {
     await settings.loadSpeechSettings()
     assert.equal(settings.speech.tts.google_tts_credentials?.ready, true)
-    assert.equal(settings.googleZhVoiceOptions.value.length, 2)
-    assert.equal(settings.googleEnVoiceOptions.value.length, 2)
+    assert.equal(settings.speech.tts.google_voices.length, 2)
+    assert.equal(settings.speech.tts.google_english_voices.length, 2)
 
     await settings.updateGoogleTtsQuota({ tier: 'wavenet', locked: true })
     assert.equal(settings.speech.tts.google_tts_quota.tiers.wavenet.manually_locked, true)
     assert.equal(settings.speech.tts.google_tts_quota.tiers.wavenet.blocked, true)
     assert.equal(
-      settings.googleZhVoiceOptions.value.find((v) => v.id === 'cmn-TW-Wavenet-A')?.blocked,
+      settings.speech.tts.google_voices.find((v) => v.id === 'cmn-TW-Wavenet-A')?.blocked,
       true
     )
 
@@ -391,6 +420,8 @@ test('GoogleTtsQuotaCard 支援刷新額度／聲線、切換 allow_overage、�
   const Card = await loadComponent(new URL('../src/components/GoogleTtsQuotaCard.vue', import.meta.url))
   const events = []
   const quota = makeQuotaSnapshot({ standardUsed: 3_250_000 })
+  const futureReset = new Date(Date.now() + (3 * 24 + 5) * 3_600_000 + 60_000).toISOString()
+  quota.next_reset_at = { utc: futureReset, pacific: futureReset, taipei: futureReset }
   const view = mount(Card, {
     quota,
     credentials: { ready: true, source: 'file', reason: 'ok' },
@@ -405,6 +436,7 @@ test('GoogleTtsQuotaCard 支援刷新額度／聲線、切換 allow_overage、�
   const text = textContent(view.root)
   assert.match(text, /2026-12/)
   assert.match(text, /伺服器端憑證已就緒/)
+  assert.match(text, /剩餘 3 天 5 小時/)
 
   button(view.root, '重新整理額度').props.onClick()
   button(view.root, '重新載入聲線').props.onClick()
@@ -487,6 +519,14 @@ test('stageLocale 與 stageErrorMessage 對 Google TTS 錯誤顯示非計費訪�
 
 test('locales 與 consoleTurnCommit 映射 Google TTS 錯誤碼', () => {
   assert.equal(isTurnCommitError('google_tts_quota_exceeded'), true)
+  assert.equal(
+    isTurnCommitError({ type: 'turn_cancelled', reason: 'tts_error_before_commit', error_code: 'google_tts_quota_exceeded' }),
+    true
+  )
+  assert.equal(
+    isTurnCommitError({ type: 'state', state: 'error', error: 'google_tts_quota_exceeded' }),
+    true
+  )
   for (const file of ['../src/locales/zh-TW.js', '../src/locales/en-US.js', '../src/locales/zh-CN.js']) {
     const content = readFileSync(new URL(file, import.meta.url), 'utf8')
     assert.match(content, /googleTtsQuotaExceeded:/)
@@ -503,6 +543,7 @@ test('App.vue 顯示控制台限定 Google TTS 額度警戒橫幅與錯誤映射
   assert.match(app, /google_tts_quota_exceeded:\s*'notifications\.googleTtsQuotaExceeded'/)
   assert.match(app, /google_credentials_not_ready:\s*'notifications\.googleCredentialsNotReady'/)
   assert.match(app, /shouldRefreshGoogleQuotaOnVoiceEvent/)
+  assert.match(app, /event\.error_code === 'google_tts_quota_exceeded'/)
   assert.match(app, /loadSpeechSettings/)
 
   assert.doesNotMatch(stageHtml, /googleQuotaAlert|google_quota|google_tts_quota|allow_overage|googleTtsQuotaBanner|GCP\s*計費/)

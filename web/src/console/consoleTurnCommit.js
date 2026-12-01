@@ -10,8 +10,15 @@ const ERROR_REASONS = new Set([
   'google_tts_quota_exceeded',
 ])
 
-export function isTurnCommitError(reason) {
-  return ERROR_REASONS.has(String(reason || ''))
+export function isTurnCommitError(reasonOrEvent) {
+  if (reasonOrEvent && typeof reasonOrEvent === 'object') {
+    return (
+      ERROR_REASONS.has(String(reasonOrEvent.error_code || ''))
+      || ERROR_REASONS.has(String(reasonOrEvent.error || ''))
+      || ERROR_REASONS.has(String(reasonOrEvent.reason || ''))
+    )
+  }
+  return ERROR_REASONS.has(String(reasonOrEvent || ''))
 }
 
 export function applyTurnCommitted(messages, event) {

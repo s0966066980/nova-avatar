@@ -6,7 +6,7 @@
 // composables/useRuntimeSettings.js composes this with the other settings.
 
 import { computed, reactive, ref, watch } from 'vue'
-import { annotateGoogleVoicesWithQuota, evaluateGoogleQuotaAlert } from '../googleTtsQuota.js'
+import { annotateGoogleVoicesWithQuota } from '../googleTtsQuota.js'
 import { parseJson } from './shared.js'
 
 export const SILERO_ENGINE = {
@@ -75,16 +75,6 @@ export const refreshingGoogleVoices = ref(false)
 export const updatingGoogleQuota = ref(false)
 export const googleQuotaError = ref('')
 export const googleVoicesError = ref('')
-
-export const googleZhVoiceOptions = computed(() => (
-  annotateGoogleVoicesWithQuota(speech.tts.google_voices, speech.tts.google_tts_quota)
-))
-
-export const googleEnVoiceOptions = computed(() => (
-  annotateGoogleVoicesWithQuota(speech.tts.google_english_voices, speech.tts.google_tts_quota)
-))
-
-export const googleQuotaAlert = computed(() => evaluateGoogleQuotaAlert(speech.tts))
 
 export const sttDraft = reactive({
   type: 'whisper',
