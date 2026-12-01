@@ -2423,7 +2423,7 @@ dependencies = [
 requires-dist = [
     { name = "aiohttp" },
     { name = "av" },
-    { name = "edge-tts" },
+    { name = "edge-tts", specifier = "==7.2.8" },
     { name = "faster-whisper", specifier = ">=1.1" },
     { name = "nova-contracts" },
     { name = "numpy", specifier = "<2" },

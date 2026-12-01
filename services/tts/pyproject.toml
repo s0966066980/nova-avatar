@@ -18,7 +18,8 @@ dependencies = [
     "nova-contracts",
     "aiohttp",
     "av",
-    "edge-tts",
+    # The connection pool imports edge_tts.data_classes from this version.
+    "edge-tts==7.2.8",
     "faster-whisper>=1.1",
     "numpy<2",
     "onnxruntime>=1.16,<1.24",

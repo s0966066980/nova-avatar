@@ -44,6 +44,8 @@ jobs:
         run: |
           uv venv --python 3.11
           uv pip install --python .venv/bin/python --no-sources --torch-backend cpu --group dev --group ci -e ./contracts -e './core[vad]' -e ./services/stt -e ./services/llm -e ./services/tts -e ./avatar -e .
+      - name: Check the Edge TTS connection pool imports
+        run: uv run --no-sync python -c 'from nova_tts.edge_connection import EdgeConnectionPool'
       - name: Lint Python
         run: uv run --no-sync ruff check .
       - name: Type-check server control flow
