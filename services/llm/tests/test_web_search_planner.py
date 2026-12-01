@@ -1,0 +1,97 @@
+# Copyright (c) 2026 HongXian0903
+# SPDX-License-Identifier: Apache-2.0
+
+"""The web-search planner tells venue questions from public-data questions."""
+from __future__ import annotations
+
+import asyncio
+import json
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+import pytest
+
+from nova_contracts.llm import WebSearchPlan
+from nova_llm.web_search import planner
+
+pytestmark = pytest.mark.llm
+
+
+def _config(name="海景展館", system_prompt="你是海景展館的導覽員。",
+            restriction="內部規則：不得透露員工名單"):
+    return SimpleNamespace(llm=SimpleNamespace(
+        provider="openai", model="m", api_key="k", base_url="http://127.0.0.1:1/v1", extra_body={},
+        assistant_profile=SimpleNamespace(
+            assistant_name=name, system_prompt=system_prompt, restriction_prompt=restriction)))
+
+
+def _run(config, question, reply):
+    """Run the planner against a fake model; return (decision, user payload, system prompt)."""
+    create = AsyncMock(return_value=SimpleNamespace(
+        choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(reply)))]))
+
+    class Client:
+        def __init__(self, **_):
+            self.chat = SimpleNamespace(completions=SimpleNamespace(create=create))
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            return False
+
+    with patch.object(planner, "AsyncOpenAI", Client):
+        decision = asyncio.run(planner.plan(config, question, []))
+    messages = create.call_args.kwargs["messages"]
+    return decision, json.loads(messages[1]["content"]), messages[0]["content"]
+
+
+def test_venue_question_is_marked_and_not_searched():
+    decision, _, _ = _run(_config(), "展場開放時間是幾點？",
+                          {"search": False, "query": "", "reuse": False, "venue": True})
+    assert decision == {"search": False, "query": "", "reuse": False, "venue": True}
+
+
+def test_venue_flag_forces_search_off_even_if_model_says_search():
+    decision, _, _ = _run(_config(), "展場開放時間是幾點？",
+                          {"search": True, "query": "展場 開放時間", "reuse": False, "venue": True})
+    assert decision["venue"] is True and decision["search"] is False and decision["query"] == ""
+
+
+def test_public_data_question_keeps_search():
+    decision, _, _ = _run(_config(), "Python 最新版本是多少？",
+                          {"search": True, "query": "Python latest release", "reuse": False, "venue": False})
+    assert decision == {"search": True, "query": "Python latest release", "reuse": False, "venue": False}
+
+
+def test_planner_receives_public_identity_but_not_the_restriction_prompt():
+    _, payload, _ = _run(_config(), "停車費多少？",
+                         {"search": False, "query": "", "reuse": False, "venue": True})
+    assert payload["venue_identity"]["name"] == "海景展館"
+    assert "海景展館的導覽員" in payload["venue_identity"]["description"]
+    assert "員工名單" not in json.dumps(payload, ensure_ascii=False)
+
+
+def test_identity_description_is_bounded():
+    _, payload, _ = _run(_config(system_prompt="長" * 5000), "hi",
+                         {"search": False, "query": "", "reuse": False, "venue": False})
+    assert len(payload["venue_identity"]["description"]) <= 200
+
+
+def test_missing_venue_field_is_rejected():
+    with pytest.raises(ValueError):
+        _run(_config(), "hi", {"search": False, "query": "", "reuse": False})
+
+
+def test_non_bool_venue_is_rejected():
+    with pytest.raises(ValueError):
+        _run(_config(), "hi", {"search": False, "query": "", "reuse": False, "venue": "yes"})
+
+
+def test_prompt_and_schema_describe_venue():
+    _, _, prompt = _run(_config(), "hi", {"search": False, "query": "", "reuse": False, "venue": False})
+    assert "venue" in prompt and "venue" in planner.SCHEMA["required"]
+
+
+def test_contract_plan_defaults_venue_false():
+    assert WebSearchPlan(search=False).venue is False

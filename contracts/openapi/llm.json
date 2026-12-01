@@ -4831,6 +4831,11 @@
             "default": false,
             "title": "Reuse",
             "type": "boolean"
+          },
+          "venue": {
+            "default": false,
+            "title": "Venue",
+            "type": "boolean"
           }
         },
         "required": [

@@ -789,6 +789,9 @@ class WebSearchPlan(ContractModel):
     search: bool
     query: str = ""
     reuse: bool = False
+    # The question is about the venue itself, or names no third party: answer
+    # from the knowledge base. Always comes with ``search=False``.
+    venue: bool = False
 
 
 class WebSearchRequest(ContractModel):
