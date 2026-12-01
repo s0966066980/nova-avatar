@@ -84,12 +84,16 @@ def _read_env_file_credential(env_path: Path) -> str:
 def _resolve_non_symlink_path(raw_path: str, project_root: Path) -> Path:
     candidate = Path(raw_path)
     if candidate.is_absolute():
-        if candidate.is_symlink():
+        parts = candidate.parts
+        current = Path(parts[0])
+        if current.is_symlink():
             raise GoogleAuthError("Google TTS credentials path must not be a symlink")
-        return candidate
+        rest = parts[1:]
+    else:
+        current = project_root
+        rest = candidate.parts
 
-    current = project_root
-    for part in candidate.parts:
+    for part in rest:
         current = current / part
         if current.is_symlink():
             raise GoogleAuthError("Google TTS credentials path must not be a symlink")

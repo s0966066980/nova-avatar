@@ -356,6 +356,57 @@ class GoogleTTSQuotaGuard:
             state, pacific_now = self._load_for_now(now)
             return self._build_snapshot(state, pacific_now)
 
+    def update_quota_settings(
+        self,
+        *,
+        allow_overage: bool | None = None,
+        tier: str | None = None,
+        used_offset: int | None = None,
+        locked: bool | None = None,
+        now: datetime | None = None,
+    ) -> dict[str, Any]:
+        """Atomically validate and commit allow_overage, used_offset, and tier lock."""
+        if allow_overage is None and used_offset is None and locked is None:
+            raise ValueError("請提供要更新的額度設定")
+        if allow_overage is not None and not isinstance(allow_overage, bool):
+            raise ValueError("allow_overage 必須為布林值")
+
+        normalized_tier: str | None = None
+        if tier is not None or used_offset is not None or locked is not None:
+            normalized_tier = str(tier or "").strip().lower()
+            _validate_tier(normalized_tier)
+            if used_offset is None and locked is None:
+                raise ValueError("請指定 used_offset 或 locked")
+            if locked is not None and not isinstance(locked, bool):
+                raise ValueError("locked 必須為布林值")
+            if used_offset is not None and (
+                isinstance(used_offset, bool)
+                or not isinstance(used_offset, int)
+                or used_offset <= 0
+            ):
+                raise ValueError("used_offset 必須為大於目前用量的正整數")
+
+        with self._locked_ledger():
+            state, pacific_now = self._load_for_now(now)
+            if normalized_tier is not None and used_offset is not None:
+                current_used = int(state["tiers"][normalized_tier]["used"])
+                if used_offset <= current_used:
+                    raise ValueError(
+                        f"僅支援向上調整用量（須大於目前 {current_used}）"
+                    )
+
+            if allow_overage is not None:
+                state["allow_overage"] = allow_overage
+            if normalized_tier is not None:
+                tier_entry = state["tiers"][normalized_tier]
+                if used_offset is not None:
+                    tier_entry["used"] = used_offset
+                if locked is not None:
+                    tier_entry["manually_locked"] = locked
+            state["updated_at"] = pacific_now.astimezone(UTC_TZ).isoformat()
+            self._write_state_atomic(state)
+            return self._build_snapshot(state, pacific_now)
+
     def set_allow_overage(
         self,
         enabled: bool,
@@ -481,6 +532,24 @@ def set_tier_locked(
 ) -> dict[str, Any]:
     """Set manual lock for a tier on the default quota guard."""
     return get_default_quota_guard().set_tier_locked(tier, locked, now=now)
+
+
+def update_quota_settings(
+    *,
+    allow_overage: bool | None = None,
+    tier: str | None = None,
+    used_offset: int | None = None,
+    locked: bool | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Atomically update quota settings on the default quota guard."""
+    return get_default_quota_guard().update_quota_settings(
+        allow_overage=allow_overage,
+        tier=tier,
+        used_offset=used_offset,
+        locked=locked,
+        now=now,
+    )
 
 
 def quota_snapshot(*, now: datetime | None = None) -> dict[str, Any]:

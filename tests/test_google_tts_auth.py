@@ -118,6 +118,41 @@ def test_resolve_credentials_path_rejects_symlinks_without_leaking_path(tmp_path
     assert str(real_env) not in str(env_exc.value)
 
 
+def test_resolve_credentials_path_rejects_symlinked_parent_directory_for_absolute_path(
+    tmp_path, monkeypatch
+):
+    project_root = tmp_path
+    real_dir = project_root / "real_secrets_dir"
+    real_dir.mkdir()
+    _, pem = _generate_rsa_keypair()
+    real_secret = _write_service_account(real_dir / "sa.json", pem)
+
+    sym_dir = project_root / "linked_secrets_dir"
+    sym_dir.symlink_to(real_dir)
+    abs_via_symlink_parent = sym_dir / "sa.json"
+
+    monkeypatch.setenv("NOVA_GOOGLE_TTS_CREDENTIALS", str(abs_via_symlink_parent))
+    monkeypatch.delenv("GOOGLE_APPLICATION_CREDENTIALS", raising=False)
+
+    with pytest.raises(GoogleAuthError) as exc_info:
+        resolve_credentials_path(project_root=project_root)
+    assert "symlink" in str(exc_info.value).lower()
+    assert "linked_secrets_dir" not in str(exc_info.value)
+    assert "real_secrets_dir" not in str(exc_info.value)
+
+    with pytest.raises(GoogleAuthError):
+        load_service_account(abs_via_symlink_parent, project_root=project_root)
+
+    # Control: direct non-symlink path still resolves and loads cleanly
+    monkeypatch.setenv("NOVA_GOOGLE_TTS_CREDENTIALS", str(real_secret))
+    resolved, source = resolve_credentials_path(project_root=project_root)
+    assert resolved == real_secret
+    assert source == "env:NOVA_GOOGLE_TTS_CREDENTIALS"
+    assert load_service_account(project_root=project_root).client_email == (
+        "tts-bot@nova-test-project.iam.gserviceaccount.com"
+    )
+
+
 def test_load_service_account_validates_required_fields_and_rsa_key(tmp_path, monkeypatch):
     _, pem = _generate_rsa_keypair()
     sa_path = _write_service_account(tmp_path / "sa.json", pem)

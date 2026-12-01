@@ -9,6 +9,7 @@ import {
   evaluateGoogleQuotaAlert,
   formatGoogleVoiceOptionLabel,
   formatResetTimeLocal,
+  shouldRefreshGoogleQuotaOnVoiceEvent,
   validateUpwardUsedOffset,
 } from '../src/googleTtsQuota.js'
 import { useRuntimeSettings } from '../src/composables/useRuntimeSettings.js'
@@ -469,6 +470,9 @@ test('SettingsPanel 整合 Google Cloud TTS 引擎選項、伺服器端憑證狀
   // Security: no browser-side API key or service-account JSON input/upload
   assert.doesNotMatch(panel, /google.*api[_-]?key|service[_-]?account.*json/i)
   assert.doesNotMatch(panel, /type="file"[^>]*google/i)
+  const quotaCardTag = panel.match(/<GoogleTtsQuotaCard[\s\S]*?\/>/)?.[0] || ''
+  assert.ok(quotaCardTag, 'SettingsPanel must render <GoogleTtsQuotaCard />')
+  assert.doesNotMatch(quotaCardTag, /@notification/)
 })
 
 test('GoogleTtsQuotaCard 顯示額度護欄進度、GCP 計費警語、向上校正與手動鎖定，且不提供清零按鈕', () => {
@@ -485,6 +489,7 @@ test('GoogleTtsQuotaCard 顯示額度護欄進度、GCP 計費警語、向上校
   assert.match(card, /used_offset/)
   assert.match(card, /manually_locked/)
 
+  assert.doesNotMatch(card, /defineEmits\(\[[^\]]*'notification'/)
   assert.doesNotMatch(card, /一鍵清零|歸零額度|resetQuota|used_offset:\s*0/)
   assert.doesNotMatch(card, /type="password"|type="file"|api[_-]?key/i)
 })
@@ -497,6 +502,51 @@ test('App.vue 顯示控制台限定 Google TTS 額度警戒橫幅與錯誤映射
   assert.match(app, /id="googleTtsQuotaBanner"/)
   assert.match(app, /google_tts_quota_exceeded:\s*'notifications\.googleTtsQuotaExceeded'/)
   assert.match(app, /speech\?\.tts\?\.type/)
+  assert.match(app, /shouldRefreshGoogleQuotaOnVoiceEvent/)
 
   assert.doesNotMatch(stageHtml, /googleQuotaAlert|google_quota|allow_overage|googleTtsQuotaBanner|GCP\s*計費/)
+})
+
+test('shouldRefreshGoogleQuotaOnVoiceEvent 在 Google TTS 輪次結束／idle／超額時觸發額度更新', () => {
+  assert.equal(shouldRefreshGoogleQuotaOnVoiceEvent({ type: 'turn_committed' }, 'googletts'), true)
+  assert.equal(shouldRefreshGoogleQuotaOnVoiceEvent({ type: 'turn_cancelled' }, 'googletts'), true)
+  assert.equal(shouldRefreshGoogleQuotaOnVoiceEvent({ type: 'state', state: 'idle' }, 'googletts'), true)
+  assert.equal(
+    shouldRefreshGoogleQuotaOnVoiceEvent({ type: 'state', state: 'error', error: 'google_tts_quota_exceeded' }, 'googletts'),
+    true
+  )
+  assert.equal(shouldRefreshGoogleQuotaOnVoiceEvent({ type: 'turn_committed' }, 'edgetts'), false)
+  assert.equal(shouldRefreshGoogleQuotaOnVoiceEvent({ type: 'turn_cancelled' }, 'edgetts'), false)
+  assert.equal(shouldRefreshGoogleQuotaOnVoiceEvent({ type: 'state', state: 'idle' }, 'edgetts'), false)
+  assert.equal(shouldRefreshGoogleQuotaOnVoiceEvent({ type: 'state', state: 'listening' }, 'googletts'), false)
+  assert.equal(shouldRefreshGoogleQuotaOnVoiceEvent({ type: 'speaking_start' }, 'googletts'), false)
+})
+
+test('useRuntimeSettings 載入 en-US Google TTS 與預設 language="Chinese" 時 ttsDirty 保持 false', async () => {
+  await withGoogleSpeechFetch(async ({ settings }) => {
+    const innerFetch = globalThis.fetch
+    globalThis.fetch = async (url, options = {}) => {
+      if (url === '/api/speech') {
+        const res = await innerFetch(url, options)
+        const json = await res.json()
+        json.data.tts.ref_file = 'en-US-Neural2-C'
+        json.data.tts.language = 'Chinese'
+        return { ok: true, status: 200, json: async () => json }
+      }
+      if (url === '/api/conversations') {
+        return { ok: true, status: 200, json: async () => ({ code: 0, data: {} }) }
+      }
+      return innerFetch(url, options)
+    }
+
+    await settings.loadSpeechSettings()
+    await Promise.resolve()
+
+    assert.equal(settings.speech.tts.type, 'googletts')
+    assert.equal(settings.speech.tts.ref_file, 'en-US-Neural2-C')
+    assert.equal(settings.ttsDraft.ref_file, 'en-US-Neural2-C')
+    assert.equal(settings.speech.tts.language, 'Chinese')
+    assert.equal(settings.ttsDraft.language, 'Chinese')
+    assert.equal(settings.ttsDirty.value, false)
+  })
 })

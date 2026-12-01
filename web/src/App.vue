@@ -523,6 +523,7 @@ import { fetchAdminAuthStatus, loginAdmin, logoutAdmin } from './adminAuth.js'
 import { boardReopenPresentation, placeStageBoard, STAGE_BOARD_PREVIEW_ITEMS, STAGE_BOARD_PREVIEW_TITLE } from './stageBoardLayout.js'
 import { LEGACY_STORAGE_KEYS, STORAGE_KEYS, readMigratedStorage } from './storageKeys.js'
 import { renderSafeMarkdown } from './sanitizeHtml.js'
+import { shouldRefreshGoogleQuotaOnVoiceEvent } from './googleTtsQuota.js'
 
 const { t, setLocale, loadLocale } = useI18n()
 const {
@@ -868,6 +869,9 @@ const getNotificationIcon = (type) => {
 const handleVoiceEvent = (event) => {
   composerRef.value?.receive(event)
   voiceTestPanelRef.value?.handleVoiceEvent(event)
+  if (shouldRefreshGoogleQuotaOnVoiceEvent(event, speech?.tts?.type)) {
+    void loadGoogleTtsQuota().catch(() => {})
+  }
   if (event.type === 'state') {
     voiceState.value = event.state
     isRecordingVoice.value = ['listening', 'speech_detected'].includes(event.state)
@@ -882,9 +886,6 @@ const handleVoiceEvent = (event) => {
         google_tts_quota_exceeded: 'notifications.googleTtsQuotaExceeded',
       }[event.error]
       showNotification(errorKey ? t(errorKey) : (event.error_message || event.error), 'error')
-      if (event.error === 'google_tts_quota_exceeded') {
-        void loadGoogleTtsQuota().catch(() => {})
-      }
     }
     return
   }

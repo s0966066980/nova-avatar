@@ -313,3 +313,47 @@ def test_module_level_convenience_api_uses_data_dir(
     snap = google_quota.quota_snapshot(now=now)
     assert snap["tiers"]["standard"]["used"] == 250
     assert (tmp_path / "tts_quota" / "google_tts_usage.json").is_file()
+
+    updated = google_quota.update_quota_settings(
+        allow_overage=True,
+        tier="standard",
+        used_offset=500,
+        locked=True,
+        now=now,
+    )
+    assert updated["allow_overage"] is True
+    assert updated["tiers"]["standard"]["used"] == 500
+    assert updated["tiers"]["standard"]["manually_locked"] is True
+
+
+def test_update_quota_settings_is_atomic_on_validation_failure(tmp_path: Path) -> None:
+    now = datetime(2026, 12, 15, 10, 0, tzinfo=timezone.utc)
+    guard = GoogleTTSQuotaGuard(ledger_path=tmp_path / "usage.json")
+    guard.reserve("cmn-TW-Standard-A", 1_000, now=now)
+
+    # Combined invalid used_offset (<= current used) must reject before mutating allow_overage or locked
+    with pytest.raises(ValueError):
+        guard.update_quota_settings(
+            allow_overage=True,
+            tier="standard",
+            used_offset=500,
+            locked=True,
+            now=now,
+        )
+
+    snap = guard.quota_snapshot(now=now)
+    assert snap["allow_overage"] is False
+    assert snap["tiers"]["standard"]["used"] == 1_000
+    assert snap["tiers"]["standard"]["manually_locked"] is False
+
+    # Valid combined update commits all three fields together
+    committed = guard.update_quota_settings(
+        allow_overage=True,
+        tier="standard",
+        used_offset=2_000,
+        locked=True,
+        now=now,
+    )
+    assert committed["allow_overage"] is True
+    assert committed["tiers"]["standard"]["used"] == 2_000
+    assert committed["tiers"]["standard"]["manually_locked"] is True

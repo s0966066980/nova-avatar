@@ -396,47 +396,22 @@ async def set_google_tts_quota(request):
     unknown_keys = set(params) - allowed_keys
     if unknown_keys:
         return _json({"code": -1, "msg": f"不支援的額度設定欄位：{', '.join(sorted(unknown_keys))}"}, status=400)
-    if not any(key in params for key in ("allow_overage", "used_offset", "locked")):
-        return _json({"code": -1, "msg": "請提供要更新的額度設定"}, status=400)
-
-    if "allow_overage" in params and not isinstance(params["allow_overage"], bool):
-        return _json({"code": -1, "msg": "allow_overage 必須為布林值"}, status=400)
-
-    tier = None
-    if "tier" in params or "used_offset" in params or "locked" in params:
-        tier = str(params.get("tier") or "").strip().lower()
-        if tier not in google_quota.TIER_FREE_LIMITS:
-            return _json({"code": -1, "msg": f"未知的模型階級：{tier or '(空值)'}"}, status=400)
-        if "used_offset" not in params and "locked" not in params:
-            return _json({"code": -1, "msg": "請指定 used_offset 或 locked"}, status=400)
-        if "locked" in params and not isinstance(params["locked"], bool):
-            return _json({"code": -1, "msg": "locked 必須為布林值"}, status=400)
-        if "used_offset" in params:
-            used_offset = params["used_offset"]
-            if isinstance(used_offset, bool) or not isinstance(used_offset, int) or used_offset <= 0:
-                return _json({"code": -1, "msg": "used_offset 必須為大於目前用量的正整數"}, status=400)
-            current_used = int(
-                (google_quota.quota_snapshot().get("tiers") or {}).get(tier, {}).get("used", 0)
-            )
-            if used_offset <= current_used:
-                return _json(
-                    {"code": -1, "msg": f"僅支援向上調整用量（須大於目前 {current_used}）"},
-                    status=400,
-                )
+    if any(params[key] is None for key in params):
+        return _json({"code": -1, "msg": "額度設定欄位不可為空值"}, status=400)
 
     try:
-        if "allow_overage" in params:
-            google_quota.set_allow_overage(params["allow_overage"])
-        if tier is not None and "used_offset" in params:
-            google_quota.adjust_used_offset(tier, params["used_offset"])
-        if tier is not None and "locked" in params:
-            google_quota.set_tier_locked(tier, params["locked"])
+        updated_quota = google_quota.update_quota_settings(
+            allow_overage=params.get("allow_overage"),
+            tier=params.get("tier"),
+            used_offset=params.get("used_offset"),
+            locked=params.get("locked"),
+        )
         return _json(
             {
                 "code": 0,
                 "msg": "ok",
                 "data": {
-                    "quota": google_quota.quota_snapshot(),
+                    "quota": updated_quota,
                     "credentials": google_auth.credentials_status(),
                 },
             }

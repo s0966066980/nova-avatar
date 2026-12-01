@@ -1519,7 +1519,6 @@
             :error-message="googleQuotaError"
             @refresh="handleRefreshGoogleQuota"
             @update-quota="handleUpdateGoogleQuota"
-            @notification="(msg, kind) => $emit('notification', msg, kind)"
           />
 
           <TtsTrainingPanel

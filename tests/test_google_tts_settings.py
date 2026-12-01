@@ -211,6 +211,7 @@ def test_apply_googletts_previews_deducts_quota_and_persists_bilingual_settings(
                 "voice_zh_tw": "cmn-TW-Wavenet-B",
                 "voice_en_us": "en-US-Neural2-C",
                 "speaking_rate": 1.25,
+                "preview_text": "should be ignored arbitrary preview text",
             },
             session_count=0,
         )
@@ -316,13 +317,22 @@ def test_google_quota_and_voices_endpoints_and_admin_auth(tmp_path: Path, monkey
             assert updated["tiers"]["standard"]["used"] == 5000
             assert updated["tiers"]["standard"]["manually_locked"] is True
 
-            # Reject downward or zero reset with HTTP 400
+            # Reject downward or zero reset with HTTP 400 (and must not partially mutate allow_overage or locked)
             for bad_used in (5000, 4000, 0, -10):
                 bad_resp = await client.post(
                     "/api/tts/google/quota",
-                    json={"tier": "standard", "used_offset": bad_used},
+                    json={
+                        "allow_overage": False,
+                        "tier": "standard",
+                        "used_offset": bad_used,
+                        "locked": False,
+                    },
                 )
                 assert bad_resp.status == 400
+            still_snap = guard.quota_snapshot()
+            assert still_snap["allow_overage"] is True
+            assert still_snap["tiers"]["standard"]["used"] == 5000
+            assert still_snap["tiers"]["standard"]["manually_locked"] is True
             bad_tier = await client.post(
                 "/api/tts/google/quota",
                 json={"tier": "nonexistent", "locked": True},
@@ -491,7 +501,10 @@ def test_google_tts_quota_exceeded_terminates_turn_preserving_played_commit_and_
 
     error_event = next(ev for ev in events if ev.get("state") == "error")
     assert error_event["error"] == "google_tts_quota_exceeded"
-    assert "額度" in error_event["error_message"]
+    assert "error_message" not in error_event
+    serialized_events = json.dumps(events, ensure_ascii=False)
+    for forbidden in ("額度", "計費", "GCP", "Google"):
+        assert forbidden not in serialized_events
     asyncio.run(session.close())
 
 

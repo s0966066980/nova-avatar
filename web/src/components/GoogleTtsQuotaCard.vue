@@ -175,7 +175,7 @@ const props = defineProps({
   errorMessage: { type: String, default: '' },
 })
 
-const emit = defineEmits(['refresh', 'update-quota', 'notification'])
+const emit = defineEmits(['refresh', 'update-quota'])
 
 const selectedOffsetTier = ref('standard')
 const offsetInput = ref('')

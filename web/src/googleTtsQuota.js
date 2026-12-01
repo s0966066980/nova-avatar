@@ -225,3 +225,17 @@ export function evaluateGoogleQuotaAlert(ttsState) {
     details,
   }
 }
+
+export function shouldRefreshGoogleQuotaOnVoiceEvent(event, ttsType) {
+  if (!event || typeof event !== 'object') return false
+  if (event.type === 'state' && event.state === 'error' && event.error === 'google_tts_quota_exceeded') {
+    return true
+  }
+  if (String(ttsType || '').trim().toLowerCase() !== 'googletts') {
+    return false
+  }
+  if (event.type === 'turn_committed' || event.type === 'turn_cancelled') {
+    return true
+  }
+  return event.type === 'state' && event.state === 'idle'
+}
