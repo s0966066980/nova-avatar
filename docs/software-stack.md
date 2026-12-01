@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Nova Avatar Software Stack
 
-Updated: 2026-11-16
+Updated: 2026-12-01
 
 Nova Avatar is a real-time conversational digital-human application: browser
 microphone input travels over WebRTC to server-owned turn orchestration, then
@@ -31,6 +31,8 @@ the root Apache-2.0 grant.
 | STT | FunASR | Optional | Review the exact code release and model (currently un-audited). |
 | LLM | llama.cpp / Ollama | Supported local OpenAI-compatible endpoints (`llamacpp` + `Gemma-4-E2B` in commercial profile) | `Gemma-4-E2B` (+ `mmproj`) declares Apache-2.0 at pinned revision. Exclude `LFM2.5` (revenue-capped) and `qwen3.5` (un-audited) from commercial baseline. |
 | TTS | Edge TTS | **Internal POC only** (**Blocking** for external commercial sale) | `edge-tts` is LGPLv3 and Microsoft online service/voice terms are NOT cleared for commercial sale. Must replace before customer delivery. |
+| TTS | Matcha-TTS ONNX (`sherpa-onnx`) | Optional CPU-only local TTS (`models/tts/`, `tools/tts-distill/`) | Runtime `sherpa-onnx` is Apache-2.0; distilled voice assets inherit teacher-voice licensing (Edge-TTS distilled voices remain **Research / Non-commercial**). |
+| TTS | Google Cloud TTS (`googletts`) | Optional opt-in cloud TTS (`ADR-0021`, free-tier local quota guard) | External GCP service (`texttospeech.googleapis.com`) using server-side Service Account JSON (`config/google_tts.env`). Subject to Google Cloud service terms and operator billing/contract. |
 | Avatar | MuseTalk (`presentation_modes: prerecorded` in Phase A) | Supported commercial baseline container | Code is MIT; MuseTalk weights (`unet.pth`, `sd-vae`, `dwpose`, `s3fd`, `face-parse-bisent`) are un-audited. Phase A uses prerecorded video loops and MUST replace dev `musetalk_1` (`user_upload`) with owned-rights recorded assets before commercial sale. |
 | Avatar | Wav2Lip | **Research / Non-commercial** | Do not include its integration (`src/avatars/wav2lip/`) or upstream weights in a commercial Nova Avatar distribution. |
 | Avatar | ER-NeRF, TalkingGaussian, UltraLight | Optional, license review required | Do not infer commercial rights from the root license. |
@@ -61,7 +63,9 @@ Revenue-capped (`LFM2.5`), unaudited (`qwen3.5`), and non-commercial (`Wav2Lip`)
 components are excluded. Start it with:
 
 ```bash
-bash scripts/start-all.sh config/config_commercial.yaml
+bash scripts/start-server.sh config/config_commercial.yaml
+# Or for dual-port development mode:
+# bash scripts/start-all.sh config/config_commercial.yaml
 ```
 
 Distinguish **內部 POC 試用 (Internal POC)** from **對外商業銷售 (External Commercial Sale)**:

@@ -26,7 +26,7 @@ SPDX-License-Identifier: Apache-2.0
   啟動時會蓋過出廠預設，未被 Git 追蹤。所以某台機器實際使用的模型可能與本文不同，
   請以該機器控制台顯示的設定為準。
 
-模型檔案不加入 Git，全新 checkout 需依 [README](../README.md#安裝步驟) 自行準備。
+模型檔案不加入 Git，全新 checkout 需依 [README](../README.md#系統安裝與環境建置) 自行準備。
 
 ## A. 出廠預設的模型鏈路
 
@@ -73,6 +73,14 @@ SPDX-License-Identifier: Apache-2.0
 | FunASR paraformer-zh | `models/funasr/paraformer-zh/` | 選用的中文辨識，保留作比較基準，不列為正式選型（見下節） | FunASR 套件 1.4.15 metadata 標示 MIT；**模型授權未稽核**，THIRD_PARTY_NOTICES 要求使用前確認確切版本與模型授權 |
 
 選擇 `small` 或 `turbo` 時，程式優先使用上列本機目錄。
+
+### 語音合成（TTS，可於控制台切換）
+
+| 引擎／模型 | 位置與說明 | 授權依據 |
+| --- | --- | --- |
+| Edge TTS（出廠預設） | `tts.type: edgetts`，預設 `zh-TW-HsiaoChenNeural`／`en-US-JennyNeural` | `edge-tts` 7.2.8 標示 LGPLv3；線上服務與聲音條款未過商用審查，**僅限內部 POC 試用，對外商用 Blocking 必換** |
+| Matcha-TTS ONNX | `tts.type: matcha`，置於 `models/tts/<名稱>/`，純 CPU 推論（`sherpa-onnx`） | `sherpa-onnx` 為 Apache-2.0；自訂蒸餾模型依**教師聲線**分類，經 Edge-TTS 蒸餾之聲線皆標示 `Research / Non-commercial` |
+| Google Cloud TTS（opt-in） | `tts.type: googletts`，透過伺服器端 `config/google_tts.env` 載入 Service Account JSON，並以 `data/tts_quota/google_tts_usage.json` 實施每月免費額度護欄（剩餘 ≤ 20% 預警、≤ 5% 禁用） | 外部 GCP 服務，須由營運主體自備 GCP 專案與合法商業合約／帳單並遵守 Google Cloud 條款（見 [ADR-0021](adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md)） |
 
 ### 語言模型（llama.cpp，放在 `llama/`）
 
