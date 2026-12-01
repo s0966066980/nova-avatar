@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { composerDefaults, composerSettings } from '../conversationAttachments.js'
+import { annotateGoogleVoicesWithQuota, evaluateGoogleQuotaAlert } from '../googleTtsQuota.js'
 import { computed, reactive, ref, watch } from 'vue'
 
 const runtime = reactive({
@@ -149,18 +150,20 @@ const speech = reactive({
   },
   tts: {
     type: 'edgetts',
+    mode: 'auto',
     ref_file: 'zh-TW-HsiaoChenNeural',
     voice_zh_tw: 'zh-TW-HsiaoChenNeural',
     voice_en_us: 'en-US-JennyNeural',
     ref_text: '',
     tts_server: '',
     model: '',
-    language: 'Chinese',
+    language: 'zh',
     speaker: 'Vivian',
     instruct: '',
     device: 'auto',
     num_threads: 4,
     length_scale: 1.0,
+    speaking_rate: 1.0,
     engines: [],
     models: [],
     languages: [],
@@ -168,6 +171,13 @@ const speech = reactive({
     edge_voices: [],
     edge_voices_zh_tw: [],
     edge_voices_en_us: [],
+    google_credentials_ready: false,
+    google_credentials_hint: '',
+    google_credentials: null,
+    google_voices_zh_tw: [],
+    google_voices_en_us: [],
+    google_voices_source: 'fallback',
+    google_quota: null,
     devices: ['auto', 'cpu', 'cuda']
   }
 })
@@ -193,11 +203,16 @@ const ttsDraft = reactive({
   instruct: '',
   device: 'auto',
   num_threads: 4,
-  length_scale: 1.0
+  length_scale: 1.0,
+  speaking_rate: 1.0
 })
 const applyingStt = ref(false)
 const applyingTts = ref(false)
 const speechError = ref('')
+const refreshingGoogleVoices = ref(false)
+const updatingGoogleQuota = ref(false)
+const googleQuotaError = ref('')
+const googleVoicesError = ref('')
 
 const selectedProvider = ref('ollama')
 
@@ -442,7 +457,8 @@ const ttsDirty = computed(() => (
   ttsDraft.language !== speech.tts.language ||
   ttsDraft.speaker !== speech.tts.speaker ||
   ttsDraft.instruct !== speech.tts.instruct ||
-  ttsDraft.device !== speech.tts.device
+  ttsDraft.device !== speech.tts.device ||
+  Number(ttsDraft.speaking_rate ?? 1.0) !== Number(speech.tts.speaking_rate ?? 1.0)
 ))
 
 const STT_ENGINE_FALLBACK = [
@@ -460,6 +476,18 @@ const EDGE_VOICES_EN_US_FALLBACK = [
   { id: 'en-US-JennyNeural', name: 'Jenny', label: 'Jenny（美式女聲）', gender: 'female', locale: 'en-US' },
   { id: 'en-US-AriaNeural', name: 'Aria', label: 'Aria（美式女聲）', gender: 'female', locale: 'en-US' },
   { id: 'en-US-GuyNeural', name: 'Guy', label: 'Guy（美式男聲）', gender: 'male', locale: 'en-US' }
+]
+
+const GOOGLE_VOICES_ZH_TW_FALLBACK = [
+  { id: 'cmn-TW-Standard-A', name: 'cmn-TW-Standard-A', gender: 'female', locale: 'zh-TW', tier: 'standard', remaining_pct: 100, blocked: false },
+  { id: 'cmn-TW-Standard-B', name: 'cmn-TW-Standard-B', gender: 'male', locale: 'zh-TW', tier: 'standard', remaining_pct: 100, blocked: false },
+  { id: 'cmn-TW-Standard-C', name: 'cmn-TW-Standard-C', gender: 'male', locale: 'zh-TW', tier: 'standard', remaining_pct: 100, blocked: false }
+]
+
+const GOOGLE_VOICES_EN_US_FALLBACK = [
+  { id: 'en-US-Standard-C', name: 'en-US-Standard-C', gender: 'female', locale: 'en-US', tier: 'standard', remaining_pct: 100, blocked: false },
+  { id: 'en-US-Standard-A', name: 'en-US-Standard-A', gender: 'male', locale: 'en-US', tier: 'standard', remaining_pct: 100, blocked: false },
+  { id: 'en-US-Neural2-C', name: 'en-US-Neural2-C', gender: 'female', locale: 'en-US', tier: 'neural2', remaining_pct: 100, blocked: false }
 ]
 
 const sttEngineOptions = computed(() => {
@@ -499,19 +527,62 @@ const edgeEnVoiceOptions = computed(() => {
   return [{ id: selected, name: selected, label: selected }, ...available]
 })
 
+function buildGoogleVoiceOptions(rawList, fallbackList, selectedVoice, prefix) {
+  const source = Array.isArray(rawList) && rawList.length ? rawList : fallbackList
+  const annotated = annotateGoogleVoicesWithQuota(source, speech.tts.google_quota)
+  const selected = String(selectedVoice || '').trim()
+  if (!selected || !selected.startsWith(prefix) || annotated.some((voice) => voice.id === selected)) {
+    return annotated
+  }
+  return annotateGoogleVoicesWithQuota(
+    [{ id: selected, name: selected, gender: 'neutral' }, ...annotated],
+    speech.tts.google_quota
+  )
+}
+
+const googleZhVoiceOptions = computed(() => (
+  buildGoogleVoiceOptions(speech.tts.google_voices_zh_tw, GOOGLE_VOICES_ZH_TW_FALLBACK, ttsDraft.ref_file, 'cmn-TW-')
+))
+
+const googleEnVoiceOptions = computed(() => (
+  buildGoogleVoiceOptions(speech.tts.google_voices_en_us, GOOGLE_VOICES_EN_US_FALLBACK, ttsDraft.voice_en_us, 'en-US-')
+))
+
+const googleQuotaAlert = computed(() => evaluateGoogleQuotaAlert(speech.tts))
+
 watch(() => sttDraft.type, () => {
   if (sttModelOptions.value.length && !sttModelOptions.value.includes(sttDraft.model_size)) {
     sttDraft.model_size = sttModelOptions.value[0]
   }
 })
 
+function pickDefaultVoice(options) {
+  return (options.find((voice) => !voice.blocked) || options[0])?.id || ''
+}
+
 watch(() => ttsDraft.type, (type) => {
-  if (
-    type === 'edgetts' &&
-    speech.tts.edge_voices?.length &&
-    !speech.tts.edge_voices.some((voice) => voice.id === ttsDraft.ref_file)
-  ) {
-    ttsDraft.ref_file = speech.tts.edge_voices[0].id
+  if (type === 'edgetts') {
+    const zhList = edgeVoiceOptions.value
+    if (zhList.length && !zhList.some((voice) => voice.id === ttsDraft.ref_file && String(voice.id).startsWith('zh-TW-'))) {
+      ttsDraft.ref_file = pickDefaultVoice(zhList)
+      ttsDraft.voice_zh_tw = ttsDraft.ref_file
+    }
+    const enList = edgeEnVoiceOptions.value
+    if (enList.length && !enList.some((voice) => voice.id === ttsDraft.voice_en_us && String(voice.id).startsWith('en-US-'))) {
+      ttsDraft.voice_en_us = pickDefaultVoice(enList)
+    }
+    return
+  }
+  if (type === 'googletts') {
+    const zhList = googleZhVoiceOptions.value
+    if (zhList.length && !zhList.some((voice) => voice.id === ttsDraft.ref_file && String(voice.id).startsWith('cmn-TW-'))) {
+      ttsDraft.ref_file = pickDefaultVoice(zhList)
+      ttsDraft.voice_zh_tw = ttsDraft.ref_file
+    }
+    const enList = googleEnVoiceOptions.value
+    if (enList.length && !enList.some((voice) => voice.id === ttsDraft.voice_en_us && String(voice.id).startsWith('en-US-'))) {
+      ttsDraft.voice_en_us = pickDefaultVoice(enList)
+    }
   }
 })
 
@@ -645,18 +716,31 @@ function applySpeechSnapshot(data) {
   }
   if (data.tts) {
     Object.assign(speech.tts, data.tts)
+    const isGoogle = data.tts.type === 'googletts'
+    const zhPrefix = isGoogle ? 'cmn-TW-' : 'zh-TW-'
+    const zhFallback = isGoogle ? 'cmn-TW-Standard-A' : 'zh-TW-HsiaoChenNeural'
+    const enFallback = isGoogle ? 'en-US-Standard-C' : 'en-US-JennyNeural'
     const zhVoice = data.tts.voice_zh_tw || (
-      String(data.tts.ref_file || '').startsWith('zh-TW-')
+      String(data.tts.ref_file || '').startsWith(zhPrefix)
         ? data.tts.ref_file
-        : (speech.tts.voice_zh_tw || 'zh-TW-HsiaoChenNeural')
+        : (String(speech.tts.voice_zh_tw || '').startsWith(zhPrefix) ? speech.tts.voice_zh_tw : zhFallback)
     )
     const enVoice = data.tts.voice_en_us || (
       String(data.tts.ref_file || '').startsWith('en-US-')
         ? data.tts.ref_file
-        : (speech.tts.voice_en_us || 'en-US-JennyNeural')
+        : (String(speech.tts.voice_en_us || '').startsWith('en-US-') ? speech.tts.voice_en_us : enFallback)
     )
+    speech.tts.mode = data.tts.mode || 'auto'
+    speech.tts.language = data.tts.language === 'Chinese' ? 'zh' : (data.tts.language || 'zh')
     speech.tts.voice_zh_tw = zhVoice
     speech.tts.voice_en_us = enVoice
+    speech.tts.speaking_rate = Number(data.tts.speaking_rate ?? 1.0)
+    if (Array.isArray(data.tts.google_voices_zh_tw)) {
+      speech.tts.google_voices_zh_tw = annotateGoogleVoicesWithQuota(data.tts.google_voices_zh_tw, speech.tts.google_quota)
+    }
+    if (Array.isArray(data.tts.google_voices_en_us)) {
+      speech.tts.google_voices_en_us = annotateGoogleVoicesWithQuota(data.tts.google_voices_en_us, speech.tts.google_quota)
+    }
     Object.assign(ttsDraft, {
       type: data.tts.type,
       mode: data.tts.mode || 'auto',
@@ -671,8 +755,87 @@ function applySpeechSnapshot(data) {
       instruct: data.tts.instruct || '',
       device: data.tts.device || 'auto',
       num_threads: Number(data.tts.num_threads || 4),
-      length_scale: Number(data.tts.length_scale || 1.0)
+      length_scale: Number(data.tts.length_scale || 1.0),
+      speaking_rate: Number(data.tts.speaking_rate ?? 1.0)
     })
+    if (isGoogle && !String(ttsDraft.ref_file || '').startsWith('cmn-TW-')) {
+      ttsDraft.ref_file = zhVoice
+    }
+  }
+}
+
+function applyGoogleQuotaState(data) {
+  if (!data) return
+  if (data.quota) {
+    speech.tts.google_quota = data.quota
+    speech.tts.google_voices_zh_tw = annotateGoogleVoicesWithQuota(
+      speech.tts.google_voices_zh_tw,
+      data.quota
+    )
+    speech.tts.google_voices_en_us = annotateGoogleVoicesWithQuota(
+      speech.tts.google_voices_en_us,
+      data.quota
+    )
+  }
+  if (data.credentials) {
+    speech.tts.google_credentials = data.credentials
+    speech.tts.google_credentials_ready = Boolean(data.credentials.ready)
+  }
+}
+
+async function loadGoogleTtsQuota() {
+  googleQuotaError.value = ''
+  try {
+    const data = await parseJson(await fetch('/api/tts/google/quota', { cache: 'no-store' }))
+    applyGoogleQuotaState(data)
+    return data
+  } catch (error) {
+    googleQuotaError.value = error.message
+    throw error
+  }
+}
+
+async function updateGoogleTtsQuota(payload) {
+  updatingGoogleQuota.value = true
+  googleQuotaError.value = ''
+  try {
+    const data = await parseJson(await fetch('/api/tts/google/quota', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }))
+    applyGoogleQuotaState(data)
+    return data
+  } catch (error) {
+    googleQuotaError.value = error.message
+    throw error
+  } finally {
+    updatingGoogleQuota.value = false
+  }
+}
+
+async function refreshGoogleTtsVoices() {
+  refreshingGoogleVoices.value = true
+  googleVoicesError.value = ''
+  try {
+    const data = await parseJson(await fetch('/api/tts/google/voices/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' }
+    }))
+    if (Array.isArray(data.zh_tw)) {
+      speech.tts.google_voices_zh_tw = annotateGoogleVoicesWithQuota(data.zh_tw, data.quota || speech.tts.google_quota)
+    }
+    if (Array.isArray(data.en_us)) {
+      speech.tts.google_voices_en_us = annotateGoogleVoicesWithQuota(data.en_us, data.quota || speech.tts.google_quota)
+    }
+    if (data.source) speech.tts.google_voices_source = data.source
+    applyGoogleQuotaState(data)
+    return data
+  } catch (error) {
+    googleVoicesError.value = error.message
+    throw error
+  } finally {
+    refreshingGoogleVoices.value = false
   }
 }
 
@@ -682,10 +845,18 @@ async function syncConversationVoiceDefaults() {
     const json = await res.json()
     if (res.ok && json.code === 0 && json.data?.defaults) {
       const defs = json.data.defaults
+      if (ttsDraft.type === 'googletts' && json.data?.voices) {
+        if (Array.isArray(json.data.voices['zh-TW']) && !speech.tts.google_voices_zh_tw.length) {
+          speech.tts.google_voices_zh_tw = annotateGoogleVoicesWithQuota(json.data.voices['zh-TW'], speech.tts.google_quota)
+        }
+        if (Array.isArray(json.data.voices['en-US']) && !speech.tts.google_voices_en_us.length) {
+          speech.tts.google_voices_en_us = annotateGoogleVoicesWithQuota(json.data.voices['en-US'], speech.tts.google_quota)
+        }
+      }
       if (defs.voice_zh_tw) {
         speech.tts.voice_zh_tw = defs.voice_zh_tw
         ttsDraft.voice_zh_tw = defs.voice_zh_tw
-        if (ttsDraft.type === 'edgetts') {
+        if (ttsDraft.type === 'edgetts' || ttsDraft.type === 'googletts') {
           speech.tts.ref_file = defs.voice_zh_tw
           ttsDraft.ref_file = defs.voice_zh_tw
         }
@@ -737,12 +908,15 @@ async function applyTtsSettings() {
     if (ttsDraft.type === 'edgetts' && String(ttsDraft.ref_file || '').startsWith('zh-TW-')) {
       ttsDraft.voice_zh_tw = ttsDraft.ref_file
     }
+    if (ttsDraft.type === 'googletts' && String(ttsDraft.ref_file || '').startsWith('cmn-TW-')) {
+      ttsDraft.voice_zh_tw = ttsDraft.ref_file
+    }
     const data = await parseJson(await fetch('/api/speech/tts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(ttsDraft)
     }))
-    if (ttsDraft.type === 'edgetts') {
+    if (ttsDraft.type === 'edgetts' || ttsDraft.type === 'googletts') {
       try {
         await fetch('/api/conversations/defaults', {
           method: 'POST',
@@ -762,6 +936,9 @@ async function applyTtsSettings() {
     return data
   } catch (error) {
     speechError.value = error.message
+    if (error.status === 429 || error.payload?.reason === 'google_tts_quota_exceeded') {
+      void loadGoogleTtsQuota().catch(() => {})
+    }
     throw error
   } finally {
     applyingTts.value = false
@@ -1635,11 +1812,21 @@ export function useRuntimeSettings() {
     ttsDirty,
     edgeVoiceOptions,
     edgeEnVoiceOptions,
+    googleZhVoiceOptions,
+    googleEnVoiceOptions,
+    googleQuotaAlert,
     applyingStt,
     applyingTts,
+    refreshingGoogleVoices,
+    updatingGoogleQuota,
     speechError,
+    googleQuotaError,
+    googleVoicesError,
     loadSpeechSettings,
     applySttSettings,
-    applyTtsSettings
+    applyTtsSettings,
+    loadGoogleTtsQuota,
+    updateGoogleTtsQuota,
+    refreshGoogleTtsVoices
   }
 }

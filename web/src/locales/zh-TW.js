@@ -469,7 +469,8 @@ export default {
     ttsErrorAfterCommit: '回覆語音中途失敗，只保留已唸出的內容',
     playbackErrorBeforeCommit: '回覆還沒出聲就中斷，未出聲的文字已移除',
     playbackErrorAfterCommit: '回覆播放中途中斷，只保留已唸出的內容',
-    pipelineError: '這一輪回覆處理失敗'
+    pipelineError: '這一輪回覆處理失敗',
+    googleTtsQuotaExceeded: 'Google Cloud TTS 免費額度已達停止門檻或階級已鎖定，請切換語音引擎／聲線或於語音設定調整額度護欄'
   },
 
   tooltips: {
