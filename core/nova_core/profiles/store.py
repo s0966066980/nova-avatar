@@ -16,7 +16,8 @@ from urllib.parse import urlsplit
 
 import yaml
 
-from nova_core.config.schema import AssistantProfileConfig, ReplyRulesConfig, TTSConfig, GreetingConfig
+from nova_core.config.schema import (AssistantProfileConfig, GreetingConfig, ReplyRulesConfig, TTSConfig,
+                                     VenueIdentityConfig)
 from nova_core.greetings.content import validate_content
 from nova_llm.config_section import (EndpointError, active_endpoint_name, apply_endpoint,
                                     configured_endpoints, endpoint_for_url, rules_from_config,
@@ -26,7 +27,7 @@ from nova_core.profiles.composition import (
 )
 from nova_core.profiles.validation import ProfileError
 from nova_core.profiles.validation import identifier as _identifier, obj as _object, revision as _revision, text as _text
-from nova_core.profiles.knowledge_scope import avatar_settings, validate_selection, web_access
+from nova_core.profiles.knowledge_scope import avatar_settings, validate_selection, venue_identity, web_access
 from nova_tts import config_section as tts_section
 from nova_core.utils.logging import logger
 
@@ -107,6 +108,7 @@ def profile_config(base, profile: dict):
         result.reply_streaming.semantic_wait_seconds = llm["semantic_wait_seconds"]
     result.llm.assistant_profile = AssistantProfileConfig(**profile["assistant_profile"])
     result.llm.reply_rules = ReplyRulesConfig(**profile["reply_rules"])
+    result.llm.venue_identity = VenueIdentityConfig(**venue_identity(profile.get("venue_identity")))
     result.tts = TTSConfig(**profile["tts"])
     result.greeting = GreetingConfig(**validate_content(profile.get("greeting")))
     result.profile_rag = deepcopy(profile["rag"])
@@ -118,7 +120,7 @@ def validate_profile(value: dict, endpoints=None, *, require_endpoint=False, req
     """Normalize a profile; ``require_endpoint`` also demands a listed endpoint name and
     ``require_voice`` an installed voice model for Matcha."""
     allowed = {"id", "name", "engine", "avatar_id", "assistant_profile", "llm",
-               "tts", "rag", "reply_rules", "greeting", "web_search"}
+               "tts", "rag", "reply_rules", "greeting", "web_search", "venue_identity"}
     if isinstance(value, dict) and "tools" in value:
         # Tools belong to one composition member (ADR 0023), never to a profile.
         raise ProfileError("工具改在「角色組合與交接」指定給一位成員，數位人設定檔不再包含工具", field="tools")
@@ -188,11 +190,13 @@ def validate_profile(value: dict, endpoints=None, *, require_endpoint=False, req
     try:
         greeting = validate_content(value.get("greeting"))
         web_search = web_access(value.get("web_search"))
+        venue = venue_identity(value.get("venue_identity"))
     except ValueError as exc:
         raise ProfileError(str(exc)) from exc
     return {"id": pid, "name": name, "engine": engine, "avatar_id": avatar_id,
             "assistant_profile": identity, "llm": llm, "tts": tts,
-            "rag": rag, "reply_rules": rules, "greeting": greeting, "web_search": web_search}
+            "rag": rag, "reply_rules": rules, "greeting": greeting, "web_search": web_search,
+            "venue_identity": venue}
 
 
 def _require_voice_model(tts: dict, name: str) -> None:

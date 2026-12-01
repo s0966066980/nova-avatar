@@ -14,6 +14,14 @@
         <label>助手自稱<input v-model="profile.assistant_profile.assistant_name" maxlength="200"></label>
       </div>
       <p>即時角色組合使用 MuseTalk。變更推理或語音引擎前，請先在對應設定頁載入引擎。</p>
+      <h4>場域身分</h4>
+      <p>此數位人所在的場域，皆為選填且屬公開資料；網頁搜尋規劃會用它判斷問題是否在問本場域。不可填入內部資料，與下方「身分 Prompt」及網頁搜尋的允許網域各自獨立。</p>
+      <p v-if="venueEmpty" class="profile-alert" role="status">未設定場域身分，網頁搜尋可能搜到其他場域的資料。</p>
+      <div class="profile-grid">
+        <label>場域名稱<input :value="venue.name" :disabled="disabled" maxlength="80" @input="updateVenue({ name: $event.target.value })"></label>
+        <label>官方網域（每行一個，例如 example.com）<textarea :value="venue.official_domains.join('\n')" :disabled="disabled" rows="3" placeholder="例如 example.com" @input="updateVenue({ official_domains: $event.target.value.split(/[\n,，]/).map(x => x.trim()).filter(Boolean) })"></textarea></label>
+      </div>
+      <label>場域簡述<textarea :value="venue.description" :disabled="disabled" rows="3" maxlength="500" @input="updateVenue({ description: $event.target.value })"></textarea></label>
       <label for="llm-system-prompt">身分 Prompt</label>
       <p id="llm-system-prompt-hint">角色身分、專長、語氣與回答原則。</p>
       <textarea id="llm-system-prompt" v-model="profile.assistant_profile.system_prompt" rows="8" maxlength="12000" data-editor-key="prompt" :style="{ height: `${editorHeights.prompt}px` }" @pointerup="rememberEditorHeight" aria-describedby="llm-system-prompt-hint llm-system-prompt-count"></textarea>
@@ -108,6 +116,10 @@ const props = defineProps({ avatars: { type: Array, default: () => [] }, endpoin
 defineEmits(['restore-rules', 'open-knowledge-workbench'])
 const section = ref(props.initialSection)
 function updateWeb(patch) { profile.value.web_search = { enabled: false, allowed_domains: [], ...profile.value.web_search, ...patch } }
+// Profiles saved before the venue identity existed have no block; treat it as empty.
+const venue = computed(() => ({ name: '', description: '', official_domains: [], ...profile.value.venue_identity }))
+const venueEmpty = computed(() => !venue.value.name.trim() && !venue.value.description.trim() && !venue.value.official_domains.length)
+function updateVenue(patch) { profile.value.venue_identity = { ...venue.value, ...patch } }
 const sections = [
   { id: 'identity', icon: 'bi bi-person-badge', label: '身分與素材' },
   { id: 'model', icon: 'bi bi-cpu', label: 'AI 模型與規則' },

@@ -14,12 +14,12 @@ SCHEMA = {
         'reuse': {'type': 'boolean'}, 'venue': {'type': 'boolean'},
     }, 'required': ['search', 'query', 'reuse', 'venue'], 'additionalProperties': False,
 }
-# Public identity only: the assistant's name and a short description. The
-# restriction prompt and any knowledge content never reach the planner.
-IDENTITY_DESCRIPTION_MAX_CHARS = 200
+# Public venue identity only (the profile's name and short description): neither the
+# system prompt, the restriction prompt nor knowledge content reaches the planner.
+DESCRIPTION_MAX_CHARS = 200
 
 PROMPT = '''你是公開網頁搜尋規劃器，只輸出 JSON：search、query、reuse、venue。
-venue_identity 是本場域的公開名稱與簡述。問題主體是本場域自身（開放時間、設施、價格、位置、活動，或「這裡」「你們」「展場」等沒有指名第三方的說法），或查詢沒有可指名的第三方實體時，venue=true 且 search=false、query=""。
+venue_identity（若有）是本場域的公開名稱與簡述；沒有時不知道本場域是誰。問題主體是本場域自身（開放時間、設施、價格、位置、活動，或「這裡」「你們」「展場」等沒有指名第三方的說法），或查詢沒有可指名的第三方實體時，venue=true 且 search=false、query=""。
 問題主體是場域之外的第三方或一般公共議題時 venue=false。
 只在需要當前／最新／即時資料，或訪客明確要求搜尋、查證公開資訊時 search=true。
 一般定義、原理、歷史、計算、翻譯、寫作、寒暄全部 search=false。只要求摘要、分析附件也 search=false，不能把請提供附件等回話填入 query。
@@ -42,10 +42,11 @@ previous_queries 是本場同角色五分鐘內已執行的公開查詢；僅在
 
 
 def _venue_identity(llm):
-    profile = getattr(llm, 'assistant_profile', None)
-    name = str(getattr(profile, 'assistant_name', '') or '').strip()
-    description = str(getattr(profile, 'system_prompt', '') or '').strip()
-    return {'name': name, 'description': description[:IDENTITY_DESCRIPTION_MAX_CHARS]}
+    """The profile's venue name and description, or ``None`` when neither is set."""
+    identity = getattr(llm, 'venue_identity', None)
+    name = str(getattr(identity, 'name', '') or '').strip()
+    description = str(getattr(identity, 'description', '') or '').strip()[:DESCRIPTION_MAX_CHARS]
+    return {'name': name, 'description': description} if name or description else None
 
 
 async def plan(config, question, previous_queries):
@@ -57,13 +58,16 @@ async def plan(config, question, previous_queries):
     if llm.provider == 'llamacpp':
         extra.update(thinking_request_fields())
         fmt = {'type': 'json_schema', 'json_schema': {'name': 'web_search', 'schema': SCHEMA}}
+    payload = {'today': datetime.now().date().isoformat(), 'question': question[:4000],
+               'previous_queries': previous_queries}
+    identity = _venue_identity(llm)
+    if identity:
+        payload['venue_identity'] = identity
     async with AsyncOpenAI(api_key=llm.api_key or 'nova-avatar-local', base_url=llm.base_url,
                            timeout=8, max_retries=0) as client:
         response = await client.chat.completions.create(
             model=llm.model, messages=[{'role': 'system', 'content': PROMPT},
-                {'role': 'user', 'content': json.dumps({'today': datetime.now().date().isoformat(),
-                 'question': question[:4000], 'previous_queries': previous_queries,
-                 'venue_identity': _venue_identity(llm)}, ensure_ascii=False)}],
+                {'role': 'user', 'content': json.dumps(payload, ensure_ascii=False)}],
             temperature=0, max_tokens=240, stream=False, response_format=fmt, extra_body=extra or None)
     raw = response.choices[0].message.content or ''
     result = json.loads(raw)

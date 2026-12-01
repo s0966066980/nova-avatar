@@ -184,15 +184,8 @@ def validate_selection(value):
             "document_scope": scope, "document_ids": list(documents) if scope == "selected" else []}
 
 
-def web_access(value=None):
-    """A role's public web access policy, independent of composition tools."""
-    value = {} if value is None else value
-    if not isinstance(value, dict) or set(value) - {'enabled', 'allowed_domains'}:
-        raise ValueError('網頁搜尋設定不正確')
-    enabled = value.get('enabled', False)
-    domains = value.get('allowed_domains', [])
-    if not isinstance(enabled, bool) or not isinstance(domains, list) or len(domains) > 30:
-        raise ValueError('網頁搜尋開關或網域清單不正確')
+def public_domains(domains):
+    """Lower-cased, de-duplicated public domain names; reject URLs, paths, IPs and bare hosts."""
     normalized = []
     for domain in domains:
         if not isinstance(domain, str):
@@ -202,4 +195,32 @@ def web_access(value=None):
             raise ValueError('請填寫公開網域名稱，例如 gov.tw，不含網址或路徑')
         if domain not in normalized:
             normalized.append(domain)
+    return normalized
+
+
+def venue_identity(value=None):
+    """A role's public venue identity; a missing block (older profiles) is empty."""
+    value = {} if value is None else value
+    if not isinstance(value, dict) or set(value) - {'name', 'description', 'official_domains'}:
+        raise ValueError('場域身分設定不正確')
+    name, description = value.get('name', ''), value.get('description', '')
+    domains = value.get('official_domains', [])
+    if not isinstance(name, str) or not isinstance(description, str) or not isinstance(domains, list):
+        raise ValueError('場域身分設定不正確')
+    name, description = name.strip(), description.strip()
+    if len(name) > 80 or len(description) > 500 or len(domains) > 10:
+        raise ValueError('場域名稱最多 80 字、簡述最多 500 字、官方網域最多 10 個')
+    return {'name': name, 'description': description, 'official_domains': public_domains(domains)}
+
+
+def web_access(value=None):
+    """A role's public web access policy, independent of composition tools."""
+    value = {} if value is None else value
+    if not isinstance(value, dict) or set(value) - {'enabled', 'allowed_domains'}:
+        raise ValueError('網頁搜尋設定不正確')
+    enabled = value.get('enabled', False)
+    domains = value.get('allowed_domains', [])
+    if not isinstance(enabled, bool) or not isinstance(domains, list) or len(domains) > 30:
+        raise ValueError('網頁搜尋開關或網域清單不正確')
+    normalized = public_domains(domains)
     return {'enabled': enabled, 'allowed_domains': normalized}

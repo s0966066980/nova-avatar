@@ -17,12 +17,13 @@ from nova_llm.web_search import planner
 pytestmark = pytest.mark.llm
 
 
-def _config(name="海景展館", system_prompt="你是海景展館的導覽員。",
+def _config(name="海景展館", description="公開的海景展覽場館", system_prompt="你是導覽員，內部代號 X-7。",
             restriction="內部規則：不得透露員工名單"):
     return SimpleNamespace(llm=SimpleNamespace(
         provider="openai", model="m", api_key="k", base_url="http://127.0.0.1:1/v1", extra_body={},
+        venue_identity=SimpleNamespace(name=name, description=description, official_domains=[]),
         assistant_profile=SimpleNamespace(
-            assistant_name=name, system_prompt=system_prompt, restriction_prompt=restriction)))
+            assistant_name="助手自稱", system_prompt=system_prompt, restriction_prompt=restriction)))
 
 
 def _run(config, question, reply):
@@ -64,16 +65,24 @@ def test_public_data_question_keeps_search():
     assert decision == {"search": True, "query": "Python latest release", "reuse": False, "venue": False}
 
 
-def test_planner_receives_public_identity_but_not_the_restriction_prompt():
-    _, payload, _ = _run(_config(), "停車費多少？",
-                         {"search": False, "query": "", "reuse": False, "venue": True})
-    assert payload["venue_identity"]["name"] == "海景展館"
-    assert "海景展館的導覽員" in payload["venue_identity"]["description"]
-    assert "員工名單" not in json.dumps(payload, ensure_ascii=False)
+def test_planner_receives_venue_identity_but_not_system_or_restriction_prompt():
+    _, payload, system = _run(_config(), "停車費多少？",
+                              {"search": False, "query": "", "reuse": False, "venue": True})
+    assert payload["venue_identity"] == {"name": "海景展館", "description": "公開的海景展覽場館"}
+    sent = json.dumps(payload, ensure_ascii=False) + system
+    for private in ("X-7", "員工名單", "助手自稱"):
+        assert private not in sent
+
+
+def test_empty_identity_sends_no_identity_text():
+    _, payload, _ = _run(_config(name="", description=""), "hi",
+                         {"search": False, "query": "", "reuse": False, "venue": False})
+    assert "venue_identity" not in payload
+    assert "X-7" not in json.dumps(payload, ensure_ascii=False)
 
 
 def test_identity_description_is_bounded():
-    _, payload, _ = _run(_config(system_prompt="長" * 5000), "hi",
+    _, payload, _ = _run(_config(description="長" * 5000), "hi",
                          {"search": False, "query": "", "reuse": False, "venue": False})
     assert len(payload["venue_identity"]["description"]) <= 200
 
