@@ -55,7 +55,7 @@ services/tts/
 |---|---|---|
 | Edge TTS | `edgetts` | 雲端服務；預設，可選 zh-TW 與 en-US 聲音 |
 | Matcha（聲線模型） | `matcha` | CPU 的 sherpa-onnx 執行；聲線模型由聲線訓練產生，權重放在 `models/` 之下 |
-| Google Cloud TTS | `googletts` | 雲端商用 API；需於 `config/google_tts.env` 或環境變數 `NOVA_GOOGLE_TTS_API_KEY` 提供金鑰 |
+| Google Cloud TTS | `googletts` | 雲端商用 API；建議於 `config/google_tts.env` 或 `NOVA_GOOGLE_TTS_CREDENTIALS` 設定 Service Account JSON（亦相容 `NOVA_GOOGLE_TTS_API_KEY`），並附本機額度護欄 |
 | fake | `fake` | 只供測試與演練，輸出靜音 PCM，不出現在控制台 |
 
 ### 新增一個引擎
@@ -68,6 +68,13 @@ services/tts/
 聲音來源是這兩種以外的新種類時，才需要同時擴充前端的 `web/src/voiceSelection.js`。
 
 聲線、權重與雲端服務的授權各自獨立，不假設與根目錄的 Apache-2.0 相同；見 [`THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md) 與下方〈[聲線模型](#聲線模型)〉。
+
+## Google Cloud TTS 憑證與額度護欄
+
+- **伺服器端憑證隔離**：優先讀取 Service Account JSON（`NOVA_GOOGLE_TTS_CREDENTIALS`、`GOOGLE_APPLICATION_CREDENTIALS` 或 `config/google_tts.env`，拒絕任何符號連結，以 RS256 JWT 換取並快取 OAuth2 Bearer token）；向下相容 `NOVA_GOOGLE_TTS_API_KEY` / `GOOGLE_TTS_API_KEY` 與選用 ADC。憑證永不傳給瀏覽器或寫入 `runtime_overrides.yaml`。
+- **設定方式**：執行 `uv run python services/tts/scripts/configure-google-tts.py`（可選擇 Service Account JSON 路徑或 API 金鑰），原子寫入 `config/google_tts.env`（`chmod 600`）。
+- **雲端語音額度護欄**：帳本持久化於 `data/tts_quota/google_tts_usage.json`（`fcntl` 檔鎖與原子替換），依聲線階級追蹤每月字元數（`standard`/`wavenet` 4M、`neural2`/`polyglot`/`chirp3-hd`/`studio`/`unknown` 1M、`instant-custom` 0），於美國太平洋時間每月 1 日 00:00 自動歸零；達 80% 發出預警、達 95% 硬性停用該階級，並支援手動階級鎖定、向上 `used_offset` 校正與當月超額許可（跨月自動關閉）。
+- **動態聲線清單與語速**：憑證就緒時請求 Google `/v1/voices`（300 秒快取，離線或未設定時回退靜態 `zh-TW`/`en-US` 清單），並於每個設定檔支援 `speaking_rate`（`0.25`–`4.0`）。
 
 ## 聲線模型
 

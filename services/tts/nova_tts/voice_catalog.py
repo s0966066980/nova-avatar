@@ -32,6 +32,7 @@ VOICE_MODEL_ENGINES = frozenset({"matcha"})
 ENGLISH_TTS_ENGINES = frozenset({"edgetts", "matcha", "googletts"}) | TEST_TTS_ENGINES
 DEFAULT_EDGE_VOICE = "zh-TW-HsiaoChenNeural"
 DEFAULT_GOOGLE_VOICE = "cmn-TW-Wavenet-A"
+DEFAULT_GOOGLE_EN_US_VOICE = "en-US-Standard-C"
 # The Edge voices every list of choices is built from (the console, the conversation
 # settings and the voice-training teacher); the first one is the default.
 EDGE_TTS_ZH_TW_VOICES = (
