@@ -497,3 +497,53 @@ def test_checked_stream_preserves_spacing_and_does_not_repeat_public_identity(mo
     assert answer.count('I am Museum information guide.') == 1
     assert ''.join(preview) == answer
     assert 'Another Provider' not in ' '.join(speech)
+
+
+def test_googletts_bilingual_session_switch_updates_ref_file_and_isolates_sessions(env, monkeypatch):
+    config, create = env
+    config.tts.type = 'googletts'
+    config.tts.ref_file = 'cmn-TW-Standard-A'
+    config.conversation.voice_zh_tw = 'cmn-TW-Standard-A'
+    config.conversation.voice_en_us = 'en-US-Standard-C'
+    monkeypatch.setattr(
+        'src.tts.engines.google.list_google_voices',
+        lambda refresh=False: {
+            'zh-TW': [
+                {'id': 'cmn-TW-Standard-A', 'label': 'cmn-TW-Standard-A'},
+                {'id': 'cmn-TW-Wavenet-A', 'label': 'cmn-TW-Wavenet-A'},
+            ],
+            'en-US': [
+                {'id': 'en-US-Standard-C', 'label': 'en-US-Standard-C'},
+                {'id': 'en-US-Neural2-C', 'label': 'en-US-Neural2-C'},
+            ],
+            'source': 'fallback',
+            'cached': False,
+        },
+    )
+
+    async def run():
+        first, _ = create(1)
+        other, _ = create(2)
+        await first.apply_conversation({'locale': 'en-US', 'voice_en_us': 'en-US-Neural2-C'})
+        assert first.avatar.config.llm.assistant_profile.output_locale == 'en-US'
+        assert first.avatar.config.tts.ref_file == 'en-US-Neural2-C'
+        assert first._conversation['voice_en_us'] == 'en-US-Neural2-C'
+        assert other.avatar.config.llm.assistant_profile.output_locale == 'zh-TW'
+        assert other.avatar.config.tts.ref_file == 'cmn-TW-Standard-A'
+        await first.close()
+        await other.close()
+
+    asyncio.run(run())
+
+
+def test_matcha_still_rejects_voice_controls_require_edge_tts(env):
+    config, create = env
+    config.tts.type = 'matcha'
+
+    async def run():
+        session, _ = create(1)
+        with pytest.raises(ValueError, match='voice_controls_require_edge_tts'):
+            await session.apply_conversation({'voice_zh_tw': 'zh-TW-YunJheNeural'})
+        await session.close()
+
+    asyncio.run(run())

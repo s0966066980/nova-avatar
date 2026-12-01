@@ -78,7 +78,7 @@ async def offer(request):
     from src.server.conversations import defaults, validate, configure_avatar, check_language_support
     try:
         conversation = validate({'locale': params.get('locale', defaults(state.config)['locale'])},
-                                defaults(state.config))
+                                defaults(state.config), config=state.config)
         check_language_support(state.config, conversation['locale'])
     except ValueError as exc:
         return web.json_response({'code': -1, 'msg': str(exc)}, status=409)

@@ -40,6 +40,8 @@ from src.server.runtime_settings import (
 )
 from src.server.state import state
 from src.server.request_origin import has_local_display, is_loopback_request
+from src.tts import google_auth, google_quota
+from src.tts.engines.google import list_google_voices
 from src.scene.service import (
     MAX_BACKGROUND_BYTES,
     SceneError,
@@ -362,6 +364,114 @@ async def set_tts_settings(request):
         return _json({"code": -1, "msg": exc.message, **exc.extra}, status=exc.status)
     except Exception as exc:
         logger.exception("切換 TTS 失敗")
+        return _json({"code": -1, "msg": str(exc)}, status=500)
+
+
+async def get_google_tts_quota(request):
+    del request
+    if not state.config:
+        return _json({"code": -1, "msg": "服務尚未就緒"}, status=503)
+    return _json(
+        {
+            "code": 0,
+            "data": {
+                "quota": google_quota.quota_snapshot(),
+                "credentials": google_auth.credentials_status(),
+            },
+        }
+    )
+
+
+async def set_google_tts_quota(request):
+    if not state.config:
+        return _json({"code": -1, "msg": "服務尚未就緒"}, status=503)
+    try:
+        params = await request.json()
+    except Exception:
+        return _json({"code": -1, "msg": "請求格式必須為 JSON"}, status=400)
+    if not isinstance(params, dict):
+        return _json({"code": -1, "msg": "請求格式必須為物件"}, status=400)
+
+    allowed_keys = {"allow_overage", "tier", "used_offset", "locked"}
+    unknown_keys = set(params) - allowed_keys
+    if unknown_keys:
+        return _json({"code": -1, "msg": f"不支援的額度設定欄位：{', '.join(sorted(unknown_keys))}"}, status=400)
+    if not any(key in params for key in ("allow_overage", "used_offset", "locked")):
+        return _json({"code": -1, "msg": "請提供要更新的額度設定"}, status=400)
+
+    if "allow_overage" in params and not isinstance(params["allow_overage"], bool):
+        return _json({"code": -1, "msg": "allow_overage 必須為布林值"}, status=400)
+
+    tier = None
+    if "tier" in params or "used_offset" in params or "locked" in params:
+        tier = str(params.get("tier") or "").strip().lower()
+        if tier not in google_quota.TIER_FREE_LIMITS:
+            return _json({"code": -1, "msg": f"未知的模型階級：{tier or '(空值)'}"}, status=400)
+        if "used_offset" not in params and "locked" not in params:
+            return _json({"code": -1, "msg": "請指定 used_offset 或 locked"}, status=400)
+        if "locked" in params and not isinstance(params["locked"], bool):
+            return _json({"code": -1, "msg": "locked 必須為布林值"}, status=400)
+        if "used_offset" in params:
+            used_offset = params["used_offset"]
+            if isinstance(used_offset, bool) or not isinstance(used_offset, int) or used_offset <= 0:
+                return _json({"code": -1, "msg": "used_offset 必須為大於目前用量的正整數"}, status=400)
+            current_used = int(
+                (google_quota.quota_snapshot().get("tiers") or {}).get(tier, {}).get("used", 0)
+            )
+            if used_offset <= current_used:
+                return _json(
+                    {"code": -1, "msg": f"僅支援向上調整用量（須大於目前 {current_used}）"},
+                    status=400,
+                )
+
+    try:
+        if "allow_overage" in params:
+            google_quota.set_allow_overage(params["allow_overage"])
+        if tier is not None and "used_offset" in params:
+            google_quota.adjust_used_offset(tier, params["used_offset"])
+        if tier is not None and "locked" in params:
+            google_quota.set_tier_locked(tier, params["locked"])
+        return _json(
+            {
+                "code": 0,
+                "msg": "ok",
+                "data": {
+                    "quota": google_quota.quota_snapshot(),
+                    "credentials": google_auth.credentials_status(),
+                },
+            }
+        )
+    except ValueError as exc:
+        return _json({"code": -1, "msg": str(exc)}, status=400)
+    except Exception as exc:
+        logger.exception("更新 Google Cloud TTS 額度設定失敗")
+        return _json({"code": -1, "msg": str(exc)}, status=500)
+
+
+async def refresh_google_tts_voices(request):
+    del request
+    if not state.config:
+        return _json({"code": -1, "msg": "服務尚未就緒"}, status=503)
+    try:
+        loop = asyncio.get_running_loop()
+        voices = await loop.run_in_executor(None, lambda: list_google_voices(refresh=True))
+        return _json(
+            {
+                "code": 0,
+                "msg": "ok",
+                "data": {
+                    "zh_tw": voices["zh-TW"],
+                    "en_us": voices["en-US"],
+                    "voices": {"zh-TW": voices["zh-TW"], "en-US": voices["en-US"]},
+                    "source": voices["source"],
+                    "cached": voices["cached"],
+                    "credentials": google_auth.credentials_status(),
+                    "quota": google_quota.quota_snapshot(),
+                },
+            }
+        )
+    except Exception as exc:
+        logger.exception("刷新 Google Cloud TTS 聲線清單失敗")
         return _json({"code": -1, "msg": str(exc)}, status=500)
 
 
