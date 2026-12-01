@@ -401,7 +401,9 @@ export default {
     ttsErrorAfterCommit: '回复语音中途失败，只保留已读出的内容',
     playbackErrorBeforeCommit: '回复还没出声就中断，未出声的文字已移除',
     playbackErrorAfterCommit: '回复播放中途中断，只保留已读出的内容',
-    pipelineError: '这一轮回复处理失败'
+    pipelineError: '这一轮回复处理失败',
+    googleTtsQuotaExceeded: 'Google Cloud TTS 免费额度已达停止门槛或阶级已锁定，请切换语音引擎／声线或于额度护栏调整',
+    googleCredentialsNotReady: 'Google Cloud TTS 服务器端凭证尚未就绪，请先完成服务器凭证设置'
   },
   
   tooltips: {

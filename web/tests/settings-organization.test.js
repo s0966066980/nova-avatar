@@ -22,6 +22,7 @@ const Panel = await loadComponent(new URL('../src/components/SettingsPanel.vue',
   './RoleComposition.vue': { default: { setup: (_, { expose }) => { expose({ dirtyCount: 2 }); return () => h('div', '角色組合與交接編輯器') } } },
   './IdleGreetingSettings.vue': { default: { setup: () => () => h('div', '閒置招呼獨立設定頁') } },
   './VoiceModelCatalog.vue': { default: { setup: () => () => h('div', '聲線模型清單') } },
+  './GoogleTtsQuotaCard.vue': { default: { setup: () => () => h('div', '雲端語音額度護欄') } },
   './voice-training/VoiceTrainingWorkbench.vue': { default: { setup: () => () => h('div', '聲線訓練工作台') } },
   '../composables/useI18n': { useI18n: () => ({ t: key => key, setLocale() {} }) },
   '../composables/useRuntimeSettings': { useRuntimeSettings: () => ({ ...useRuntimeSettings(),
@@ -65,6 +66,7 @@ test('設定導覽直接提供閒置招呼；訪客互動是數位人設定的�
   assert.match(textContent(interaction), /訪客對話重置/)
   assert.match(textContent(interaction), /收音/)
   assert.match(textContent(interaction), /聲線模型清單/, '設定頁列出聲線模型與使用限制標示')
+  assert.match(textContent(interaction), /雲端語音額度護欄/, '設定頁掛載 Google Cloud TTS 額度護欄')
   // 聲線訓練 is its own category and opens its workbench only when first visited; it has no page-save footer.
   assert.doesNotMatch(textContent(all(view.root, node => node.props.id === 'catPanel-voiceTraining')[0]), /聲線訓練工作台/, '尚未造訪時不載入工作台')
   await all(rail, node => node.props.id === 'railTab-voiceTraining')[0].props.onClick()

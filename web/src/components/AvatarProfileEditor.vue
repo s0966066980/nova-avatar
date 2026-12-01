@@ -76,7 +76,7 @@
         <label v-else-if="usesGoogleVoice">聲線（Google Cloud）
           <select :value="profile.tts.ref_file || ''" @change="chooseVoice($event.target.value)">
             <option value="" disabled>請選擇聲線</option>
-            <option v-for="voice in googleVoiceOptions" :key="voice.id" :value="voice.id">{{ voice.label || voice.name || voice.id }}</option>
+            <option v-for="voice in googleVoiceOptions" :key="voice.id" :value="voice.id" :disabled="Boolean(voice.blocked)">{{ formatGoogleVoiceOptionLabel(voice) }}</option>
           </select>
         </label>
         <label v-else-if="usesEdgeVoice">聲線（台灣華語）
@@ -87,6 +87,10 @@
         </label>
       </div>
       <p v-if="ttsEngineDescription">{{ ttsEngineDescription }}</p>
+      <template v-if="usesGoogleVoice">
+        <p v-if="googleCredentialsMissing" class="profile-alert" role="status">{{ googleCredentialsNotice }}</p>
+        <p v-if="googleProfileAlert.visible" class="profile-alert" :role="googleProfileAlert.severity === 'danger' ? 'alert' : 'status'">{{ googleProfileAlert.headline }}<template v-if="googleProfileAlert.details.length">：{{ googleProfileAlert.details.join('；') }}</template></p>
+      </template>
       <template v-if="usesVoiceModel">
         <p v-if="!voiceModelOptions.length" role="status">{{ t('settings.voiceModels.empty') }}</p>
         <p>{{ t('settings.voiceModels.cpu') }}</p>
@@ -99,7 +103,18 @@
       </div>
       <p v-if="previewError" class="profile-alert" role="alert">{{ previewError }}</p>
       <audio v-if="previewAudio" :src="previewAudio" controls autoplay></audio>
-      <label v-if="usesEdgeVoice">英文聲音
+      <div v-if="usesGoogleVoice" class="profile-grid">
+        <label>英文聲音
+          <select v-model="profile.tts.voice_en_us">
+            <option value="" disabled>請選擇英文聲音</option>
+            <option v-for="voice in googleEnglishVoiceOptions" :key="voice.id" :value="voice.id" :disabled="Boolean(voice.blocked)">{{ formatGoogleVoiceOptionLabel(voice) }}</option>
+          </select>
+        </label>
+        <label for="profile-tts-speaking-rate">語速倍率（0.25–4.0）
+          <input id="profile-tts-speaking-rate" type="number" min="0.25" max="4.0" step="0.05" :value="profile.tts.speaking_rate ?? 1.0" @input="updateSpeakingRate($event.target.value)">
+        </label>
+      </div>
+      <label v-else-if="usesEdgeVoice">英文聲音
         <select v-model="profile.tts.voice_en_us">
           <option value="" disabled>請選擇英文聲音</option>
           <option v-for="voice in speech.tts.edge_english_voices" :key="voice.id" :value="voice.id">{{ voice.label }}</option>
@@ -113,7 +128,8 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import KnowledgeSettings from './KnowledgeSettings.vue'
-import { EDGE_VOICES, GOOGLE_VOICES, VOICE_SOURCE, missingVoiceModelLabel, switchTtsEngine, ttsVoiceProblem, voiceModelLabel, voiceModelMeasurement, voiceSourceOf } from '../voiceSelection.js'
+import { EDGE_VOICES, GOOGLE_ENGLISH_VOICES, GOOGLE_VOICES, VOICE_SOURCE, missingVoiceModelLabel, switchTtsEngine, ttsVoiceProblem, voiceModelLabel, voiceModelMeasurement, voiceSourceOf } from '../voiceSelection.js'
+import { annotateGoogleVoicesWithQuota, evaluateGoogleQuotaAlert, formatGoogleVoiceOptionLabel, googleCredentialsHint } from '../googleTtsQuota.js'
 import { useI18n } from '../composables/useI18n.js'
 import { useRuntimeSettings } from '../composables/useRuntimeSettings'
 import { STORAGE_KEYS, LEGACY_STORAGE_KEYS, readMigratedStorage } from '../storageKeys.js'
@@ -152,11 +168,34 @@ const edgeVoiceOptions = computed(() => {
 })
 const googleVoiceOptions = computed(() => {
   const listed = speech.tts.google_voices?.length ? speech.tts.google_voices : GOOGLE_VOICES
+  const annotated = annotateGoogleVoicesWithQuota(listed, speech.tts.google_tts_quota)
   const current = profile.value.tts.ref_file
-  return current && !listed.some(voice => voice.id === current)
-    ? [...listed, { id: current, name: current, label: current }]
-    : listed
+  return current && !annotated.some(voice => voice.id === current)
+    ? annotateGoogleVoicesWithQuota([...annotated, { id: current, name: current, gender: 'neutral' }], speech.tts.google_tts_quota)
+    : annotated
 })
+const googleEnglishVoiceOptions = computed(() => {
+  const listed = speech.tts.google_english_voices?.length ? speech.tts.google_english_voices : GOOGLE_ENGLISH_VOICES
+  const annotated = annotateGoogleVoicesWithQuota(listed, speech.tts.google_tts_quota)
+  const current = profile.value.tts.voice_en_us
+  return current && !annotated.some(voice => voice.id === current)
+    ? annotateGoogleVoicesWithQuota([...annotated, { id: current, name: current, gender: 'neutral' }], speech.tts.google_tts_quota)
+    : annotated
+})
+const googleCredentialsMissing = computed(() => Boolean(speech.tts.google_tts_credentials && !speech.tts.google_tts_credentials.ready))
+const googleCredentialsNotice = computed(() => `伺服器端憑證尚未就緒：${googleCredentialsHint(speech.tts.google_tts_credentials)}`)
+const googleProfileAlert = computed(() => evaluateGoogleQuotaAlert({
+  type: profile.value.tts.type,
+  ref_file: profile.value.tts.ref_file,
+  voice_en_us: profile.value.tts.voice_en_us,
+  google_voices: speech.tts.google_voices,
+  google_english_voices: speech.tts.google_english_voices,
+  google_tts_quota: speech.tts.google_tts_quota,
+}))
+function updateSpeakingRate(raw) {
+  const value = Number(raw)
+  profile.value.tts.speaking_rate = Number.isFinite(value) ? value : 1.0
+}
 const unlistedEnglishVoice = computed(() => {
   const current = profile.value.tts.voice_en_us
   return current && !speech.tts.edge_english_voices?.some(voice => voice.id === current) ? current : ''
@@ -173,7 +212,7 @@ const { t } = useI18n()
 const previewPhase = ref(''), previewAudio = ref(''), previewError = ref('')
 const previewDisabled = computed(() => Boolean(previewPhase.value || !profile.value.tts.ref_file || voiceProblem.value))
 let previewRequest = 0
-const voiceKey = computed(() => ['type', 'ref_file'].map(key => profile.value.tts[key] || '').join('\n'))
+const voiceKey = computed(() => ['type', 'ref_file', 'speaking_rate'].map(key => profile.value.tts[key] ?? '').join('\n'))
 // A sample of another voice is stale; a late answer for it is dropped.
 watch(voiceKey, () => { previewRequest++; previewPhase.value = ''; previewAudio.value = ''; previewError.value = '' })
 async function previewVoice() {

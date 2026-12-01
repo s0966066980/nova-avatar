@@ -75,6 +75,31 @@ See LICENSE and NOTICE.
            頁面 A：即時演播控制台 (Studio Console View)
            ────────────────────────────────────────────────────────── -->
       <div class="page-view" :class="{ active: currentMainView === 'console' }" id="viewConsole">
+        <div
+          v-if="googleQuotaAlert.visible"
+          id="googleTtsQuotaBanner"
+          class="google-console-quota-banner"
+          :class="googleQuotaAlert.severity === 'danger' ? 'danger' : 'warning'"
+          role="alert"
+        >
+          <div class="google-console-quota-banner-content">
+            <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+            <div>
+              <strong>{{ googleQuotaAlert.headline }}</strong>
+              <span v-if="googleQuotaAlert.details.length" class="google-console-quota-banner-details">
+                {{ googleQuotaAlert.details.join(' · ') }}
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            class="sample-btn"
+            @click="switchMainView('settings', 'interaction')"
+          >
+            <i class="bi bi-sliders" aria-hidden="true"></i> 前往額度設定
+          </button>
+        </div>
+
         <div class="studio-layout">
 
           <!-- 左側：對話調度與互動區 (studio-chat-panel) -->
@@ -501,6 +526,7 @@ import { boardReopenPresentation, placeStageBoard, STAGE_BOARD_PREVIEW_ITEMS, ST
 import { applyThemePreference, readThemePreference, saveThemePreference } from './console/consoleTheme.js'
 import { renderMarkdown, stripProtocolMarkers } from './markdown.js'
 import { readBackendHealth } from './backendHealth.js'
+import { evaluateGoogleQuotaAlert, shouldRefreshGoogleQuotaOnVoiceEvent } from './googleTtsQuota.js'
 
 const { t, setLocale, loadLocale } = useI18n()
 const { roleRuntime, roleLibrary, roleRequest, roleEvent } = useRoles()
@@ -515,7 +541,44 @@ async function roleAction(path, body) {
   catch (error) { showNotification(error.message, 'error') }
   finally { roleBusy.value = false }
 }
-const { vad, vadDraft, loadVadSettings, applyVadSettings, runtime, isStageConfiguring, selectedBoardPreview } = useRuntimeSettings()
+const {
+  vad,
+  vadDraft,
+  loadVadSettings,
+  applyVadSettings,
+  runtime,
+  speech,
+  loadSpeechSettings,
+  loadGoogleTtsQuota,
+  isStageConfiguring,
+  selectedBoardPreview
+} = useRuntimeSettings()
+const activeRoleProfile = computed(() => {
+  const profiles = roleLibrary.value?.profiles || []
+  if (!profiles.length) return null
+  const activeId = roleRuntime.active_profile_id || roleLibrary.value?.composition?.main?.profile_id
+  return profiles.find(p => p.id === activeId) || profiles[0]
+})
+const activeTtsType = computed(() => activeRoleProfile.value?.tts?.type || speech?.tts?.type || runtime?.tts?.type || '')
+const googleQuotaAlert = computed(() => {
+  const profiles = roleLibrary.value?.profiles || []
+  const comp = roleLibrary.value?.composition
+  const enabledIds = new Set([
+    roleRuntime.active_profile_id,
+    comp?.main?.profile_id,
+    ...(comp?.members || []).filter(m => m.enabled).map(m => m.profile_id),
+  ].filter(Boolean))
+  const googleProfiles = profiles.filter(p => (enabledIds.size ? enabledIds.has(p.id) : true) && p.tts?.type === 'googletts')
+  const effectiveType = googleProfiles.length ? 'googletts' : activeTtsType.value
+  const activeVoices = googleProfiles.flatMap(p => [p.tts?.ref_file, p.tts?.voice_en_us].filter(Boolean))
+  return evaluateGoogleQuotaAlert({
+    ...(speech?.tts || {}),
+    type: effectiveType,
+    ref_file: activeRoleProfile.value?.tts?.ref_file || speech?.tts?.ref_file,
+    voice_en_us: activeRoleProfile.value?.tts?.voice_en_us || speech?.tts?.voice_en_us,
+    activeVoices,
+  })
+})
 const handsFreeTalk = computed(() => Boolean(vad.enabled))
 
 const sessionId = ref(0)
@@ -640,8 +703,8 @@ const currentAvatarMeta = computed(() => {
 
 // 語音引擎狀態摘要 Badge
 const voiceEngineBadge = computed(() => {
-  const tts = runtime?.tts?.type
-  const stt = runtime?.stt?.type
+  const tts = activeTtsType.value || runtime?.tts?.type
+  const stt = speech?.stt?.type || runtime?.stt?.type
   if (!tts && !stt) return ''
   return `${tts ? 'TTS: ' + tts : ''}${tts && stt ? ' · ' : ''}${stt ? 'STT: ' + stt : ''}`
 })
@@ -889,6 +952,22 @@ const handleVoiceEvent = (event) => {
   }
   composerRef.value?.receive(event)
   voiceTestPanelRef.value?.handleVoiceEvent(event)
+  if (shouldRefreshGoogleQuotaOnVoiceEvent(event, activeTtsType.value)) {
+    void loadGoogleTtsQuota().catch(() => {})
+  }
+  if (event.type === 'conversation_settings_error') {
+    const code = event.error || event.reason || ''
+    const errorKey = {
+      google_tts_quota_exceeded: 'notifications.googleTtsQuotaExceeded',
+      google_credentials_not_ready: 'notifications.googleCredentialsNotReady',
+    }[code]
+    if (errorKey) {
+      showNotification(t(errorKey), 'error')
+    } else if (event.error_message || event.msg || code) {
+      showNotification(event.error_message || event.msg || code, 'error')
+    }
+    return
+  }
   if (event.type === 'state') {
     voiceState.value = event.state
     isRecordingVoice.value = ['listening', 'speech_detected'].includes(event.state)
@@ -900,8 +979,10 @@ const handleVoiceEvent = (event) => {
         playback_error_before_commit: 'notifications.playbackErrorBeforeCommit',
         playback_error_after_commit: 'notifications.playbackErrorAfterCommit',
         pipeline_error: 'notifications.pipelineError',
+        google_tts_quota_exceeded: 'notifications.googleTtsQuotaExceeded',
+        google_credentials_not_ready: 'notifications.googleCredentialsNotReady',
       }[event.error]
-      showNotification(errorKey ? t(errorKey) : event.error, 'error')
+      showNotification(errorKey ? t(errorKey) : (event.error_message || event.error), 'error')
     }
     return
   }
@@ -910,8 +991,11 @@ const handleVoiceEvent = (event) => {
       status: event.status,
       sources: Array.isArray(event.sources) ? event.sources : []
     }
-  } else if (event.type === 'turn_cancelled' && event.turn_id) {
-    delete ragByTurn[event.turn_id]
+  } else if (event.type === 'turn_cancelled') {
+    if (event.turn_id) delete ragByTurn[event.turn_id]
+    if (event.reason === 'google_tts_quota_exceeded') {
+      showNotification(t('notifications.googleTtsQuotaExceeded'), 'error')
+    }
   } else if (event.type === 'user_transcript' && event.text) {
     addMessage(event.text, 'user', { profileId: event.profile_id, voiceTurnId: event.turn_id })
   } else if (event.type === 'assistant_response_start') {
@@ -1473,6 +1557,7 @@ onMounted(async () => {
   }).catch((error) => {
     console.warn('讀取 VAD 設定失敗，按瀏覽器識別處理:', error.message)
   })
+  void loadSpeechSettings?.().catch(() => {})
 
   // 開始輪詢檢查後端是否就緒
   console.log('🔍 開始檢查後端狀態...')
@@ -1618,6 +1703,51 @@ onMounted(async () => {
 .rag-turn-references ol { padding-left: 20px; display: grid; gap: 8px; max-height: 240px; overflow: auto; }
 .rag-turn-references li { overflow-wrap: anywhere; }
 .rag-turn-references p { white-space: pre-wrap; color: var(--text-secondary); margin: 3px 0 0; line-height: 1.45; }
+
+.google-console-quota-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  margin: 10px 16px 0;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  flex-shrink: 0;
+  color: var(--text);
+}
+
+.google-console-quota-banner.warning {
+  background: var(--warn-surface);
+  border: 1px solid var(--warn-border);
+}
+
+.google-console-quota-banner.warning i {
+  color: var(--warn);
+}
+
+.google-console-quota-banner.danger {
+  background: var(--danger-surface);
+  border: 1px solid var(--danger-border);
+}
+
+.google-console-quota-banner.danger i {
+  color: var(--danger);
+}
+
+.google-console-quota-banner-content {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.google-console-quota-banner-details {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-2);
+}
 
 @keyframes slideIn {
   from {
