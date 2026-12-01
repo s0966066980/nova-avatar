@@ -68,6 +68,10 @@ class PrefetchingTTS(BaseTTS):
         """The emitter of one fragment; it stops handing out frames once ``current`` is False."""
         return TurnPCMEmitter(self, text, textevent, chunk_guard=lambda _sequence: current())
 
+    def _failure_reason(self, exc: Exception) -> str:
+        reason = getattr(exc, "failure_reason", None)
+        return str(reason).strip() if isinstance(reason, str) and reason.strip() else "tts_exhausted_before_audio"
+
     def txt_to_audio(self, msg: tuple[str, dict]) -> None:
         """Synthesize and emit one fragment now (no prefetch); raises when it fails."""
         text, textevent = msg
@@ -75,9 +79,9 @@ class PrefetchingTTS(BaseTTS):
             started_at = time.perf_counter()
             samples = self._synthesize_fragment(text, textevent)
             self._emit_samples(text, textevent, samples, started_at)
-        except Exception:
+        except Exception as exc:
             logger.exception(self.LOG_NAME)
-            self.notify_fragment_synthesis_failed(textevent, "tts_exhausted_before_audio")
+            self.notify_fragment_synthesis_failed(textevent, self._failure_reason(exc))
             raise
 
     # -- prefetch: one synthesis thread feeds the emitting thread ---------------------
@@ -161,13 +165,13 @@ class PrefetchingTTS(BaseTTS):
                 self._cv.notify_all()
             text, textevent = held.msg
             if held.error is not None:
-                self.notify_fragment_synthesis_failed(textevent, "tts_exhausted_before_audio")
+                self.notify_fragment_synthesis_failed(textevent, self._failure_reason(held.error))
             else:
                 try:
                     self._emit_samples(text, textevent, held.samples, time.perf_counter(), epoch)
-                except Exception:
+                except Exception as exc:
                     logger.exception(self.LOG_NAME)
-                    self.notify_fragment_synthesis_failed(textevent, "tts_exhausted_before_audio")
+                    self.notify_fragment_synthesis_failed(textevent, self._failure_reason(exc))
             self._settle(textevent, epoch, quit_event)
 
     def _settle(self, eventpoint: dict, epoch: int, quit_event) -> None:

@@ -36,10 +36,14 @@ from nova_contracts.tts import (
     VoiceRef,
     strip_visual_markup,
 )
+from nova_tts import google_auth, google_quota
 from nova_tts.base import BaseTTS
 from nova_tts.engines import edge
 from nova_tts.factory import create_tts_engine
+from nova_tts.google_auth import GoogleAuthError
+from nova_tts.google_quota import GoogleTTSQuotaExceededError
 from nova_tts.training.service import InProcessVoiceTraining
+from nova_tts.voice_catalog import DEFAULT_GOOGLE_VOICE
 from nova_tts.voice_models import VoiceModelNotFound, delete_voice_model, list_voice_models
 from nova_tts.voice_preview import PreviewError, synthesize_preview
 from nova_core.utils.logging import logger
@@ -52,12 +56,26 @@ _PCM_CHUNK_BYTES = 32 * 1024
 EngineFactory = Callable[[str, Any, AudioSink], BaseTTS]
 
 
+def _quota_exceeded_error(exc: GoogleTTSQuotaExceededError) -> TtsError:
+    return TtsError(
+        str(exc),
+        status=429,
+        extra={
+            "reason": "google_tts_quota_exceeded",
+            "tier": exc.tier,
+            "voice": exc.voice_name,
+            "quota_reason": exc.reason,
+        },
+    )
+
+
 def _engine_config(voice: TtsVoice, settings: TtsEngineSettings) -> SimpleNamespace:
     """The configuration object the engines read (``config.tts`` / ``audio`` / ``matcha``)."""
     return SimpleNamespace(
         tts=SimpleNamespace(
             type=voice.engine,
             ref_file=voice.voice,
+            speaking_rate=voice.speaking_rate,
             edge_persistent_worker=voice.edge_persistent_worker,
             edge_prefetch=voice.edge_prefetch,
             edge_connection_reuse=voice.edge_connection_reuse,
@@ -184,6 +202,19 @@ class InProcessTtsService(InProcessVoiceTraining):
                                          keep_connection=voice.edge_connection_reuse,
                                          timeout_seconds=timeout):
                 raise TtsError("Edge TTS 暫時無法連線", status=503)
+        elif voice.engine == "googletts":
+            cred_status = google_auth.credentials_status()
+            if not cred_status.get("ready"):
+                raise TtsError(
+                    str(cred_status.get("reason") or "尚未設定 Google Cloud TTS 伺服器端憑證"),
+                    status=400,
+                    extra={"reason": "google_credentials_not_ready", "credentials": cred_status},
+                )
+            voice_name = str(voice.voice or "").strip() or DEFAULT_GOOGLE_VOICE
+            try:
+                google_quota.check_quota(voice_name, 0)
+            except GoogleTTSQuotaExceededError as exc:
+                raise _quota_exceeded_error(exc) from exc
         return voice
 
     def synthesize(self, request: SynthesisRequest) -> Iterator[bytes]:
@@ -196,6 +227,14 @@ class InProcessTtsService(InProcessVoiceTraining):
             engine = self._create_engine(request.voice.engine, _engine_config(request.voice, self._settings), sink)
             engine.txt_to_audio((text, {"synthesis": request.fragment.fragment_id,
                                         "estimated_seconds": request.fragment.estimated_seconds}))
+        except GoogleTTSQuotaExceededError as exc:
+            raise _quota_exceeded_error(exc) from exc
+        except GoogleAuthError as exc:
+            raise TtsError(
+                str(exc),
+                status=400,
+                extra={"reason": "google_credentials_not_ready"},
+            ) from exc
         except Exception as exc:
             raise TtsError(str(exc), status=502) from exc
         pcm = sink.pcm()
