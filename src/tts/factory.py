@@ -9,10 +9,11 @@
 
 from typing import Type
 
-from .engines import BaseTTS, EdgeTTS, MatchaTTS
+from .engines import BaseTTS, EdgeTTS, GoogleCloudTTS, MatchaTTS
 
 _ENGINE_MAP: dict[str, Type[BaseTTS]] = {
     "edgetts": EdgeTTS,
+    "googletts": GoogleCloudTTS,
     "matcha": MatchaTTS,
 }
 
