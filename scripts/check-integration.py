@@ -37,10 +37,14 @@ REQUIRED_FILES = {
         "Silero VAD",
         "CWA OpenData",
         "BGE-M3",
+        "Haystack",
+        "Qdrant",
+        "pypdf",
+        "python-docx",
     ),
     "third_party/licenses/MuseTalk-LICENSE.txt": (),
     "third_party/licenses/Wav2Lip-NON-COMMERCIAL-NOTICE.txt": (),
-    "docs/models.md": ("Gemma-4-E2B", "whisper-small", "Silero VAD", "BGE-M3", "CWA OpenData"),
+    "docs/models.md": ("Gemma-4-E2B", "whisper-small", "Silero VAD", "BGE-M3", "Haystack", "Qdrant", "CWA OpenData"),
     "docs/software-stack.md": ("Nova Avatar Software Stack", "commercial-release-checklist.md"),
     "docs/commercial-release-checklist.md": (
         "內部 POC 試用",
@@ -50,6 +54,8 @@ REQUIRED_FILES = {
         "musetalk_1",
         "Silero VAD",
         "BGE-M3",
+        "Haystack",
+        "Qdrant",
         "CWA OpenData",
         "Wav2Lip",
     ),
@@ -118,6 +124,7 @@ def check_no_tracked_secrets(root: Path = ROOT) -> None:
     forbidden_exact = {
         "config/runtime_overrides.yaml",
         "config/ragflow_settings.yaml",
+        "config/knowledge_settings.yaml",
     }
     secret_patterns = (
         re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"),

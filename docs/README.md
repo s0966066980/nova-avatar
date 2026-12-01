@@ -24,8 +24,8 @@ SPDX-License-Identifier: Apache-2.0
 | [llm-reply-rules.md](llm-reply-rules.md) | 對話模型、助手角色與回覆規則 |
 | [conversation-attachments.md](conversation-attachments.md) | 對話附件與舞台文字輸入 |
 | [prerecorded-avatars.md](prerecorded-avatars.md) | 預錄數位人與說話素材製作 |
-| [ragflow.md](ragflow.md) | RAGFlow 本機檢索整合 |
-| [reports/ragflow-arm64.md](reports/ragflow-arm64.md) | 原生 ARM64 RAGFlow 建置與驗證報告 |
+| [knowledge.md](knowledge.md) | 內嵌 Haystack + Qdrant 本機知識庫與嵌入管理 |
+| [reports/ragflow-arm64.md](reports/ragflow-arm64.md) | 原生 ARM64 RAGFlow 建置與驗證報告（歷史報告） |
 
 ## 效能與診斷
 
@@ -65,7 +65,7 @@ SPDX-License-Identifier: Apache-2.0
 | [0010](adr/0010-console-rest-state-follows-turn-commit.md) | 控制台靜態紀錄以輪次提交的已播回覆為準 |
 | [0011](adr/0011-separate-spoken-and-displayed-answer-commit.md) | 分開記錄已播語音與已顯示看板項目 |
 | [0012](adr/0012-editable-rules-for-single-llm.md) | 以可編輯回覆規則指導單一 LLM |
-| [0013](adr/0013-use-ragflow-for-retrieval-only.md) | 以獨立 RAGFlow 服務提供檢索，不接管回答 |
+| [0013](adr/0013-use-ragflow-for-retrieval-only.md) | 以獨立 RAGFlow 服務提供檢索，不接管回答（已被 ADR-0022 取代） |
 | [0014](adr/0014-compose-green-screen-avatars-on-server.md) | 在後端合成綠幕數位人與演播場景背景 |
 | [0015](adr/0015-console-owned-assistant-profile.md) | 由控制台集中管理助手身分與 Prompt |
 | [0016](adr/0016-separate-prerecorded-presentation-and-asset-production.md) | 將預錄呈現與說話素材製作分離 |
@@ -74,3 +74,4 @@ SPDX-License-Identifier: Apache-2.0
 | [0019](adr/0019-single-role-weather-tool-on-jetson.md) | 在 Jetson Orin 以單一角色與兩階段輕量閘門整合中央氣象署氣候工具 |
 | [0020](adr/0020-single-active-stage-takeover-and-session-guard.md) | `:8010` 單一入口、單一活躍舞台、跨裝置接管與會話識別保護 |
 | [0021](adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md) | 允許具備伺服器端憑證隔離與免費額度護欄之 opt-in 雲端 TTS 引擎 |
+| [0022](adr/0022-use-embedded-haystack-qdrant-knowledge.md) | 改採內嵌 Haystack + Qdrant 與 CPU llama-server 提供本機知識庫檢索 |

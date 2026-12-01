@@ -4,7 +4,7 @@ SPDX-License-Identifier: Apache-2.0
 -->
 
 ---
-status: accepted
+status: superseded by ADR-0022
 ---
 
 # 以獨立 RAGFlow 服務提供檢索，不接管回答
