@@ -33,6 +33,12 @@ def _venue_official_query(ctx: StageContext, topic: str) -> str:
     return ' '.join(part for part in (name, str(topic or '').strip()) if part)
 
 
+def _engaged(ctx: StageContext, role_plan: Optional[dict]) -> bool:
+    """Whether this turn went through web search (enabled, and not answered as weather)."""
+    policy = getattr(ctx.config, 'profile_web_search', {})
+    return bool(policy.get('enabled')) and not (role_plan and role_plan.get('weather') is not None)
+
+
 async def search(ctx: StageContext, inputs: AnswerInputs, question: str,
                  role_plan: Optional[dict]) -> Optional[AnswerInputs]:
     """Search only after routing, using the raw question, never attachment/RAG text.
@@ -41,7 +47,7 @@ async def search(ctx: StageContext, inputs: AnswerInputs, question: str,
     that answers the question by itself; ``None`` once the turn is no longer current.
     """
     policy = getattr(ctx.config, 'profile_web_search', {})
-    if not policy.get('enabled') or (role_plan and role_plan.get('weather') is not None):
+    if not _engaged(ctx, role_plan):
         return inputs
     role = getattr(ctx.config, 'profile_id', '')
     previous = ctx.web_cache.previous(role, policy)
@@ -49,7 +55,7 @@ async def search(ctx: StageContext, inputs: AnswerInputs, question: str,
     refresh = bool(_REFRESH.search(question))
     if rag_matched and not refresh:
         # Venue facts the knowledge base already holds need no web, and no planner call.
-        return inputs
+        return replace(inputs, path='rag_gated_skip')
     ctx.emit('state', state='search_planning')
     ctx.stage_start('web_search_plan')
     try:
@@ -102,7 +108,7 @@ async def search(ctx: StageContext, inputs: AnswerInputs, question: str,
             # The web yielded nothing usable: answer from the knowledge base and say
             # the web is unverified (an empty source list is the signal the reply stage reads).
             return replace(inputs, web_result={**result, 'sources': []}, path='web_failed_fallback_rag')
-    return replace(inputs, web_result=result, web_selection=selection, web_quote=quote)
+    return replace(inputs, web_result=result, web_selection=selection, web_quote=quote, path='web')
 
 
 async def _select_evidence(ctx: StageContext, question: str, result: dict):
@@ -181,11 +187,27 @@ def fixed_reply(ctx: StageContext, inputs: AnswerInputs) -> Optional[str]:
     return None
 
 
+def _top_score(rag_result: Optional[dict]) -> Optional[float]:
+    """The highest retrieval similarity among the sources, or ``None`` when none carries one."""
+    scores = [source['score'] for source in (rag_result or {}).get('sources') or ()
+              if isinstance(source, dict) and isinstance(source.get('score'), (int, float))]
+    return max(scores) if scores else None
+
+
+def _log_turn_path(inputs: AnswerInputs, path: Optional[str]) -> None:
+    """One line per turn: retrieval status, top score and path. Never the question or any content."""
+    logger.info('Turn answer path: rag_status=%s top_score=%s path=%s',
+                (inputs.rag_result or {}).get('status'), _top_score(inputs.rag_result), path or 'none')
+
+
 async def web_search_stage(ctx: StageContext, inputs: AnswerInputs, question: str,
                            role_plan: Optional[dict]) -> "AnswerInputs | Speak | None":
     found = await search(ctx, inputs, question, role_plan)
     if found is None:
         return None
     reply = fixed_reply(ctx, found)
+    if _engaged(ctx, role_plan):
+        # A fixed reply replaces the answer, except where the path already says why.
+        _log_turn_path(found, 'fixed_reply' if reply is not None and found.path in (None, 'web') else found.path)
     return Speak(reply) if reply is not None else found
 

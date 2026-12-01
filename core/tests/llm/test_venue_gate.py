@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from types import SimpleNamespace
 
 import pytest
@@ -73,7 +74,7 @@ def test_matched_knowledge_skips_planner_and_search():
     llm = FakeLlm()
     outcome = run(llm, "展場開放時間", MATCHED)
     assert llm.calls == []
-    assert outcome == AnswerInputs("展場開放時間", MATCHED)
+    assert outcome == AnswerInputs("展場開放時間", MATCHED, path="rag_gated_skip")
 
 
 def test_venue_question_without_knowledge_says_no_data_and_never_searches():
@@ -187,3 +188,83 @@ def test_public_search_keeps_allowed_domains_even_when_official_domains_exist():
     llm = FakeLlm(summary="ok")
     run(llm, "Python 最新版本", EMPTY, official=OFFICIAL, allowed=("public.example",))
     assert llm.requests[0].allowed_domains == ("public.example",)
+
+
+# --- ticket 04: one path log line per turn, never the question -------------------------
+
+SECRET = "停車費到底多少錢SECRET"
+SCORED = {"status": "matched", "sources": [
+    {"document_name": "venue", "content": "展場開放時間為9：00到18：00", "score": 0.42},
+    {"document_name": "venue", "content": "KBSECRET", "score": 0.91},
+    {"document_name": "venue", "content": "other", "score": None}]}
+
+
+def turn_lines(caplog):
+    return [r.getMessage() for r in caplog.records if r.getMessage().startswith("Turn answer path:")]
+
+
+def run_logged(caplog, llm, question, rag, ctx=None, **venue):
+    caplog.set_level(logging.INFO, logger=stage.logger.name)
+    asyncio.run(stage.web_search_stage(
+        ctx or make_ctx(llm, **venue), AnswerInputs(question, rag), question, None))
+    return turn_lines(caplog)
+
+
+def test_gated_skip_logs_status_top_score_and_path(caplog):
+    lines = run_logged(caplog, FakeLlm(), SECRET, SCORED)
+    assert lines == ["Turn answer path: rag_status=matched top_score=0.91 path=rag_gated_skip"]
+    assert SECRET not in caplog.text and "KBSECRET" not in caplog.text and "9：00" not in caplog.text
+
+
+def test_missing_scores_log_none(caplog):
+    rag = {"status": "matched", "sources": [{"content": "x"}]}
+    assert run_logged(caplog, FakeLlm(), SECRET, rag) == [
+        "Turn answer path: rag_status=matched top_score=None path=rag_gated_skip"]
+    caplog.clear()
+    assert run_logged(caplog, FakeLlm(sources=False), SECRET, None) == [
+        "Turn answer path: rag_status=None top_score=None path=fixed_reply"]
+
+
+def test_venue_blocked_is_logged(caplog):
+    lines = run_logged(caplog, FakeLlm(plan=VENUE_PLAN), SECRET, EMPTY)
+    assert lines == ["Turn answer path: rag_status=no_match top_score=None path=venue_blocked"]
+    assert SECRET not in caplog.text
+
+
+def test_official_web_is_logged(caplog):
+    lines = run_logged(caplog, FakeLlm(plan=VENUE_PLAN, summary="ok"), SECRET, EMPTY,
+                       official=("venue.example",), name="N")
+    assert lines[0].endswith("path=venue_official_web")
+
+
+def test_public_web_answer_logs_web(caplog):
+    class Selecting(FakeLlm):
+        async def summarize_web(self, request):
+            return WebSummary(selection=WebEvidenceSelection(
+                mode="quote", items=(WebQuote(source_id="s1", quote="x"),)), quote=None)
+    lines = run_logged(caplog, Selecting(), SECRET, EMPTY)
+    assert lines == ["Turn answer path: rag_status=no_match top_score=None path=web"]
+    assert SECRET not in caplog.text
+
+
+def test_fixed_reply_is_logged(caplog):
+    lines = run_logged(caplog, FakeLlm(sources=False), SECRET, EMPTY)
+    assert lines == ["Turn answer path: rag_status=no_match top_score=None path=fixed_reply"]
+
+
+def test_web_failed_fallback_rag_is_logged(caplog):
+    lines = run_logged(caplog, FakeLlm(sources=False), "請重新查詢" + SECRET, MATCHED)
+    assert lines[0].endswith("path=web_failed_fallback_rag")
+    assert SECRET not in caplog.text
+
+
+def test_planner_no_search_logs_no_path_label(caplog):
+    plan = WebSearchPlan(search=False, query="", reuse=False)
+    lines = run_logged(caplog, FakeLlm(plan=plan), SECRET, EMPTY)
+    assert lines == ["Turn answer path: rag_status=no_match top_score=None path=none"]
+
+
+def test_disabled_web_search_logs_nothing(caplog):
+    ctx = make_ctx(FakeLlm())
+    ctx.config.profile_web_search = {"enabled": False}
+    assert run_logged(caplog, FakeLlm(), SECRET, MATCHED, ctx=ctx) == []
