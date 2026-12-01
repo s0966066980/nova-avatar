@@ -32,6 +32,8 @@ venv/
 ENV/
 env/
 .env
+.env.*
+!.env.example
 
 # uv
 uv.lock
@@ -60,6 +62,14 @@ config/ragflow_settings.yaml
 config/ragflow.env
 config/cwa.env
 config/google_tts.env
+config/*.env
+!config/*.env.example
+config/*.json
+secrets/
+*service-account*.json
+*service_account*.json
+*-credentials.json
+*_credentials.json
 .local/ragflow/
 .local/toolchains/
 .local/jetson/

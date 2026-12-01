@@ -29,7 +29,7 @@ Tailscale VPN 內的其他電腦、平板與手機開啟使用。
 
 ## 最近更新紀錄
 
-- **2026-12-01**：新增 opt-in **Google Cloud TTS** 雲端雙語語音合成引擎（支援伺服器端憑證隔離、`cmn-TW`／`en-US` 動態聲線與語速調整，並內建本地每月免費額度護欄：80% 警戒提示、95% 硬性停用與 US Pacific 跨月重置，見 [ADR-0021](docs/adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md)）；同步於控制台提供額度管理卡片與警戒橫幅，且不暴露計費資訊於訪客舞台。
+- **2026-12-01**：新增 opt-in **Google Cloud TTS** 雲端雙語語音合成引擎（支援伺服器端憑證隔離、`cmn-TW`／`en-US` 動態聲線與語速調整，並內建本地每月免費額度護欄：80% 警戒提示、95% 硬性停用與 US Pacific 跨月重置，見 [ADR-0021](docs/adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md)）；同步於控制台提供額度管理卡片與警戒橫幅，不暴露計費資訊於訪客舞台，並補強 `.gitignore` 與 `scripts/check-integration.py` 憑證／API key 防漏檢查。
 - **2026-11-25**：根治 **Matcha-TTS** `zh-tw-hsiaochen-edge` 疊音與短句異常（移除訓練句首尾靜音填充、改採分桶無零填充裁切、凍結 `proj_w` 與 `decoder.down_blocks[0][0]`、加入非 CJK `mu_x` 與雙向 L2-SP 錨定並以 3 步 ODE + WiSE-FT `α=0.65` 匯出），同步更新 `tools/tts-distill/`、訓練工作台預設配方與 `eval_stability.py` 評測工具。
 - **2026-11-24**：修復離線 **Matcha-TTS** 台灣語音疊音與跳字問題，並將驗證通過的穩定訓練與匯出配方（Whisper QA `0.85`、`120ms` 靜音填充、Encoder／Duration 雙錨定、`4–28` frames 時長界線與 WiSE-FT `α=0.75` 基座權重融合）同步至控制台訓練工作台預設值與 ONNX 匯出工具；同時補齊 Matcha-TTS MIT 授權標註、匯出前基座權重檢查與 checkpoint 時長檢測文字正規化對齊。
 - **2026-11-23**：整合離線 **Matcha-TTS CPU 語音合成引擎**、中英雙語蒸餾微調流程（`tools/tts-distill/`）與控制台「**Matcha-TTS 語音蒸餾與微調工作台**」（含 Edge-TTS 教師聲線即時試聽、滿版卡片排版與自動 `Research / Non-commercial` 授權標註），並移除舊版高顯存本機 TTS 後端。

@@ -71,6 +71,35 @@ class IntegrationCheckTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "gemma-4-E2B_q4_0-it"):
                 integration_check.check_commercial_profile()
 
+    def test_check_no_tracked_secrets_passes_on_repo(self):
+        integration_check.check_no_tracked_secrets()
+
+    def test_check_no_tracked_secrets_rejects_secret_files_and_keys(self):
+        import subprocess
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run(["git", "init"], cwd=root, check=True, capture_output=True)
+            (root / "config").mkdir()
+            (root / "config/google_tts.env").write_text("NOVA_GOOGLE_TTS_CREDENTIALS=x.json\n", encoding="utf-8")
+            subprocess.run(["git", "add", "config/google_tts.env"], cwd=root, check=True, capture_output=True)
+            with self.assertRaisesRegex(RuntimeError, r"\.env"):
+                integration_check.check_no_tracked_secrets(root)
+
+            subprocess.run(["git", "rm", "-f", "config/google_tts.env"], cwd=root, check=True, capture_output=True)
+            (root / "config").mkdir(exist_ok=True)
+            (root / "config/google-sa.json").write_text("{}", encoding="utf-8")
+            subprocess.run(["git", "add", "config/google-sa.json"], cwd=root, check=True, capture_output=True)
+            with self.assertRaisesRegex(RuntimeError, "JSON"):
+                integration_check.check_no_tracked_secrets(root)
+
+            subprocess.run(["git", "rm", "-f", "config/google-sa.json"], cwd=root, check=True, capture_output=True)
+            (root / "leaked.py").write_text('KEY = "-----BEGIN PRIVATE KEY-----"\n', encoding="utf-8")
+            subprocess.run(["git", "add", "leaked.py"], cwd=root, check=True, capture_output=True)
+            with self.assertRaisesRegex(RuntimeError, "API key|私鑰"):
+                integration_check.check_no_tracked_secrets(root)
+
 
 if __name__ == "__main__":
     unittest.main()
