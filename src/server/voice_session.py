@@ -1179,7 +1179,6 @@ class VoiceTurnSession:
             self._fail_playback_turn(
                 reason_prefix="tts_error",
                 error_code="google_tts_quota_exceeded",
-                error_message="Google Cloud TTS 免費額度已達停止門檻，請切換語音引擎或調整額度設定",
             )
             return
         self._fail_playback_turn(reason_prefix="tts_error")
@@ -1281,7 +1280,6 @@ class VoiceTurnSession:
         *,
         reason_prefix: str = "playback_error",
         error_code: str | None = None,
-        error_message: str | None = None,
     ) -> None:
         turn_id = self._turn_id
         if not turn_id:
@@ -1311,8 +1309,7 @@ class VoiceTurnSession:
         self._tts_pending_silent_frames = 0
         cancel_extra = {"error_code": error_code} if error_code else {}
         self._emit("turn_cancelled", turn_id=turn_id, reason=reason, **cancel_extra)
-        state_extra = {"error_message": error_message} if error_message else {}
-        self._emit("state", state="error", error=(error_code or reason), turn_id=turn_id, **state_extra)
+        self._emit("state", state="error", error=(error_code or reason), turn_id=turn_id)
         self._turn_id = None
         self._turn_task = None
         self._refresh_gate()

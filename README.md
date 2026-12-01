@@ -29,6 +29,7 @@ Tailscale VPN 內的其他電腦、平板與手機開啟使用。
 
 ## 最近更新紀錄
 
+- **2026-12-01**：新增 opt-in **Google Cloud TTS** 雲端雙語語音合成引擎（支援伺服器端憑證隔離、`cmn-TW`／`en-US` 動態聲線與語速調整，並內建本地每月免費額度護欄：80% 警戒提示、95% 硬性停用與 US Pacific 跨月重置，見 [ADR-0021](docs/adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md)）；同步於控制台提供額度管理卡片與警戒橫幅，且不暴露計費資訊於訪客舞台。
 - **2026-11-25**：根治 **Matcha-TTS** `zh-tw-hsiaochen-edge` 疊音與短句異常（移除訓練句首尾靜音填充、改採分桶無零填充裁切、凍結 `proj_w` 與 `decoder.down_blocks[0][0]`、加入非 CJK `mu_x` 與雙向 L2-SP 錨定並以 3 步 ODE + WiSE-FT `α=0.65` 匯出），同步更新 `tools/tts-distill/`、訓練工作台預設配方與 `eval_stability.py` 評測工具。
 - **2026-11-24**：修復離線 **Matcha-TTS** 台灣語音疊音與跳字問題，並將驗證通過的穩定訓練與匯出配方（Whisper QA `0.85`、`120ms` 靜音填充、Encoder／Duration 雙錨定、`4–28` frames 時長界線與 WiSE-FT `α=0.75` 基座權重融合）同步至控制台訓練工作台預設值與 ONNX 匯出工具；同時補齊 Matcha-TTS MIT 授權標註、匯出前基座權重檢查與 checkpoint 時長檢測文字正規化對齊。
 - **2026-11-23**：整合離線 **Matcha-TTS CPU 語音合成引擎**、中英雙語蒸餾微調流程（`tools/tts-distill/`）與控制台「**Matcha-TTS 語音蒸餾與微調工作台**」（含 Edge-TTS 教師聲線即時試聽、滿版卡片排版與自動 `Research / Non-commercial` 授權標註），並移除舊版高顯存本機 TTS 後端。
@@ -40,7 +41,7 @@ Tailscale VPN 內的其他電腦、平板與手機開啟使用。
 - **伺服器端端點與輪次編排**：Silero VAD 判定發話邊界（說完靜音 300 ms 送出），由伺服器單獨擁有**輪次編排**，取消或斷線後以**輪次隔離**丟棄舊內容。
 - **回答分成口語與看板**：單一 LLM 依可編輯的**回覆規則**決定直接口述，或分流為「**口語摘要**＋**看板回覆**」條列，並以實際播放進度進行**輪次提交**。
 - **回覆語音串流**：支援於控制台開啟**回覆語音串流**，邊生成邊於**完整語意邊界**切分合成語音（出廠與商用基線預設關閉，可於控制台即時啟用與調整語意等待秒數）。
-- **低顯存語音合成與控制台蒸餾工作台**：TTS 支援雲端 **Edge TTS**（透過 `EdgeConnectionPool` 連線重用）與零顯存佔用的本機 CPU **Matcha-TTS ONNX**（`sherpa-onnx`）；控制台「語音活動與辨識」內建 4 步驟語音訓練工作台（語料建立 → Edge-TTS／CosyVoice3 教師合成與 Whisper QA → Matcha CUDA 微調 → ONNX 匯出與一鍵套用），並提供 Edge-TTS 教師聲線即時試聽與自動寫入非商業授權告示（`NOTICE-NON-COMMERCIAL.txt`）。
+- **低顯存語音合成、雲端免費額度護欄與控制台蒸餾工作台**：TTS 支援雲端 **Edge TTS**（透過 `EdgeConnectionPool` 連線重用）、零顯存佔用的本機 CPU **Matcha-TTS ONNX**（`sherpa-onnx`），以及 opt-in **Google Cloud TTS**（支援 `cmn-TW`／`en-US` 雙語動態聲線與語速調整，僅於伺服器端載入 `NOVA_GOOGLE_TTS_CREDENTIALS`／`config/google_tts.env` 憑證，並由本地免費額度護欄依模型階級於剩餘 ≤ 20% 預警、≤ 5% 硬性停用，依 US Pacific 每月 1 日重置，見 [ADR-0021](docs/adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md)）；控制台「語音活動與辨識」另內建 4 步驟 Matcha 語音訓練工作台（語料建立 → Edge-TTS／CosyVoice3 教師合成與 Whisper QA → Matcha CUDA 微調 → ONNX 匯出與一鍵套用），並提供 Edge-TTS 教師聲線即時試聽與自動寫入非商業授權告示（`NOTICE-NON-COMMERCIAL.txt`）。
 
 ### 數位人、演播場景與多語系
 - **數位人呈現方式**：支援 **預錄呈現**（Phase A 商用基線預設以預錄的待機與說話影片呈現動作，對話語音即時合成，回應穩定低延遲）與 **MuseTalk 即時嘴型**（FP16 TensorRT UNet + TAESD，可隨時於控制台切換）。
@@ -72,7 +73,7 @@ flowchart LR
     VAD --> STT["STT<br/>faster-whisper / FunASR"]
     STT --> Gate{"天氣 / RAGFlow<br/>/ 附件上下文"}
     Gate --> LLM["LLM<br/>Owned llama-server (CUDA)"]
-    LLM --> TTS["TTS<br/>Matcha-TTS (CPU) / Edge TTS"]
+    LLM --> TTS["TTS<br/>Matcha-TTS (CPU) / Edge TTS / Google Cloud TTS (opt-in)"]
     TTS --> Avatar["數位人<br/>MuseTalk / 預錄呈現"]
     Avatar --> Scene["綠幕去背與舞台背景"]
     Scene -->|WebRTC 影音、字幕、看板、事件| Device
@@ -117,7 +118,7 @@ flowchart LR
 | 語言模型與視覺理解（LLM） | **Gemma-4-E2B QAT q4_0**（含多模態 `mmproj`） | `llama/gemma-4-E2B_q4_0-it.gguf` + `llama/gemma-4-E2B-it-mmproj.gguf`（由本機 CUDA `llama-server` 載入，同時負責對話、看板、天氣閘門與 PDF／圖片附件分析） | 官方模型卡標示 Apache-2.0（固定版本 `675cff42a74c774d6cb76f76d8eacb49b48c9b93`） |
 | 語音轉文字（STT） | **faster-whisper `small`**（CUDA） | `models/whisper-small/`（`language: auto` 或 `zh`，中英雙語轉繁體中文輸出） | MIT（OpenAI Whisper + faster-whisper） |
 | 語音端點偵測（VAD） | **Silero VAD**（CUDA / CPU） | `silero-vad` 套件內附 JIT 模型（靜音 `300 ms` 判定發話結束） | 套件 MIT；隨附權重尚未獨立稽核 |
-| 語音合成（TTS） | **Edge TTS ／ 離線 Matcha-TTS（CPU ONNX）** | Edge TTS 預設 `zh-TW-HsiaoChenNeural`／`en-US-JennyNeural`；本機 Matcha-TTS 模型置於 `models/tts/<代號>/`（支援由控制台工作台蒸餾微調與匯出） | `edge-tts`（LGPLv3）與線上服務條款、`sherpa-onnx`（Apache-2.0）；經 Edge-TTS 蒸餾訓練之模型皆標註為 `Research / Non-commercial`，對外商售須使用合規自有／商用音源 |
+| 語音合成（TTS） | **Edge TTS ／ 離線 Matcha-TTS（CPU ONNX）／ Google Cloud TTS（opt-in）** | Edge TTS 預設 `zh-TW-HsiaoChenNeural`／`en-US-JennyNeural`；本機 Matcha-TTS 模型置於 `models/tts/<代號>/`（支援由控制台工作台蒸餾微調與匯出）；Google Cloud TTS 選用 `cmn-TW-*`／`en-US-*` 聲線並由本機免費額度護欄控管 | `edge-tts`（LGPLv3）與線上服務條款、`sherpa-onnx`（Apache-2.0）；經 Edge-TTS 蒸餾訓練之模型皆標註為 `Research / Non-commercial`；Google Cloud TTS 須由營運主體自備合法 GCP 專案與 Service Account 憑證並遵循 Google Cloud 服務條款（見 [ADR-0021](docs/adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md)） |
 | 數位人呈現 | **`prerecorded`（預錄呈現，Phase A 基線）**／MuseTalk v1.5 | 預設採預錄待機與說話影片呈現以確保低延遲穩定；切換即時嘴型時使用 `models/musetalk/`、FP16 TensorRT UNet 與 TAESD（720×1280） | MuseTalk 程式碼 MIT（TME）；TAESD MIT；權重條款未逐項稽核（測試角色 `musetalk_1` 僅限 POC） |
 
 本機 `llama/` 與 `models/` 另備有可從控制台切換的模型：Whisper `large-v3-turbo`／`base`、FunASR `paraformer-zh`、`LFM2.5-2.6B-Q4_K_M`、`LFM2.5-1.2B-Instruct`、`Granite-4.2-3B`、`Ministral-3-3B`、`Qwen3.5-4B／2B` 等（`config_commercial.yaml` 明確排除含年營收門檻之 `LFM2.5` 與未稽核之 `Qwen3.5`）。**完整清單、檔案位置與授權依據見 [使用的模型](docs/models.md)。**
@@ -172,6 +173,7 @@ bash scripts/build-jetson-llama.sh
 | MuseTalk 與即時嘴型權重（即時模式用） | `models/musetalk/`、`models/sd-vae/`、`models/face-parse-bisent/` | `bash scripts/download_musetalk_weights.sh` |
 | TAESD 與 TensorRT UNet engine（即時模式用） | `.local/jetson/taesd/`、`.local/jetson/musetalk-unet-fp16.engine` | 下載 TAESD（見下方指令），並依 [realtime-avatar.md](docs/realtime-avatar.md#本機檔案) 建置 engine |
 | CWA 天氣 API 金鑰（選用） | `config/cwa.env` | 寫入 `NOVA_CWA_API_KEY=<你的氣象署授權碼>`（`0600` 權限，不入 Git） |
+| Google Cloud TTS 憑證（選用） | `config/google_tts.env` | 複製 `config/google_tts.env.example`，設定 `NOVA_GOOGLE_TTS_CREDENTIALS=<Service Account JSON 路徑>`（`0600` 權限、不入 Git、禁止 symlink） |
 
 ```bash
 # 1. 下載目前預設之 Gemma-4-E2B QAT q4_0 GGUF 與多模態 mmproj（固定版本）
@@ -360,15 +362,15 @@ npm run build                                                       # 前端 pro
 
 | 路徑 | 說明 |
 | --- | --- |
-| `src/` | 後端：`server/`（含 `admin_auth.py`）、`vad/`、`asr/`、`llm/`、`tts/`、`avatars/`、`scene/`、`ragflow/`、`weather/`、`config/` |
+| `src/` | 後端：`server/`（含 `admin_auth.py`）、`vad/`、`asr/`、`llm/`、`tts/`（含 `google_auth.py`、`google_quota.py`、`engines/google.py`）、`avatars/`、`scene/`、`ragflow/`、`weather/`、`config/` |
 | `web/` | Vue 3 控制台（DOMPurify 安全過濾）、`stage.html`（純 DOM 看板）與建置輸出 `dist/` |
-| `config/` | `config_commercial.yaml`（Phase A 商用審查基線）與 `config_jetson*.yaml`（執行期覆蓋與金鑰 `.env` 不入 Git） |
+| `config/` | `config_commercial.yaml`（Phase A 商用審查基線）、`config_jetson*.yaml` 與 `google_tts.env.example`（實際執行期覆蓋與金鑰 `.env` 不入 Git） |
 | `scripts/` | 建置、憑證（`create_ssl_certs.sh`）、單一入口（`start-server.sh`）、`systemd` 管理（`jetson-service.sh`）、Soak 壓測（`run_voice_soak.py`）、驗證與 RAGFlow 腳本 |
 | `tools/` | `tts-distill/`：Matcha-TTS 中英雙語語料建立、教師蒸餾與 Whisper QA、語料清洗、CUDA 微調、WiSE-FT ONNX 匯出與 40 句發音穩定度評測工具 |
 | `integrations/` | 整合設定檔：`systemd/nova-avatar.service`、RAGFlow Compose 與服務模板 |
 | `models/`、`llama/` | 模型權重與 GGUF（不入 Git） |
 | `data/avatars/` | 數位人角色素材 |
-| `docs/` | 文件與 ADR，入口見 [docs/README.md](docs/README.md) |
+| `docs/` | 文件與 ADR（含 [ADR-0021](docs/adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md)），入口見 [docs/README.md](docs/README.md) |
 | `tests/` | Python 測試 |
 | `third_party/` | 第三方程式碼與授權檔 |
 

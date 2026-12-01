@@ -1772,8 +1772,6 @@ def apply_tts_settings(config, params: Dict[str, Any], *, session_count: int) ->
             _resolve_google_tts_settings(config, params, ref_file=ref_file)
         )
 
-    preview_text_param = params.get("preview_text")
-    preview_text = str(preview_text_param).strip() if preview_text_param is not None else None
     preview_audio = _preview_tts(
         config,
         engine=engine,
@@ -1789,7 +1787,6 @@ def apply_tts_settings(config, params: Dict[str, Any], *, session_count: int) ->
         num_threads=num_threads,
         length_scale=length_scale,
         speaking_rate=speaking_rate,
-        preview_text=preview_text,
     )
 
     config.tts.type = engine
@@ -1847,7 +1844,6 @@ def _preview_tts(
     num_threads: int = 4,
     length_scale: float = 1.0,
     speaking_rate: float = 1.0,
-    preview_text: Optional[str] = None,
 ) -> str:
     """Run the real engine against a bounded phrase and return a WAV data URI."""
     pending = deepcopy(config)
@@ -1877,12 +1873,11 @@ def _preview_tts(
     from src.tts.factory import create_tts_engine
 
     sink = PreviewSink()
-    if not preview_text:
-        is_english = (
-            (engine == "edgetts" and ref_file in EDGE_TTS_EN_US_VOICE_IDS)
-            or (engine == "googletts" and ref_file.startswith("en-US-"))
-        )
-        preview_text = "Voice configuration complete" if is_english else "語音設定完成"
+    is_english = (
+        (engine == "edgetts" and ref_file in EDGE_TTS_EN_US_VOICE_IDS)
+        or (engine == "googletts" and ref_file.startswith("en-US-"))
+    )
+    preview_text = "Voice configuration complete" if is_english else "語音設定完成"
     try:
         candidate = create_tts_engine(engine, pending, sink)
         candidate.txt_to_audio((preview_text, {"preview": True}))

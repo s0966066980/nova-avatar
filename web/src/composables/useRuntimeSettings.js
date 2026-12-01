@@ -157,7 +157,7 @@ const speech = reactive({
     ref_text: '',
     tts_server: '',
     model: '',
-    language: 'zh',
+    language: 'Chinese',
     speaker: 'Vivian',
     instruct: '',
     device: 'auto',
@@ -561,6 +561,9 @@ function pickDefaultVoice(options) {
 }
 
 watch(() => ttsDraft.type, (type) => {
+  if (type === speech.tts.type && ttsDraft.ref_file === speech.tts.ref_file) {
+    return
+  }
   if (type === 'edgetts') {
     const zhList = edgeVoiceOptions.value
     if (zhList.length && !zhList.some((voice) => voice.id === ttsDraft.ref_file && String(voice.id).startsWith('zh-TW-'))) {
@@ -731,7 +734,7 @@ function applySpeechSnapshot(data) {
         : (String(speech.tts.voice_en_us || '').startsWith('en-US-') ? speech.tts.voice_en_us : enFallback)
     )
     speech.tts.mode = data.tts.mode || 'auto'
-    speech.tts.language = data.tts.language === 'Chinese' ? 'zh' : (data.tts.language || 'zh')
+    speech.tts.language = data.tts.language || 'Chinese'
     speech.tts.voice_zh_tw = zhVoice
     speech.tts.voice_en_us = enVoice
     speech.tts.speaking_rate = Number(data.tts.speaking_rate ?? 1.0)
@@ -750,7 +753,7 @@ function applySpeechSnapshot(data) {
       ref_text: data.tts.ref_text || '',
       tts_server: data.tts.tts_server || '',
       model: data.tts.model || '',
-      language: data.tts.language === 'Chinese' ? 'zh' : (data.tts.language || 'zh'),
+      language: data.tts.language || 'Chinese',
       speaker: data.tts.speaker || 'Vivian',
       instruct: data.tts.instruct || '',
       device: data.tts.device || 'auto',
@@ -758,8 +761,12 @@ function applySpeechSnapshot(data) {
       length_scale: Number(data.tts.length_scale || 1.0),
       speaking_rate: Number(data.tts.speaking_rate ?? 1.0)
     })
-    if (isGoogle && !String(ttsDraft.ref_file || '').startsWith('cmn-TW-')) {
-      ttsDraft.ref_file = zhVoice
+    if (isGoogle) {
+      const rawRef = String(data.tts.ref_file || '').trim()
+      if (!rawRef.startsWith('cmn-TW-') && !rawRef.startsWith('en-US-')) {
+        speech.tts.ref_file = zhVoice
+        ttsDraft.ref_file = zhVoice
+      }
     }
   }
 }
