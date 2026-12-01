@@ -26,6 +26,7 @@ AREA_BY_FILE = {
     "test_edge_tts_worker.py": "speech",
     "test_editable_llm_rules.py": "llm",
     "test_funasr.py": "speech",
+    "test_google_tts_quota.py": "speech",
     "test_health_route.py": "runtime",
     "test_integration_check.py": "governance",
     "test_jetson_weather_integration.py": "conversation",
