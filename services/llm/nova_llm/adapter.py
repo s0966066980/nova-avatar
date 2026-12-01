@@ -487,8 +487,12 @@ def _message(request: ReplyRequest) -> str:
         selection = web_evidence.selection.model_dump() if web_evidence.selection else None
         message = RequestQuestion(message, web.answer_instructions(
             web_evidence.result.model_dump(), selection,
-            today=datetime.now().date().isoformat()))
+            today=datetime.now().date().isoformat(), knowledge_matched=bool(request.retrieval)))
         message.web_evidence = True
+    elif web_evidence is not None and request.retrieval:
+        # The web was tried and yielded nothing: the knowledge base answers, flagged as unverified.
+        message = RequestQuestion(message, web.unverified_instructions(
+            today=datetime.now().date().isoformat()))
     return message
 
 

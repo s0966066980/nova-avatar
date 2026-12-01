@@ -29,6 +29,11 @@ _LOCK = RLock()
 _KNOWLEDGE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 _MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 MAX_DATASETS = 8
+# Venue identity limits. The web-search planner reads only a shorter slice of the
+# description (DESCRIPTION_MAX_CHARS in nova_llm), because it cannot import the core.
+VENUE_NAME_MAX_CHARS = 80
+VENUE_DESCRIPTION_MAX_CHARS = 500
+MAX_OFFICIAL_DOMAINS = 10
 
 
 @contextmanager
@@ -184,15 +189,8 @@ def validate_selection(value):
             "document_scope": scope, "document_ids": list(documents) if scope == "selected" else []}
 
 
-def web_access(value=None):
-    """A role's public web access policy, independent of composition tools."""
-    value = {} if value is None else value
-    if not isinstance(value, dict) or set(value) - {'enabled', 'allowed_domains'}:
-        raise ValueError('網頁搜尋設定不正確')
-    enabled = value.get('enabled', False)
-    domains = value.get('allowed_domains', [])
-    if not isinstance(enabled, bool) or not isinstance(domains, list) or len(domains) > 30:
-        raise ValueError('網頁搜尋開關或網域清單不正確')
+def public_domains(domains):
+    """Lower-cased, de-duplicated public domain names; reject URLs, paths, IPs and bare hosts."""
     normalized = []
     for domain in domains:
         if not isinstance(domain, str):
@@ -202,4 +200,34 @@ def web_access(value=None):
             raise ValueError('請填寫公開網域名稱，例如 gov.tw，不含網址或路徑')
         if domain not in normalized:
             normalized.append(domain)
+    return normalized
+
+
+def venue_identity(value=None):
+    """A role's public venue identity; a missing block (older profiles) is empty."""
+    value = {} if value is None else value
+    if not isinstance(value, dict) or set(value) - {'name', 'description', 'official_domains'}:
+        raise ValueError('場域身分設定不正確')
+    name, description = value.get('name', ''), value.get('description', '')
+    domains = value.get('official_domains', [])
+    if not isinstance(name, str) or not isinstance(description, str) or not isinstance(domains, list):
+        raise ValueError('場域身分設定不正確')
+    name, description = name.strip(), description.strip()
+    if (len(name) > VENUE_NAME_MAX_CHARS or len(description) > VENUE_DESCRIPTION_MAX_CHARS
+            or len(domains) > MAX_OFFICIAL_DOMAINS):
+        raise ValueError(f'場域名稱最多 {VENUE_NAME_MAX_CHARS} 字、簡述最多 {VENUE_DESCRIPTION_MAX_CHARS} 字、'
+                         f'官方網域最多 {MAX_OFFICIAL_DOMAINS} 個')
+    return {'name': name, 'description': description, 'official_domains': public_domains(domains)}
+
+
+def web_access(value=None):
+    """A role's public web access policy, independent of composition tools."""
+    value = {} if value is None else value
+    if not isinstance(value, dict) or set(value) - {'enabled', 'allowed_domains'}:
+        raise ValueError('網頁搜尋設定不正確')
+    enabled = value.get('enabled', False)
+    domains = value.get('allowed_domains', [])
+    if not isinstance(enabled, bool) or not isinstance(domains, list) or len(domains) > 30:
+        raise ValueError('網頁搜尋開關或網域清單不正確')
+    normalized = public_domains(domains)
     return {'enabled': enabled, 'allowed_domains': normalized}

@@ -12,10 +12,15 @@ timing and the check that the turn is still current), so a stage never reaches i
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, Optional
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Literal, Optional
 
 if TYPE_CHECKING:
     from nova_core.server.voice_session import VoiceTurnSession
+
+
+# The ways the web-search stage resolves a turn (also the logged path labels, plus
+# ``fixed_reply`` for a turn that ends in a fixed text).
+AnswerPath = Literal["rag_gated_skip", "venue_blocked", "venue_official_web", "web", "web_failed_fallback_rag"]
 
 
 @dataclass(frozen=True)
@@ -28,6 +33,8 @@ class AnswerInputs:
     web_selection: Optional[dict] = None
     # A verified quote that answers the question by itself.
     web_quote: Optional[str] = None
+    # How the web-search stage resolved the turn; ``None`` when it needs no label.
+    path: Optional[AnswerPath] = None
 
 
 @dataclass(frozen=True)

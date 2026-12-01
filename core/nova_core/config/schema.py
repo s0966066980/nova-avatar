@@ -137,6 +137,18 @@ class AssistantProfileConfig:
 
 
 @dataclass
+class VenueIdentityConfig:
+    """Public identity of the place the avatar serves; every field is optional.
+
+    Never holds knowledge-base content or the restriction prompt. ``official_domains``
+    is independent of the web-search ``allowed_domains``.
+    """
+    name: str = ""
+    description: str = ""
+    official_domains: List[str] = field(default_factory=list)
+
+
+@dataclass
 class LLMConfig:
     """LLM 配置"""
     api_key: str = ""
@@ -170,6 +182,7 @@ class LLMConfig:
     board: BoardConfig = field(default_factory=BoardConfig)
     reply_rules: ReplyRulesConfig = field(default_factory=ReplyRulesConfig)
     assistant_profile: AssistantProfileConfig = field(default_factory=AssistantProfileConfig)
+    venue_identity: VenueIdentityConfig = field(default_factory=VenueIdentityConfig)
 
 
 @dataclass
