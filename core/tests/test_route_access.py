@@ -83,6 +83,12 @@ def test_spec_route_classes():
     assert ROUTE_ACCESS[("GET", "/api/conversations")] is Access.ADMIN
     assert ROUTE_ACCESS[("POST", "/api/conversations/{sessionid}/clear")] is Access.ADMIN
     for route in (
+        ("GET", "/api/settings/google_tts_quota"),
+        ("POST", "/api/settings/google_tts_quota"),
+        ("POST", "/api/settings/google_tts_voices/refresh"),
+    ):
+        assert ROUTE_ACCESS[route] is Access.ADMIN
+    for route in (
         ("GET", "/api/knowledge/status"),
         ("GET", "/api/knowledge/settings"),
         ("PUT", "/api/knowledge/settings"),

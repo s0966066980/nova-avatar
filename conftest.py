@@ -70,3 +70,10 @@ def _training_data_in_tmp(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pyt
     recovers (and may signal) the jobs saved under it at startup.
     """
     monkeypatch.setattr("nova_tts.training.corpus.TRAINING_ROOT", tmp_path_factory.mktemp("training-root"))
+
+
+@pytest.fixture(autouse=True)
+def _google_tts_quota_in_tmp(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory) -> None:
+    """Keep tests isolated from the venue's real ``data/tts_quota`` ledger."""
+    quota_data = tmp_path_factory.mktemp("tts-quota-data")
+    monkeypatch.setattr("nova_tts.google_quota.get_data_dir", lambda: quota_data)

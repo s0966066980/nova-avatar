@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import asdict, fields
+import math
 import os
 from pathlib import Path
 import shutil
@@ -160,21 +161,42 @@ def validate_profile(value: dict, endpoints=None, *, require_endpoint=False, req
     wait = llm["semantic_wait_seconds"]
     if type(wait) not in {int, float} or not 0.5 <= wait <= 30:
         raise ProfileError("語意等待上限必須介於 0.5–30 秒")
-    tts = _object(value.get("tts"), asdict(TTSConfig()), "聲音")
-    tts = {**asdict(TTSConfig()), **tts}
+    raw_tts = _object(value.get("tts"), asdict(TTSConfig()), "聲音")
+    tts_defaults = asdict(TTSConfig())
+    tts = {**tts_defaults, **raw_tts}
     for item in fields(TTSConfig):
         current = tts[item.name]
-        if isinstance(getattr(TTSConfig(), item.name), bool):
+        default_value = tts_defaults[item.name]
+        if isinstance(default_value, bool):
             if not isinstance(current, bool):
                 raise ProfileError("聲音設定格式不正確")
+        elif isinstance(default_value, float):
+            if current is None:
+                tts[item.name] = default_value
+            elif isinstance(current, bool) or not isinstance(current, (int, float)):
+                raise ProfileError(f"聲音設定：{item.name} 必須為數字")
+            else:
+                rate = float(current)
+                if not math.isfinite(rate) or not (0.25 <= rate <= 4.0):
+                    raise ProfileError(f"聲音設定：{item.name} 必須介於 0.25–4.0")
+                tts[item.name] = rate
         elif current is not None:
             tts[item.name] = _text(current, item.name, 4000)
     if tts["type"] not in tts_section.ENGINES:
         raise ProfileError(f"聲音設定：不支援的 TTS 引擎「{tts['type'][:40]}」")
     try:
         tts["ref_file"] = tts_section.check_voice(tts["type"], tts["ref_file"])
+        if tts["type"] == "googletts":
+            if "voice_en_us" not in raw_tts:
+                tts["voice_en_us"] = tts_section.DEFAULT_GOOGLE_EN_US_VOICE
+            tts["voice_en_us"] = tts_section.check_voice("googletts", tts["voice_en_us"])
     except ValueError as exc:
         raise ProfileError(f"聲音設定：{exc}") from None
+    if tts["type"] == "googletts":
+        if not tts_section.is_usable_google_voice(tts["ref_file"]) or not tts["ref_file"].startswith("cmn-TW-"):
+            raise ProfileError("聲音設定：請選擇可用的 Google Cloud TTS 台灣華語聲線（cmn-TW-*）")
+        if not tts_section.is_usable_google_voice(tts["voice_en_us"]) or not tts["voice_en_us"].startswith("en-US-"):
+            raise ProfileError("聲音設定：請選擇可用的 Google Cloud TTS 美式英語聲線（en-US-*）")
     if require_voice and tts["type"] in tts_section.VOICE_MODEL_ENGINES:
         _require_voice_model(tts, name)
     try:
@@ -327,12 +349,18 @@ class ProfileStore:
                 return library
             defaults_path = defaults_path or Path(__file__).resolve().parents[3] / "config/avatar_profiles.defaults.yaml"
             defaults = yaml.safe_load(defaults_path.read_text("utf-8"))
+            seed_tts = asdict(config.tts)
+            if seed_tts.get("type") == "googletts" and (
+                not tts_section.is_usable_google_voice(seed_tts.get("voice_en_us", ""))
+                or not str(seed_tts.get("voice_en_us", "")).startswith("en-US-")
+            ):
+                seed_tts["voice_en_us"] = tts_section.DEFAULT_GOOGLE_EN_US_VOICE
             main = dict(id="main", name=config.llm.assistant_profile.assistant_name or config.model.avatar_id,
                         engine=config.model.type, avatar_id=config.model.avatar_id,
                         assistant_profile=asdict(config.llm.assistant_profile),
                         llm={"endpoint": active_endpoint_name(config.llm),
                              **{key: getattr(config.llm, key) for key in LLM_FIELDS if key != "endpoint"}},
-                        tts=asdict(config.tts), rag=avatar_settings(config.model.avatar_id),
+                        tts=seed_tts, rag=avatar_settings(config.model.avatar_id),
                         reply_rules=rules_from_config(config), greeting=asdict(config.greeting))
             main["llm"].update(_playback_settings(config))
             specialist = deepcopy(main)

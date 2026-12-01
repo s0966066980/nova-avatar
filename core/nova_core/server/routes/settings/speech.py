@@ -19,6 +19,7 @@ from nova_core.server.state import state
 from nova_contracts.tts import TtsError, VoiceRef
 from nova_core.utils.logging import logger
 from nova_core.server.routes.settings.shared import _json, _active_session_count
+from nova_tts import config_section as tts_section
 
 
 async def get_vad_settings(request):
@@ -127,3 +128,95 @@ async def delete_tts_voice_model(request):
         return _json({"code": 0, "msg": "ok", "data": {"id": voice_id}})
     except TtsError as exc:
         return _json({"code": -1, "msg": exc.message}, status=exc.status)
+
+
+async def get_google_tts_quota(request):
+    del request
+    if not state.config:
+        return _json({"code": -1, "msg": "服務尚未就緒"}, status=503)
+    quota, cred = await asyncio.to_thread(
+        lambda: (tts_section.google_quota_snapshot(), tts_section.google_credentials_status())
+    )
+    return _json({"code": 0, "data": {"quota": quota, "credentials": cred}})
+
+
+async def set_google_tts_quota(request):
+    if not state.config:
+        return _json({"code": -1, "msg": "服務尚未就緒"}, status=503)
+    try:
+        params = await request.json()
+    except Exception:
+        return _json({"code": -1, "msg": "請求格式必須為 JSON"}, status=400)
+    if not isinstance(params, dict):
+        return _json({"code": -1, "msg": "請求格式必須為物件"}, status=400)
+
+    allowed_keys = {"allow_overage", "tier", "used_offset", "locked"}
+    unknown_keys = set(params) - allowed_keys
+    if unknown_keys:
+        return _json(
+            {"code": -1, "msg": f"不支援的額度設定欄位：{', '.join(sorted(unknown_keys))}"},
+            status=400,
+        )
+    if any(params[key] is None for key in params):
+        return _json({"code": -1, "msg": "額度設定欄位不可為空值"}, status=400)
+
+    try:
+        updated_quota, cred = await asyncio.to_thread(
+            lambda: (
+                tts_section.update_google_quota_settings(
+                    allow_overage=params.get("allow_overage"),
+                    tier=params.get("tier"),
+                    used_offset=params.get("used_offset"),
+                    locked=params.get("locked"),
+                ),
+                tts_section.google_credentials_status(),
+            )
+        )
+        return _json(
+            {
+                "code": 0,
+                "msg": "ok",
+                "data": {
+                    "quota": updated_quota,
+                    "credentials": cred,
+                },
+            }
+        )
+    except ValueError as exc:
+        return _json({"code": -1, "msg": str(exc)}, status=400)
+    except Exception as exc:
+        logger.exception("更新 Google Cloud TTS 額度設定失敗")
+        return _json({"code": -1, "msg": str(exc)}, status=500)
+
+
+async def refresh_google_tts_voices(request):
+    del request
+    if not state.config:
+        return _json({"code": -1, "msg": "服務尚未就緒"}, status=503)
+    try:
+        voices, cred, quota = await asyncio.to_thread(
+            lambda: (
+                tts_section.list_google_voices(refresh=True),
+                tts_section.google_credentials_status(),
+                tts_section.google_quota_snapshot(),
+            )
+        )
+        return _json(
+            {
+                "code": 0,
+                "msg": "ok",
+                "data": {
+                    "voices": {
+                        "zh-TW": voices["zh-TW"],
+                        "en-US": voices["en-US"],
+                        "source": voices["source"],
+                        "cached": voices["cached"],
+                    },
+                    "credentials": cred,
+                    "quota": quota,
+                },
+            }
+        )
+    except Exception as exc:
+        logger.exception("刷新 Google Cloud TTS 聲線清單失敗")
+        return _json({"code": -1, "msg": str(exc)}, status=500)

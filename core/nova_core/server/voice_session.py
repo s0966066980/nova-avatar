@@ -306,11 +306,29 @@ class VoiceTurnSession:
 
     def bind_conversation(self):
         from nova_core.server.conversations import configure_avatar
+        from nova_tts import config_section as tts_section
         identity = getattr(self.config, 'profile_id', '')
         if identity not in self._voice_overrides:
+            tts_cfg = getattr(self.config, 'tts', None)
+            raw_zh = getattr(tts_cfg, 'ref_file', '') or ''
+            raw_en = getattr(tts_cfg, 'voice_en_us', '') or ''
+            if getattr(tts_cfg, 'type', '') == 'googletts':
+                voice_zh = (
+                    raw_zh
+                    if tts_section.is_usable_google_voice(raw_zh) and raw_zh.startswith('cmn-TW-')
+                    else self._conversation['voice_zh_tw']
+                )
+                voice_en = (
+                    raw_en
+                    if tts_section.is_usable_google_voice(raw_en) and raw_en.startswith('en-US-')
+                    else self._conversation['voice_en_us']
+                )
+            else:
+                voice_zh = raw_zh or self._conversation['voice_zh_tw']
+                voice_en = raw_en or 'en-US-JennyNeural'
             self._role_voices[identity] = {
-                'voice_zh_tw': getattr(getattr(self.config, 'tts', None), 'ref_file', '') or self._conversation['voice_zh_tw'],
-                'voice_en_us': getattr(getattr(self.config, 'tts', None), 'voice_en_us', 'en-US-JennyNeural'),
+                'voice_zh_tw': voice_zh,
+                'voice_en_us': voice_en,
             }
         self._conversation.update(self._role_voices[identity])
         configure_avatar(self.avatar, self._conversation)
@@ -502,7 +520,8 @@ class VoiceTurnSession:
             language_change = any(candidate[key] != self._conversation[key]
                                   for key in ('locale', 'voice_zh_tw', 'voice_en_us'))
             if language_change:
-                if (getattr(self.config.tts, 'type', '') != 'edgetts'
+                tts_type = getattr(self.config.tts, 'type', '')
+                if (tts_type not in {'edgetts', 'googletts'}
                         and any(candidate[key] != self._conversation[key]
                                 for key in ('voice_zh_tw', 'voice_en_us'))):
                     raise ValueError('voice_controls_require_edge_tts')
@@ -516,12 +535,21 @@ class VoiceTurnSession:
                     if self._closed:
                         raise RuntimeError('對話已結束')
                     await warm_voice(self.config, candidate, self._tts_service)
+                    if tts_type == 'googletts':
+                        for locale_key, voice_key in (('zh-TW', 'voice_zh_tw'), ('en-US', 'voice_en_us')):
+                            if locale_key != candidate['locale'] and candidate[voice_key] != self._conversation[voice_key]:
+                                await warm_voice(self.config, {**candidate, 'locale': locale_key}, self._tts_service)
                     if self._closed:
                         raise RuntimeError('對話已結束')
                     # Old media is fenced before changing the per-avatar config.
                     configure_avatar(self.avatar, candidate)
-                except Exception:
-                    self._emit('conversation_settings_error', error='voice_unavailable', **self._conversation)
+                except Exception as exc:
+                    err_code = (
+                        str(exc)
+                        if str(exc) in {'google_tts_quota_exceeded', 'google_credentials_not_ready'}
+                        else 'voice_unavailable'
+                    )
+                    self._emit('conversation_settings_error', error=err_code, **self._conversation)
                     raise
                 finally:
                     self._settings_switching = False
@@ -1573,6 +1601,12 @@ class VoiceTurnSession:
             sequence,
             reason,
         )
+        if reason == "google_tts_quota_exceeded":
+            self._fail_playback_turn(
+                reason_prefix="tts_error",
+                error_code="google_tts_quota_exceeded",
+            )
+            return
         self._fail_playback_turn(reason_prefix="tts_error")
 
     def fragment_playback_committed(self, eventpoint: dict) -> bool:
@@ -1668,7 +1702,12 @@ class VoiceTurnSession:
         has_pending_work = getattr(tts, "has_pending_work", None)
         return bool(has_pending_work()) if callable(has_pending_work) else False
 
-    def _fail_playback_turn(self, *, reason_prefix: str = "playback_error") -> None:
+    def _fail_playback_turn(
+        self,
+        *,
+        reason_prefix: str = "playback_error",
+        error_code: str | None = None,
+    ) -> None:
         turn_id = self._turn_id
         if not turn_id:
             return
@@ -1697,8 +1736,9 @@ class VoiceTurnSession:
         self._output_active = False
         self._silent_output_frames = 0
         self._tts_pending_silent_frames = 0
-        self._emit("turn_cancelled", turn_id=turn_id, reason=reason)
-        self._emit("state", state="error", error=reason, turn_id=turn_id)
+        cancel_extra = {"error_code": error_code} if error_code else {}
+        self._emit("turn_cancelled", turn_id=turn_id, reason=reason, **cancel_extra)
+        self._emit("state", state="error", error=(error_code or reason), turn_id=turn_id)
         self._turn_id = None
         self._turn_task = None
         if self._turn_origin == "greeting":
