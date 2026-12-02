@@ -138,7 +138,7 @@ pythonpath = [
 # import nova_core.utils. nova_contracts (contracts/) is shared by all and
 # imports none of them.
 # No contract has ignore_imports. A new entry must name the ticket that
-# removes it (CODING_STANDARDS.md rule 6); an entry that no longer matches
+# removes it (AGENTS.md, Coding Standards rule 6); an entry that no longer matches
 # fails the run.
 [tool.importlinter]
 root_packages = ["nova_core", "nova_stt", "nova_llm", "nova_tts", "nova_render", "nova_contracts"]

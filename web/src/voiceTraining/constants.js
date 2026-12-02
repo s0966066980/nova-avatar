@@ -37,7 +37,6 @@ export const WHISPER_MODELS = ['small', 'medium', 'large-v3']
 export const DEFAULT_WHISPER_MODEL = 'medium'
 
 export const MAX_NAME_CHARS = 40
-export const MIN_CORPUS_MINUTES = 15
 export const EDGE_TEXT_ACCEPT = '.txt,text/plain'
 export const UPLOAD_ACCEPT = 'audio/*,.wav,.mp3,.flac,.ogg,.m4a,.webm'
 export const TRANSCRIPT_ACCEPT = '.txt,.csv,text/plain,text/csv'

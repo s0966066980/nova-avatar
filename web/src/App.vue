@@ -525,7 +525,7 @@ import { applyConsoleBoardEvent, createConsoleBoardState } from './console/conso
 import { boardReopenPresentation, placeStageBoard, STAGE_BOARD_PREVIEW_ITEMS, STAGE_BOARD_PREVIEW_TITLE } from './stage/stageBoardLayout.js'
 import { applyThemePreference, readThemePreference, saveThemePreference } from './console/consoleTheme.js'
 import { renderMarkdown, stripProtocolMarkers } from './markdown.js'
-import { readBackendHealth } from './backendHealth.js'
+import { readBackendHealth } from './systemStatus.js'
 import { evaluateGoogleQuotaAlert, shouldRefreshGoogleQuotaOnVoiceEvent } from './googleTtsQuota.js'
 
 const { t, setLocale, loadLocale } = useI18n()

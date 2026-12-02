@@ -715,15 +715,6 @@ def install_shutdown_handlers() -> None:
 atexit.register(shutdown_llama_server)
 
 
-def _has_cuda() -> bool:
-    try:
-        import torch
-
-        return torch.cuda.is_available()
-    except Exception:
-        return False
-
-
 def _format_bytes(size: int) -> str:
     value = float(size)
     for unit in ("B", "KB", "MB", "GB", "TB"):
