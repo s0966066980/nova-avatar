@@ -64,7 +64,7 @@ belong in `.scratch/` under the repository's issue-tracker convention.
    do not erase its licensing, benchmark, or decision history.
 6. Keep `docs/` limited to maintained references: the project status, this
    workflow, the software stack, the source attribution audit, component
-   guides such as `ragflow.md`, and ADRs. One-off implementation prompts and
+   guides such as `knowledge.md`, and ADRs. One-off implementation prompts and
    task specifications belong in `.scratch/`; once delivered, record any
    lasting decision as an ADR and remove the prompt instead of keeping a
    stale copy in `docs/`.

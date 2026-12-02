@@ -14,7 +14,8 @@ from unittest.mock import patch
 from src.config.loader import dict_to_config
 from src.config.overrides import persist_runtime_overrides
 from src.config.schema import Config, WeatherConfig
-from src.ragflow import settings as ragflow_settings
+from src.knowledge import settings as knowledge_settings
+from src.knowledge.schemas import Retrieval, RetrievedChunk
 from src.server.routes.weather import (
     get_weather_settings,
     put_weather_settings,
@@ -23,7 +24,7 @@ from src.server.routes.weather import (
 from src.server.voice_session import VoiceTurnSession
 from src.weather import ANSWER_CONTEXT
 
-DATASET_A = "a" * 32
+DATASET_A = "kb_alpha"
 
 
 class _FakeAvatar:
@@ -75,12 +76,18 @@ class JetsonWeatherTurnTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.rag_patch = patch.object(
-            ragflow_settings,
+            knowledge_settings,
             "SETTINGS_FILE",
-            Path(self.directory.name) / "ragflow.yaml",
+            Path(self.directory.name) / "knowledge_settings.yaml",
+        )
+        self.legacy_patch = patch.object(
+            knowledge_settings,
+            "LEGACY_SETTINGS_FILE",
+            Path(self.directory.name) / "ragflow_settings.yaml",
         )
         self.rag_patch.start()
-        ragflow_settings.save_avatar_settings("alpha", enabled=True, dataset_ids=[DATASET_A])
+        self.legacy_patch.start()
+        knowledge_settings.save_avatar_settings("alpha", enabled=True, dataset_ids=[DATASET_A])
         self.avatar = _FakeAvatar(sessionid=101)
         self.config = Config()
         self.config.model.avatar_id = "alpha"
@@ -93,10 +100,11 @@ class JetsonWeatherTurnTests(unittest.IsolatedAsyncioTestCase):
 
     async def asyncTearDown(self):
         await self.session.close()
+        self.legacy_patch.stop()
         self.rag_patch.stop()
         self.directory.cleanup()
 
-    async def test_pure_weather_turn_skips_ragflow_and_injects_weather_prompt(self):
+    async def test_pure_weather_turn_skips_knowledge_and_injects_weather_prompt(self):
         llm_calls = []
         rag_calls = []
         queries = []
@@ -105,16 +113,20 @@ class JetsonWeatherTurnTests(unittest.IsolatedAsyncioTestCase):
             llm_calls.append(kwargs)
             return "臺北市今天多雲時晴，氣溫約 26 度。"
 
-        async def fake_retrieve(_client, question, dataset_ids):
-            rag_calls.append((question, dataset_ids))
-            return {"status": "matched", "sources": [{"document_name": "手冊", "content": "產品內容"}]}
+        async def fake_retrieve(req):
+            rag_calls.append((req.question, req.dataset_ids))
+            return Retrieval(
+                status="matched",
+                sources=(RetrievedChunk(document_name="手冊", content="產品內容"),),
+            )
 
         async def fake_weather_query(query_obj):
             queries.append(query_obj)
             return _mock_forecast_result(county=query_obj.county, town=query_obj.town)
 
         with patch("src.server.voice_session.llm_response", side_effect=fake_llm), patch(
-            "src.server.voice_session.RagFlowClient.retrieve", fake_retrieve
+            "src.server.voice_session.get_knowledge_service",
+            return_value=SimpleNamespace(retrieve=fake_retrieve),
         ), patch("src.server.voice_session.weather_service.query", side_effect=fake_weather_query):
             await self.session.start_text_turn("今天臺北天氣如何？", interrupt=False)
             await self.session._turn_task
@@ -191,7 +203,7 @@ class JetsonWeatherTurnTests(unittest.IsolatedAsyncioTestCase):
             "Which city or county and district would you like the weather for?",
         )
 
-    async def test_mixed_topic_runs_ragflow_and_merges_with_weather_context(self):
+    async def test_mixed_topic_runs_knowledge_and_merges_with_weather_context(self):
         llm_calls = []
         rag_calls = []
 
@@ -199,12 +211,17 @@ class JetsonWeatherTurnTests(unittest.IsolatedAsyncioTestCase):
             llm_calls.append(kwargs)
             return "綜合回答"
 
-        async def fake_retrieve(_client, question, dataset_ids):
-            rag_calls.append((question, dataset_ids))
-            return {
-                "status": "matched",
-                "sources": [{"document_name": "展覽手冊", "content": "展覽開放時間為 09:00-17:00"}],
-            }
+        async def fake_retrieve(req):
+            rag_calls.append((req.question, req.dataset_ids))
+            return Retrieval(
+                status="matched",
+                sources=(
+                    RetrievedChunk(
+                        document_name="展覽手冊",
+                        content="展覽開放時間為 09:00-17:00",
+                    ),
+                ),
+            )
 
         def fake_plan(_config, _text, _history, _confirmed, **_kwargs):
             return {
@@ -220,7 +237,8 @@ class JetsonWeatherTurnTests(unittest.IsolatedAsyncioTestCase):
             }
 
         with patch("src.server.voice_session.resolve_weather_plan", side_effect=fake_plan), patch(
-            "src.server.voice_session.RagFlowClient.retrieve", fake_retrieve
+            "src.server.voice_session.get_knowledge_service",
+            return_value=SimpleNamespace(retrieve=fake_retrieve),
         ), patch(
             "src.server.voice_session.weather_service.query",
             return_value=_mock_forecast_result(county="臺北市"),
@@ -235,7 +253,7 @@ class JetsonWeatherTurnTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_disabled_weather_injects_anti_hallucination_context(self):
         self.config.weather.enabled = False
-        ragflow_settings.save_avatar_settings("alpha", enabled=False, dataset_ids=[])
+        knowledge_settings.save_avatar_settings("alpha", enabled=False, dataset_ids=[])
         llm_calls = []
 
         def fake_llm(_text, _avatar, **kwargs):

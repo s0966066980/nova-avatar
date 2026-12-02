@@ -45,6 +45,8 @@ class IntegrationCheckTests(unittest.TestCase):
         self.assertIn("docs/software-stack.md", integration_check.REQUIRED_FILES)
         self.assertIn("docs/models.md", integration_check.REQUIRED_FILES)
         self.assertIn("docs/commercial-release-checklist.md", integration_check.REQUIRED_FILES)
+        for keyword in ("Haystack", "Qdrant", "pypdf", "python-docx", "BGE-M3"):
+            self.assertIn(keyword, integration_check.REQUIRED_FILES["THIRD_PARTY_NOTICES.md"])
         integration_check.check_project_contract()
 
     def test_runtime_module_contract_covers_selected_optional_engines(self):
@@ -95,6 +97,13 @@ class IntegrationCheckTests(unittest.TestCase):
                 integration_check.check_no_tracked_secrets(root)
 
             subprocess.run(["git", "rm", "-f", "config/google-sa.json"], cwd=root, check=True, capture_output=True)
+            (root / "config").mkdir(exist_ok=True)
+            (root / "config/knowledge_settings.yaml").write_text("embedding:\n  model_id: bge-m3\n", encoding="utf-8")
+            subprocess.run(["git", "add", "config/knowledge_settings.yaml"], cwd=root, check=True, capture_output=True)
+            with self.assertRaisesRegex(RuntimeError, "knowledge_settings"):
+                integration_check.check_no_tracked_secrets(root)
+
+            subprocess.run(["git", "rm", "-f", "config/knowledge_settings.yaml"], cwd=root, check=True, capture_output=True)
             (root / "leaked.py").write_text('KEY = "-----BEGIN PRIVATE KEY-----"\n', encoding="utf-8")
             subprocess.run(["git", "add", "leaked.py"], cwd=root, check=True, capture_output=True)
             with self.assertRaisesRegex(RuntimeError, "API key|私鑰"):

@@ -50,7 +50,8 @@ SPDX-License-Identifier: Apache-2.0
 | **MuseTalk 程式碼 vs 權重** | 數位人編排框架（Phase A 僅作預錄容器／可選離線產製；Phase B 即時推論） | 程式碼為 **MIT**（Copyright (c) 2024 Tencent Music Entertainment Group，`third_party/licenses/MuseTalk-LICENSE.txt`） | **權重未稽核**：`musetalkV15/unet.pth`、TensorRT engine、`models/sd-vae/`、`dwpose`、`s3fd`、`models/face-parse-bisent/` 未完成獨立商用稽核。Phase A 採預錄呈現避開執行期依賴；若使用離線錄製或 Phase B 即時推論，交付前須另行審閱上述權重條款 |
 | **Wav2Lip** | 選用引擎目錄（`src/avatars/wav2lip/`） | 上游僅限 **Research / Non-commercial**（`third_party/licenses/Wav2Lip-NON-COMMERCIAL-NOTICE.txt`） | **禁止商用**：對外交付映像／打包必須排除 `src/avatars/wav2lip/` 與任何 Wav2Lip 權重及範例角色 |
 | **Silero VAD 權重** | Phase A 伺服器端語音端點偵測 | `silero-vad` 6.2.1 套件 metadata classifier 標示 **MIT License** | **權重未獨立稽核**：wheel 內含 `silero_vad.jit` / `.onnx` 權重但未附獨立 `LICENSE` 檔，訓練資料與權重條款未在本 repo 完成獨立稽核；對外商售前須覆核上游 `snakers4/silero-vad` LICENSE 與權重條款 |
-| **BGE-M3** | 選用 RAGFlow 知識庫嵌入（預設停用） | 上游模型卡位於 `https://huggingface.co/BAAI/bge-m3` | **未稽核**：本 repo 未附獨立快照授權查證（且 RAGFlow 另含 Elasticsearch、MySQL、MinIO-compatible、Valkey、Microsoft ODBC EULA 等外部映像）。啟用知識庫交付前須完成逐項審閱 |
+| **Haystack / Qdrant / `pypdf` / `python-docx`** | 選用內嵌本機知識庫檢索與文件解析（預設停用） | `haystack-ai`、`qdrant-haystack`、`qdrant-client` 為 **Apache-2.0**；`pypdf` 為 **BSD-3-Clause**；`python-docx` 為 **MIT** | 程式碼授權明確，保留 Python 環境套件中繼資料與 `THIRD_PARTY_NOTICES.md` 聲明即可 |
+| **知識庫嵌入 GGUF（`BGE-M3` 等）** | 置於 `models/knowledge/`，由 CPU `Owned llama-server` 載入 | `BGE-M3` 上游模型卡標示 **MIT**（`https://huggingface.co/BAAI/bge-m3`）；另有 `BGE-Small-ZH v1.5`（MIT）、`Qwen3-Embedding-0.6B`（Apache-2.0）、`Nomic-Embed-Text v1.5`（Apache-2.0） | **權重未獨立稽核**：本 repo 未附獨立快照訓練資料查證；啟用知識庫交付前須覆核實際選用 GGUF 模型卡與上傳文件授權 |
 | **CWA OpenData（`src/weather/`）** | 選用台灣即時天氣／預報查詢 | 非軟體權重，屬交通部中央氣象署開放資料 API（`https://opendata.cwa.gov.tw/`） | 須遵守政府資料開放授權條款（OGDL v1.0）及平台使用規範、保留資料來源出處（交通部中央氣象署）、並由營運方以商業用途申請自有 API Key；停用時設 `weather.enabled: false` |
 | **Edge TTS（`edge-tts`）** | 僅限內部 POC 語音合成 | `edge-tts` 7.2.8 套件 metadata 標示 **LGPLv3**；連線微軟線上端點 | **對外商用 Blocking**：線上服務與聲音條款未過商用審查，交付前必須替換 |
 | **pypdfium2 / Tesseract** | Phase A 對話附件 PDF／圖片解析與 OCR | `pypdfium2` 5.14.0（Apache-2.0 OR BSD-3-Clause；已保存 ARM64 wheel 聲明於 `third_party/licenses/pypdfium2-5.14.0/`）；Tesseract 5.3.4 + `tessdata_fast`（Apache-2.0，見 `third_party/licenses/tesseract/`） | 僅就 Apache-2.0／BSD-3-Clause 與上游聲明留存紀錄；Tesseract 訓練資料完整來源未另行稽核 |
@@ -65,7 +66,7 @@ SPDX-License-Identifier: Apache-2.0
 - [ ] **確認已解除 `Edge TTS` Blocking**：`config/config_commercial.yaml` 與執行期 `config/runtime_overrides.yaml` 之 `tts.type` 已替換為通過商用授權審查與音質驗收之引擎，並已移除 POC 暫用設定。
 - [ ] **確認已解除人物素材 Blocking**：`data/avatars/` 內僅包含客戶／公司擁有完整書面肖像與聲音授權之預錄角色（待機影片 + 說話影片），已移除開發測試角色 `musetalk_1`（`user_upload`）及所有 `wav2lip*` 範例角色。
 - [ ] **確認發行版無非商用程式碼與未授權權重**：已排除 `src/avatars/wav2lip/`（及依賴環境未保留研究用權重）、確認未打包 `LFM2.5*` / `Qwen3.5*` 權重；若僅提供預錄呈現且不開放現場重錄，確認未誤附不必要之未稽核即時權重。
-- [ ] **覆核未獨立稽核項目**：針對本次交付實際啟用的 `Silero VAD` 權重、選用的 `BGE-M3`（若啟用 RAGFlow）與 `CWA OpenData` 商業營運金鑰，已完成法務／合規覆核並留存紀錄。
+- [ ] **覆核未獨立稽核項目**：針對本次交付實際啟用的 `Silero VAD` 權重、選用的知識庫嵌入模型（如 `BGE-M3`，若啟用本機知識庫）與 `CWA OpenData` 商業營運金鑰，已完成法務／合規覆核並留存紀錄。
 - [ ] **保留授權聲明與管理端安全邊界**：發行版保留根目錄 `LICENSE`、`NOTICE`、`THIRD_PARTY_NOTICES.md`、`third_party/licenses/`，且已設定管理者驗證邊界（密碼／PIN）與正式 HTTPS 憑證。
 - [ ] **執行完整回歸測試**：
   ```bash

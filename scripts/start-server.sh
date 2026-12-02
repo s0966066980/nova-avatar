@@ -21,7 +21,6 @@ CONFIG_FILE="config/config.yaml"
 AUTO_BUILD="${NOVA_AUTO_BUILD_WEB:-0}"
 SYSTEMD_MODE=0
 BACKEND_PID=""
-RAGFLOW_OWNED=0
 
 # shellcheck source=lib/server-config.sh
 . "$PROJECT_ROOT/scripts/lib/server-config.sh"
@@ -127,11 +126,6 @@ cleanup() {
             kill -9 "$BACKEND_PID" 2>/dev/null || true
         fi
     fi
-    if [ "$RAGFLOW_OWNED" -eq 1 ]; then
-        if ! bash "$PROJECT_ROOT/scripts/ragflow.sh" down; then
-            echo -e "${RED}⚠ RAGFlow 未能自動停止，請執行 bash scripts/ragflow.sh status${NC}"
-        fi
-    fi
     echo -e "${GREEN}✓ 服務已停止${NC}"
     exit "$status"
 }
@@ -184,38 +178,11 @@ if [ "$SYSTEMD_MODE" -eq 0 ]; then
     clear_port "$BACKEND_PORT"
 fi
 
-if [ "${NOVA_START_RAGFLOW:-auto}" != 0 ] && \
-    { [ "${NOVA_START_RAGFLOW:-auto}" = 1 ] || [ -d "$PROJECT_ROOT/.local/ragflow/upstream/.git" ]; }; then
-    echo -e "${BLUE}🔎 啟動 RAGFlow...${NC}"
-    if ! bash "$PROJECT_ROOT/scripts/ragflow.sh" is-running >/dev/null 2>&1; then
-        RAGFLOW_OWNED=1
-    fi
-    bash "$PROJECT_ROOT/scripts/ragflow.sh" up
-    echo -e "${GREEN}✓${NC} RAGFlow 僅限本機 loopback (http://127.0.0.1:8088)"
-else
-    echo -e "${YELLOW}RAGFlow 尚未準備或已停用；部署方式見 docs/ragflow.md${NC}"
-fi
-
-load_ragflow_env() {
-    if [ -f "$PROJECT_ROOT/config/ragflow.env" ]; then
-        set -a
-        . "$PROJECT_ROOT/config/ragflow.env"
-        set +a
-    fi
-}
-
 cd "$PROJECT_ROOT"
 
 if [ "$SYSTEMD_MODE" -eq 1 ]; then
-    load_ragflow_env
-    if [ "$RAGFLOW_OWNED" -eq 0 ]; then
-        trap - EXIT INT TERM
-        exec uv run python src/server/app.py --config "$CONFIG_FILE"
-    fi
-    uv run python src/server/app.py --config "$CONFIG_FILE" &
-    BACKEND_PID=$!
-    wait "$BACKEND_PID"
-    exit $?
+    trap - EXIT INT TERM
+    exec uv run python src/server/app.py --config "$CONFIG_FILE"
 fi
 
 PROTOCOL=$(read_protocol "$CONFIG_FILE")
@@ -229,10 +196,7 @@ mkdir -p "$PROJECT_ROOT/logs"
 BACKEND_LOG="$PROJECT_ROOT/logs/start-server.log"
 
 echo -e "${BLUE}🔧 啟動單一入口服務 (:${BACKEND_PORT})...${NC}"
-(
-    load_ragflow_env
-    exec uv run python src/server/app.py --config "$CONFIG_FILE"
-) >>"$BACKEND_LOG" 2>&1 &
+uv run python src/server/app.py --config "$CONFIG_FILE" >>"$BACKEND_LOG" 2>&1 &
 BACKEND_PID=$!
 echo -e "${GREEN}✓${NC} 服務程式 PID $BACKEND_PID，日誌: $BACKEND_LOG"
 

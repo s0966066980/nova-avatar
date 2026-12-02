@@ -103,11 +103,11 @@ Gemma-4-E2B 與其 mmproj 也用於**對話附件**的圖片與 PDF 頁面分析
 
 | 元件 | 說明 | 授權依據 |
 | --- | --- | --- |
-| RAGFlow v0.27.2 | 獨立部署的檢索服務，只提供檢索片段，回答仍由 Nova 的 LLM 產生 | 程式碼 Apache-2.0；映像與相依服務（Elasticsearch、MySQL、MinIO-compatible、Valkey、Microsoft ODBC EULA）各有授權 |
-| BGE-M3 | 由獨立的 Ollama v0.35.1 GPU 程序提供嵌入（預設停用） | **權重與訓練資料未在本 repo 獨立稽核（列為未稽核）**；模型卡見 <https://huggingface.co/BAAI/bge-m3>，商業交付知識庫前須另行覆核 |
+| Haystack + Qdrant（內嵌本機知識庫） | 內嵌於後端之 `haystack-ai` + `qdrant-haystack` 本機磁碟向量儲存（`data/knowledge/`），搭配 `.txt`/`.md`/`.pdf`/`.docx` 解析，只提供檢索片段，回答仍由 Nova 的 LLM 產生 | `haystack-ai`、`qdrant-haystack`、`qdrant-client` 為 Apache-2.0；`pypdf` 為 BSD-3-Clause；`python-docx` 為 MIT（見 THIRD_PARTY_NOTICES） |
+| BGE-M3 等嵌入 GGUF（`models/knowledge/`） | 由按需啟動的 CPU `Owned llama-server --embedding`（`-ngl 0`）載入，預設推薦 `bge-m3-f16.gguf`，可切換 `BGE-Small-ZH v1.5`、`Qwen3-Embedding-0.6B`、`Nomic-Embed-Text v1.5` 或自備 GGUF（預設停用） | 上游 `BAAI/bge-m3` 模型卡標示 MIT（<https://huggingface.co/BAAI/bge-m3>）；**權重與訓練資料未在本 repo 獨立稽核（列為未稽核）**，商業交付知識庫前須另行覆核 |
 | CWA OpenData（`src/weather/`） | 連線交通部中央氣象署開放資料 API（`https://opendata.cwa.gov.tw/`）提供台灣天氣查詢 | **非軟體權重，屬外部政府開放資料 API**：須依 OGDL v1.0 與平台規範標示「交通部中央氣象署」出處，並由商業營運主體申請自有正式 API Key（不可沿用開發測試 Key）；停用時設 `weather.enabled: false` |
 
-詳見 [RAGFlow 本機檢索整合](ragflow.md) 與 [ARM64 建置報告](reports/ragflow-arm64.md)。
+詳見 [本機知識庫整合（Haystack + Qdrant）](knowledge.md)。
 
 ## C. 選用或受限的元件
 

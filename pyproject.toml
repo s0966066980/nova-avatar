@@ -49,6 +49,10 @@ dependencies = [
     "setuptools==69.5.1",
     "transformers==4.46.0",
     "pypdfium2>=5.14,<6",
+    "haystack-ai",
+    "qdrant-haystack",
+    "pypdf",
+    "python-docx",
 ]
 
 # 服務端 VAD 依賴（按需安裝：uv pip install -e ".[vad]"）
@@ -100,7 +104,6 @@ markers = [
     "conversation: reply protocol, streaming, media, playback, and voice-session behavior",
     "governance: branding, licensing, packaging, and integration audit contracts",
     "llm: model routing, profiles, normalization, and local model lifecycle",
-    "ragflow: optional RAGFlow integration behavior",
     "runtime: server health, runtime settings, and optional dependency contracts",
     "speech: ASR, VAD, TTS, and speech worker behavior",
     "slow: deterministic tests that normally take at least one second",

@@ -59,6 +59,29 @@
       --shadow-md: 0 4px 14px rgba(0, 0, 0, 0.4);
       --shadow-lg: 0 12px 36px rgba(0, 0, 0, 0.6);
       --shadow-glow: 0 0 20px rgba(99, 102, 241, 0.25);
+
+      --bg-raised: var(--bg-surface-elevated);
+      --bg-sunken: #0b0f19;
+      --bg-hover: var(--bg-surface-hover);
+      --border: var(--border-subtle);
+      --border-strong: var(--border-default);
+      --text: var(--text-primary);
+      --text-2: var(--text-secondary);
+      --text-3: var(--text-tertiary);
+      --brand-hover: var(--brand-dark);
+      --brand-ink: #a5b4fc;
+      --on-brand: #ffffff;
+      --focus-ring: var(--brand-light);
+      --ok: #34d399;
+      --ok-surface: var(--success-surface);
+      --ok-border: rgba(16, 185, 129, 0.4);
+      --warn: #fbbf24;
+      --warn-bar: var(--warning);
+      --warn-surface: var(--warning-surface);
+      --warn-border: rgba(245, 158, 11, 0.4);
+      --danger-border: rgba(239, 68, 68, 0.45);
+      --idle: #94a3b8;
+      --shadow-1: var(--shadow-sm);
     }
 
     /* 樣式 C：淺色模式 (White · Vercel Bento 純淨明亮) */
@@ -101,7 +124,76 @@
       --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.06);
       --shadow-lg: 0 12px 30px rgba(0, 0, 0, 0.08);
       --shadow-glow: 0 0 20px rgba(99, 102, 241, 0.15);
+
+      --bg-raised: var(--bg-surface-elevated);
+      --bg-sunken: #e2e8f0;
+      --bg-hover: var(--bg-surface-hover);
+      --border: var(--border-subtle);
+      --border-strong: var(--border-default);
+      --text: var(--text-primary);
+      --text-2: var(--text-secondary);
+      --text-3: var(--text-tertiary);
+      --brand-hover: var(--brand-dark);
+      --brand-ink: #4338ca;
+      --on-brand: #ffffff;
+      --focus-ring: var(--brand);
+      --ok: var(--success);
+      --ok-surface: var(--success-surface);
+      --ok-border: rgba(5, 150, 105, 0.38);
+      --warn: #b45309;
+      --warn-bar: var(--warning);
+      --warn-surface: var(--warning-surface);
+      --warn-border: rgba(217, 119, 6, 0.4);
+      --danger-border: rgba(220, 38, 38, 0.38);
+      --idle: #64748b;
+      --shadow-1: var(--shadow-sm);
     }
+
+    .mono { font-family: var(--font-mono); }
+    .num { font-variant-numeric: tabular-nums; }
+
+    .status-banner {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 12px 16px;
+      border: 1px solid var(--border);
+      border-left-width: 4px;
+      border-left-color: var(--brand);
+      border-radius: var(--radius-md);
+      background: var(--brand-surface);
+      color: var(--text);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .status-banner > i:first-child { font-size: 18px; line-height: 1.2; color: var(--brand-ink); flex: none; }
+    .status-banner.is-warn { border-color: var(--warn-border); border-left-color: var(--warn-bar); background: var(--warn-surface); }
+    .status-banner.is-warn > i:first-child { color: var(--warn); }
+    .status-banner.is-danger { border-color: var(--danger-border); border-left-color: var(--danger); background: var(--danger-surface); }
+    .status-banner.is-danger > i:first-child { color: var(--danger); }
+
+    .status-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px 3px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg-raised);
+      color: var(--text-2);
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .status-chip .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--idle); flex: none; }
+    .status-chip.is-ok { color: var(--ok); border-color: var(--ok-border); background: var(--ok-surface); }
+    .status-chip.is-ok .status-dot { background: var(--ok); }
+    .status-chip.is-warn { color: var(--warn); border-color: var(--warn-border); background: var(--warn-surface); }
+    .status-chip.is-warn .status-dot { background: var(--warn-bar); }
+    .status-chip.is-danger { color: var(--danger); border-color: var(--danger-border); background: var(--danger-surface); }
+    .status-chip.is-danger .status-dot { background: var(--danger); }
+    .status-chip.is-busy { color: var(--brand-ink); border-color: var(--brand); background: var(--brand-surface); }
+    .status-chip.is-busy .status-dot { background: var(--brand); }
 
     /* 全域 Reset */
     * {

@@ -265,10 +265,10 @@ class SystemdUnitAndCliRenderTests(unittest.TestCase):
             capture_output=True,
             text=True,
             check=False,
-            env={**os.environ, "NOVA_START_RAGFLOW": "0"},
         )
         self.assertEqual(res.returncode, 0, res.stderr)
         unit = res.stdout
+        template_text = UNIT_TEMPLATE.read_text(encoding="utf-8")
         self.assertIn("[Unit]", unit)
         self.assertIn("[Service]", unit)
         self.assertIn("[Install]", unit)
@@ -277,15 +277,16 @@ class SystemdUnitAndCliRenderTests(unittest.TestCase):
         self.assertIn("scripts/check-cuda.py", unit)
         self.assertIn("ExecStart=", unit)
         self.assertIn("scripts/start-server.sh --systemd config/config_jetson.yaml", unit)
-        self.assertIn("scripts/start-server.sh --systemd config/config_jetson.yaml", UNIT_TEMPLATE.read_text(encoding="utf-8"))
+        self.assertIn("scripts/start-server.sh --systemd config/config_jetson.yaml", template_text)
         for env_line in (
             "Environment=OMP_NUM_THREADS=1",
             "Environment=OPENBLAS_NUM_THREADS=1",
             "Environment=MKL_NUM_THREADS=1",
             "Environment=OPENCV_FOR_THREADS_NUM=1",
-            "Environment=NOVA_START_RAGFLOW=0",
         ):
             self.assertIn(env_line, unit)
+        self.assertNotIn("ragflow", unit.lower())
+        self.assertNotIn("ragflow", template_text.lower())
         self.assertIn("Restart=on-failure", unit)
         self.assertIn("TimeoutStopSec=30", unit)
         self.assertIn("KillMode=mixed", unit)
@@ -375,7 +376,6 @@ class SystemdLifecycleAndPreflightTests(unittest.TestCase):
                 **os.environ,
                 "PATH": f"{fake_bin}:{os.environ['PATH']}",
                 "NOVA_SYSTEMD_USER_DIR": str(systemd_dir),
-                "NOVA_START_RAGFLOW": "0",
                 "UV_PROJECT_ENVIRONMENT": "/home/oliver/nova-avatar/.venv",
             }
 
@@ -416,7 +416,6 @@ class SystemdLifecycleAndPreflightTests(unittest.TestCase):
                 **os.environ,
                 "PATH": f"{fake_bin}:{os.environ['PATH']}",
                 "NOVA_SYSTEMD_USER_DIR": str(tmp_path / "systemd-user"),
-                "NOVA_START_RAGFLOW": "0",
                 "UV_PROJECT_ENVIRONMENT": "/home/oliver/nova-avatar/.venv",
             }
             for cmd in ("start", "stop", "restart", "status"):
@@ -455,7 +454,6 @@ class SystemdLifecycleAndPreflightTests(unittest.TestCase):
             env = {
                 **os.environ,
                 "PATH": f"{fake_bin}:{os.environ['PATH']}",
-                "NOVA_START_RAGFLOW": "0",
                 "UV_PROJECT_ENVIRONMENT": "/home/oliver/nova-avatar/.venv",
             }
             res = subprocess.run(
@@ -470,6 +468,7 @@ class SystemdLifecycleAndPreflightTests(unittest.TestCase):
             self.assertIn("1.70 GB", res.stdout)
             self.assertIn("sudo systemctl stop ollama", res.stdout)
             self.assertIn("enable-linger", res.stdout)
+            self.assertNotIn("ragflow", res.stdout.lower())
 
             calls = call_log.read_text(encoding="utf-8")
             self.assertNotIn("stop ollama", calls)
@@ -533,7 +532,7 @@ class SystemdLifecycleAndPreflightTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
-    def test_start_server_systemd_mode_honors_ragflow_and_execs_app(self):
+    def test_start_server_systemd_mode_execs_app_without_ragflow_hooks(self):
         start_server = ROOT / "scripts" / "start-server.sh"
         server_config_lib = ROOT / "scripts" / "lib" / "server-config.sh"
         with tempfile.TemporaryDirectory() as tmp:
@@ -565,50 +564,33 @@ class SystemdLifecycleAndPreflightTests(unittest.TestCase):
             )
             uv_stub.chmod(0o755)
 
-            ragflow_stub = tmp_path / "scripts" / "ragflow.sh"
-            ragflow_stub.write_text(
-                textwrap.dedent(
-                    f"""\
-                    #!/usr/bin/env bash
-                    echo "ragflow $*" >> {str(call_log)!r}
-                    if [ "$1" = "is-running" ]; then
-                        exit 1
-                    fi
-                    exit 0
-                    """
-                ),
-                encoding="utf-8",
-            )
-            ragflow_stub.chmod(0o755)
-
             base_env = {**os.environ, "PATH": f"{fake_bin}:{os.environ['PATH']}"}
-            res_off = subprocess.run(
+            res = subprocess.run(
                 ["bash", str(tmp_path / "scripts" / "start-server.sh"), "--systemd", "config/config_jetson.yaml"],
                 cwd=str(tmp_path),
-                env={**base_env, "NOVA_START_RAGFLOW": "0"},
+                env=base_env,
                 capture_output=True,
                 text=True,
                 check=False,
             )
-            self.assertEqual(res_off.returncode, 0, res_off.stdout + res_off.stderr)
-            calls_off = call_log.read_text(encoding="utf-8").splitlines()
-            self.assertFalse(any(line.startswith("ragflow ") for line in calls_off), calls_off)
-            self.assertIn("uv run python src/server/app.py --config config/config_jetson.yaml", calls_off)
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            calls = call_log.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(
+                calls,
+                ["uv run python src/server/app.py --config config/config_jetson.yaml"],
+            )
 
-            call_log.unlink()
-            res_on = subprocess.run(
-                ["bash", str(tmp_path / "scripts" / "start-server.sh"), "--systemd", "config/config_jetson.yaml"],
-                cwd=str(tmp_path),
-                env={**base_env, "NOVA_START_RAGFLOW": "1"},
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            self.assertEqual(res_on.returncode, 0, res_on.stdout + res_on.stderr)
-            calls_on = call_log.read_text(encoding="utf-8").splitlines()
-            self.assertIn("ragflow up", calls_on)
-            self.assertIn("uv run python src/server/app.py --config config/config_jetson.yaml", calls_on)
-            self.assertIn("ragflow down", calls_on)
+        for rel in (
+            "scripts/start-server.sh",
+            "scripts/start-all.sh",
+            "scripts/start-backend.sh",
+            "scripts/start-jetson.sh",
+            "scripts/jetson-service.sh",
+            "integrations/systemd/nova-avatar.service",
+        ):
+            with self.subTest(file=rel):
+                text = (ROOT / rel).read_text(encoding="utf-8")
+                self.assertNotIn("ragflow", text.lower())
 
 
 if __name__ == "__main__":

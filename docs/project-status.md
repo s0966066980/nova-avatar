@@ -20,7 +20,7 @@
 | 對話與傳輸 | WebRTC 雙向音訊、Avatar 影像、事件通道、免按對話、按住說話、插話、斷線清理與伺服器擁有的單一有效輪次 |
 | 語音輸入 | Silero 服務端端點偵測（說完判定靜音 300 ms）、faster-whisper／FunASR、繁體轉換、STT 預熱、無效音訊品質閘門與執行期設定 |
 | 回覆生成 | Ollama／llama.cpp、串流 token、交易式 history、柔性回覆長度、單一 LLM 可編輯回覆規則、控制台集中管理的助手身分與 Prompt |
-| 知識庫檢索 | 可選的本機 RAGFlow 檢索：依數位人選擇知識庫、控制台測試檢索、GPU BGE-M3 嵌入；見 [`ragflow.md`](ragflow.md) |
+| 知識庫檢索 | 可選的本機 Haystack + Qdrant 知識庫純檢索：依數位人選擇知識庫與文本、控制台測試檢索與知識庫工作台；見 [`knowledge.md`](knowledge.md)（原為 RAGFlow 檢索） |
 | 看板回答 | SIMPLE／BOARD 協定、口語摘要與看板項目分流、顯示確認、已顯示項目上下文與輪次隔離 |
 | 語音與字幕 | 多 TTS adapter、可靠語意切片、播放提交、字幕顯示窗口；字幕在播放結束或輪次提交後才淡出 |
 | 數字人 | MuseTalk（Supported / Commercial）、Wav2Lip（Research / Non-commercial）、Ultralight、ER-NeRF、TalkingGaussian；MuseTalk 段落連續、待機相位匹配與 4–6 影格回答收尾 settling |
