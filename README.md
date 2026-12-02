@@ -36,6 +36,7 @@ Nova Avatar 是即時對話數位人系統。瀏覽器透過 WebRTC 傳送麥克
 
 ## 最近更新紀錄
 
+- **2026-12-02**：重構控制台設定分頁佈局：將「**知識庫檢索**」（`KnowledgeSettings.vue`）與「**知識庫工作台**」（`KnowledgeWorkbench.vue`）整合於單一分頁「**知識庫與工作台**」同頁操作，並將「**即時氣象查詢**」（`WeatherSettings.vue`）移至「**系統偏好與自訂**」分頁。
 - **2026-12-01**：完成 Haystack + Qdrant 知識庫審查修復：解除 `KnowledgeService` 冷啟動鎖定競爭、於工作台開啟（`?ensure=1`）、啟用角色檢索與 `VoiceTurnSession.prepare()` 觸發非阻塞嵌入預熱、修復 `KnowledgeSettings.vue` 按需待命期間隱藏知識庫與封鎖測試的問題，並抽離共用設定／封存／驗證工具與同步文件。
 - **2026-12-01**：將知識庫檢索由獨立 Docker Compose 外部服務全面替換為後端內嵌 **Haystack + Qdrant** 本機磁碟向量儲存（`data/knowledge/`）搭配按需啟動的純 CPU `Owned llama-server --embedding`（`-ngl 0`、`models/knowledge/`），於控制台新增「**知識庫工作台**」（`KnowledgeWorkbench.vue`，支援 `.txt`/`.md`/`.pdf`/`.docx` 上傳、線上筆記編輯、Chunks 預覽、檢索測試與 GGUF 嵌入模型管理）並保留逐角色 `strict_grounding` 確定性拒答、`2.0 秒`檢索預算與舊版知識庫拒答設定一次遷移（見 [ADR-0022](docs/adr/0022-use-embedded-haystack-qdrant-knowledge.md) 與 [knowledge.md](docs/knowledge.md)）。
 - **2026-12-01**：新增 opt-in **Google Cloud TTS** 雲端雙語語音合成引擎（伺服器端 Service Account 憑證隔離、`cmn-TW`／`en-US` 動態聲線自選與語速調整，並內建本地每月免費額度護欄：剩餘 ≤ 20% 控制台預警、≤ 5% 依階級硬性停用、可選超額開關與 US Pacific 跨月自動重置，見 [ADR-0021](docs/adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md)）；同步補強 `.gitignore`（全面排除憑證與 `.scratch/`）、移除遠端追蹤的 `.scratch/` 暫存檔、強化 `scripts/check-integration.py` 防漏檢查，並重構 `README.md` 與架構／模型說明文件。
@@ -72,8 +73,8 @@ Nova Avatar 是即時對話數位人系統。瀏覽器透過 WebRTC 傳送麥克
 
 #### 知識庫、附件、天氣、安全與維運
 - **對話附件與舞台文字輸入**：支援上傳 PDF 或圖片進行多輪追問，逐輪勾選**本輪參考附件**；舞台可開啟文字與附件輸入框。
-- **中央氣象署天氣查詢（內建工具）**：兩階段輕量天氣閘門（一般對話 0 ms 額外延遲），支援場域預設地點與對話臨時地點查詢（需於 `config/cwa.env` 設定 `NOVA_CWA_API_KEY`）。
-- **本機知識庫檢索與嚴格依據拒答模式（Haystack + Qdrant）**：後端內嵌 **Haystack + Qdrant** 本機磁碟向量儲存（`data/knowledge/`）與按需啟動之純 CPU `Owned llama-server --embedding`（`-ngl 0`、`models/knowledge/`），透過控制台「**知識庫工作台**」（`KnowledgeWorkbench.vue`）管理知識庫、`.txt`/`.md`/`.pdf`/`.docx` 文件、Chunks 與嵌入模型，並於「**知識庫檢索**」（`KnowledgeSettings.vue`）設定**嚴格依據拒答模式**（`strict_grounding`）與自訂拒答訊息（`2.0 秒`檢索預算，見 [ADR-0022](docs/adr/0022-use-embedded-haystack-qdrant-knowledge.md) 與 [knowledge.md](docs/knowledge.md)）。
+- **中央氣象署天氣查詢（內建工具）**：兩階段輕量天氣閘門（一般對話 0 ms 額外延遲），於控制台「**設定 → 系統偏好與自訂**」設定場域預設地點並測試查詢，亦支援對話臨時地點查詢（需於 `config/cwa.env` 設定 `NOVA_CWA_API_KEY`）。
+- **本機知識庫檢索與嚴格依據拒答模式（Haystack + Qdrant）**：後端內嵌 **Haystack + Qdrant** 本機磁碟向量儲存（`data/knowledge/`）與按需啟動之純 CPU `Owned llama-server --embedding`（`-ngl 0`、`models/knowledge/`），整合於控制台「**設定 → 知識庫與工作台**」同頁操作：上半部「**知識庫檢索**」（`KnowledgeSettings.vue`）設定逐角色知識範圍、**嚴格依據拒答模式**（`strict_grounding`）與自訂拒答訊息，下半部「**知識庫工作台**」（`KnowledgeWorkbench.vue`）管理知識庫、`.txt`/`.md`/`.pdf`/`.docx` 文件、Chunks 與嵌入模型（`2.0 秒`檢索預算，見 [ADR-0022](docs/adr/0022-use-embedded-haystack-qdrant-knowledge.md) 與 [knowledge.md](docs/knowledge.md)）。
 - **`:8010` 單一入口、單一活躍舞台與管理者邊界**：正式 Server 模式統一由 `:8010` HTTPS 提供靜態 `web/dist`、API 與 WebRTC；支援單一管理者密碼／PIN + HMAC `HttpOnly` Cookie 驗證（5 次失敗鎖定 60 秒）與跨裝置舞台接管（[ADR-0020](docs/adr/0020-single-active-stage-takeover-and-session-guard.md)）。
 - **前端 XSS 與 Git 憑證防漏**：控制台 Markdown 經 **DOMPurify** 消毒、獨立舞台看板採純 DOM `textContent` 組裝；`.gitignore` 與 `scripts/check-integration.py` 自動阻擋追蹤 `.env`、憑證 JSON 或私鑰／API Token。
 
@@ -168,7 +169,7 @@ bash scripts/build-jetson-llama.sh
 | 語音辨識（預設 `whisper-small`） | `models/whisper-small/` | 準備 CTranslate2 格式 Whisper `small`（`base` 可於首次執行自動下載） |
 | 數位人角色素材 | `data/avatars/musetalk_1/` | 預設角色（含 `prerecorded/` 待機與說話影片素材） |
 | Matcha-TTS 聲線（選用） | `models/tts/<模型名稱>/` | 放置 ONNX 聲學模型＋Vocos＋詞表，或透過控制台工作台蒸餾匯出 |
-| 知識庫嵌入 GGUF（選用） | `models/knowledge/` | 於控制台「設定 → 知識庫工作台」一鍵下載建議模型（預設 `bge-m3`）或自行放入 `.gguf` |
+| 知識庫嵌入 GGUF（選用） | `models/knowledge/` | 於控制台「設定 → 知識庫與工作台」一鍵下載建議模型（預設 `bge-m3`）或自行放入 `.gguf` |
 | MuseTalk 與即時嘴型權重（即時模式用） | `models/musetalk/`、`models/sd-vae/`、`models/face-parse-bisent/` | `bash scripts/download_musetalk_weights.sh` |
 | TAESD 與 TensorRT UNet（即時模式用） | `.local/jetson/taesd/`、`.local/jetson/musetalk-unet-fp16.engine` | 下載 TAESD（見下方指令），並依 [realtime-avatar.md](docs/realtime-avatar.md#本機檔案) 建置 engine |
 | CWA 天氣 API 金鑰（選用） | `config/cwa.env` | 複製 `config/cwa.env.example` 為 `config/cwa.env`，寫入 `NOVA_CWA_API_KEY=<氣象署授權碼>`（`chmod 600`） |
@@ -293,9 +294,9 @@ NOVA_ADMIN_PASSWORD=<管理者密碼> bash scripts/start-server.sh config/config
 
 - **控制台 Google Cloud TTS 額度管理**：進入「設定 → 語音設定」切換為 `Google Cloud TTS`，可載入／刷新 `/v1/voices` 雙語清單並各自選定 `zh-TW`（`cmn-TW-*`）與 `en-US`（`en-US-*`）聲線與語速；下方的**雲端語音額度護欄**卡片顯示各模型階級本月用量、95% 硬停用上限與下次重置時間，支援開啟該月超額開關或向上校正已用字元數。
 - **Matcha 語音蒸餾與微調工作台**：位於控制台「語音活動與辨識」，支援建立語料、選擇教師聲線試聽與合成、執行 CUDA 微調並匯出純 CPU ONNX 模型至 `models/tts/`（詳見 `tools/tts-distill/`）。
-- **本機知識庫工作台與嚴格依據拒答（Haystack + Qdrant）**：
-  - 於控制台「**設定 → 知識庫工作台**」（`KnowledgeWorkbench.vue`）管理知識庫、上傳 `.txt`／`.md`／`.pdf`／`.docx`（≤ 20 MB）、線上編輯 `.txt`／`.md` 筆記、預覽唯讀 Chunks、測試檢索與管理 `models/knowledge/` 中的 GGUF 嵌入模型（後端按需啟動純 CPU `Owned llama-server --embedding`，`-ngl 0`）。
-  - 於「**設定 → 知識庫檢索**」（`KnowledgeSettings.vue`）為數位人設定知識範圍、**嚴格依據拒答模式**（`strict_grounding`）與自訂拒答話術，保存於 `config/knowledge_settings.yaml`（詳見 [knowledge.md](docs/knowledge.md)）。
+- **本機知識庫與工作台（Haystack + Qdrant）**：
+  - 於控制台「**設定 → 知識庫與工作台**」同頁完成設定與內容管理：上方（`KnowledgeSettings.vue`）為數位人設定知識範圍、**嚴格依據拒答模式**（`strict_grounding`）與自訂拒答話術，保存於 `config/knowledge_settings.yaml`；下方（`KnowledgeWorkbench.vue`）管理知識庫、上傳 `.txt`／`.md`／`.pdf`／`.docx`（≤ 20 MB）、線上編輯 `.txt`／`.md` 筆記、預覽唯讀 Chunks、測試檢索與管理 `models/knowledge/` 中的 GGUF 嵌入模型（後端按需啟動純 CPU `Owned llama-server --embedding`，`-ngl 0`，詳見 [knowledge.md](docs/knowledge.md)）。
+- **即時氣象查詢（中央氣象署）**：於控制台「**設定 → 系統偏好與自訂**」（`WeatherSettings.vue`）啟用工具、設定展場預設縣市／鄉鎮市區並測試查詢結果。
 
 ### 驗證與防漏檢查流程
 

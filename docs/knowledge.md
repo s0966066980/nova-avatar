@@ -14,19 +14,20 @@ Nova Avatar 使用內嵌的 **Haystack（`haystack-ai`）+ Qdrant（`qdrant-hays
 - **按需延遲啟動（Lazy Start）**：嵌入服務只在數位人實際啟用知識庫查詢，或管理者開啟控制台「知識庫工作台」進行索引／測試時啟動，並在 Nova Avatar 後端正常關閉時優雅停止。
 - **設定與舊設定遷移**：執行期設定保存於未入版控的 `config/knowledge_settings.yaml`，包含逐角色的 `enabled`、`dataset_ids`（≤ 8）、`document_ids`（≤ 200）、`strict_grounding`（預設 `True`）、`refusal_message` 及全域 `embedding` 設定。若主機僅存舊版 `config/ragflow_settings.yaml`，首次載入會自動遷移 `strict_grounding` 與 `refusal_message`，同時重設 `enabled: false` 並清空舊 RAGFlow UUID。
 
-## 控制台操作：知識庫工作台與知識範圍
+## 控制台操作：知識庫與工作台
 
-控制台將知識庫管理與數位人選用拆分為兩個互通頁面：
+控制台於單一分頁「**設定 → 知識庫與工作台**」整合數位人知識範圍與知識庫管理（上方為數位人檢索範圍，下方為完整工作台）：
 
-1. **設定 → 知識庫工作台**：
+1. **知識庫檢索（數位人知識範圍）**：
+   - 設定目前數位人是否啟用知識庫、勾選關聯的知識庫與文件範圍。
+   - 設定**嚴格依據拒答模式（`strict_grounding`）**與自訂拒答話術（`refusal_message`）。
+   - 支援「前往知識庫工作台管理內容與模型」直接捲動至下方工作台區塊。
+2. **知識庫工作台**：
    - 檢視本機知識庫引擎與嵌入服務（`127.0.0.1:11437`）狀態。
    - 建立、改名、刪除知識庫。
    - 上傳文件（支援 `.txt`、`.md`、`.pdf`、`.docx`，單檔上限 20 MB；`.pdf` 使用 `pypdf` 抽取文字層，不支援掃描版 OCR；`.docx` 使用 `python-docx`）或線上建立／編輯 `.txt`、`.md` 筆記文件。
    - 檢視唯讀文件切分片段（Chunks）並執行「測試檢索」驗證命中片段與分數。
    - 管理 `models/knowledge/` 中的 GGUF 嵌入模型（下載建議模型、切換啟用模型、重建單一或全部知識庫索引）。
-2. **設定 → 知識庫檢索（數位人知識範圍）**：
-   - 設定目前數位人是否啟用知識庫、勾選關聯的知識庫與文件範圍。
-   - 設定**嚴格依據拒答模式（`strict_grounding`）**與自訂拒答話術（`refusal_message`）。
 
 ## 嵌入模型與權重管理
 

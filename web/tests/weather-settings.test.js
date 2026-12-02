@@ -8,8 +8,16 @@ import test from 'node:test'
 const panel = readFileSync(new URL('../src/components/SettingsPanel.vue', import.meta.url), 'utf8')
 const weather = readFileSync(new URL('../src/components/WeatherSettings.vue', import.meta.url), 'utf8')
 
-test('氣象查詢設定卡片整合於知識庫檢索頁籤，支援場域預設地點與測試查詢', () => {
+test('氣象查詢設定卡片整合於系統偏好與自訂頁籤，支援場域預設地點與測試查詢', () => {
+  const knowledgeStart = panel.indexOf('id="catPanel-knowledge"')
+  const experienceStart = panel.indexOf('id="catPanel-experience"')
+  assert.ok(knowledgeStart !== -1 && experienceStart > knowledgeStart)
+  const knowledgePanel = panel.slice(knowledgeStart, experienceStart)
+  const experiencePanel = panel.slice(experienceStart)
+
   assert.match(panel, /WeatherSettings/)
+  assert.doesNotMatch(knowledgePanel, /<WeatherSettings/)
+  assert.match(experiencePanel, /<WeatherSettings[\s\S]*:active="activeSettingsTab === 'experience'"/)
   assert.match(weather, /\/api\/weather\/settings/)
   assert.match(weather, /\/api\/weather\/test/)
   assert.match(weather, /weather-default-county/)

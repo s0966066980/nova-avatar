@@ -377,7 +377,7 @@ test('範圍檢索試測使用目前草稿，顯示相似度並捨棄過時測�
   assert.ok(!textContent(view.root).includes('不應顯示的舊結果'))
 })
 
-test('SettingsPanel 雙分頁掛載與跳轉契約、CSS token 完整性及 App.vue 檢索呈現無 RAGFlow 殘留', () => {
+test('SettingsPanel 知識庫同頁整合與跳轉契約、CSS token 完整性及 App.vue 檢索呈現無 RAGFlow 殘留', () => {
   const panel = readFileSync(new URL('../src/components/SettingsPanel.vue', import.meta.url), 'utf8')
   const knowledge = readFileSync(new URL('../src/components/KnowledgeSettings.vue', import.meta.url), 'utf8')
   const workbench = readFileSync(new URL('../src/components/KnowledgeWorkbench.vue', import.meta.url), 'utf8')
@@ -387,10 +387,18 @@ test('SettingsPanel 雙分頁掛載與跳轉契約、CSS token 完整性及 App.
   assert.match(panel, /KnowledgeSettings/)
   assert.match(panel, /WeatherSettings/)
   assert.match(panel, /KnowledgeWorkbench/)
-  assert.match(panel, /id:\s*'rag'/)
-  assert.match(panel, /id:\s*'knowledge'[\s\S]*知識庫工作台/)
-  assert.match(panel, /id="catPanel-rag"[\s\S]*<KnowledgeSettings[\s\S]*@open-workbench=[\s\S]*<WeatherSettings/)
-  assert.match(panel, /id="catPanel-knowledge"[\s\S]*<KnowledgeWorkbench/)
+  assert.doesNotMatch(panel, /id:\s*'rag'/)
+  assert.doesNotMatch(panel, /id="catPanel-rag"/)
+  assert.match(panel, /id:\s*'knowledge'[\s\S]*知識庫與工作台/)
+  const knowledgeStart = panel.indexOf('id="catPanel-knowledge"')
+  const experienceStart = panel.indexOf('id="catPanel-experience"')
+  assert.ok(knowledgeStart !== -1 && experienceStart > knowledgeStart)
+  const knowledgePanel = panel.slice(knowledgeStart, experienceStart)
+  const experiencePanel = panel.slice(experienceStart)
+
+  assert.match(knowledgePanel, /<KnowledgeSettings[\s\S]*:active="activeSettingsTab === 'knowledge'"[\s\S]*@open-workbench=[\s\S]*<KnowledgeWorkbench[\s\S]*:active="activeSettingsTab === 'knowledge'"/)
+  assert.doesNotMatch(knowledgePanel, /<WeatherSettings/)
+  assert.match(experiencePanel, /<WeatherSettings[\s\S]*:active="activeSettingsTab === 'experience'"/)
   assert.doesNotMatch(panel, /ragflow/i)
 
   assert.match(knowledge, /strict_grounding:\s*draft\.strictGrounding/)

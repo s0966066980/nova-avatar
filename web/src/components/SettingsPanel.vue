@@ -1530,23 +1530,7 @@
           />
         </div>
 
-        <div
-          v-show="activeSettingsTab === 'rag'"
-          class="settings-category-panel unified-role-panel"
-          id="catPanel-rag"
-          role="tabpanel"
-          aria-labelledby="railTab-rag"
-        >
-          <KnowledgeSettings
-            :avatar-id="runtime.avatar.avatar_id"
-            :active="activeSettingsTab === 'rag'"
-            @open-workbench="openKnowledgeWorkbench"
-          />
-          <WeatherSettings
-            :active="activeSettingsTab === 'rag'"
-          />
-        </div>
-
+        <!-- ── 分類 5：知識庫檢索與工作台 ── -->
         <div
           v-show="activeSettingsTab === 'knowledge'"
           class="settings-category-panel unified-role-panel"
@@ -1554,15 +1538,22 @@
           role="tabpanel"
           aria-labelledby="railTab-knowledge"
         >
-          <KnowledgeWorkbench
-            v-if="knowledgeVisited"
-            ref="knowledgeWorkbenchRef"
+          <KnowledgeSettings
+            :avatar-id="runtime.avatar.avatar_id"
             :active="activeSettingsTab === 'knowledge'"
-            @notification="(msg, kind) => $emit('notification', msg, kind)"
+            @open-workbench="openKnowledgeWorkbench"
           />
+          <div ref="knowledgeWorkbenchSectionRef" class="knowledge-workbench-section">
+            <KnowledgeWorkbench
+              v-if="knowledgeVisited"
+              ref="knowledgeWorkbenchRef"
+              :active="activeSettingsTab === 'knowledge'"
+              @notification="(msg, kind) => $emit('notification', msg, kind)"
+            />
+          </div>
         </div>
 
-        <!-- ── 分類 5：系統偏好與自訂 ── -->
+        <!-- ── 分類 6：系統偏好與自訂 ── -->
         <div
           v-show="activeSettingsTab === 'experience'"
           class="settings-category-panel"
@@ -1661,6 +1652,12 @@
               </div>
             </div>
           </section>
+
+          <div class="experience-weather-section">
+            <WeatherSettings
+              :active="activeSettingsTab === 'experience'"
+            />
+          </div>
         </div>
 
       </div>
@@ -1765,9 +1762,15 @@ const emit = defineEmits([
 
 const showSettings = ref(true)
 const isFullBleed = ref(true)
-const activeSettingsTab = ref(props.initialTab || 'ai')
-const knowledgeVisited = ref(props.initialTab === 'knowledge')
+const normalizeSettingsTab = (tabId) => {
+  if (!tabId) return 'ai'
+  return tabId === 'rag' ? 'knowledge' : tabId
+}
+
+const activeSettingsTab = ref(normalizeSettingsTab(props.initialTab))
+const knowledgeVisited = ref(normalizeSettingsTab(props.initialTab) === 'knowledge')
 const knowledgeWorkbenchRef = ref(null)
+const knowledgeWorkbenchSectionRef = ref(null)
 const settingsContentRef = ref(null)
 const confirmKind = ref('')
 const stagePreviewRef = ref(null)
@@ -2075,8 +2078,7 @@ const settingsTabs = computed(() => [
   { id: 'avatar', icon: 'bi bi-person-video3', label: '數位人與畫質' },
   { id: 'stage', icon: 'bi bi-badge-cc-fill', label: '舞台與看板排版' },
   { id: 'voice', icon: 'bi bi-soundwave', label: '語音活動與辨識' },
-  { id: 'rag', icon: 'bi bi-journal-text', label: '知識庫檢索' },
-  { id: 'knowledge', icon: 'bi bi-database-fill-gear', label: '知識庫工作台' },
+  { id: 'knowledge', icon: 'bi bi-database-fill-gear', label: '知識庫與工作台' },
   { id: 'experience', icon: 'bi bi-palette-fill', label: '系統偏好與自訂' }
 ])
 
@@ -2254,17 +2256,21 @@ const settings = ref({ ...defaultSettings })
 const selectedThemeValue = ref(normalizeThemeValue(props.currentTheme))
 
 const selectSettingsTab = (tabId) => {
-  if (tabId === 'knowledge') knowledgeVisited.value = true
-  activeSettingsTab.value = tabId
+  const normalized = normalizeSettingsTab(tabId)
+  if (normalized === 'knowledge') knowledgeVisited.value = true
+  activeSettingsTab.value = normalized
   if (settingsContentRef.value) settingsContentRef.value.scrollTop = 0
 }
 
 const openKnowledgeWorkbench = () => {
   const wasVisited = knowledgeVisited.value
   selectSettingsTab('knowledge')
-  if (wasVisited) {
-    nextTick(() => knowledgeWorkbenchRef.value?.refreshAll?.())
-  }
+  nextTick(() => {
+    knowledgeWorkbenchSectionRef.value?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+    if (wasVisited) {
+      knowledgeWorkbenchRef.value?.refreshAll?.()
+    }
+  })
 }
 
 const handleTabKeydown = (event, currentIndex) => {
@@ -2942,6 +2948,9 @@ defineExpose({
 
 <style scoped>
 .unified-role-panel { display: block; }
+.knowledge-workbench-section { margin-top: 20px; scroll-margin-top: 16px; }
+.experience-weather-section { grid-column: 1 / -1; }
+.experience-weather-section :deep(.weather-layout) { margin-top: 0; }
 .stage-layout-preview .standalone-stage-preview{width:100%;max-width:calc(min(82dvh,760px) * .5625);height:auto;min-height:0;aspect-ratio:9 / 16;margin-inline:auto;border:0;box-shadow:0 0 0 1px var(--border-subtle)}
 .stage-preview-composer{z-index:6;cursor:grab;touch-action:none}
 </style>
