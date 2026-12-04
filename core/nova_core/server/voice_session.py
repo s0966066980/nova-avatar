@@ -52,6 +52,7 @@ from nova_contracts.llm import (
 from nova_llm.config_section import reply_rules
 from nova_core.profiles.knowledge_scope import avatar_settings
 from nova_core.profiles.language import CIRCUIT_OPEN_REPLY
+from nova_core.server.board_events import dispatch_board_event
 from nova_core.server.answer_stages import (
     AnswerInputs, Speak, StageContext, run_answer_stages, run_input_stages, web_search,
 )
@@ -1018,6 +1019,15 @@ class VoiceTurnSession:
         self.avatar.flush_talk()
         return generation
 
+    def _reset_fragment_state(self) -> None:
+        """Forget every fragment registered for the previous answer."""
+        with self._fragment_lock:
+            self._fragment_texts.clear()
+            self._played_fragment_sequences.clear()
+            self._ended_fragment_sequences.clear()
+            self._played_fragments.clear()
+            self._llm_finished = False
+
     def _fence_held_answer(self, turn_id: str) -> int:
         """Same turn, new generation: everything the held answer queued is stale."""
         self._generation += 1
@@ -1026,12 +1036,7 @@ class VoiceTurnSession:
         self.avatar.flush_talk()
         if self._media_player is not None:
             self._media_player.discard_stale_media()
-        with self._fragment_lock:
-            self._fragment_texts.clear()
-            self._played_fragment_sequences.clear()
-            self._ended_fragment_sequences.clear()
-            self._played_fragments.clear()
-            self._llm_finished = False
+        self._reset_fragment_state()
         if self._metrics is not None:
             self._metrics.discard_answer_stages()
         return self._generation
@@ -2032,12 +2037,7 @@ class VoiceTurnSession:
                     "reply streaming circuit open session=%s: answering with the fixed sentence",
                     self.sessionid,
                 )
-            with self._fragment_lock:
-                self._fragment_texts.clear()
-                self._played_fragment_sequences.clear()
-                self._ended_fragment_sequences.clear()
-                self._played_fragments.clear()
-                self._llm_finished = False
+            self._reset_fragment_state()
         if self._metrics is None or self._metrics.snapshot()["turn_id"] != turn_id:
             self._metrics = TurnMetrics(turn_id, clock=self._metrics_clock)
 
@@ -2296,12 +2296,12 @@ class VoiceTurnSession:
             loop.call_soon_threadsafe(self._dispatch_board_event_if_current,
                                       str(payload_turn), generation, payload)
         else:
-            self._dispatch_board_event(payload)
+            dispatch_board_event(payload, self._turn_id, self._emit)
 
     def _dispatch_board_event_if_current(self, turn_id: str, generation: int,
                                          payload: dict) -> None:
         if self._is_current(turn_id, generation):
-            self._dispatch_board_event(payload)
+            dispatch_board_event(payload, self._turn_id, self._emit)
 
     def _on_mode_event(self, turn_id: str, mode, generation: Optional[int] = None) -> None:
         """Forward parser-confirmed mode from the worker thread safely."""
@@ -2323,66 +2323,6 @@ class VoiceTurnSession:
             )
         else:
             self._emit("assistant_response_mode", turn_id=turn_id, mode=value)
-
-    def _dispatch_board_event(self, payload: dict) -> None:
-        turn_id = payload.get("turn_id") or self._turn_id
-        board_id = str(payload.get("board_id") or turn_id or "")
-        if "items" in payload:
-            items = payload.get("items") or []
-            board_obj = {
-                "title": str(payload.get("title") or ""),
-                "summary": payload.get("summary"),
-                "items": items,
-            }
-            self._emit(
-                "assistant_board",
-                turn_id=turn_id,
-                board_id=board_id,
-                board=board_obj,
-            )
-            if payload.get("incremental"):
-                self._emit("board_end", turn_id=turn_id, board_id=board_id)
-                return
-            self._emit(
-                "board_begin",
-                turn_id=turn_id,
-                board_id=board_id,
-                title=board_obj["title"],
-            )
-            for idx, item in enumerate(items):
-                self._emit(
-                    "board_item",
-                    turn_id=turn_id,
-                    board_id=board_id,
-                    index=idx,
-                    title=str(item.get("title") or ""),
-                    body=str(item.get("content") or item.get("body") or ""),
-                )
-            self._emit("board_end", turn_id=turn_id, board_id=board_id)
-            return
-
-        kind = str(payload.get("kind") or "")
-        if kind == "begin":
-            self._emit(
-                "board_begin",
-                turn_id=turn_id,
-                board_id=board_id,
-                title=str(payload.get("title") or ""),
-            )
-            return
-        if kind == "item":
-            self._emit(
-                "board_item",
-                turn_id=turn_id,
-                board_id=board_id,
-                index=int(payload.get("index") or 0),
-                title=str(payload.get("title") or ""),
-                body=str(payload.get("body") or ""),
-            )
-            return
-        if kind == "end":
-            self._emit("board_end", turn_id=turn_id, board_id=board_id)
-
 
     def _emit(self, event_type: str, *, turn_id: Optional[str] = None, **payload) -> None:
         if event_type in _HELD_EVENT_TYPES and self._playback_held():
