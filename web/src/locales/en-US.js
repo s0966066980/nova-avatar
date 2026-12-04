@@ -132,9 +132,7 @@ export default {
       unavailable: 'Not installed',
       noCharacter: 'No character',
       emptyCharacters: 'No characters for this engine yet. Import a silent front-facing video below to create one.',
-      needDisconnect: 'Switching the digital human will disconnect the current session. Reconnect after it finishes loading.',
-      confirmTitle: 'Switch digital human',
-      confirmMessage: 'This will disconnect the current session and reload the model or character assets. It may take tens of seconds. Continue?'
+      needDisconnect: 'Switching the digital human will disconnect the current session. Reconnect after it finishes loading.'
     },
 
     stage: {

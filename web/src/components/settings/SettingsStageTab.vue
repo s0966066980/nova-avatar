@@ -31,7 +31,7 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
             <span class="opt-title background-label">{{ item.label }}</span>
             <small>{{ item.kind === 'video' ? '循環影片' : item.kind === 'gif' ? 'GIF' : '圖片' }}</small>
           </button>
-          <button type="button" class="btn-secondary btn-xs background-delete"
+          <button type="button" class="btn-secondary background-delete"
             :disabled="backgrounds.busy || backgrounds.background_id === item.id"
             :title="backgrounds.background_id === item.id ? '請先切換背景再刪除' : `刪除 ${item.label}`"
             @click="requestDeleteBackground(item)">刪除背景</button>
@@ -378,17 +378,8 @@ const handleSelectBackground = async (id) => {
 }
 </script>
 
+<style scoped src="./settingsButtons.css"></style>
 <style scoped>
-.btn-xs { padding: 3px 8px; font-size: 11px; }
-
-.btn-secondary {
-  padding: 6px 14px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface-elevated);
-  border: 1px solid var(--border-default);
-  color: var(--text-primary);
-  font-size: 13px;
-}
 
 .opt-title i { margin-right: 2px; }
 

@@ -157,7 +157,7 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
         </div>
         <div class="avatar-card-footer">
           <small>{{ char.green_screen ? '綠幕角色 · 可換背景' : '既有角色' }}</small>
-          <button type="button" class="btn-secondary btn-xs"
+          <button type="button" class="btn-secondary"
             :disabled="runtime.avatar.avatar_id === char.id || importing"
             :aria-label="`刪除 ${char.label || char.id}`"
             @click.stop="requestDeleteAvatar(char)">刪除</button>
@@ -299,18 +299,8 @@ const handleImportCharacter = async () => {
 }
 </script>
 
+<style scoped src="./settingsButtons.css"></style>
 <style scoped>
-.btn-xs { padding: 3px 8px; font-size: 11px; }
-
-.btn-secondary {
-  padding: 6px 14px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface-elevated);
-  border: 1px solid var(--border-default);
-  color: var(--text-primary);
-  font-size: 13px;
-}
-
 /* Absolute so a portrait preview cannot stretch the 4:3 frame. */
 .avatar-preview-img {
   position: absolute;

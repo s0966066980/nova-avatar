@@ -45,6 +45,7 @@ const emit = defineEmits(['confirm', 'cancel'])
 const { t } = useI18n()
 </script>
 
+<style scoped src="./settingsButtons.css"></style>
 <style scoped>
 .confirm-dialog-overlay {
   position: fixed;
@@ -94,25 +95,5 @@ const { t } = useI18n()
   display: flex;
   justify-content: flex-end;
   gap: 10px;
-}
-
-/* Scoped rules of SettingsPanel do not reach this component's own buttons. */
-.btn-secondary {
-  padding: 6px 14px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface-elevated);
-  border: 1px solid var(--border-default);
-  color: var(--text-primary);
-  font-size: 13px;
-}
-
-.btn-danger {
-  padding: 6px 14px;
-  border-radius: var(--radius-sm);
-  background: var(--danger);
-  color: var(--on-danger);
-  border: none;
-  font-size: 13px;
-  font-weight: 600;
 }
 </style>

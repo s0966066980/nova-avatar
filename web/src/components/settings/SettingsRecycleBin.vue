@@ -11,12 +11,12 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
     <div v-for="item in rows" :key="item.archive_name" class="recycle-row">
       <span>{{ item[labelKey] }}</span>
       <div v-if="purgeable" class="recycle-actions">
-        <button type="button" class="btn-secondary btn-xs" @click="emit('restore', item)">復原</button>
-        <button type="button" class="btn-danger btn-xs"
+        <button type="button" class="btn-secondary" @click="emit('restore', item)">復原</button>
+        <button type="button" class="btn-danger"
           :aria-label="`永久刪除 ${item[labelKey]}`"
           @click="emit('purge', item)">刪除</button>
       </div>
-      <button v-else type="button" class="btn-secondary btn-xs"
+      <button v-else type="button" class="btn-secondary"
         :disabled="busy" @click="emit('restore', item)">復原</button>
     </div>
   </details>
@@ -37,6 +37,7 @@ defineProps({
 const emit = defineEmits(['restore', 'purge'])
 </script>
 
+<style scoped src="./settingsButtons.css"></style>
 <style scoped>
 .recycle-bin summary { cursor: pointer; font-size: 12px; }
 .recycle-row {
@@ -49,27 +50,4 @@ const emit = defineEmits(['restore', 'purge'])
   overflow-wrap: anywhere;
 }
 .recycle-actions { display: flex; align-items: center; gap: 6px; flex: none; }
-
-/* SettingsPanel's scoped button rules do not reach this component's own buttons.
-   Same rules and order as there: .btn-xs comes first, so the later padding wins. */
-.btn-xs { padding: 3px 8px; font-size: 11px; }
-
-.btn-secondary {
-  padding: 6px 14px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface-elevated);
-  border: 1px solid var(--border-default);
-  color: var(--text-primary);
-  font-size: 13px;
-}
-
-.btn-danger {
-  padding: 6px 14px;
-  border-radius: var(--radius-sm);
-  background: var(--danger);
-  color: var(--on-danger);
-  border: none;
-  font-size: 13px;
-  font-weight: 600;
-}
 </style>
