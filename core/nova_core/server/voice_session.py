@@ -18,7 +18,6 @@ import json
 import time
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
-from threading import Event, RLock
 from typing import Callable, Optional
 from uuid import uuid4
 
@@ -27,9 +26,8 @@ import soundfile as sf
 from av.audio.resampler import AudioResampler
 
 from nova_contracts.stt import SttPrepareRequest, SttService, Transcription, TranscriptionOptions
-from nova_contracts.tts import TtsService, strip_visual_markup
+from nova_contracts.tts import TtsService
 from nova_core.greetings.controller import IdleGreetingController
-from nova_core.greetings.content import GreetingError
 from nova_tts import config_section as tts_section
 from nova_contracts.llm import (
     BoardReceipt,
@@ -52,6 +50,12 @@ from nova_contracts.llm import (
 from nova_llm.config_section import reply_rules
 from nova_core.profiles.knowledge_scope import avatar_settings
 from nova_core.profiles.language import CIRCUIT_OPEN_REPLY
+from nova_core.server.board_events import dispatch_board_event
+from nova_core.server.fragment_ledger import FragmentLedger
+from nova_core.server.greeting_playback import GreetingPlayback
+from nova_core.server.playback_gate import PlaybackGate
+from nova_core.server.recent_keys import RecentKeys
+from nova_core.server.turn_metrics_recorder import TurnMetricsRecorder
 from nova_core.server.answer_stages import (
     AnswerInputs, Speak, StageContext, run_answer_stages, run_input_stages, web_search,
 )
@@ -62,7 +66,6 @@ from nova_core.server.reply_streaming.speech import ReplySpeech
 from nova_core.server.reply_streaming.turn import TurnContext, TurnEnvelope, TurnState
 from nova_core.server.web_evidence import EvidenceCache
 from nova_core.utils.logging import logger
-from nova_core.utils.spoken_text import join_spoken_fragments
 from nova_core.utils.stage_timing import observe_stages
 from nova_core.vad.service import create_segmenter
 
@@ -74,17 +77,6 @@ OUTPUT_STALL_FRAMES = 50  # one second at the 20 ms audio commit clock
 # on the CPU llama.cpp server, local knowledge retrieval measured P50 0.11 s / P95
 # 0.15 s; the cap is twice the P95 (issue 15).
 RETRIEVAL_BUDGET_SECONDS = 0.3
-# Answer content a held turn keeps from clients until routing releases it.
-_HELD_EVENT_TYPES = frozenset({
-    "rag_retrieval",
-    "assistant_response_start",
-    "assistant_response_delta",
-    "assistant_response_mode",
-    "assistant_board",
-    "board_begin",
-    "board_item",
-    "board_end",
-})
 
 
 def speech_input_rejection_reason(
@@ -136,33 +128,6 @@ class HeldAnswer:
     worker: "Optional[asyncio.Future]" = None
 
 
-class RecentKeys:
-    """A set that forgets its oldest members beyond ``limit``.
-
-    Per-turn duplicate guards only ever see the latest few turns, so a
-    long-running kiosk session must not remember every turn it has served.
-    """
-
-    def __init__(self, limit: int) -> None:
-        self._limit = limit
-        self._items: OrderedDict = OrderedDict()
-
-    def __contains__(self, item) -> bool:
-        return item in self._items
-
-    def __len__(self) -> int:
-        return len(self._items)
-
-    def add(self, item) -> None:
-        self._items[item] = None
-        self._items.move_to_end(item)
-        while len(self._items) > self._limit:
-            self._items.popitem(last=False)
-
-    def clear(self) -> None:
-        self._items.clear()
-
-
 class VoiceTurnSession:
     """Own the complete lifetime of hands-free turns for one peer connection."""
 
@@ -188,18 +153,19 @@ class VoiceTurnSession:
         self.avatar.config = self.config
         self._presenter = presenter if presenter in {"console", "stage"} else "console"
         self._event_sink: Optional[EventSink] = None
-        self._test_result_sink = test_result_sink
         self._sequence = 0
         self._role_coordinator = None
         self._role_reset_task = None
         self._presentation = None
         self._turn_origin = "visitor"
-        self._greeting_trial_preparation = None
-        self._greeting_text = ""
-        self._greeting_tts_voice = None
-        self._greeting_started = False
+        self.greeting = GreetingPlayback(
+            tts=lambda: getattr(self.avatar, "tts", None),
+            is_idle=self._is_conversation_idle,
+            begin_turn=self._begin_greeting_turn,
+            speak=lambda text, turn_id: self._speak_fixed("", text, turn_id, self._generation, "greeting"),
+            cancel=lambda: self.cancel_greeting(stop_playing=True),
+        )
         self._stage_ready = False
-        self._greeting_returning = False
         self.greetings = IdleGreetingController(self, clock=clock)
         self._turn_id: Optional[str] = None
         self._generation = 0
@@ -232,7 +198,13 @@ class VoiceTurnSession:
         self._background_tasks: set[asyncio.Task] = set()
         self._output_active = False
         self._metrics_clock = clock
-        self._metrics: Optional[TurnMetrics] = None
+        self.metrics = TurnMetricsRecorder(
+            clock,
+            test_result_sink,
+            emit=lambda *args, **kwargs: self._emit(*args, **kwargs),
+            played_text=lambda: self.played_assistant_text,
+            is_current=lambda turn_id, generation: self._is_current(turn_id, generation),
+        )
         self._turn_context: Optional[TurnContext] = None
         self._rules_snapshot = None
         self._assistant_profile_snapshot = None
@@ -242,13 +214,8 @@ class VoiceTurnSession:
         # Set per visitor turn: the open breaker ends the turn with a fixed
         # sentence instead of calling the LLM.
         self._circuit_refused = False
-        self._fragment_lock = RLock()
-        self._fragment_texts: dict[int, str] = {}
-        self._played_fragment_sequences: set[int] = set()
-        self._ended_fragment_sequences: set[int] = set()
-        self._played_fragments: list[str] = []
+        self._fragments = FragmentLedger()
         self._history_finalized_turns = RecentKeys(64)
-        self._metrics_emitted_turns = RecentKeys(64)
         self._board_display_receipts = RecentKeys(256)
         self._conversation_dirty = False
         self._idle_reset_task: Optional[asyncio.Task] = None
@@ -261,14 +228,17 @@ class VoiceTurnSession:
         # Serializes every interrupt source with turn acceptance, so a tail
         # guard can never clear a turn accepted while it was sleeping.
         self._turn_lock = asyncio.Lock()
-        self._llm_finished = False
-        # Playback hold: (turn_id, generation) of a main answer generated
-        # before routing decided. TTS threads wait at the audio boundary.
-        self._playback_hold: Optional[tuple[str, int]] = None
-        self._playback_released = Event()
-        self._playback_released.set()
-        self._playback_blocked_at: Optional[float] = None
-        self._held_events: list[tuple[str, Optional[str], dict]] = []
+        # Playback hold: a main answer generated before routing decided.
+        # TTS threads wait at the audio boundary (ADR 0022).
+        self._gate = PlaybackGate(
+            clock=clock,
+            current_key=lambda: (self._turn_id, self._generation),
+            emit_released=lambda event_type, turn_id, payload: self._emit(
+                event_type, turn_id=turn_id, **payload),
+            loop=lambda: self._event_loop,
+            is_closed=lambda: self._closed,
+            record_routing_hold=self._record_routing_hold,
+        )
         self._media_player = None
         self._event_loop: Optional[asyncio.AbstractEventLoop] = None
         self._silent_output_frames = 0
@@ -630,7 +600,7 @@ class VoiceTurnSession:
             return
         loop = asyncio.get_running_loop()
         generation_at_input = self._generation
-        preparing_at_input = self.greetings.preparation is not None or (self.is_greeting and not self._greeting_started)
+        preparing_at_input = self.greetings.preparation is not None or (self.is_greeting and not self.greeting.started)
         was_speaking, is_speaking, segments = await loop.run_in_executor(
             self._voice_executor,
             self._segment_pcm_sync,
@@ -928,7 +898,7 @@ class VoiceTurnSession:
         history.
         """
         speculative_plan = roles.speculative_plan()
-        self._hold_playback(turn_id, generation)
+        self._gate.hold(turn_id, generation)
         self.mark_stage_start("routing")
         routing = asyncio.create_task(roles.before_generate(self, text, turn_id, generation))
         held = HeldAnswer(inputs=asyncio.create_task(
@@ -956,7 +926,7 @@ class VoiceTurnSession:
             await self._discard_speculation(turn_id, held)
             return
         if plan == speculative_plan:
-            self._release_playback(turn_id, generation)
+            self._gate.release(turn_id, generation)
             try:
                 response = await held.answer
             except asyncio.CancelledError:
@@ -1018,20 +988,19 @@ class VoiceTurnSession:
         self.avatar.flush_talk()
         return generation
 
+    def _reset_fragment_state(self) -> None:
+        """Forget every fragment registered for the previous answer."""
+        self._fragments.reset()
+
     def _fence_held_answer(self, turn_id: str) -> int:
         """Same turn, new generation: everything the held answer queued is stale."""
         self._generation += 1
         self._turn_context = TurnContext(turn_id=turn_id, generation=self._generation)
-        self._release_playback(turn_id, None)
+        self._gate.release(turn_id, None)
         self.avatar.flush_talk()
         if self._media_player is not None:
             self._media_player.discard_stale_media()
-        with self._fragment_lock:
-            self._fragment_texts.clear()
-            self._played_fragment_sequences.clear()
-            self._ended_fragment_sequences.clear()
-            self._played_fragments.clear()
-            self._llm_finished = False
+        self._reset_fragment_state()
         if self._metrics is not None:
             self._metrics.discard_answer_stages()
         return self._generation
@@ -1140,7 +1109,7 @@ class VoiceTurnSession:
             settings=getattr(config, "reply_streaming", None),
             chunk_guard=chunk_guard,
         )
-        report_stage = self._threadsafe_stage_reporter(loop, turn_id, generation)
+        report_stage = self.metrics.stage_reporter(loop, turn_id, generation)
         rules = self._rules_snapshot
         profile = self._assistant_profile_snapshot
 
@@ -1196,7 +1165,7 @@ class VoiceTurnSession:
     def _finish_answer(self, response, turn_id, generation, input_source) -> None:
         if not self._is_current(turn_id, generation):
             return
-        self._llm_finished = True
+        self._fragments.llm_finished = True
         self._emit("state", state="tts_ready", turn_id=turn_id)
         if not response:
             self._end_silent_turn(turn_id)
@@ -1209,60 +1178,13 @@ class VoiceTurnSession:
         self._turn_task = None
         self._end_turn_if_nothing_speakable(turn_id)
 
-    def _hold_playback(self, turn_id: str, generation: int) -> None:
-        self._held_events = []
-        self._playback_blocked_at = None
-        self._playback_hold = (turn_id, generation)
-        self._playback_released.clear()
+    def _record_routing_hold(self, seconds: float) -> None:
+        if self._metrics is not None:
+            self._metrics.record_stage_duration("routing_hold", seconds)
 
     def _playback_held(self) -> bool:
-        """Whether the active turn's answer still waits for routing."""
-        hold = self._playback_hold
-        return hold is not None and hold == (self._turn_id, self._generation)
-
-    def _release_playback(self, turn_id: str, generation: Optional[int]) -> None:
-        """Let a held answer play (``generation``) or drop it (``None``)."""
-        hold = self._playback_hold
-        blocked_at = self._playback_blocked_at
-        held, self._held_events = self._held_events, []
-        self._playback_hold = None
-        self._playback_blocked_at = None
-        self._playback_released.set()
-        if generation is None or hold != (turn_id, generation):
-            return
-        if self._metrics is not None:
-            waited = 0.0 if blocked_at is None else self._metrics_clock() - blocked_at
-            self._metrics.record_stage_duration("routing_hold", max(0.0, waited))
-        for event_type, event_turn, payload in held:
-            self._emit(event_type, turn_id=event_turn, **payload)
-
-    def _await_playback_release(self, eventpoint: dict) -> None:
-        """Block a TTS thread's held answer audio until routing decides."""
-        try:
-            key = (str(eventpoint["turn_id"]), int(eventpoint["generation"]))
-        except (KeyError, TypeError, ValueError):
-            return
-        if self._playback_hold != key:
-            return
-        loop = self._event_loop
-        try:
-            if asyncio.get_running_loop() is loop:
-                return  # never block the session loop itself
-        except RuntimeError:
-            pass
-        if loop is not None and not loop.is_closed():
-            try:
-                loop.call_soon_threadsafe(
-                    self._note_playback_blocked, key, self._metrics_clock())
-            except RuntimeError:
-                logger.debug("Dropped playback hold timing: session loop closed")
-        while (self._playback_hold == key and self._generation == key[1]
-               and not self._closed):
-            self._playback_released.wait(0.05)
-
-    def _note_playback_blocked(self, key, blocked_at: float) -> None:
-        if self._playback_hold == key and self._playback_blocked_at is None:
-            self._playback_blocked_at = blocked_at
+        # Compat alias for tests that read the gate through the session.
+        return self._gate.is_held()
 
     def _end_silent_turn(self, turn_id: str) -> None:
         """Finish a turn that will never produce playback audio."""
@@ -1277,9 +1199,8 @@ class VoiceTurnSession:
         whose playback could ever end the turn, so end it now."""
         if self._turn_id != turn_id or self.is_greeting:
             return
-        with self._fragment_lock:
-            if self._fragment_texts:
-                return
+        if not self._fragments.is_empty():
+            return
         self._end_silent_turn(turn_id)
 
     def _speak_fixed(self, question, response, turn_id, generation, input_source):
@@ -1298,7 +1219,7 @@ class VoiceTurnSession:
         self._emit("assistant_response_delta", turn_id=turn_id, sequence=0, text_delta=response)
         self.avatar.put_msg_txt(response, {
             "turn_id": turn_id, "generation": generation, "fragment_sequence": 0})
-        self._llm_finished = True
+        self._fragments.llm_finished = True
         self._turn_task = None
         self._emit("state", state="tts_ready", turn_id=turn_id)
         self._emit("assistant_response_done", turn_id=turn_id, terminal_reason="completed")
@@ -1378,7 +1299,7 @@ class VoiceTurnSession:
             if not self._output_active:
                 self._output_active = True
                 if self.is_greeting:
-                    self._greeting_started = True
+                    self.greeting.started = True
                     self.greetings.report("playing")
                 self._close_gate()
                 self._emit("speaking_start", turn_id=self._turn_id)
@@ -1386,13 +1307,13 @@ class VoiceTurnSession:
             return
         if self._metrics is not None:
             self._metrics.mark_output_stopped()
-        if not self._output_active and self._playback_held():
+        if not self._output_active and self._gate.is_held():
             # Silence while routing decides is the hold, not a stalled TTS.
             self._silent_output_frames = 0
             self._tts_pending_silent_frames = 0
             return
         if not self._output_active:
-            if self._has_unended_fragments():
+            if self._fragments.has_unended():
                 if self._tts_has_pending_work():
                     self._tts_pending_silent_frames += 1
                     max_tts_stall = max(
@@ -1420,7 +1341,7 @@ class VoiceTurnSession:
         self._silent_output_frames += 1
         if self._silent_output_frames < 3:
             return
-        if not self._all_registered_fragments_ended():
+        if not self._fragments.all_ended():
             if self._tts_has_pending_work():
                 self._tts_pending_silent_frames += 1
                 max_tts_stall = max(
@@ -1432,7 +1353,7 @@ class VoiceTurnSession:
                         "Output stalled awaiting TTS pending work (silent=%d/%d llm_finished=%s)",
                         self._tts_pending_silent_frames,
                         max_tts_stall,
-                        self._llm_finished,
+                        self._fragments.llm_finished,
                     )
                     self._fail_playback_turn()
                 else:
@@ -1440,7 +1361,7 @@ class VoiceTurnSession:
                 return
             stall_limit = (
                 self._inter_fragment_stall_frames
-                if not self._llm_finished
+                if not self._fragments.llm_finished
                 else OUTPUT_STALL_FRAMES
             )
             if self._silent_output_frames >= stall_limit:
@@ -1463,8 +1384,7 @@ class VoiceTurnSession:
             sequence = int(eventpoint["fragment_sequence"])
         except (KeyError, TypeError, ValueError):
             return False
-        with self._fragment_lock:
-            self._fragment_texts.setdefault(sequence, str(text))
+        self._fragments.register(sequence, text)
         self.mark_stage_end("first_fragment")
         self.mark_stage_start("tts_first_encoded")
         self.mark_stage_start("tts_pcm_available")
@@ -1525,11 +1445,10 @@ class VoiceTurnSession:
             sequence = int(eventpoint["fragment_sequence"])
         except (KeyError, TypeError, ValueError):
             return
-        with self._fragment_lock:
-            if sequence not in self._fragment_texts:
-                return
-            if sequence in self._ended_fragment_sequences:
-                return
+        if not self._fragments.has_registered(sequence):
+            return
+        if self._fragments.is_ended(sequence):
+            return
         logger.warning(
             "TTS fragment failed turn=%s generation=%s fragment=%s reason=%s",
             eventpoint.get("turn_id"),
@@ -1551,8 +1470,7 @@ class VoiceTurnSession:
             sequence = int(eventpoint["fragment_sequence"])
         except (KeyError, TypeError, ValueError):
             return False
-        with self._fragment_lock:
-            return sequence in self._played_fragment_sequences
+        return self._fragments.is_committed(sequence)
 
     def fragment_playback_ended(self, eventpoint: dict) -> bool:
         if not self.accepts_media(eventpoint, "fragment_playback_end"):
@@ -1561,8 +1479,7 @@ class VoiceTurnSession:
             sequence = int(eventpoint["fragment_sequence"])
         except (KeyError, TypeError, ValueError):
             return True
-        with self._fragment_lock:
-            return sequence in self._ended_fragment_sequences
+        return self._fragments.is_ended(sequence)
 
     def on_output_audio_frame(self, eventpoint: dict, active: bool) -> None:
         """Commit subtitle/text only after a current non-silent audio frame."""
@@ -1576,26 +1493,15 @@ class VoiceTurnSession:
         except (KeyError, TypeError, ValueError):
             return
 
-        committed_text = None
-        ended = False
-        with self._fragment_lock:
-            if active and sequence not in self._played_fragment_sequences:
-                text = self._fragment_texts.get(sequence)
-                if text is not None:
-                    self._played_fragment_sequences.add(sequence)
-                    self._played_fragments.append(text)
-                    committed_text = text
-            if (
-                eventpoint.get("fragment_end")
-                and sequence in self._played_fragment_sequences
-                and sequence not in self._ended_fragment_sequences
-            ):
-                self._ended_fragment_sequences.add(sequence)
-                ended = True
+        committed_text, ended = self._fragments.mark_played(
+            sequence,
+            active=active,
+            end=bool(eventpoint.get("fragment_end")),
+        )
 
         if committed_text is not None:
             if self.is_greeting:
-                self.greetings.previous = self._greeting_text
+                self.greetings.previous = self.greeting.text
             self._emit(
                 "assistant_fragment",
                 text=committed_text,
@@ -1611,27 +1517,32 @@ class VoiceTurnSession:
 
     @property
     def played_assistant_text(self) -> str:
-        with self._fragment_lock:
-            return join_spoken_fragments(self._played_fragments)
+        return self._fragments.played_text
 
-    def _all_registered_fragments_ended(self) -> bool:
-        with self._fragment_lock:
-            registered = set(self._fragment_texts)
-            if not registered:
-                return True
-            return self._llm_finished and registered.issubset(
-                self._ended_fragment_sequences
-            )
+    # Compatibility aliases: tests read and assign these directly.
+    @property
+    def _llm_finished(self) -> bool:
+        return self._fragments.llm_finished
 
-    def _has_unended_fragments(self) -> bool:
-        with self._fragment_lock:
-            return (
-                self._llm_finished
-                and bool(self._fragment_texts)
-                and not set(self._fragment_texts).issubset(
-                    self._ended_fragment_sequences
-                )
-            )
+    @_llm_finished.setter
+    def _llm_finished(self, value: bool) -> None:
+        self._fragments.llm_finished = value
+
+    @property
+    def _fragment_lock(self):
+        return self._fragments.lock
+
+    @property
+    def _fragment_texts(self) -> dict[int, str]:
+        return self._fragments.texts
+
+    @property
+    def _played_fragments(self) -> list[str]:
+        return self._fragments.played
+
+    @_played_fragments.setter
+    def _played_fragments(self, value: list[str]) -> None:
+        self._fragments.played = value
 
     def _tts_has_pending_work(self) -> bool:
         tts = getattr(self.avatar, "tts", None)
@@ -1679,7 +1590,7 @@ class VoiceTurnSession:
         self._turn_task = None
         if self._turn_origin == "greeting":
             self._turn_origin = "visitor"
-            self._restore_greeting_voice()
+            self.greeting.restore_voice()
             self.greetings.finished(error="招呼語音播放失敗，已略過本次")
         self._refresh_gate()
 
@@ -1700,7 +1611,7 @@ class VoiceTurnSession:
         await asyncio.sleep(0.3)
         self._turn_id = None
         if was_greeting:
-            self._restore_greeting_voice()
+            self.greeting.restore_voice()
             self._turn_origin = "visitor"
             self.greetings.finished()
         elif self._role_coordinator is not None:
@@ -1752,7 +1663,7 @@ class VoiceTurnSession:
                 self._emit_turn_metrics("interrupt", turn_id=interrupted_turn_id)
             return
         self._turn_id = None
-        self._restore_greeting_voice()
+        self.greeting.restore_voice()
         self._manual_pause = False
         self._capture_requested = True
         self._refresh_gate()
@@ -1820,7 +1731,7 @@ class VoiceTurnSession:
         for the routing decision, so its audio is synthesized but not sent.
         """
         if stage == "avatar_audio_enqueue" and isinstance(eventpoint, dict):
-            self._await_playback_release(eventpoint)
+            self._gate.await_release(eventpoint)
         if isinstance(eventpoint, dict) and "avatar_epoch" in eventpoint:
             if self._closed or eventpoint["avatar_epoch"] != self.avatar.renderer.asset_epoch:
                 return False
@@ -1854,14 +1765,11 @@ class VoiceTurnSession:
         return self._turn_context is turn_context and turn_context.accepts(envelope)
 
     def record_stale_drop(self, stage: str, reason: str) -> None:
-        if self._metrics is not None:
-            self._metrics.record_stale_drop(stage, reason)
+        self.metrics.record_stale_drop(stage, reason)
 
     def metrics_snapshot(self) -> Optional[dict]:
         """Return the latest turn's content-free baseline measurements."""
-        if self._metrics is None:
-            return None
-        return self._metrics.snapshot()
+        return self.metrics.snapshot()
 
     def _emit_turn_metrics(
         self,
@@ -1869,36 +1777,7 @@ class VoiceTurnSession:
         *,
         turn_id: Optional[str] = None,
     ) -> None:
-        target_turn = turn_id or self._turn_id
-        if (
-            not target_turn
-            or target_turn in self._metrics_emitted_turns
-            or self._metrics is None
-        ):
-            return
-        snapshot = self._metrics.snapshot()
-        if snapshot.get("turn_id") != target_turn:
-            return
-        self._metrics_emitted_turns.add(target_turn)
-        metric_payload = {
-            "turn_id": target_turn,
-            "terminal_reason": terminal_reason,
-            "metrics": snapshot,
-        }
-        if callable(self._test_result_sink):
-            try:
-                self._test_result_sink(
-                    {
-                        **metric_payload,
-                        "assistant_response": self.played_assistant_text,
-                    }
-                )
-            except Exception:
-                logger.exception("Persisting voice test result failed")
-        self._emit(
-            "turn_metrics",
-            **metric_payload,
-        )
+        self.metrics.emit_turn(terminal_reason, turn_id=turn_id or self._turn_id)
 
     def observe_media_timing(
         self,
@@ -1906,13 +1785,10 @@ class VoiceTurnSession:
         media_debt_seconds: Optional[float] = None,
         av_offset_seconds: Optional[float] = None,
     ) -> None:
-        """Record outbound queue and A/V timing without accepting media content."""
-        if self._metrics is None:
-            return
-        if media_debt_seconds is not None:
-            self._metrics.observe_media_debt(media_debt_seconds)
-        if av_offset_seconds is not None:
-            self._metrics.observe_av_offset(av_offset_seconds)
+        self.metrics.observe_media_timing(
+            media_debt_seconds=media_debt_seconds,
+            av_offset_seconds=av_offset_seconds,
+        )
 
     def observe_audio_pacing(
         self,
@@ -1922,9 +1798,7 @@ class VoiceTurnSession:
         min_release_interval_seconds: Optional[float] = None,
         catch_up_burst_count: int = 0,
     ) -> None:
-        if self._metrics is None:
-            return
-        self._metrics.observe_audio_pacing(
+        self.metrics.observe_audio_pacing(
             lag_seconds=lag_seconds,
             rebase_count=rebase_count,
             min_release_interval_seconds=min_release_interval_seconds,
@@ -1932,36 +1806,38 @@ class VoiceTurnSession:
         )
 
     def observe_tts_onset_preroll_ms(self, milliseconds: float) -> None:
-        if self._metrics is None:
-            return
-        self._metrics.observe_tts_onset_preroll_ms(milliseconds)
+        self.metrics.observe_tts_onset_preroll_ms(milliseconds)
 
     def observe_tts_retry(self, *, after_commit: bool) -> None:
-        if self._metrics is None:
-            return
-        self._metrics.observe_tts_retry(after_commit=after_commit)
+        self.metrics.observe_tts_retry(after_commit=after_commit)
 
     def mark_stage_start(self, stage: str) -> None:
-        if self._metrics is not None:
-            self._metrics.mark_stage_start(stage)
+        self.metrics.mark_stage_start(stage)
 
     def mark_stage_end(self, stage: str) -> None:
-        if self._metrics is not None:
-            self._metrics.mark_stage_end(stage)
+        self.metrics.mark_stage_end(stage)
 
-    def _threadsafe_stage_reporter(self, loop, turn_id: str, generation: int):
-        """Deliver a worker-thread stage duration to this turn on its loop."""
-        def deliver(stage: str, seconds: float) -> None:
-            if self._metrics is not None and self._is_current(turn_id, generation):
-                self._metrics.record_stage_duration(stage, seconds)
+    # Aliases kept so call sites and tests can still reach the recorder state
+    # through the session.
+    @property
+    def _metrics(self) -> Optional[TurnMetrics]:
+        return self.metrics.current
 
-        def report(stage: str, seconds: float) -> None:
-            try:
-                loop.call_soon_threadsafe(deliver, stage, seconds)
-            except RuntimeError:
-                logger.debug("Dropped %s timing: session loop closed", stage)
+    @_metrics.setter
+    def _metrics(self, value: Optional[TurnMetrics]) -> None:
+        self.metrics.current = value
 
-        return report
+    @property
+    def _metrics_emitted_turns(self) -> RecentKeys:
+        return self.metrics.emitted_turns
+
+    @property
+    def _test_result_sink(self):
+        return self.metrics.test_result_sink
+
+    @_test_result_sink.setter
+    def _test_result_sink(self, value) -> None:
+        self.metrics.test_result_sink = value
 
     def _on_llm_chunk(self, text: str, eventpoint: dict) -> None:
         """Forward generated text to the event loop without blocking LLM work."""
@@ -1996,7 +1872,7 @@ class VoiceTurnSession:
     def _start_turn_context(self, turn_id: str, *, origin="visitor") -> None:
         self._turn_origin = origin
         if origin == "visitor":
-            self.cancel_greeting_trial()
+            self.greeting.cancel_trial()
             self._conversation_dirty = True
             self._cancel_idle_reset()
         if (
@@ -2032,14 +1908,8 @@ class VoiceTurnSession:
                     "reply streaming circuit open session=%s: answering with the fixed sentence",
                     self.sessionid,
                 )
-            with self._fragment_lock:
-                self._fragment_texts.clear()
-                self._played_fragment_sequences.clear()
-                self._ended_fragment_sequences.clear()
-                self._played_fragments.clear()
-                self._llm_finished = False
-        if self._metrics is None or self._metrics.snapshot()["turn_id"] != turn_id:
-            self._metrics = TurnMetrics(turn_id, clock=self._metrics_clock)
+            self._reset_fragment_state()
+        self.metrics.begin(turn_id)
 
     def _commit_history(
         self,
@@ -2072,6 +1942,25 @@ class VoiceTurnSession:
         )).done
 
     @property
+    def llm(self):
+        return self._llm
+
+    @property
+    def presenter(self) -> str:
+        return self._presenter
+
+    @property
+    def role_coordinator(self):
+        return self._role_coordinator
+
+    @property
+    def greeting_started(self) -> bool:
+        return self.greeting.started
+
+    def emit(self, event_type: str, **payload) -> None:
+        self._emit(event_type, **payload)
+
+    @property
     def is_greeting(self) -> bool:
         return self._turn_origin == "greeting" and self._turn_id is not None
 
@@ -2086,44 +1975,41 @@ class VoiceTurnSession:
                 and (roles is None or roles.all_idle())
                 and (roles is None or roles.phase in {"ready", "disabled"}))
         records = self._llm.has_session_records(SessionRef(session_id=self.sessionid)).present
-        clear = (not self._conversation_dirty and not self._greeting_returning
+        clear = (not self._conversation_dirty and not self.greeting.returning
                  and not records and not self.attachments.snapshot()['files']
                  and not self._composer_has_draft)
         return bool(active), bool(idle), bool(clear)
 
     def start_greeting(self, text: str, *, playback_config=None) -> str:
-        """Queue fenced TTS without manufacturing a visitor history turn."""
-        if not strip_visual_markup(text):
-            raise GreetingError("招呼文案沒有可朗讀文字，請補上招呼內容")
-        if not self._is_conversation_idle():
-            raise RuntimeError("目前有其他對話，請等待播放結束")
-        if playback_config is not None and getattr(self.avatar, "tts", None) is not None:
-            self._greeting_tts_voice = self.avatar.tts.voice
-            self.avatar.tts.set_voice(tts_section.voice(playback_config.tts))
-        self._greeting_text = text
+        return self.greeting.start(text, playback_config=playback_config)
+
+    def _begin_greeting_turn(self) -> str:
         self._turn_id = uuid4().hex
-        self._greeting_started = False
         self._start_turn_context(self._turn_id, origin="greeting")
-        try:
-            self._speak_fixed("", text, self._turn_id, self._generation, "greeting")
-        except Exception:
-            self.cancel_greeting(stop_playing=True)
-            raise
         return self._turn_id
 
     def cancel_greeting_trial(self):
-        task = self._greeting_trial_preparation
-        if task is not None:
-            task.cancel()
-            self._greeting_trial_preparation = None
+        self.greeting.cancel_trial()
 
-    def _restore_greeting_voice(self):
-        if self._greeting_tts_voice is not None:
-            self.avatar.tts.set_voice(self._greeting_tts_voice)
-            self._greeting_tts_voice = None
+    # Compatibility aliases for callers and tests that predate GreetingPlayback.
+    @property
+    def _greeting_returning(self) -> bool:
+        return self.greeting.returning
+
+    @_greeting_returning.setter
+    def _greeting_returning(self, value: bool) -> None:
+        self.greeting.returning = value
+
+    @property
+    def _greeting_trial_preparation(self):
+        return self.greeting.trial_preparation
+
+    @_greeting_trial_preparation.setter
+    def _greeting_trial_preparation(self, value) -> None:
+        self.greeting.trial_preparation = value
 
     def cancel_greeting(self, *, stop_playing=False) -> None:
-        if not self.is_greeting or self._greeting_started and not stop_playing:
+        if not self.is_greeting or self.greeting.started and not stop_playing:
             return
         turn_id = self._turn_id
         self._commit_history("cancelled")
@@ -2139,7 +2025,7 @@ class VoiceTurnSession:
         self._turn_id = None
         self._turn_origin = "visitor"
         self._output_active = False
-        self._restore_greeting_voice()
+        self.greeting.restore_voice()
         self._emit("turn_cancelled", turn_id=turn_id, reason="greeting_cancelled")
         self._refresh_gate(refresh_greetings=False)
 
@@ -2267,11 +2153,11 @@ class VoiceTurnSession:
             and self._capture_requested
             and not self._manual_pause
             and not self._composer_editing
-            and not self._greeting_returning
+            and not self.greeting.returning
             and not self._output_active
             and self._turn_task is None
             and self._finalize_task is None
-            and (self._turn_id is None or self.is_greeting and not self._greeting_started)
+            and (self._turn_id is None or self.is_greeting and not self.greeting.started)
         )
         self._gate_open = allowed
         if allowed and not was_open:
@@ -2296,12 +2182,12 @@ class VoiceTurnSession:
             loop.call_soon_threadsafe(self._dispatch_board_event_if_current,
                                       str(payload_turn), generation, payload)
         else:
-            self._dispatch_board_event(payload)
+            dispatch_board_event(payload, self._turn_id, self._emit)
 
     def _dispatch_board_event_if_current(self, turn_id: str, generation: int,
                                          payload: dict) -> None:
         if self._is_current(turn_id, generation):
-            self._dispatch_board_event(payload)
+            dispatch_board_event(payload, self._turn_id, self._emit)
 
     def _on_mode_event(self, turn_id: str, mode, generation: Optional[int] = None) -> None:
         """Forward parser-confirmed mode from the worker thread safely."""
@@ -2324,70 +2210,8 @@ class VoiceTurnSession:
         else:
             self._emit("assistant_response_mode", turn_id=turn_id, mode=value)
 
-    def _dispatch_board_event(self, payload: dict) -> None:
-        turn_id = payload.get("turn_id") or self._turn_id
-        board_id = str(payload.get("board_id") or turn_id or "")
-        if "items" in payload:
-            items = payload.get("items") or []
-            board_obj = {
-                "title": str(payload.get("title") or ""),
-                "summary": payload.get("summary"),
-                "items": items,
-            }
-            self._emit(
-                "assistant_board",
-                turn_id=turn_id,
-                board_id=board_id,
-                board=board_obj,
-            )
-            if payload.get("incremental"):
-                self._emit("board_end", turn_id=turn_id, board_id=board_id)
-                return
-            self._emit(
-                "board_begin",
-                turn_id=turn_id,
-                board_id=board_id,
-                title=board_obj["title"],
-            )
-            for idx, item in enumerate(items):
-                self._emit(
-                    "board_item",
-                    turn_id=turn_id,
-                    board_id=board_id,
-                    index=idx,
-                    title=str(item.get("title") or ""),
-                    body=str(item.get("content") or item.get("body") or ""),
-                )
-            self._emit("board_end", turn_id=turn_id, board_id=board_id)
-            return
-
-        kind = str(payload.get("kind") or "")
-        if kind == "begin":
-            self._emit(
-                "board_begin",
-                turn_id=turn_id,
-                board_id=board_id,
-                title=str(payload.get("title") or ""),
-            )
-            return
-        if kind == "item":
-            self._emit(
-                "board_item",
-                turn_id=turn_id,
-                board_id=board_id,
-                index=int(payload.get("index") or 0),
-                title=str(payload.get("title") or ""),
-                body=str(payload.get("body") or ""),
-            )
-            return
-        if kind == "end":
-            self._emit("board_end", turn_id=turn_id, board_id=board_id)
-
-
     def _emit(self, event_type: str, *, turn_id: Optional[str] = None, **payload) -> None:
-        if event_type in _HELD_EVENT_TYPES and self._playback_held():
-            # Routing may still discard this answer; clients see it on release.
-            self._held_events.append((event_type, turn_id, payload))
+        if self._gate.defer(event_type, turn_id, payload):
             return
         event = {
             "type": event_type,
