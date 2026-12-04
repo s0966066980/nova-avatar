@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { settingsPanelSource } from './helpers/settingsPanelSource.js'
 import { settingsSource } from './helpers/settingsSource.js'
 import test from 'node:test'
 
-const panel = readFileSync(
-  new URL('../src/components/SettingsPanel.vue', import.meta.url),
-  'utf8'
-)
+const panel = settingsPanelSource
 const editor = readFileSync(new URL('../src/components/AvatarProfileEditor.vue', import.meta.url), 'utf8')
 const profiles = readFileSync(new URL('../src/components/AvatarProfiles.vue', import.meta.url), 'utf8')
 const settings = settingsSource
