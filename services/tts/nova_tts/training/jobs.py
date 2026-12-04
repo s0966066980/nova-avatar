@@ -42,57 +42,22 @@ is refused while an automatic transcription runs: both want the same CPU and GPU
 
 from __future__ import annotations
 
-import collections
-import json
-import os
-import re
 import secrets
-import shutil
-import signal
-import sys
-import tempfile
 import threading
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from contextlib import AbstractContextManager
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from nova_core.utils.logging import logger
+
 from nova_tts.training import children, edge_teacher
-from nova_tts.training.asr import DEFAULT_MODEL as DEFAULT_WHISPER_MODEL
-from nova_tts.training.asr import (
-    UTTERANCE_TIMEOUT_SECONDS,
-    SubprocessTranscriber,
-    TranscriberError,
-)
-from nova_tts.training.bundle import (
-    BundleError,
-    check_model_name,
-    install_voice_model,
-    new_model_id,
-    source_description,
-)
-from nova_tts.training.corpus import (
-    REASON_NO_CONFIRMED_LINES,
-    REASON_PENDING_LINES,
-    REASON_SOURCE_MISSING,
-    REASON_UNRESOLVED_DIGITS,
-    REVIEW_CONFIRMED,
-    CorpusError,
-    CorpusStore,
-)
-from nova_tts.training.edge_acknowledgement import MSA_CLAUSE, require_acknowledgement
-from nova_tts.training.gpu_guard import (
-    DEFAULT_MIN_FREE_VRAM_GB,
-    FAIL,
-    PASS,
-    WARN,
-    Check,
-    free_vram_check,
-)
-from nova_tts.training.gpu_probe import VramReading, read_free_vram
+from nova_tts.training.bundle import check_model_name, new_model_id
 from nova_tts.training.children import stop_orphan_training
+from nova_tts.training.corpus import CorpusError, CorpusStore
+from nova_tts.training.gpu_guard import FAIL, Check
+from nova_tts.training.gpu_probe import VramReading, read_free_vram
 from nova_tts.training.job_model import (  # noqa: F401  re-exported: callers read these as ``jobs.X``
     ACTIVE_STATUSES,
     CHECK_CORPUS,
@@ -103,22 +68,17 @@ from nova_tts.training.job_model import (  # noqa: F401  re-exported: callers re
     CHECK_SIZE,
     CHECK_TRANSCRIPTION,
     INTERRUPTED_MESSAGE,
-    JOBS_DIR_NAME,
     JOB_CANCELLED,
     JOB_CANCELLING,
     JOB_DONE,
     JOB_FAILED,
     JOB_RUNNING,
-    Job,
-    JobCancelled,
-    JobFailed,
-    JobLog,
+    JOBS_DIR_NAME,
     KEEP_JOB_FILES,
     LOG_FILE,
     LOG_LINE_CHARS,
     LOG_MEMORY_LINES,
     LOG_PAGE_LINES,
-    Preflight,
     SMALL_CORPUS_SECONDS,
     STAGE_CANCELLED,
     STAGE_DONE,
@@ -134,6 +94,11 @@ from nova_tts.training.job_model import (  # noqa: F401  re-exported: callers re
     STAGE_TRAINING,
     STAGE_WEIGHTS,
     STEP_PATTERN,
+    Job,
+    JobCancelled,
+    JobFailed,
+    JobLog,
+    Preflight,
     StageState,
     StartRequest,
     TrainingError,
@@ -142,15 +107,13 @@ from nova_tts.training.job_model import (  # noqa: F401  re-exported: callers re
     TrainingSettings,
 )
 from nova_tts.training.job_state import JobStateStore
-from nova_tts.training.manifest import build_manifest
-from nova_tts.training.preparation import PreparationReport, check_quality, convert_uploads
-from nova_tts.training.processes import DEFAULT_GRACE_SECONDS, Spawn, run_process, spawn_process
-from nova_tts.training.sentences import PRESETS, estimate_seconds, review_text_list, select_preset
-from nova_tts.training.transcript_check import DEFAULT_MIN_SIMILARITY, Transcriber, verify_with_asr
+from nova_tts.training.preflight import PreflightChecker
+from nova_tts.training.processes import Spawn, spawn_process
+from nova_tts.training.sentences import PRESETS, review_text_list, select_preset
+from nova_tts.training.stages import StageRunner
+from nova_tts.training.transcript_check import Transcriber
 from nova_tts.training.usage import SOURCE_EDGE_TEST_TEACHER
-from nova_tts.voice_models import VOICE_MODELS_ROOT, list_voice_models
-from nova_core.utils.logging import logger
-from nova_core.utils.paths import get_project_root
+from nova_tts.voice_models import list_voice_models
 
 # ------------------------------------------------------------------ vocabulary
 
@@ -162,17 +125,6 @@ SHUTDOWN_MARGIN_SECONDS = 5.0
 
 TranscriberFactory = Callable[[str], AbstractContextManager[Transcriber]]
 BundleVerifier = Callable[[Path, threading.Event], None]
-
-
-def _explain(reasons: Iterable[str], counts: Any) -> str:
-    """The administrator-facing sentence for ``Corpus.trainability`` reason codes."""
-    messages = {
-        REASON_SOURCE_MISSING: "尚未宣告語料來源",
-        REASON_PENDING_LINES: f"還有 {counts.pending} 句待確認",
-        REASON_NO_CONFIRMED_LINES: "沒有已確認的句子",
-        REASON_UNRESOLVED_DIGITS: "有已確認的句子含無法展開的數字，請改成中文字",
-    }
-    return "；".join(messages[reason] for reason in reasons)
 
 
 class TrainingJobManager:
@@ -219,6 +171,33 @@ class TrainingJobManager:
         self._thread: threading.Thread | None = None
         self._recovered = False
         self._last: dict[str, Any] | None = None
+        # Every collaborator reads the attributes above on each call: tests reassign them
+        # after construction, and ``evaluate`` must never run under ``_lock``.
+        self._preflight = PreflightChecker(
+            store=lambda: self.store,
+            paths=lambda: self.paths,
+            settings=self.settings,
+            vram_probe=lambda: self._vram_probe(),
+            transcription_active=lambda: self._transcription_active(),
+            active_job=self._active_job,
+        )
+        self._stages = StageRunner(
+            store=lambda: self.store,
+            paths=lambda: self.paths,
+            params=lambda: self.params,
+            settings=self.settings,
+            synthesize=lambda *args, **kwargs: self._synthesize(*args, **kwargs),
+            transcriber_factory=lambda model: self._transcriber_factory(model),
+            verify_bundle=lambda bundle, cancel: self._verify_bundle(bundle, cancel),
+            vram_probe=lambda: self._vram_probe(),
+            clock=lambda: self._clock(),
+            tracked_spawn=self._tracked_spawn,
+            child_env=self._child_env,
+            workdir=self._workdir,
+            persist=self._persist,
+            prune=self._prune_job_files,
+            set_last=self._set_last,
+        )
 
     # ------------------------------------------------------------ pre-flight
 
@@ -227,91 +206,17 @@ class TrainingJobManager:
 
     def evaluate_preflight(self, corpus: str | None = None, name: str | None = None) -> Preflight:
         """Every check with its reason; blocking (``nvidia-smi``, files), call it from a thread."""
-        settings = self.settings()
-        checks = [
-            free_vram_check(self._vram_probe(), settings.min_free_vram_gb),
-            self._environment_check(),
-            self._other_job_check(),
-            self._transcription_check(),
-        ]
-        checks.extend(self._corpus_checks(corpus))
-        checks.append(self._name_check(name))
-        return Preflight(tuple(checks))
-
-    def _environment_check(self) -> Check:
-        missing = self.paths.missing()
-        if missing:
-            return Check(
-                CHECK_ENVIRONMENT, "訓練環境", FAIL,
-                f"找不到 {'、'.join(missing)}；請執行 services/tts/scripts/setup-matcha-train.sh", {"missing": missing},
-            )
-        return Check(CHECK_ENVIRONMENT, "訓練環境", PASS, "訓練環境與底模權重已就緒")
+        return self._preflight.evaluate(corpus, name)
 
     def _other_job_check(self) -> Check:
-        with self._lock:
-            job = self._job
-        if job is not None and job.active:
-            return Check(CHECK_OTHER_JOB, "其他訓練工作", FAIL, "已有一件進行中，同一時間只進行一件", {"job_id": job.id})
-        return Check(CHECK_OTHER_JOB, "其他訓練工作", PASS, "沒有進行中的訓練工作")
+        return self._preflight.other_job_check()
 
     def _transcription_check(self) -> Check:
-        if self._transcription_active():
-            return Check(
-                CHECK_TRANSCRIPTION, "自動逐字稿", FAIL,
-                "正在自動產生逐字稿，與訓練共用 GPU 與 CPU；請等它完成或取消後再開始",
-            )
-        return Check(CHECK_TRANSCRIPTION, "自動逐字稿", PASS, "沒有進行中的自動逐字稿")
+        return self._preflight.transcription_check()
 
-    def _corpus_checks(self, slug: str | None) -> list[Check]:
-        if slug is None:
-            return [Check(CHECK_CORPUS, "逐字稿確認", FAIL, "尚未選擇訓練語料")]
-        try:
-            corpus = self.store.get(slug)
-        except CorpusError as exc:
-            return [Check(CHECK_CORPUS, "逐字稿確認", FAIL, exc.message)]
-        checks: list[Check] = []
-        is_edge = corpus.source == SOURCE_EDGE_TEST_TEACHER
-        if is_edge:
-            checks.append(self._edge_check(slug))
-        reasons = list(corpus.trainability().reasons)
-        if is_edge and not corpus.counts.confirmed:
-            # The synthesis stage creates the lines; trainability is checked again after it.
-            reasons = [reason for reason in reasons if reason != REASON_NO_CONFIRMED_LINES]
-        counts = corpus.counts
-        detail = {"pending": counts.pending, "confirmed": counts.confirmed, "excluded": counts.excluded, "reasons": reasons}
-        if reasons:
-            checks.append(Check(CHECK_CORPUS, "逐字稿確認", FAIL, _explain(reasons, counts), detail))
-        elif is_edge and not counts.confirmed:
-            checks.append(Check(CHECK_CORPUS, "逐字稿確認", PASS, "合成後會再檢查一次", detail))
-        else:
-            checks.append(Check(CHECK_CORPUS, "逐字稿確認", PASS, f"已確認 {counts.confirmed} 句", detail))
-        confirmed = [line for line in corpus.lines if line.review == REVIEW_CONFIRMED]
-        if confirmed:
-            seconds = sum(estimate_seconds(line.text) for line in confirmed)
-            detail = {"estimated_seconds": round(seconds), "threshold_seconds": SMALL_CORPUS_SECONDS}
-            if seconds < SMALL_CORPUS_SECONDS:
-                checks.append(Check(
-                    CHECK_SIZE, "語料份量", WARN,
-                    f"估計約 {seconds / 60:.0f} 分鐘，低於約 15 分鐘；可以開始，但音質與穩定度通常較差", detail,
-                ))
-            else:
-                checks.append(Check(CHECK_SIZE, "語料份量", PASS, f"估計約 {seconds / 60:.0f} 分鐘", detail))
-        return checks
-
-    def _edge_check(self, slug: str) -> Check:
-        label = f"Edge 條文確認（{MSA_CLAUSE.reference}）"
-        try:
-            record = require_acknowledgement(self.store, slug)
-        except CorpusError as exc:
-            return Check(CHECK_EDGE, label, FAIL, exc.message)
-        return Check(CHECK_EDGE, label, PASS, "已確認", {"acknowledged_at": record.acknowledged_at})
-
-    def _name_check(self, name: str | None) -> Check:
-        try:
-            cleaned = check_model_name(name, [model.name for model in list_voice_models(self.paths.voice_root)])
-        except BundleError as exc:
-            return Check(CHECK_NAME, "聲線模型名稱", FAIL, exc.message)
-        return Check(CHECK_NAME, "聲線模型名稱", PASS, "有效且不重名", {"name": cleaned})
+    def _active_job(self) -> Job | None:
+        with self._lock:
+            return self._job
 
     # ------------------------------------------------------------ status
 
@@ -402,7 +307,7 @@ class TrainingJobManager:
             )
             self._job = job
             thread = threading.Thread(
-                target=self._run, args=(job, request, sentences), name=f"matcha-training-{job_id}", daemon=True
+                target=self._stages.run, args=(job, request, sentences), name=f"matcha-training-{job_id}", daemon=True
             )
             self._thread = thread
         self._persist(job)
@@ -494,307 +399,6 @@ class TrainingJobManager:
             f"有數字無法確定怎麼念，請先改寫或移除再開始：{listing}", 409, extra={"unresolved": unresolved}
         )
 
-    # ------------------------------------------------------------ the worker
-
-    def _run(self, job: Job, request: StartRequest, sentences: list[str] | None) -> None:
-        workdir = self._workdir(job.corpus, job.id)
-        try:
-            self._environment(job, workdir)
-            if sentences is not None:
-                self._synthesis(job, request, sentences)
-            else:
-                self._preparation(job, workdir)
-            self._quality(job, workdir)
-            result = self._training(job, workdir)
-            self._export(job, workdir, result)
-            with job.lock:
-                job.status = JOB_DONE
-                job.message = f"完成：聲線模型「{job.name}」已寫入清單（{job.usage}）"
-        except JobCancelled:
-            with job.lock:
-                job.status = JOB_CANCELLED
-                job.message = "已取消，語料保留，訓練進度不保留，GPU 已釋放"
-                for stage in job.stages:
-                    if stage.status == STAGE_RUNNING:
-                        stage.status = STAGE_CANCELLED
-        except JobFailed as exc:
-            self._fail(job, str(exc))
-        except CorpusError as exc:
-            self._fail(job, exc.message)
-        except Exception as exc:
-            logger.exception("Matcha training job %s failed", job.id)
-            self._fail(job, f"{type(exc).__name__}: {exc}")
-        finally:
-            self._finish(job, workdir)
-
-    def _fail(self, job: Job, reason: str) -> None:
-        with job.lock:
-            job.status = JOB_FAILED
-            job.error = reason
-            job.message = f"失敗：{reason}"
-            for stage in job.stages:
-                if stage.status == STAGE_RUNNING:
-                    stage.status = STAGE_FAILED
-        job.log.append(f"失敗：{reason}")
-
-    def _finish(self, job: Job, workdir: Path) -> None:
-        with job.lock:
-            job.finished_at = self._clock()
-            job.process = None
-        job.log.append(f"工作結束：{job.status}")
-        job.log.close()
-        for child in workdir.iterdir() if workdir.is_dir() else ():
-            if child.name == LOG_FILE:
-                continue
-            if child.is_dir():
-                shutil.rmtree(child, ignore_errors=True)
-            else:
-                child.unlink(missing_ok=True)
-        with self._lock:
-            self._last = job.snapshot()
-        self._persist(job)
-        self._prune_job_files()
-
-    # -- stage plumbing
-
-    def _begin(self, job: Job, stage_id: str, detail: str = "") -> StageState:
-        if job.cancel.is_set():
-            raise JobCancelled
-        with job.lock:
-            stage = job.stage(stage_id)
-            stage.status, stage.detail, stage.started_at = STAGE_RUNNING, detail, self._clock()
-            job.message = STAGE_LABELS[stage_id]
-        job.log.append(f"[{STAGE_LABELS[stage_id]}] 開始")
-        self._persist(job)
-        return stage
-
-    def _end(self, job: Job, stage: StageState, detail: str | None = None, *, cancellable: bool = True) -> None:
-        if cancellable and job.cancel.is_set():
-            raise JobCancelled
-        with job.lock:
-            stage.status, stage.progress = STAGE_DONE, 1.0
-            stage.seconds = self._clock() - (stage.started_at or self._clock())
-            if detail is not None:
-                stage.detail = detail
-        job.log.append(f"[{STAGE_LABELS[stage.id]}] 完成：{stage.detail}（{stage.seconds:.0f} 秒）")
-        self._persist(job)
-
-    def _update(self, job: Job, stage: StageState, progress: float, detail: str) -> None:
-        with job.lock:
-            stage.progress, stage.detail = min(max(progress, 0.0), 1.0), detail
-
-    # -- stages
-
-    def _environment(self, job: Job, workdir: Path) -> None:
-        stage = self._begin(job, STAGE_ENVIRONMENT)
-        missing = self.paths.missing()
-        if missing:
-            raise JobFailed(f"找不到 {'、'.join(missing)}")
-        workdir.mkdir(parents=True, exist_ok=True)
-        self._end(job, stage, "訓練環境與底模權重已就緒")
-
-    def _synthesis(self, job: Job, request: StartRequest, sentences: list[str]) -> None:
-        stage = self._begin(job, STAGE_SYNTHESIS, f"{len(sentences)} 句")
-        voice = request.voice or edge_teacher.DEFAULT_VOICE
-
-        def on_progress(item: edge_teacher.Progress) -> None:
-            self._update(job, stage, item.index / max(item.total, 1), f"{item.index}/{item.total}")
-            if item.status in (edge_teacher.STATUS_REJECTED, edge_teacher.STATUS_FAILED):
-                job.log.append(f"[合成] 第 {item.index} 句 {item.status}：{item.reason}")
-
-        report = self._synthesize(
-            self.store, job.corpus, sentences, voice=voice, cancel=job.cancel, on_progress=on_progress
-        )
-        if report.cancelled or job.cancel.is_set():
-            raise JobCancelled
-        if report.aborted:
-            raise JobFailed(
-                f"Edge 連續拒絕合成要求，已中止（已存 {report.stored} 句，保留可續做）；請稍後再開始"
-            )
-        summary = (
-            f"新增 {report.stored} 句，略過 {report.skipped}，不合格 {report.rejected}，失敗 {report.failed}，"
-            f"待校對 {report.needs_review}"
-        )
-        if not report.stored and not report.skipped:
-            raise JobFailed("沒有合成出任何句子：" + summary)
-        self._end(job, stage, summary)
-
-    def _preparation(self, job: Job, workdir: Path) -> None:
-        stage = self._begin(job, STAGE_PREPARATION)
-        self._check_trainable(job)
-        report = convert_uploads(
-            self.store, job.corpus, workdir, cancel=job.cancel,
-            on_progress=lambda done, total: self._update(job, stage, done / max(total, 1), f"{done}/{total}"),
-        )
-        self._log_excluded(job, "整理", report)
-        if report.cancelled:
-            raise JobCancelled
-        self._end(job, stage, f"轉成 16 kHz 單聲道 {report.done} 句，排除 {len(report.excluded)} 句")
-
-    def _quality(self, job: Job, workdir: Path) -> None:
-        stage = self._begin(job, STAGE_QUALITY)
-        # Training starts only from a fully confirmed corpus: after the Edge synthesis too.
-        self._check_trainable(job)
-        settings = self.settings()
-        audio = check_quality(
-            self.store, job.corpus, workdir, cancel=job.cancel,
-            on_progress=lambda done, total: self._update(job, stage, 0.3 * done / max(total, 1), f"音檔 {done}/{total}"),
-        )
-        self._log_excluded(job, "音檔品質", audio)
-        if audio.cancelled:
-            raise JobCancelled
-        job.log.append(f"[品質檢查] 音檔檢查：通過 {audio.done} 句，排除 {len(audio.excluded)} 句")
-        if not audio.done:
-            raise JobFailed("沒有任何句子通過音檔品質檢查")
-        job.log.append(f"[品質檢查] Whisper（{settings.whisper_model}，CPU）比對逐字稿；這一步需要一段時間")
-        try:
-            with self._transcriber_factory(settings.whisper_model) as transcribe:
-                report = verify_with_asr(
-                    self.store, job.corpus, transcribe, min_similarity=settings.min_similarity, cancel=job.cancel,
-                    on_progress=lambda done, total: self._update(
-                        job, stage, 0.3 + 0.7 * done / max(total, 1), f"逐字稿比對 {done}/{total}"
-                    ),
-                )
-        except TranscriberError as exc:
-            if job.cancel.is_set():  # the cancel killed the child; that is not a failure
-                raise JobCancelled from exc
-            raise JobFailed(str(exc)) from exc
-        finally:
-            with job.lock:
-                job.process = None
-            self._persist(job)
-        if report.cancelled or job.cancel.is_set():
-            raise JobCancelled
-        for mismatch in report.excluded:
-            job.log.append(f"[品質檢查] 排除第 {mismatch.line_id} 句：相似度 {mismatch.similarity:.2f}（念出「{mismatch.heard}」，文字「{mismatch.expected}」）")
-        # Training refuses a corpus that is not fully confirmed: check once more, now.
-        self._check_trainable(job)
-        remaining = self.store.get(job.corpus).counts.confirmed
-        job.note(lines=remaining)
-        self._end(job, stage, f"{remaining} 句可訓練；音檔排除 {len(audio.excluded)} 句，逐字稿不符排除 {len(report.excluded)} 句")
-
-    def _check_trainable(self, job: Job) -> None:
-        corpus = self.store.get(job.corpus)
-        trainability = corpus.trainability()
-        if not trainability.trainable:
-            raise JobFailed("語料不能訓練：" + _explain(trainability.reasons, corpus.counts))
-
-    def _log_excluded(self, job: Job, label: str, report: PreparationReport) -> None:
-        for item in report.excluded:
-            job.log.append(f"[{label}] 排除第 {item.line_id} 句：{'、'.join(item.reasons)}")
-
-    def _training(self, job: Job, workdir: Path) -> dict[str, Any]:
-        stage = self._begin(job, STAGE_TRAINING)
-        lines = self.store.get(job.corpus).training_lines()
-        manifest = build_manifest(lines, workdir, self.paths.base_assets, tools_dir=self.paths.tools_dir)
-        for line_id, reason in manifest.skipped:
-            job.log.append(f"[訓練] 略過第 {line_id} 句：{reason}")
-        if not manifest.written:
-            raise JobFailed("沒有可以訓練的句子")
-        params = self.params
-        checkpoints = workdir / "checkpoints"
-        command = [
-            str(self.paths.training_python), str(self.paths.tools_dir / "train_matcha.py"),
-            "--manifest", str(manifest.manifest),
-            "--base-ckpt", str(self.paths.base_checkpoint),
-            "--out-dir", str(checkpoints),
-            "--batch-size", str(params.batch_size),
-            "--epochs", str(params.epochs),
-            "--max-steps", str(params.max_steps),
-            "--lr", str(params.learning_rate),
-            "--encoder-lr-scale", str(params.encoder_lr_scale),
-            "--num-workers", str(params.num_workers),
-        ]
-        started = self._clock()
-        self._update(job, stage, 0.0, f"{manifest.written} 句")
-        job.note(lines=manifest.written, training_started_at=started)
-
-        def on_line(text: str) -> None:
-            job.log.append(text)
-            match = STEP_PATTERN.search(text)
-            if match:
-                step, total = int(match.group(1)), int(match.group(2))
-                loss = f"，損失 {match.group(3)}" if match.group(3) else ""
-                self._update(job, stage, step / max(total, 1), f"步數 {step}/{total}{loss}")
-                job.note(step=step, total_steps=total)
-
-        sampler_stop = threading.Event()
-        sampler = threading.Thread(target=self._sample_vram, args=(job, sampler_stop), daemon=True)
-        sampler.start()
-        try:
-            result = run_process(
-                self._tracked_spawn(job), command, self._child_env(), self.paths.root, on_line, job.cancel,
-                grace_seconds=self.settings().cancel_grace_seconds,
-            )
-        finally:
-            sampler_stop.set()
-            sampler.join(5)
-        with job.lock:
-            job.process = None
-        job.note(training_seconds=round(self._clock() - started, 1))
-        if result.cancelled or job.cancel.is_set():
-            raise JobCancelled
-        if result.returncode != 0:
-            raise JobFailed(f"訓練程序失敗（結束碼 {result.returncode}），詳見日誌")
-        checkpoint = next((p for p in (checkpoints / "best.pt", checkpoints / "last.pt") if p.is_file()), None)
-        if checkpoint is None:
-            raise JobFailed("訓練結束但沒有產生權重檔")
-        self._end(job, stage, f"{job.metrics.get('step', '?')} 步，{job.metrics['training_seconds']:.0f} 秒")
-        return {"checkpoint": checkpoint, "lexicon": manifest.lexicon}
-
-    def _sample_vram(self, job: Job, stop: threading.Event) -> None:
-        """Record the lowest free memory seen while training, to calibrate the threshold."""
-        interval = self.params.vram_sample_seconds
-        if interval <= 0:
-            return
-        while True:
-            reading = self._vram_probe()
-            if reading.free_mib is not None:
-                with job.lock:
-                    low = job.metrics.get("min_free_vram_mib")
-                    if low is None or reading.free_mib < low:
-                        job.metrics["min_free_vram_mib"] = reading.free_mib
-                        job.log.append(f"[訓練] 剩餘顯存 {reading.free_mib} MiB")
-            if stop.wait(interval):
-                return
-
-    def _export(self, job: Job, workdir: Path, trained: dict[str, Any]) -> None:
-        stage = self._begin(job, STAGE_EXPORT)
-        staging = workdir / "export"
-        command = [
-            str(self.paths.training_python), str(self.paths.tools_dir / "export_matcha_onnx.py"),
-            "--ckpt", str(trained["checkpoint"]),
-            "--output-dir", str(staging),
-            "--base-assets", str(self.paths.base_assets),
-            "--lexicon", str(trained["lexicon"]),
-        ]
-        result = run_process(
-            self._tracked_spawn(job), command, self._child_env(), self.paths.root,
-            lambda text: job.log.append(text), job.cancel, grace_seconds=self.settings().cancel_grace_seconds,
-        )
-        if result.cancelled or job.cancel.is_set():
-            raise JobCancelled
-        if result.returncode != 0:
-            raise JobFailed(f"匯出程序失敗（結束碼 {result.returncode}），詳見日誌")
-        self._update(job, stage, 0.6, "檢查 sherpa-onnx 能否載入")
-        self._verify_bundle(staging, job.cancel)
-        if job.cancel.is_set():
-            raise JobCancelled
-        corpus = self.store.get(job.corpus)
-        detail = ""
-        if corpus.source == SOURCE_EDGE_TEST_TEACHER:
-            detail = "Edge test teacher"
-        install_voice_model(
-            staging,
-            job.voice_id,
-            name=job.name,
-            usage=corpus.usage_label(),
-            source=source_description(corpus.source or "unknown", detail),
-            root=self.paths.voice_root,
-        )
-        # The model is in the list now: a late cancel must not report it as cancelled.
-        self._end(job, stage, f"models/tts/{job.voice_id}/", cancellable=False)
-
     # -- children (the work lives in ``children``; these keep the late-bound attributes)
 
     def _tracked_spawn(self, job: Job) -> Spawn:
@@ -831,6 +435,10 @@ class TrainingJobManager:
 
     def _persist(self, job: Job) -> None:
         self._state.persist(job)
+
+    def _set_last(self, snapshot: dict[str, Any]) -> None:
+        with self._lock:
+            self._last = snapshot
 
     def _prune_job_files(self) -> None:
         self._state.prune()
