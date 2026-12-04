@@ -834,8 +834,10 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, provide, reactive, ref, watch } from 'vue'
 import { knowledgeApi } from '../knowledge/api.js'
+import { emptyDocumentsEntry } from '../knowledge/useKnowledgeData.js'
+import { KNOWLEDGE_WORKBENCH, createKnowledgeWorkbench } from '../knowledge/workbench.js'
 import { docIcon, docStatusClass, docStatusLabel, downloadPercent, formatBytes, formatScore, isTextDocument } from '../knowledge/format.js'
 
 const props = defineProps({
@@ -849,33 +851,21 @@ const subTabs = [
 ]
 const activeTab = ref('datasets')
 
-const status = ref({
-  configured: false,
-  ready: false,
-  engine: 'Haystack + Qdrant',
-  dataset_count: 0,
-  document_count: 0,
-  chunk_count: 0,
-  embedding_model: '',
-  embedding_dim: 0,
-  embedding_pooling: '',
-  embedding_url: '',
-  embedding_owned: false,
-  embedding_pid: null,
-  storage_path: '',
-  error: ''
-})
-
-const loadingStatus = ref(false)
-const loadingDatasets = ref(false)
-const loadingModels = ref(false)
-const datasets = ref([])
-const selectedDatasetId = ref('')
-const documentMap = ref({})
-
-const notice = ref('')
-const errorSummary = ref(null)
-const errorSummaryRef = ref(null)
+const workbench = createKnowledgeWorkbench(emit)
+provide(KNOWLEDGE_WORKBENCH, workbench)
+const {
+  notice, errorSummary, errorSummaryRef, setErrorSummary, clearErrorSummary, focusField, setNotice
+} = workbench.feedback
+const {
+  status, loadingStatus, loadingDatasets, datasets, selectedDatasetId, documentMap,
+  deletingDatasetId, reindexingDatasetId, reindexingAll,
+  selectedDataset, needsReindexDatasets, currentDocumentsEntry,
+  loadStatus, loadDatasets, loadDocuments, deleteDataset, reindexDataset, reindexAllDatasets
+} = workbench.data
+const {
+  modelsCatalog, localOverrides, loadingModels, downloadingModelId, activatingModelId, deletingModelId,
+  loadModels, downloadModel, activateModel, deleteModelWeight, ensureModelPolling, stopModelPolling
+} = workbench.models
 
 // Dataset CRUD state
 const newDatasetName = ref('')
@@ -885,10 +875,6 @@ const renamingDatasetId = ref('')
 const renameDatasetDraft = ref('')
 const renameDatasetError = ref('')
 const savingRename = ref(false)
-const deletingDatasetId = ref('')
-const reindexingDatasetId = ref('')
-const reindexingAll = ref(false)
-
 // Document upload / note editor / replace / chunks / test state
 const uploadInputRef = ref(null)
 const uploadingFile = ref(false)
@@ -909,31 +895,6 @@ const chunksCache = ref({})
 const testQuestion = ref('')
 const testingRetrieval = ref(false)
 const testResult = ref(null)
-
-// Embedding models state
-const modelsCatalog = ref({
-  active_model_id: '',
-  embedding_url: '',
-  embedding_owned: false,
-  embedding_pid: null,
-  ready: false,
-  error: '',
-  models: []
-})
-const localOverrides = reactive({})
-const downloadingModelId = ref('')
-const activatingModelId = ref('')
-const deletingModelId = ref('')
-
-let pollTimer = null
-let pollingInFlight = false
-let unmounted = false
-
-const selectedDataset = computed(() => datasets.value.find(d => d.id === selectedDatasetId.value) || null)
-const needsReindexDatasets = computed(() => datasets.value.filter(d => d.needs_reindex))
-const currentDocumentsEntry = computed(() => documentMap.value[selectedDatasetId.value] || {
-  documents: [], total: 0, page: 1, has_more: false, loading: false, error: ''
-})
 
 const kpiDatasetCount = computed(() => status.value.dataset_count || datasets.value.length)
 const kpiDocumentCount = computed(() => status.value.document_count ?? 0)
@@ -963,148 +924,6 @@ const embeddingManagementMode = computed(() => {
   if (modelsCatalog.value.ready) return '外部嵌入服務'
   return '本機受控（未啟動）'
 })
-
-function setErrorSummary(title, message, { fieldId = '', canRetry = false } = {}) {
-  errorSummary.value = { title, message, fieldId, canRetry }
-  nextTick(() => errorSummaryRef.value?.focus?.())
-}
-function clearErrorSummary() {
-  errorSummary.value = null
-}
-function focusField(fieldId) {
-  globalThis.document?.getElementById?.(fieldId)?.focus?.()
-}
-function setNotice(message) {
-  notice.value = message
-  emit('notification', message, 'success')
-}
-
-function syncLocalOverrides(models) {
-  for (const m of models || []) {
-    if (m.source === 'local' && !localOverrides[m.id]) {
-      localOverrides[m.id] = { dim: Number(m.dim) || 768, pooling: m.pooling || 'mean' }
-    }
-  }
-}
-
-function stopModelPolling() {
-  if (pollTimer !== null) {
-    clearInterval(pollTimer)
-    pollTimer = null
-  }
-}
-
-function ensureModelPolling() {
-  const hasDownloading = (modelsCatalog.value.models || []).some(m => m.download_status === 'downloading')
-  if (!hasDownloading || unmounted) {
-    stopModelPolling()
-    return
-  }
-  if (pollTimer !== null) return
-  pollTimer = setInterval(async () => {
-    if (pollingInFlight || unmounted) return
-    pollingInFlight = true
-    try {
-      const data = await knowledgeApi.listModels()
-      if (unmounted) return
-      modelsCatalog.value = { ...modelsCatalog.value, ...data, models: data.models || [] }
-      syncLocalOverrides(modelsCatalog.value.models)
-      ensureModelPolling()
-    } catch {
-      // Keep polling state resilient on transient errors; stop if unmounted.
-    } finally {
-      pollingInFlight = false
-    }
-  }, 1200)
-}
-
-async function loadStatus() {
-  loadingStatus.value = true
-  try {
-    const data = await knowledgeApi.getStatus()
-    if (unmounted) return
-    status.value = { ...status.value, ...data }
-    emit('status-updated', { ...status.value })
-    if (!status.value.ready && status.value.error) {
-      setErrorSummary('知識庫嵌入服務未就緒', status.value.error, { canRetry: true })
-    }
-  } catch (error) {
-    if (!unmounted) {
-      setErrorSummary('無法讀取知識庫引擎狀態', error.message, { canRetry: true })
-    }
-  } finally {
-    if (!unmounted) loadingStatus.value = false
-  }
-}
-
-async function loadDatasets() {
-  loadingDatasets.value = true
-  try {
-    const data = await knowledgeApi.listDatasets()
-    if (unmounted) return
-    datasets.value = data.datasets || []
-    if (!datasets.value.some(d => d.id === selectedDatasetId.value)) {
-      selectedDatasetId.value = datasets.value[0]?.id || ''
-    }
-    if (selectedDatasetId.value) {
-      await loadDocuments(selectedDatasetId.value)
-    }
-  } catch (error) {
-    if (!unmounted) {
-      setErrorSummary('無法載入知識庫清單', error.message, { canRetry: true })
-    }
-  } finally {
-    if (!unmounted) loadingDatasets.value = false
-  }
-}
-
-async function loadDocuments(datasetId, page = 1) {
-  if (!datasetId) return
-  const prev = page > 1 ? (documentMap.value[datasetId]?.documents || []) : []
-  documentMap.value = {
-    ...documentMap.value,
-    [datasetId]: { documents: prev, total: documentMap.value[datasetId]?.total || 0, page, has_more: false, loading: true, error: '' }
-  }
-  try {
-    const data = await knowledgeApi.listDocuments(datasetId, page)
-    if (unmounted) return
-    documentMap.value = {
-      ...documentMap.value,
-      [datasetId]: {
-        documents: page > 1 ? [...prev, ...(data.documents || [])] : (data.documents || []),
-        total: data.total ?? (data.documents || []).length,
-        page: data.page ?? page,
-        has_more: Boolean(data.has_more),
-        loading: false,
-        error: ''
-      }
-    }
-  } catch (error) {
-    if (!unmounted) {
-      documentMap.value = {
-        ...documentMap.value,
-        [datasetId]: { documents: prev, total: prev.length, page, has_more: false, loading: false, error: error.message }
-      }
-    }
-  }
-}
-
-async function loadModels() {
-  loadingModels.value = true
-  try {
-    const data = await knowledgeApi.listModels()
-    if (unmounted) return
-    modelsCatalog.value = { ...modelsCatalog.value, ...data, models: data.models || [] }
-    syncLocalOverrides(modelsCatalog.value.models)
-    ensureModelPolling()
-  } catch (error) {
-    if (!unmounted) {
-      setErrorSummary('無法讀取嵌入模型目錄', error.message, { canRetry: true })
-    }
-  } finally {
-    if (!unmounted) loadingModels.value = false
-  }
-}
 
 async function refreshAll() {
   clearErrorSummary()
@@ -1152,7 +971,7 @@ async function createDataset() {
     selectedDatasetId.value = created.id
     documentMap.value = {
       ...documentMap.value,
-      [created.id]: { documents: [], total: 0, page: 1, has_more: false, loading: false, error: '' }
+      [created.id]: emptyDocumentsEntry()
     }
     setNotice(`已建立知識庫「${created.name}」。`)
     await loadStatus()
@@ -1199,71 +1018,6 @@ async function saveRenameDataset(ds) {
   }
 }
 
-async function deleteDataset(ds) {
-  deletingDatasetId.value = ds.id
-  clearErrorSummary()
-  try {
-    await knowledgeApi.deleteDataset(ds.id)
-    datasets.value = datasets.value.filter(item => item.id !== ds.id)
-    const nextMap = { ...documentMap.value }
-    delete nextMap[ds.id]
-    documentMap.value = nextMap
-    if (selectedDatasetId.value === ds.id) {
-      selectedDatasetId.value = datasets.value[0]?.id || ''
-      if (selectedDatasetId.value) await loadDocuments(selectedDatasetId.value)
-    }
-    setNotice(`已刪除知識庫「${ds.name}」。`)
-    await loadStatus()
-  } catch (error) {
-    setErrorSummary('無法刪除知識庫', error.message)
-  } finally {
-    deletingDatasetId.value = ''
-  }
-}
-
-async function reindexDataset(ds) {
-  reindexingDatasetId.value = ds.id
-  clearErrorSummary()
-  try {
-    const result = await knowledgeApi.reindexDataset(ds.id)
-    if (result?.dataset) {
-      datasets.value = datasets.value.map(item => item.id === ds.id ? result.dataset : item)
-    }
-    if (selectedDatasetId.value === ds.id) {
-      await loadDocuments(ds.id)
-    }
-    setNotice(`已完成「${ds.name}」索引重建（${result.indexed_documents ?? 0} 份文件、${result.chunk_count ?? 0} 片段）。`)
-    await loadStatus()
-  } catch (error) {
-    setErrorSummary('重建索引失敗', error.message)
-  } finally {
-    reindexingDatasetId.value = ''
-  }
-}
-
-async function reindexAllDatasets() {
-  reindexingAll.value = true
-  clearErrorSummary()
-  try {
-    const result = await knowledgeApi.reindexAll()
-    if (Array.isArray(result?.datasets) && result.datasets.length) {
-      const byId = Object.fromEntries(result.datasets.map(d => [d.id, d]))
-      datasets.value = datasets.value.map(d => byId[d.id] || d)
-    } else {
-      await loadDatasets()
-    }
-    if (selectedDatasetId.value) {
-      await loadDocuments(selectedDatasetId.value)
-    }
-    setNotice(`已完成 ${result.reindexed_datasets ?? 0} 個知識庫批次重建索引。`)
-    await loadStatus()
-  } catch (error) {
-    setErrorSummary('批次重建索引失敗', error.message)
-  } finally {
-    reindexingAll.value = false
-  }
-}
-
 function triggerUploadInput() {
   uploadInputRef.value?.click?.()
 }
@@ -1277,7 +1031,7 @@ async function uploadSingleFile(file) {
     const formData = new FormData()
     formData.append('file', file)
     const uploaded = await knowledgeApi.uploadDocument(datasetId, formData)
-    const entry = documentMap.value[datasetId] || { documents: [], total: 0, page: 1, has_more: false, loading: false, error: '' }
+    const entry = documentMap.value[datasetId] || emptyDocumentsEntry()
     const rest = entry.documents.filter(d => d.id !== uploaded.id)
     documentMap.value = {
       ...documentMap.value,
@@ -1371,7 +1125,7 @@ async function saveNote() {
       delete nextCache[noteDraft.documentId]
       chunksCache.value = nextCache
     }
-    const entry = documentMap.value[datasetId] || { documents: [], total: 0, page: 1, has_more: false, loading: false, error: '' }
+    const entry = documentMap.value[datasetId] || emptyDocumentsEntry()
     const filtered = entry.documents.filter(d => d.id !== savedDoc.id)
     documentMap.value = {
       ...documentMap.value,
@@ -1494,65 +1248,6 @@ async function runRetrievalTest() {
   }
 }
 
-async function downloadModel(model) {
-  downloadingModelId.value = model.id
-  clearErrorSummary()
-  try {
-    const updated = await knowledgeApi.downloadModel(model.id)
-    modelsCatalog.value = {
-      ...modelsCatalog.value,
-      models: modelsCatalog.value.models.map(m => m.id === model.id ? updated : m)
-    }
-    ensureModelPolling()
-    setNotice(`已開始下載「${model.name}」權重。`)
-  } catch (error) {
-    setErrorSummary('啟動權重下載失敗', error.message)
-  } finally {
-    downloadingModelId.value = ''
-  }
-}
-
-async function activateModel(model) {
-  const body = { model_id: model.id }
-  if (model.source === 'local') {
-    const cfg = localOverrides[model.id] || { dim: model.dim, pooling: model.pooling }
-    const dim = Number(cfg.dim)
-    if (!Number.isInteger(dim) || dim < 64 || dim > 8192) {
-      setErrorSummary('本機模型維度不正確', '向量維度必須為 64 至 8192 的整數。', { fieldId: `kw-local-dim-${model.id}` })
-      return
-    }
-    body.dim = dim
-    body.pooling = cfg.pooling || 'mean'
-  }
-  activatingModelId.value = model.id
-  clearErrorSummary()
-  try {
-    const data = await knowledgeApi.activateModel(body)
-    modelsCatalog.value = { ...modelsCatalog.value, ...data, models: data.models || [] }
-    syncLocalOverrides(modelsCatalog.value.models)
-    setNotice(`已啟用嵌入模型「${model.name}」。`)
-    await Promise.all([loadStatus(), loadDatasets()])
-  } catch (error) {
-    setErrorSummary('啟用嵌入模型失敗', error.message)
-  } finally {
-    activatingModelId.value = ''
-  }
-}
-
-async function deleteModelWeight(model) {
-  deletingModelId.value = model.id
-  clearErrorSummary()
-  try {
-    await knowledgeApi.deleteModel(model.id)
-    await loadModels()
-    setNotice(`已刪除權重「${model.filename}」。`)
-  } catch (error) {
-    setErrorSummary('刪除權重失敗', error.message)
-  } finally {
-    deletingModelId.value = ''
-  }
-}
-
 watch(() => props.active, isActive => {
   if (isActive) ensureModelPolling()
   else stopModelPolling()
@@ -1563,7 +1258,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  unmounted = true
+  workbench.feedback.markUnmounted()
   stopModelPolling()
 })
 </script>
