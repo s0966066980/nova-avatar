@@ -16,6 +16,7 @@ export function useBackendHealth({ showNotification, t }) {
   let readyPoll = null
   let readyTimeout = null
   let healthRefresh = null
+  let stopped = false
 
   const checkBackendReady = async () => {
     try {
@@ -42,6 +43,7 @@ export function useBackendHealth({ showNotification, t }) {
   }
 
   const stop = () => {
+    stopped = true
     clearInterval(readyPoll)
     clearTimeout(readyTimeout)
     clearInterval(healthRefresh)
@@ -50,10 +52,13 @@ export function useBackendHealth({ showNotification, t }) {
 
   const start = () => {
     stop()
+    stopped = false
     console.log('🔍 開始檢查後端狀態...')
     readyPoll = setInterval(async () => {
       const ready = await checkBackendReady()
-      if (ready && readyPoll !== null) {
+      // A late in-flight check still counts after the timeout; only stop()
+      // (unmount) or an already running refresh makes it a no-op.
+      if (ready && !stopped && healthRefresh === null) {
         clearInterval(readyPoll)
         readyPoll = null
         showNotification(t('notifications.backendReady'), 'success')
