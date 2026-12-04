@@ -526,7 +526,7 @@ import { applyConsoleBoardEvent, createConsoleBoardState } from './console/conso
 import { boardReopenPresentation, placeStageBoard, STAGE_BOARD_PREVIEW_ITEMS, STAGE_BOARD_PREVIEW_TITLE } from './stage/stageBoardLayout.js'
 import { applyThemePreference, readThemePreference, saveThemePreference } from './console/consoleTheme.js'
 import { renderMarkdown, stripProtocolMarkers } from './markdown.js'
-import { readBackendHealth } from './systemStatus.js'
+import { useBackendHealth } from './console/useBackendHealth.js'
 import { evaluateGoogleQuotaAlert, shouldRefreshGoogleQuotaOnVoiceEvent } from './googleTtsQuota.js'
 
 const { t, setLocale, loadLocale } = useI18n()
@@ -748,10 +748,15 @@ function askPreset(query) {
   chatInput.value = query
   return sendChatMessage(query)
 }
-const backendReady = ref(false)  // 後端是否就緒
-const modelReady = ref(false)    // 是否已套用數字人引擎
-const llmPartialGpu = ref(false) // 本機 LLM 未全 GPU 執行（回覆會明顯變慢）
-let healthRefresh = null
+const {
+  backendReady,
+  modelReady,
+  llmPartialGpu,
+  checkBackendReady,
+  onAvatarReady,
+  start: startBackendHealth,
+  stop: stopBackendHealth
+} = useBackendHealth({ showNotification, t })
 const stageBoard = reactive(createConsoleBoardState())
 const voiceTestPanelRef = ref(null)
 const videoWrapperRef = ref(null)
@@ -1152,31 +1157,6 @@ const updateVideoSize = (size) => {
   }
 }
 
-// 檢查後端是否就緒
-const checkBackendReady = async () => {
-  try {
-    const response = await fetch('/health')
-    if (response.ok) {
-      const health = readBackendHealth(await response.json())
-      llmPartialGpu.value = health.llmPartialGpu
-      if (health.ready) {
-        backendReady.value = true
-        modelReady.value = health.modelReady
-        console.log('✅ 後端已就緒, model_ready=', modelReady.value)
-        return true
-      }
-    }
-  } catch (error) {
-    console.log('⏳ 等待後端啟動...')
-  }
-  return false
-}
-
-const onAvatarReady = async () => {
-  modelReady.value = true
-  await checkBackendReady()
-}
-
 let connectionAttempt = 0
 const handleStartConnection = async () => {
   console.log('🚀 使用者點選"開始連線"按鈕')
@@ -1446,7 +1426,7 @@ watch(handsFreeTalk, (enabled) => {
 })
 
 onUnmounted(() => {
-  clearInterval(healthRefresh)
+  stopBackendHealth()
   stopPlay()
   videoResizeObserver?.disconnect()
 })
@@ -1527,24 +1507,7 @@ onMounted(async () => {
   void loadSpeechSettings?.().catch(() => {})
 
   // 開始輪詢檢查後端是否就緒
-  console.log('🔍 開始檢查後端狀態...')
-  const checkInterval = setInterval(async () => {
-    const ready = await checkBackendReady()
-    if (ready) {
-      clearInterval(checkInterval)
-      showNotification(t('notifications.backendReady'), 'success')
-      // A model switch can move the LLM off the GPU; keep the warning current.
-      healthRefresh = setInterval(checkBackendReady, 30000)
-    }
-  }, 2000)  // 每2秒檢查一次
-  
-  // 最多檢查60秒
-  setTimeout(() => {
-    if (!backendReady.value) {
-      clearInterval(checkInterval)
-      showNotification(t('notifications.backendTimeout'), 'error')
-    }
-  }, 60000)
+  startBackendHealth()
 })
 </script>
 

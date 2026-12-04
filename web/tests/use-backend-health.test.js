@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+import { useBackendHealth } from '../src/console/useBackendHealth.js'
+
+function setup(t, health) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] })
+  const calls = []
+  const messages = []
+  const original = globalThis.fetch
+  globalThis.fetch = async (url) => {
+    calls.push(url)
+    return { ok: true, json: async () => health.current }
+  }
+  t.after(() => { globalThis.fetch = original })
+  const api = useBackendHealth({
+    showNotification: (message, type) => messages.push([message, type]),
+    t: (key) => key
+  })
+  return { api, calls, messages }
+}
+
+test('後端就緒後停止 2 秒輪詢，改為 30 秒更新並通知一次', async (t) => {
+  const health = { current: { ready: false } }
+  const { api, calls, messages } = setup(t, health)
+  api.start()
+
+  t.mock.timers.tick(2000)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(api.backendReady.value, false)
+
+  health.current = { ready: true, model_ready: true, llm_full_gpu: false }
+  t.mock.timers.tick(2000)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(api.backendReady.value, true)
+  assert.equal(api.modelReady.value, true)
+  assert.equal(api.llmPartialGpu.value, true)
+  assert.deepEqual(messages, [['notifications.backendReady', 'success']])
+
+  const before = calls.length
+  t.mock.timers.tick(4000)
+  assert.equal(calls.length, before)
+  t.mock.timers.tick(26000)
+  assert.equal(calls.length, before + 1)
+  api.stop()
+})
+
+test('逾時仍未就緒時通知逾時', async (t) => {
+  const { api, messages } = setup(t, { current: { ready: false } })
+  api.start()
+  t.mock.timers.tick(60000)
+  assert.deepEqual(messages, [['notifications.backendTimeout', 'error']])
+  api.stop()
+})
+
+test('stop 會清除輪詢與逾時計時器（卸載後不再請求）', async (t) => {
+  const { api, calls, messages } = setup(t, { current: { ready: false } })
+  api.start()
+  api.stop()
+  t.mock.timers.tick(120000)
+  assert.equal(calls.length, 0)
+  assert.deepEqual(messages, [])
+})
+
+test('就緒後 stop 也會清除 30 秒更新計時器', async (t) => {
+  const { api, calls } = setup(t, { current: { ready: true, model_ready: false } })
+  api.start()
+  t.mock.timers.tick(2000)
+  await new Promise(resolve => setImmediate(resolve))
+  const before = calls.length
+  api.stop()
+  t.mock.timers.tick(120000)
+  assert.equal(calls.length, before)
+})
+
+test('onAvatarReady 標記模型就緒並重新讀取 /health', async (t) => {
+  const { api, calls } = setup(t, { current: { ready: false } })
+  await api.onAvatarReady()
+  assert.equal(api.modelReady.value, true)
+  assert.equal(calls.length, 1)
+})
