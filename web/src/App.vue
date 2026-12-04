@@ -514,6 +514,7 @@ import VoiceTestPanel from './components/VoiceTestPanel.vue'
 import ConversationComposer from './components/ConversationComposer.vue'
 import { useWebRTC } from './composables/useWebRTC'
 import { useI18n } from './composables/useI18n'
+import { useNotifications } from './composables/useNotifications.js'
 import { useRuntimeSettings } from './composables/useRuntimeSettings'
 import { useRoles } from './composables/useRoles.js'
 import { canRoleInput, canRoleReturn, rolePhaseLabel } from './roles/roleState.js'
@@ -628,8 +629,7 @@ const handsFreePaused = ref(false)
 const voiceState = ref('disconnected')
 const avatarSpeaking = computed(() => voiceState.value === 'avatar_speaking')
 const messagesRef = ref(null)
-const notifications = ref([])
-let notificationIdCounter = 0
+const { notifications, showNotification, getNotificationIcon } = useNotifications()
 const lastRecordFile = ref(null)  // 最後一次錄製的檔案資訊
 
 // 設定中心與導航參照
@@ -887,30 +887,6 @@ const voiceStateLabel = computed(() => {
 function getCurrentTime() {
   const now = new Date()
   return `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`
-}
-
-// 通知系統
-const showNotification = (message, type = 'info') => {
-  const id = notificationIdCounter++
-  const notification = { id, message, type }
-  notifications.value.push(notification)
-
-  // 3秒後自動移除
-  setTimeout(() => {
-    const index = notifications.value.findIndex(n => n.id === id)
-    if (index > -1) {
-      notifications.value.splice(index, 1)
-    }
-  }, 3000)
-}
-
-const getNotificationIcon = (type) => {
-  switch (type) {
-    case 'success': return 'bi bi-check-circle-fill'
-    case 'error': return 'bi bi-x-circle-fill'
-    case 'warning': return 'bi bi-exclamation-triangle-fill'
-    default: return 'bi bi-info-circle-fill'
-  }
 }
 
 const handleVoiceEvent = (event) => {
