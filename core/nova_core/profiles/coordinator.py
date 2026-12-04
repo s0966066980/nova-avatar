@@ -298,7 +298,7 @@ class ConversationRoles:
             raise ProfileError("角色正在轉場，請稍候", 409)
         async with self._lock:
             for voice in (self.voice,):
-                if hasattr(voice, "greetings") and not voice._greeting_returning:
+                if hasattr(voice, "greetings") and not voice.greeting.returning:
                     voice.greetings.reset(stop_playing=True)
             source = self.current_id
             if source == target:
@@ -387,7 +387,7 @@ class ConversationRoles:
     def visitor_reset(self, voice):
         self.confirmed.pop(voice.sessionid, None)
         self.cancel(voice.sessionid)
-        voice._greeting_returning = True
+        voice.greeting.returning = True
         self.phase = "resetting"
         self.notify()
         async def restart():
@@ -399,7 +399,7 @@ class ConversationRoles:
                 self.notify()
                 logger.exception("Conversation settings could not be refreshed")
             finally:
-                voice._greeting_returning = False
+                voice.greeting.returning = False
                 voice._refresh_gate()
         voice._role_reset_task = asyncio.create_task(restart())
 
