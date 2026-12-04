@@ -49,7 +49,7 @@ web/
 │   ├── console/             控制台的主題、看板與輪次提交狀態
 │   ├── voiceTraining/       聲線訓練工作區的狀態與 API
 │   ├── locales/             zh-TW、zh-CN、en-US 文字；單一功能的文字在 locales/<功能>/
-│   └── *.js                 單一用途的輔助模組（markdown、ragScope、greeting…）
+│   └── *.js                 單一用途的輔助模組（markdown、knowledgeScope、greeting…）
 └── tests/                   node --test 的前端測試，fixtures/ 與 helpers/ 為共用輔助
 ```
 

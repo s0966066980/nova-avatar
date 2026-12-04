@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { normalizeRagSelection, toggleDataset, selectionError } from '../src/ragScope.js'
+import { normalizeKnowledgeSelection, toggleDataset, selectionError } from '../src/knowledgeScope.js'
 import { loadComponent, mount, all, button, textContent, settle } from './helpers/componentHarness.js'
 
 const dataset = 'ds-venue-guide', documentId = 'doc-reception'
@@ -11,7 +11,7 @@ const response = data => ({ ok: true, json: async () => ({ code: 0, data }) })
 
 test('移除知識庫後保持指定文本模式，空選擇不會變成全庫檢索', () => {
   const main = { enabled: true, dataset_ids: [dataset], document_scope: 'selected', document_ids: [documentId] }
-  const specialist = normalizeRagSelection(main)
+  const specialist = normalizeKnowledgeSelection(main)
   specialist.document_ids.push('doc-other')
   assert.deepEqual(main.document_ids, [documentId])
   const next = toggleDataset(main, dataset, false)

@@ -4,7 +4,7 @@
     <div class="rag-heading">
       <div>
         <h3>數位人知識範圍</h3>
-        <p>設定「{{ profileName }}」回答時可以參考的知識庫與文本。{{ ragScopeLabel(selection) }}</p>
+        <p>設定「{{ profileName }}」回答時可以參考的知識庫與文本。{{ knowledgeScopeLabel(selection) }}</p>
       </div>
       <div class="rag-heading-actions">
         <button type="button" class="rag-workbench-btn" :disabled="disabled" @click="emit('open-workbench')">
@@ -62,11 +62,11 @@
       <section aria-label="選擇文本">
         <h4>2. 設定文本範圍</h4>
         <label class="rag-check">
-          <input type="radio" :name="`rag-scope-${profileId}`" value="all" :checked="selection.document_scope === 'all'" :disabled="disabled" @change="update({ document_scope: 'all', document_ids: [] })">
+          <input type="radio" :name="`knowledge-scope-${profileId}`" value="all" :checked="selection.document_scope === 'all'" :disabled="disabled" @change="update({ document_scope: 'all', document_ids: [] })">
           使用所選知識庫的全部文件
         </label>
         <label class="rag-check">
-          <input type="radio" :name="`rag-scope-${profileId}`" value="selected" :checked="selection.document_scope === 'selected'" :disabled="disabled" @change="update({ document_scope: 'selected', document_ids: [] })">
+          <input type="radio" :name="`knowledge-scope-${profileId}`" value="selected" :checked="selection.document_scope === 'selected'" :disabled="disabled" @change="update({ document_scope: 'selected', document_ids: [] })">
           只使用指定文本（最多 200 份）
         </label>
         <p class="rag-hint">全部文件會包含之後新增的文件；指定文本只檢索勾選的文件。</p>
@@ -133,7 +133,7 @@
 
 <script setup>
 import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
-import { normalizeRagSelection, toggleDataset, selectionError, ragScopeLabel } from '../ragScope.js'
+import { normalizeKnowledgeSelection, toggleDataset, selectionError, knowledgeScopeLabel } from '../knowledgeScope.js'
 
 const props = defineProps({
   modelValue: { type: Object, required: true },
@@ -142,7 +142,7 @@ const props = defineProps({
   disabled: Boolean
 })
 const emit = defineEmits(['update:modelValue', 'open-workbench'])
-const selection = computed(() => normalizeRagSelection(props.modelValue))
+const selection = computed(() => normalizeKnowledgeSelection(props.modelValue))
 const scopeError = computed(() => selectionError(selection.value))
 const configured = ref(false), ready = ref(false), loading = ref(false), loadError = ref('')
 const embeddingModel = ref(''), statusError = ref('')

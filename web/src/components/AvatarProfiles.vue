@@ -27,7 +27,7 @@
             <h3>數位人設定檔 <small>{{ draft.profiles.length }}</small></h3>
             <button v-for="p in draft.profiles" :key="p.id" type="button" class="role-choice" :aria-pressed="selected === p.id" @click="selected = p.id">
               <span class="role-choice-title">{{ p.name }}<small>{{ roleTag(p.id) }}</small></span>
-              <span>{{ p.llm.model }}</span><span>{{ ragScopeLabel(p.rag) }}</span>
+              <span>{{ p.llm.model }}</span><span>{{ knowledgeScopeLabel(p.rag) }}</span>
             </button>
             <button type="button" :disabled="!profile || draft.profiles.length >= 30" @click="cloneProfile"><i class="bi bi-plus-lg" aria-hidden="true"></i> 複製為新設定檔</button>
             <button type="button" :disabled="draft.profiles.length <= 1 || inComposition(selected)" @click="removeProfile">刪除所選設定檔</button>
@@ -48,7 +48,7 @@ import { ref, computed, onMounted, watch, toRaw, nextTick } from 'vue'
 import { useRoles } from '../composables/useRoles.js'
 import { useRuntimeSettings } from '../composables/useRuntimeSettings.js'
 import { rolePhaseLabel } from '../roles/roleState.js'
-import { ragScopeLabel } from '../ragScope.js'
+import { knowledgeScopeLabel } from '../knowledgeScope.js'
 import { ttsVoiceProblem } from '../voiceSelection.js'
 import AvatarProfileEditor from './AvatarProfileEditor.vue'
 const props = defineProps({ initialSection: { type: String, default: 'identity' } })

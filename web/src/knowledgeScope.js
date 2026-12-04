@@ -1,7 +1,7 @@
 // Copyright (c) 2026 HongXian0903
 // SPDX-License-Identifier: Apache-2.0
 
-export function normalizeRagSelection(value = {}) {
+export function normalizeKnowledgeSelection(value = {}) {
   return {
     enabled: Boolean(value.enabled),
     dataset_ids: [...(value.dataset_ids || [])],
@@ -11,7 +11,7 @@ export function normalizeRagSelection(value = {}) {
 }
 
 export function toggleDataset(value, id, checked) {
-  const next = normalizeRagSelection(value)
+  const next = normalizeKnowledgeSelection(value)
   next.dataset_ids = checked ? [...new Set([...next.dataset_ids, id])] : next.dataset_ids.filter(x => x !== id)
   // A removed dataset must never leave ambiguous document assignments behind.
   if (!checked) next.document_ids = []
@@ -24,7 +24,7 @@ export function selectionError(value) {
   return ''
 }
 
-export function ragScopeLabel(value) {
+export function knowledgeScopeLabel(value) {
   if (!value.enabled) return '未啟用檢索'
   return value.document_scope === 'selected'
     ? `${value.dataset_ids.length} 個知識庫 · 指定 ${value.document_ids.length} 份文本`

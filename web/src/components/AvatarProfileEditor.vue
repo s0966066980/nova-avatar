@@ -154,7 +154,7 @@ function updateVenue(patch) { profile.value.venue_identity = { ...venue.value, .
 const sections = [
   { id: 'identity', icon: 'bi bi-person-badge', label: '身分與素材' },
   { id: 'model', icon: 'bi bi-cpu', label: 'AI 模型與規則' },
-  { id: 'rag', icon: 'bi bi-journal-text', label: 'RAG 知識文本' },
+  { id: 'rag', icon: 'bi bi-journal-text', label: '數位人知識範圍' },
   { id: 'web', icon: 'bi bi-globe', label: '網頁搜尋' },
   { id: 'voice', icon: 'bi bi-soundwave', label: '聲音' }
 ]
