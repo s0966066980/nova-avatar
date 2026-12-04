@@ -348,7 +348,7 @@ See LICENSE and NOTICE.
                   <path d="M92 135Q100 144 108 135Q100 139 92 135Z" fill="#f43f5e"/>
                 </svg>
 
-                <video id="video" autoplay playsinline style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 1;" :style="{ opacity: isConnected ? 1 : 0 }"></video>
+                <video id="video" ref="videoRef" autoplay playsinline style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 1;" :style="{ opacity: isConnected ? 1 : 0 }"></video>
 
                 <!-- 舞台回答看板 (浮層) -->
                 <div
@@ -524,7 +524,7 @@ import { applyTurnCommitted } from './console/consoleTurnCommit.js'
 import { applyConsoleBoardEvent } from './console/consoleBoardState.js'
 import { useConsoleBoard } from './console/useConsoleBoard.js'
 import { useRecording } from './console/useRecording.js'
-import { applyThemePreference, readThemePreference, saveThemePreference } from './console/consoleTheme.js'
+import { useConsolePreferences } from './console/useConsolePreferences.js'
 import { renderMarkdown, stripProtocolMarkers } from './markdown.js'
 import { useBackendHealth } from './console/useBackendHealth.js'
 import { shouldRefreshGoogleQuotaOnVoiceEvent } from './googleTtsQuota.js'
@@ -616,12 +616,6 @@ const {
 // 設定中心與導航參照
 const settingsPanelRef = ref(null)
 const currentMainView = ref('console')
-// 跟隨系統、淺色或深色；配色全在 console-prototype.css 的 token
-const themePreference = ref(readThemePreference(globalThis.localStorage))
-const setThemePreference = (preference) => {
-  themePreference.value = applyThemePreference(preference)
-  saveThemePreference(globalThis.localStorage, themePreference.value)
-}
 
 const isSettingsCenterActive = computed(() => {
   return currentMainView.value === 'settings'
@@ -756,19 +750,8 @@ const {
   getAcknowledgeBoardDisplay: () => acknowledgeBoardDisplay
 })
 
-// 應用設定
-const appSettings = ref({
-  useStun: false,
-  stunServer: 'stun:stun.miwifi.com:3478',
-  customStunServer: '',
-  autoRecord: false,
-  recordFormat: 'mp4',
-  showDebugPanel: false,
-  showTimestamp: true,
-  theme: 'system',
-  uiLanguage: 'zh-TW',
-  videoSize: 100
-})
+const videoRef = ref(null)
+const { appSettings, themePreference, onSettingsChanged } = useConsolePreferences({ setLocale, videoRef })
 
 const chatMessages = ref([])
 const captionEpoch = ref(0)
@@ -1076,30 +1059,6 @@ const {
     if (state === 'text_only') voiceState.value = 'degraded'
   }
 })
-
-// 設定變更處理
-const onSettingsChanged = (newSettings) => {
-  appSettings.value = { ...newSettings }
-  console.log('設定已更新:', appSettings.value)
-  
-  // 更新影片大小
-  updateVideoSize(newSettings.videoSize)
-  
-  // 更新主題
-  if (newSettings.theme) setThemePreference(newSettings.theme)
-  
-  // 更新介面語言
-  if (newSettings.uiLanguage) {
-    setLocale(newSettings.uiLanguage)
-  }
-}
-
-const updateVideoSize = (size) => {
-  const video = document.getElementById('video')
-  if (video) {
-    video.style.width = `${size}%`
-  }
-}
 
 let connectionAttempt = 0
 const handleStartConnection = async () => {
