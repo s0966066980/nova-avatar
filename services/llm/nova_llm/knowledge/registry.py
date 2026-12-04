@@ -101,15 +101,13 @@ class KnowledgeRegistry:
         stamp = utc_trash_stamp()
         if name:
             safe_name = Path(re.sub(r"[\x00-\x1f\x7f/\\]", "_", name)).name or source.name
-            dest = self.deleted_dir / f"{stamp}-{item_id}-{safe_name}"
-            if dest.exists():
-                dest = self.deleted_dir / f"{stamp}-{item_id}-{uuid4().hex[:6]}-{safe_name}"
+            tail = f"-{safe_name}"
         else:
-            suffix = source.suffix if source.is_file() else ""
-            base_name = f"{stamp}-{item_id}"
-            dest = self.deleted_dir / f"{base_name}{suffix}"
-            if dest.exists():
-                dest = self.deleted_dir / f"{base_name}-{uuid4().hex[:6]}{suffix}"
+            tail = source.suffix if source.is_file() else ""
+        base_name = f"{stamp}-{item_id}"
+        dest = self.deleted_dir / f"{base_name}{tail}"
+        if dest.exists():
+            dest = self.deleted_dir / f"{base_name}-{uuid4().hex[:6]}{tail}"
         if copy:
             shutil.copy2(str(source), str(dest))
         else:

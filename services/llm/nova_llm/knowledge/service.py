@@ -39,7 +39,11 @@ from nova_contracts.llm import (
     UpdateDocumentRequest,
     UploadDocumentRequest,
 )
-from nova_llm.knowledge.config import KnowledgeConfig, KnowledgeError
+from nova_llm.knowledge.config import (
+    DEFAULT_EMBEDDING_CONTEXT,
+    KnowledgeConfig,
+    KnowledgeError,
+)
 from nova_llm.knowledge.documents import DocumentOperations
 from nova_llm.knowledge.embedding import ChunkEmbedder
 from nova_llm.knowledge.embedding_supervisor import ActiveEmbeddingConfig, EmbeddingSupervisor
@@ -116,7 +120,7 @@ class KnowledgeService:
             model_id=cfg.embedding_model,
             dim=cfg.embedding_dim,
             pooling="",
-            context_size=2048,
+            context_size=DEFAULT_EMBEDDING_CONTEXT,
             url=cfg.embedding_url,
             owned=False,
             pid=None,
