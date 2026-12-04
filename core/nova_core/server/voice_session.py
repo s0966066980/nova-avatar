@@ -158,7 +158,7 @@ class VoiceTurnSession:
         self._role_reset_task = None
         self._presentation = None
         self._turn_origin = "visitor"
-        self.greeting = GreetingPlayback(
+        self.greeting_playback = GreetingPlayback(
             tts=lambda: getattr(self.avatar, "tts", None),
             is_idle=self._is_conversation_idle,
             begin_turn=self._begin_greeting_turn,
@@ -600,7 +600,7 @@ class VoiceTurnSession:
             return
         loop = asyncio.get_running_loop()
         generation_at_input = self._generation
-        preparing_at_input = self.greetings.preparation is not None or (self.is_greeting and not self.greeting.started)
+        preparing_at_input = self.greetings.preparation is not None or (self.is_greeting and not self.greeting_playback.started)
         was_speaking, is_speaking, segments = await loop.run_in_executor(
             self._voice_executor,
             self._segment_pcm_sync,
@@ -988,10 +988,6 @@ class VoiceTurnSession:
         self.avatar.flush_talk()
         return generation
 
-    def _reset_fragment_state(self) -> None:
-        """Forget every fragment registered for the previous answer."""
-        self._fragments.reset()
-
     def _fence_held_answer(self, turn_id: str) -> int:
         """Same turn, new generation: everything the held answer queued is stale."""
         self._generation += 1
@@ -1000,7 +996,7 @@ class VoiceTurnSession:
         self.avatar.flush_talk()
         if self._media_player is not None:
             self._media_player.discard_stale_media()
-        self._reset_fragment_state()
+        self._fragments.reset()
         if self._metrics is not None:
             self._metrics.discard_answer_stages()
         return self._generation
@@ -1299,7 +1295,7 @@ class VoiceTurnSession:
             if not self._output_active:
                 self._output_active = True
                 if self.is_greeting:
-                    self.greeting.started = True
+                    self.greeting_playback.started = True
                     self.greetings.report("playing")
                 self._close_gate()
                 self._emit("speaking_start", turn_id=self._turn_id)
@@ -1501,7 +1497,7 @@ class VoiceTurnSession:
 
         if committed_text is not None:
             if self.is_greeting:
-                self.greetings.previous = self.greeting.text
+                self.greetings.previous = self.greeting_playback.text
             self._emit(
                 "assistant_fragment",
                 text=committed_text,
@@ -1590,7 +1586,7 @@ class VoiceTurnSession:
         self._turn_task = None
         if self._turn_origin == "greeting":
             self._turn_origin = "visitor"
-            self.greeting.restore_voice()
+            self.greeting_playback.restore_voice()
             self.greetings.finished(error="招呼語音播放失敗，已略過本次")
         self._refresh_gate()
 
@@ -1611,7 +1607,7 @@ class VoiceTurnSession:
         await asyncio.sleep(0.3)
         self._turn_id = None
         if was_greeting:
-            self.greeting.restore_voice()
+            self.greeting_playback.restore_voice()
             self._turn_origin = "visitor"
             self.greetings.finished()
         elif self._role_coordinator is not None:
@@ -1663,7 +1659,7 @@ class VoiceTurnSession:
                 self._emit_turn_metrics("interrupt", turn_id=interrupted_turn_id)
             return
         self._turn_id = None
-        self.greeting.restore_voice()
+        self.greeting_playback.restore_voice()
         self._manual_pause = False
         self._capture_requested = True
         self._refresh_gate()
@@ -1823,21 +1819,9 @@ class VoiceTurnSession:
     def _metrics(self) -> Optional[TurnMetrics]:
         return self.metrics.current
 
-    @_metrics.setter
-    def _metrics(self, value: Optional[TurnMetrics]) -> None:
-        self.metrics.current = value
-
     @property
     def _metrics_emitted_turns(self) -> RecentKeys:
         return self.metrics.emitted_turns
-
-    @property
-    def _test_result_sink(self):
-        return self.metrics.test_result_sink
-
-    @_test_result_sink.setter
-    def _test_result_sink(self, value) -> None:
-        self.metrics.test_result_sink = value
 
     def _on_llm_chunk(self, text: str, eventpoint: dict) -> None:
         """Forward generated text to the event loop without blocking LLM work."""
@@ -1872,7 +1856,7 @@ class VoiceTurnSession:
     def _start_turn_context(self, turn_id: str, *, origin="visitor") -> None:
         self._turn_origin = origin
         if origin == "visitor":
-            self.greeting.cancel_trial()
+            self.greeting_playback.cancel_trial()
             self._conversation_dirty = True
             self._cancel_idle_reset()
         if (
@@ -1908,7 +1892,7 @@ class VoiceTurnSession:
                     "reply streaming circuit open session=%s: answering with the fixed sentence",
                     self.sessionid,
                 )
-            self._reset_fragment_state()
+            self._fragments.reset()
         self.metrics.begin(turn_id)
 
     def _commit_history(
@@ -1955,7 +1939,7 @@ class VoiceTurnSession:
 
     @property
     def greeting_started(self) -> bool:
-        return self.greeting.started
+        return self.greeting_playback.started
 
     def emit(self, event_type: str, **payload) -> None:
         self._emit(event_type, **payload)
@@ -1975,13 +1959,13 @@ class VoiceTurnSession:
                 and (roles is None or roles.all_idle())
                 and (roles is None or roles.phase in {"ready", "disabled"}))
         records = self._llm.has_session_records(SessionRef(session_id=self.sessionid)).present
-        clear = (not self._conversation_dirty and not self.greeting.returning
+        clear = (not self._conversation_dirty and not self.greeting_playback.returning
                  and not records and not self.attachments.snapshot()['files']
                  and not self._composer_has_draft)
         return bool(active), bool(idle), bool(clear)
 
     def start_greeting(self, text: str, *, playback_config=None) -> str:
-        return self.greeting.start(text, playback_config=playback_config)
+        return self.greeting_playback.start(text, playback_config=playback_config)
 
     def _begin_greeting_turn(self) -> str:
         self._turn_id = uuid4().hex
@@ -1989,27 +1973,19 @@ class VoiceTurnSession:
         return self._turn_id
 
     def cancel_greeting_trial(self):
-        self.greeting.cancel_trial()
+        self.greeting_playback.cancel_trial()
 
-    # Compatibility aliases for callers and tests that predate GreetingPlayback.
+    # Read-only aliases for tests that predate GreetingPlayback.
     @property
     def _greeting_returning(self) -> bool:
-        return self.greeting.returning
-
-    @_greeting_returning.setter
-    def _greeting_returning(self, value: bool) -> None:
-        self.greeting.returning = value
+        return self.greeting_playback.returning
 
     @property
     def _greeting_trial_preparation(self):
-        return self.greeting.trial_preparation
-
-    @_greeting_trial_preparation.setter
-    def _greeting_trial_preparation(self, value) -> None:
-        self.greeting.trial_preparation = value
+        return self.greeting_playback.trial_preparation
 
     def cancel_greeting(self, *, stop_playing=False) -> None:
-        if not self.is_greeting or self.greeting.started and not stop_playing:
+        if not self.is_greeting or self.greeting_playback.started and not stop_playing:
             return
         turn_id = self._turn_id
         self._commit_history("cancelled")
@@ -2025,7 +2001,7 @@ class VoiceTurnSession:
         self._turn_id = None
         self._turn_origin = "visitor"
         self._output_active = False
-        self.greeting.restore_voice()
+        self.greeting_playback.restore_voice()
         self._emit("turn_cancelled", turn_id=turn_id, reason="greeting_cancelled")
         self._refresh_gate(refresh_greetings=False)
 
@@ -2153,11 +2129,11 @@ class VoiceTurnSession:
             and self._capture_requested
             and not self._manual_pause
             and not self._composer_editing
-            and not self.greeting.returning
+            and not self.greeting_playback.returning
             and not self._output_active
             and self._turn_task is None
             and self._finalize_task is None
-            and (self._turn_id is None or self.is_greeting and not self.greeting.started)
+            and (self._turn_id is None or self.is_greeting and not self.greeting_playback.started)
         )
         self._gate_open = allowed
         if allowed and not was_open:

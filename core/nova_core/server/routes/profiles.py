@@ -248,22 +248,22 @@ async def greeting_try(request, roles):
     config = profile_config(state.config, validate_profile(body["profile"]))
     if config.tts.type != voice.config.tts.type:
         raise ProfileError("請先載入草稿使用的語音引擎，再執行試播", 409)
-    if not voice._is_conversation_idle() or voice.greeting.trial_preparation is not None:
+    if not voice._is_conversation_idle() or voice.greeting_playback.trial_preparation is not None:
         raise ProfileError("請等待目前對話或試播結束", 409)
     # Keep this request cancellable and recheck ownership after AI preparation.
     generation = voice._generation
     preparing = asyncio.create_task(prepare_greeting(config, llm=state.llm, previous=voice.greetings.previous))
-    voice.greeting.trial_preparation = preparing
+    voice.greeting_playback.trial_preparation = preparing
     try:
         result = await preparing
-        still_owned = voice.greeting.trial_preparation is preparing
+        still_owned = voice.greeting_playback.trial_preparation is preparing
     except asyncio.CancelledError as exc:
         raise ProfileError("試播已取消，請重新預覽或試播", 409) from exc
     except GreetingError as exc:
         raise ProfileError(str(exc)) from exc
     finally:
-        if voice.greeting.trial_preparation is preparing:
-            voice.greeting.trial_preparation = None
+        if voice.greeting_playback.trial_preparation is preparing:
+            voice.greeting_playback.trial_preparation = None
     if not still_owned or voice._closed or voice._generation != generation or not voice._is_conversation_idle():
         raise ProfileError("試播準備期間連線或對話狀態已改變，請再試一次", 409)
     try:
