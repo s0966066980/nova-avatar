@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { consoleSource } from './helpers/consoleSource.js'
 import { settingsSource } from './helpers/settingsSource.js'
 import test from 'node:test'
 
@@ -253,7 +254,7 @@ test('主題只保留卡片選擇，角色 Prompt 與 Rule 編輯器保留高度
 test('控制台空狀態不以固定示範對話與看板冒充即時資料', () => {
   assert.doesNotMatch(app, /return \{\s*title:\s*'核心優勢看板',[\s\S]*全雙工打斷機制/)
   assert.doesNotMatch(app, /chatMessages = ref\(\[[\s\S]*boardItems:/)
-  assert.match(app, /return \{ title: '', items: \[\], preview: false \}/)
+  assert.match(consoleSource, /return \{ title: '', items: \[\], preview: false \}/)
 })
 
 test('正式控制台不顯示原型展示列、假延遲，且可預覽目前數位人', () => {
