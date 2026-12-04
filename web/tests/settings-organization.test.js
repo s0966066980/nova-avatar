@@ -25,6 +25,14 @@ const StagePreview = await loadComponent(new URL('../src/components/settings/Set
   '../../stage/scenePreview.js': await import('../src/stage/scenePreview.js'),
   '../../stage/stageBoardLayout.js': await import('../src/stage/stageBoardLayout.js')
 })
+// The real interaction cards; they read the same settings singleton as the panel and emit `apply`.
+const cardStubs = {
+  '../../composables/useRuntimeSettings': { useRuntimeSettings },
+  '../../composables/useI18n': { useI18n: () => ({ t: key => key, setLocale() {} }) }
+}
+const VisitorCard = await loadComponent(new URL('../src/components/settings/SettingsVisitorCard.vue', import.meta.url), cardStubs)
+const VadCard = await loadComponent(new URL('../src/components/settings/SettingsVadCard.vue', import.meta.url), cardStubs)
+const SttCard = await loadComponent(new URL('../src/components/settings/SettingsSttCard.vue', import.meta.url), cardStubs)
 const Panel = await loadComponent(new URL('../src/components/SettingsPanel.vue', import.meta.url), {
   './ConversationComposer.vue': { default: { setup: () => () => h('div', '舞台文字輸入預覽') } },
   './ConversationPanel.vue': { default: { props: ['sessionId'], emits: ['session-summary'], setup: (props, { emit }) => {
@@ -39,6 +47,9 @@ const Panel = await loadComponent(new URL('../src/components/SettingsPanel.vue',
   './GoogleTtsQuotaCard.vue': { default: { setup: () => () => h('div', '雲端語音額度護欄') } },
   './settings/SettingsStagePreview.vue': { default: StagePreview },
   './settings/SettingsSystemStatus.vue': { default: SystemStatus },
+  './settings/SettingsVisitorCard.vue': { default: VisitorCard },
+  './settings/SettingsVadCard.vue': { default: VadCard },
+  './settings/SettingsSttCard.vue': { default: SttCard },
   './settings/SettingsVoiceAndQuota.vue': { default: { emits: ['notification'], setup: () => () => [h('div', '聲線模型清單'), h('div', { id: 'googleTtsQuotaCard' }, '雲端語音額度護欄')] } },
   './voice-training/VoiceTrainingWorkbench.vue': { default: { setup: () => () => h('div', '聲線訓練工作台') } },
   './settings/SettingsConfirmDialog.vue': { default: { props: ['open', 'title', 'message', 'danger'], emits: ['confirm', 'cancel'], setup: () => () => h('div') } },
