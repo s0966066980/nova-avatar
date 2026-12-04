@@ -507,7 +507,7 @@ See LICENSE and NOTICE.
 <script setup>
 import WebSearchSources from './components/WebSearchSources.vue'
 import { webSearchState, receiveWebSearch } from './webSearchState.js'
-import { ref, reactive, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import DebugPanel from './components/DebugPanel.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import VoiceTestPanel from './components/VoiceTestPanel.vue'
@@ -524,6 +524,7 @@ import { applyTurnCommitted } from './console/consoleTurnCommit.js'
 import { applyConsoleBoardEvent } from './console/consoleBoardState.js'
 import { useConsoleBoard } from './console/useConsoleBoard.js'
 import { useRecording } from './console/useRecording.js'
+import { useConsoleConnection } from './console/useConsoleConnection.js'
 import { useConsolePreferences } from './console/useConsolePreferences.js'
 import { renderMarkdown, stripProtocolMarkers } from './markdown.js'
 import { useBackendHealth } from './console/useBackendHealth.js'
@@ -600,7 +601,6 @@ const onComposerEditing = (editing) => {
 const ttsInput = ref('')
 const isThinking = ref(false)
 const isRecordingVoice = ref(false)
-const handsFreePaused = ref(false)
 const voiceState = ref('disconnected')
 const avatarSpeaking = computed(() => voiceState.value === 'avatar_speaking')
 const messagesRef = ref(null)
@@ -1032,15 +1032,7 @@ const handleVoiceTestFinished = (record) => {
 
 const replyPlaybackState = ref('idle')
 
-const {
-  startPlay,
-  stopPlay,
-  resumePlayback,
-  setCaptureEnabled,
-  getCaptureRequested,
-  interruptVoice,
-  acknowledgeBoardDisplay,
-} = useWebRTC({
+const webrtc = useWebRTC({
   onNotification: showNotification,
   onVoiceEvent: handleVoiceEvent,
   onPlaybackState: (state) => {
@@ -1059,60 +1051,38 @@ const {
     if (state === 'text_only') voiceState.value = 'degraded'
   }
 })
-
-let connectionAttempt = 0
-const handleStartConnection = async () => {
-  console.log('🚀 使用者點選"開始連線"按鈕')
-  if (connectionStatus.value === 'connecting') return
-  
-  // 再次確認後端是否就緒
-  if (!backendReady.value) {
-    showNotification(t('notifications.backendNotReady'), 'warning')
-    return
-  }
-  if (!modelReady.value) {
-    showNotification(t('notifications.selectAvatarFirst'), 'warning')
-    return
-  }
-  
-  const attempt = ++connectionAttempt
-  connectionStatus.value = 'connecting'
-  // Establish A/V first. Even with Silero VAD enabled, the user must press
-  // the microphone before the console transmits any microphone audio.
-  handsFreePaused.value = true
-  
-  try {
-    // 使用設定中的 STUN 配置
-    const newSessionId = await startPlay(null, false)
-    if (newSessionId) {
-      sessionId.value = newSessionId
-      showNotification(t('notifications.connectSuccess'), 'success')
-    }
-    
-    if (attempt !== connectionAttempt) return
-    if (appSettings.value.autoRecord) {
-      setTimeout(() => {
-        if (attempt === connectionAttempt && connectionStatus.value === 'connected') handleStartRecord()
-      }, 1000)
-    }
-  } catch (error) {
-    if (attempt !== connectionAttempt || error.name === 'AbortError') return
-    console.error('連線失敗:', error)
-    connectionStatus.value = 'disconnected'
-    showNotification(t('notifications.connectFailed'), 'error')
-  }
-}
-
-const handleStopConnection = () => {
-  connectionAttempt++
-  handsFreePaused.value = false
-  stopPlay()
-  sessionId.value = 0
-  voiceState.value = 'disconnected'
-  isRecordingVoice.value = false
-  connectionStatus.value = 'disconnected'
-  showNotification(t('notifications.disconnected'), 'info')
-}
+const {
+  startPlay,
+  stopPlay,
+  resumePlayback,
+  setCaptureEnabled,
+  getCaptureRequested,
+  acknowledgeBoardDisplay,
+} = webrtc
+const {
+  handleStartConnection,
+  handleStopConnection,
+  handleVoiceButtonPress,
+  handleVoiceButtonRelease,
+  handleVoiceButtonClick
+} = useConsoleConnection({
+  webrtc,
+  openSession: () => startPlay(null, false),
+  connectionStatus,
+  sessionId,
+  voiceState,
+  isRecordingVoice,
+  handsFreeTalk,
+  roleInputAllowed,
+  isConnected,
+  avatarSpeaking,
+  backendReady,
+  modelReady,
+  appSettings,
+  startRecord: handleStartRecord,
+  showNotification,
+  t
+})
 
 const scrollMessagesToEnd = () => {
   nextTick(() => {
@@ -1194,43 +1164,6 @@ const sendTTSMessage = async () => {
     showNotification(t('notifications.ttsFailed'), 'error')
   }
 }
-
-// WebRTC microphone controls; server-side Silero owns endpointing and STT.
-const handleVoiceButtonPress = () => {
-  if (!roleInputAllowed.value) return
-  if (handsFreeTalk.value || !isConnected.value) return
-  handsFreePaused.value = false
-  voiceState.value = 'listening'
-  isRecordingVoice.value = true
-  setCaptureEnabled(true)
-}
-
-const handleVoiceButtonRelease = () => {
-  if (!roleInputAllowed.value) return
-  if (handsFreeTalk.value || !isConnected.value) return
-  isRecordingVoice.value = false
-  voiceState.value = 'paused'
-  setCaptureEnabled(false, { finalize: true })
-}
-
-const handleVoiceButtonClick = () => {
-  if (!roleInputAllowed.value) return
-  if (!handsFreeTalk.value || !isConnected.value) return
-  if (avatarSpeaking.value) {
-    handsFreePaused.value = false
-    interruptVoice()
-    return
-  }
-  handsFreePaused.value = !handsFreePaused.value
-  setCaptureEnabled(!handsFreePaused.value)
-}
-
-watch(handsFreeTalk, (enabled) => {
-  // Changing VAD mode changes endpointing only; it is not consent to begin
-  // capture. A microphone-button click remains required after every change.
-  handsFreePaused.value = true
-  if (isConnected.value) setCaptureEnabled(false)
-})
 
 onUnmounted(() => {
   stopBackendHealth()
