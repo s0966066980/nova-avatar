@@ -602,3 +602,20 @@ test('嵌入服務狀態卡區分三種狀態：Owned 執行中、本機未啟�
   assert.match(textContent(externalView.root), /外部嵌入服務已連線/)
   externalView.unmount()
 })
+
+test('狀態未回報引擎名稱時，橫幅顯示預設的 Haystack + Qdrant', async t => {
+  const Component = await loadComponent(new URL('../src/components/KnowledgeWorkbench.vue', import.meta.url))
+  const previousFetch = globalThis.fetch
+  globalThis.fetch = async url => {
+    if (url === '/api/knowledge/status') return ok(baseStatus({ engine: '' }))
+    if (url === '/api/knowledge/datasets') return ok({ status: 'ready', datasets: baseDatasets() })
+    if (url.includes('/documents?')) return ok({ dataset_id: 'ds-venue', documents: [], total: 0, page: 1, page_size: 100, has_more: false })
+    if (url === '/api/knowledge/models') return ok(baseModels())
+    throw Error(`Unexpected endpoint: ${url}`)
+  }
+  const view = mount(Component, {})
+  t.after(() => { view.unmount(); globalThis.fetch = previousFetch })
+  await settle()
+
+  assert.match(textContent(view.root), /Haystack \+ Qdrant 本機儲存/)
+})

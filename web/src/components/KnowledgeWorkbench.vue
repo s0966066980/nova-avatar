@@ -87,7 +87,7 @@ const activeTab = ref('datasets')
 const workbench = createKnowledgeWorkbench(emit)
 provide(KNOWLEDGE_WORKBENCH, workbench)
 const {
-  notice, errorSummary, errorSummaryRef, clearErrorSummary, focusField
+  errorSummary, errorSummaryRef, clearErrorSummary, clearNotice, focusField
 } = workbench.feedback
 const { status, selectedDatasetId, selectedDataset, loadStatus, loadDatasets, loadDocuments } = workbench.data
 const { loadModels, ensureModelPolling, stopModelPolling } = workbench.models
@@ -97,7 +97,7 @@ const engineLabel = computed(() => status.value.engine || 'Haystack + Qdrant')
 
 async function refreshAll() {
   clearErrorSummary()
-  notice.value = ''
+  clearNotice()
   await loadStatus()
   await Promise.all([loadDatasets(), loadModels()])
 }
