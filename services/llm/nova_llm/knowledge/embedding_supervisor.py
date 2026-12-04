@@ -9,17 +9,13 @@ from contextlib import contextmanager
 import fcntl
 import os
 import re
-import shutil
 import subprocess
-import tempfile
 import threading
 import time
 import weakref
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterator, Mapping, Optional
-from uuid import uuid4
 
 import requests
 import yaml
@@ -37,6 +33,7 @@ from nova_llm.knowledge.config import (
     DEFAULT_MODELS_DIR,
     KnowledgeError,
 )
+from nova_core.utils.files import atomic_write_text, move_to_trash
 
 VALID_POOLING_MODES = frozenset({"cls", "mean", "last"})
 MIN_EMBEDDING_DIM = 64
@@ -153,10 +150,6 @@ _CURATED_SPECS: tuple[CuratedEmbeddingModel, ...] = (
 
 CURATED_MODELS: dict[str, CuratedEmbeddingModel] = {spec.id: spec for spec in _CURATED_SPECS}
 _CURATED_FILENAMES: frozenset[str] = frozenset(spec.filename for spec in _CURATED_SPECS)
-
-
-def _utc_trash_stamp() -> str:
-    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
 
 def _format_bytes(size: int) -> str:
@@ -342,28 +335,10 @@ class EmbeddingSupervisor:
                 section["local_models"] = local_map
             payload["embedding"] = section
 
-            temporary_path: Optional[str] = None
-            try:
-                with tempfile.NamedTemporaryFile(
-                    mode="w",
-                    encoding="utf-8",
-                    dir=self._settings_path.parent,
-                    prefix=f".{self._settings_path.name}.",
-                    suffix=".tmp",
-                    delete=False,
-                ) as handle:
-                    temporary_path = handle.name
-                    yaml.safe_dump(payload, handle, allow_unicode=True, sort_keys=False)
-                    handle.flush()
-                    os.fsync(handle.fileno())
-                os.replace(temporary_path, self._settings_path)
-            except Exception:
-                if temporary_path:
-                    try:
-                        os.unlink(temporary_path)
-                    except OSError:
-                        pass
-                raise
+            atomic_write_text(
+                self._settings_path,
+                yaml.safe_dump(payload, allow_unicode=True, sort_keys=False),
+            )
 
     def active_config(self) -> ActiveEmbeddingConfig:
         with self._lock:
@@ -994,13 +969,7 @@ class EmbeddingSupervisor:
                 return Outcome(done=False)
 
             resolved = self._safe_weight_path(info.filename)
-            trash_dir = self._models_dir / ".deleted"
-            trash_dir.mkdir(parents=True, exist_ok=True)
-            base_name = f"{_utc_trash_stamp()}-{resolved.name}"
-            dest = trash_dir / base_name
-            if dest.exists():
-                dest = trash_dir / f"{_utc_trash_stamp()}-{uuid4().hex[:6]}-{resolved.name}"
-            shutil.move(str(resolved), str(dest))
+            move_to_trash(resolved, self._models_dir / ".deleted")
             self._downloads.pop(clean_id, None)
             return Outcome(done=True)
 

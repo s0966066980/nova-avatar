@@ -7,16 +7,15 @@ from __future__ import annotations
 from copy import deepcopy
 from dataclasses import asdict, fields
 import math
-import os
 from pathlib import Path
 import shutil
-import tempfile
 from threading import RLock
 import time
 from urllib.parse import urlsplit
 
 import yaml
 
+from nova_core.utils.files import atomic_write_text
 from nova_core.config.schema import AssistantProfileConfig, GreetingConfig, ReplyRulesConfig, VenueIdentityConfig
 from nova_core.greetings.content import validate_content
 from nova_tts.config_section import TTSConfig
@@ -552,20 +551,11 @@ class ProfileStore:
         return self._update_composition(change)
 
     def _write(self, value):
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = None
-        try:
-            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=self.path.parent,
-                                             prefix=".avatar-profiles-", delete=False) as handle:
-                temporary = handle.name
-                handle.write("# Nova Avatar role profiles. Credentials stay in the server environment.\n")
-                yaml.safe_dump(value, handle, allow_unicode=True, sort_keys=False)
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.replace(temporary, self.path)
-        finally:
-            if temporary and os.path.exists(temporary):
-                os.unlink(temporary)
+        atomic_write_text(
+            self.path,
+            "# Nova Avatar role profiles. Credentials stay in the server environment.\n"
+            + yaml.safe_dump(value, allow_unicode=True, sort_keys=False),
+        )
 
 
 def _require_compatible(library: dict, member: dict) -> None:

@@ -8,14 +8,13 @@ import asyncio
 from copy import deepcopy
 from functools import wraps
 import json
-import os
 from pathlib import Path
-import tempfile
 
 from aiohttp import web
 
 from nova_core.server.state import state
 from nova_core.utils.logging import logger
+from nova_core.utils.files import atomic_write_text
 
 _handlers = {}
 _stores = {}
@@ -41,18 +40,8 @@ class PendingSettings:
         if self.path is None:
             self.values = values
             return
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        fd, name = tempfile.mkstemp(prefix='.pending-', dir=self.path.parent)
-        try:
-            with os.fdopen(fd, 'w') as handle:
-                json.dump(values, handle, ensure_ascii=False)
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.replace(name, self.path)
-            self.values = values
-        finally:
-            if os.path.exists(name):
-                os.unlink(name)
+        atomic_write_text(self.path, json.dumps(values, ensure_ascii=False))
+        self.values = values
 
 
 def _store():

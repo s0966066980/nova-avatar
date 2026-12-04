@@ -65,6 +65,7 @@ from nova_llm.knowledge.parsers import (
     parse_document_bytes,
     split_document,
 )
+from nova_core.utils.files import utc_trash_stamp
 
 MAX_CHUNKS = 4
 MAX_CHUNK_CHARS = 800
@@ -74,10 +75,6 @@ _EDITABLE_EXTENSIONS = frozenset({".txt", ".md"})
 
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-
-
-def _utc_trash_stamp() -> str:
-    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
 
 def _empty_text_error(ext: str) -> str:
@@ -231,7 +228,7 @@ class KnowledgeService:
     ) -> Path:
         """Archive a deleted or superseded dataset/document into ``.deleted/``."""
         self._deleted_dir.mkdir(parents=True, exist_ok=True)
-        stamp = _utc_trash_stamp()
+        stamp = utc_trash_stamp()
         if name:
             safe_name = Path(re.sub(r"[\x00-\x1f\x7f/\\]", "_", name)).name or source.name
             dest = self._deleted_dir / f"{stamp}-{item_id}-{safe_name}"

@@ -88,7 +88,7 @@ def test_queue_write_failure_keeps_settings_retryable(pending, monkeypatch, mode
         await settings.set_stt_settings(request)
         state.avatar_streams.clear()
         with monkeypatch.context() as patch:
-            patch.setattr(deferred_settings.os, 'replace', Mock(side_effect=OSError('disk full')))
+            patch.setattr('nova_core.utils.files.os.replace', Mock(side_effect=OSError('disk full')))
             if mode == 'disconnect':
                 await deferred_settings.apply_pending()
             else:

@@ -28,6 +28,7 @@ SPDX-License-Identifier: Apache-2.0
 
 | 腳本 | 用途 |
 | --- | --- |
+| `prune-trash.py` | 列出（加 `--yes` 才刪除）`data/`、`models/` 底下各個 `.deleted` 回收桶中超過保留天數（`--days`，預設 30）的項目 |
 | `configure-admin.py` | 設定控制台管理者密碼，只存 scrypt hash 到 `config/admin.env` |
 
 ## 檢查與量測

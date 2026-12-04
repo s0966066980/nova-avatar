@@ -42,6 +42,7 @@ from pathlib import Path
 
 from nova_core.utils.logging import logger
 from nova_core.utils.paths import get_project_root
+from nova_core.utils.files import move_to_trash
 
 VOICE_MODELS_ROOT = get_project_root() / "models" / "tts"
 LABEL_FILE = "voice.json"
@@ -112,9 +113,7 @@ def delete_voice_model(voice_id: str, root: Path | None = None) -> Path:
     model_dir = root / voice_id
     if model_dir.is_symlink() or all(model.id != voice_id for model in list_voice_models(root)):
         raise VoiceModelNotFound(voice_id)
-    destination = root / RECYCLE_DIR / f"{voice_id}-{uuid.uuid4().hex[:12]}"
-    destination.parent.mkdir(exist_ok=True)
-    model_dir.replace(destination)
+    destination = move_to_trash(model_dir, root / RECYCLE_DIR, name=f"{voice_id}-{uuid.uuid4().hex[:12]}")
     logger.info("Moved voice model %s to the recycle bin as %s", voice_id, destination.name)
     return destination
 

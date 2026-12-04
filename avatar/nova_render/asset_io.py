@@ -16,15 +16,14 @@ from __future__ import annotations
 import io
 import json
 import math
-import os
 import pickle
-import tempfile
 from pathlib import Path
 from typing import Any, Sequence
 
 import numpy as np
 
 from nova_core.utils.logging import logger
+from nova_core.utils.files import atomic_write_text
 
 MAX_COORDS_BYTES = 16 * 1024 * 1024
 BOX_LENGTH = 4
@@ -78,14 +77,7 @@ def save_coords(path: Path, coords: Sequence[Sequence[Any]]) -> None:
     """Atomically write face boxes as JSON."""
     path = Path(path)
     data = _validated(coords, path)
-    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(data, handle, separators=(",", ":"))
-        os.replace(tmp_name, path)
-    except BaseException:
-        Path(tmp_name).unlink(missing_ok=True)
-        raise
+    atomic_write_text(path, json.dumps(data, separators=(",", ":")))
 
 
 def _read_bounded(path: Path) -> bytes:

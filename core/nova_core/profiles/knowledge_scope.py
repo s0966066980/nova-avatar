@@ -11,15 +11,14 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 import fcntl
-import os
 from pathlib import Path
 import re
-import tempfile
 from threading import RLock
 from typing import Any, Iterator
 
 import yaml
 
+from nova_core.utils.files import atomic_write_text
 from nova_core.utils.avatar_ids import is_safe_avatar_id
 from nova_core.utils.logging import logger
 from nova_core.utils.paths import get_config_dir
@@ -106,29 +105,11 @@ def save_avatar_settings(avatar_id: str, *, enabled: Any, dataset_ids: Any) -> d
             "dataset_ids": list(dataset_ids),
         }
         SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
-        temporary_path = None
-        try:
-            with tempfile.NamedTemporaryFile(
-                mode="w",
-                encoding="utf-8",
-                dir=SETTINGS_FILE.parent,
-                prefix=f".{SETTINGS_FILE.name}.",
-                suffix=".tmp",
-                delete=False,
-            ) as handle:
-                temporary_path = handle.name
-                handle.write("# Per-avatar knowledge retrieval choices.\n")
-                yaml.safe_dump(payload, handle, allow_unicode=True, sort_keys=False)
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.replace(temporary_path, SETTINGS_FILE)
-        except Exception:
-            if temporary_path:
-                try:
-                    os.unlink(temporary_path)
-                except OSError:
-                    pass
-            raise
+        atomic_write_text(
+            SETTINGS_FILE,
+            "# Per-avatar knowledge retrieval choices.\n"
+            + yaml.safe_dump(payload, allow_unicode=True, sort_keys=False),
+        )
     return {"enabled": enabled, "dataset_ids": list(dataset_ids)}
 
 

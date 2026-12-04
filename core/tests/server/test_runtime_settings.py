@@ -148,7 +148,7 @@ class OverridePersistTests(unittest.TestCase):
             with (
                 patch("nova_core.config.overrides.RUNTIME_OVERRIDES_FILE", path),
                 patch(
-                    "nova_core.config.overrides.os.replace",
+                    "nova_core.utils.files.os.replace",
                     side_effect=OSError("simulated replace failure"),
                 ),
                 self.assertRaisesRegex(OSError, "simulated replace failure"),

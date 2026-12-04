@@ -12,10 +12,9 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
-import os
 import secrets
-import tempfile
 from pathlib import Path
+from nova_core.utils.files import atomic_write_text
 
 ADMIN_ENV_PATH = Path(__file__).resolve().parents[3] / "config" / "admin.env"
 ADMIN_ENV_KEY = "NOVA_ADMIN_PASSWORD_HASH"
@@ -80,11 +79,4 @@ def read_password_hash(path: Path) -> str | None:
 
 def write_admin_env(path: Path, password: str) -> None:
     """Atomically replace ``path`` with ``password``'s hash, readable by the owner only."""
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    line = f"{ADMIN_ENV_KEY}={hash_password(password)}\n"
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as handle:
-        os.fchmod(handle.fileno(), 0o600)
-        handle.write(line)
-        temporary = handle.name
-    os.replace(temporary, path)
+    atomic_write_text(path, f"{ADMIN_ENV_KEY}={hash_password(password)}\n", mode=0o600, fsync=False)

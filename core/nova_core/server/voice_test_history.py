@@ -12,6 +12,7 @@ from pathlib import Path
 from threading import RLock
 from typing import Any, Optional
 from uuid import uuid4
+from nova_core.utils.files import atomic_write_text
 
 
 SCHEMA_VERSION = 2
@@ -215,21 +216,11 @@ class VoiceTestHistory:
             self._write_locked()
 
     def _write_locked(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = self.path.with_suffix(f"{self.path.suffix}.{uuid4().hex}.tmp")
         payload = {
             "schema_version": SCHEMA_VERSION,
             "results": self._records[: self.limit],
         }
-        try:
-            temporary.write_text(
-                json.dumps(payload, ensure_ascii=False, indent=2),
-                encoding="utf-8",
-            )
-            os.replace(temporary, self.path)
-        finally:
-            if temporary.exists():
-                temporary.unlink()
+        atomic_write_text(self.path, json.dumps(payload, ensure_ascii=False, indent=2))
 
     def begin(
         self,

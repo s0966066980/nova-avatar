@@ -41,9 +41,7 @@ transcription or training job still needs it is the caller's question, asked fir
 from __future__ import annotations
 
 import json
-import os
 import re
-import tempfile
 import threading
 import unicodedata
 import uuid
@@ -57,6 +55,7 @@ from nova_tts.training.usage import SOURCE_KINDS, corpus_usage_label
 from nova_tts.voice_models import VOICE_MODEL_ID
 from nova_core.utils.logging import logger
 from nova_core.utils.paths import get_project_root
+from nova_core.utils.files import atomic_write_bytes, move_to_trash
 
 TRAINING_ROOT = get_project_root() / "data" / "tts" / "training"
 MANIFEST_FILE = "corpus.json"
@@ -236,9 +235,8 @@ class CorpusStore:
         slug = _slug(slug)
         with _LOCK:
             self._load(slug)  # 404 for a missing or unreadable corpus, refusal for a symlink
-            destination = self.root / RECYCLE_DIR / f"{slug}-{uuid.uuid4().hex[:12]}"
-            destination.parent.mkdir(exist_ok=True)
-            self._corpus_dir(slug).replace(destination)
+            destination = move_to_trash(self._corpus_dir(slug), self.root / RECYCLE_DIR,
+                                        name=f"{slug}-{uuid.uuid4().hex[:12]}")
             logger.info("Moved training corpus %s to the recycle bin as %s", slug, destination.name)
             return destination
 
@@ -534,12 +532,4 @@ def _now() -> str:
 
 def _write_atomic(path: Path, data: bytes) -> None:
     """Write ``data`` next to ``path`` and rename it into place."""
-    descriptor, name = tempfile.mkstemp(dir=path.parent, prefix=".tmp-")
-    try:
-        with os.fdopen(descriptor, "wb") as handle:
-            handle.write(data)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(name, path)
-    finally:
-        Path(name).unlink(missing_ok=True)
+    atomic_write_bytes(path, data)

@@ -16,7 +16,7 @@ SPDX-License-Identifier: Apache-2.0
 | `nova_core.profiles` | 角色（人設）、組成、交接判斷的核心端、媒體、知識範圍 |
 | `nova_core.config` | `config/config.yaml` 的載入、驗證、執行期覆寫；各層的設定段落（`TTSConfig`、`MatchaConfig`、`ASRConfig`）定義並驗證於各層的 `config_section`，`config/schema.py` 只匯入與組合 |
 | `nova_core.greetings` | 閒置招呼的排程與預寫文案 |
-| `nova_core.utils` | 各層共用的小工具（路徑、日誌、字素、音訊容器、計時）；它是葉節點，不得 import 任何處理層或核心的其他子套件 |
+| `nova_core.utils` | 各層共用的小工具（路徑、日誌、原子寫入與回收桶 `files`、字素、音訊容器、計時）；它是葉節點，不得 import 任何處理層或核心的其他子套件 |
 
 ## 安裝
 
