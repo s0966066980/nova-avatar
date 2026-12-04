@@ -20,6 +20,7 @@ import { previewVoiceFields } from '../src/settings/speech.js'
 import { stageText } from '../src/stage/stageLocale.js'
 import { STAGE_TURN_ERROR_MESSAGE, stageErrorMessage } from '../src/stage/stageErrorMessage.js'
 import { isTurnCommitError } from '../src/console/consoleTurnCommit.js'
+import { consoleSource } from './helpers/consoleSource.js'
 
 function makeQuotaSnapshot({
   allowOverage = false,
@@ -491,7 +492,9 @@ test('GoogleTtsQuotaCard 顯示額度護欄進度、GCP 計費警語、向上校
 })
 
 test('SettingsPanel 掛載 GoogleTtsQuotaCard 並連動額度與聲線刷新', () => {
-  const panel = readFileSync(new URL('../src/components/SettingsPanel.vue', import.meta.url), 'utf8')
+  const host = readFileSync(new URL('../src/components/SettingsPanel.vue', import.meta.url), 'utf8')
+  assert.match(host, /<SettingsVoiceAndQuota/)
+  const panel = readFileSync(new URL('../src/components/settings/SettingsVoiceAndQuota.vue', import.meta.url), 'utf8')
   assert.match(panel, /<GoogleTtsQuotaCard/)
   assert.match(panel, /loadGoogleTtsQuota/)
   assert.match(panel, /updateGoogleTtsQuota/)
@@ -535,7 +538,7 @@ test('locales 與 consoleTurnCommit 映射 Google TTS 錯誤碼', () => {
 })
 
 test('App.vue 顯示控制台限定 Google TTS 額度警戒橫幅與錯誤映射，且 stage.html 完全不暴露計費／額度資訊', () => {
-  const app = readFileSync(new URL('../src/App.vue', import.meta.url), 'utf8')
+  const app = consoleSource
   const stageHtml = readFileSync(new URL('../stage.html', import.meta.url), 'utf8')
 
   assert.match(app, /googleQuotaAlert/)

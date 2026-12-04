@@ -5,12 +5,13 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
-const panel = readFileSync(new URL('../src/components/SettingsPanel.vue', import.meta.url), 'utf8')
+import { settingsPanelSource as panel } from './helpers/settingsPanelSource.js'
+import { consoleSource } from './helpers/consoleSource.js'
 const knowledge = readFileSync(new URL('../src/components/KnowledgeSettings.vue', import.meta.url), 'utf8')
 const workbench = readFileSync(new URL('../src/components/KnowledgeWorkbench.vue', import.meta.url), 'utf8')
 const editor = readFileSync(new URL('../src/components/AvatarProfileEditor.vue', import.meta.url), 'utf8')
 const profiles = readFileSync(new URL('../src/components/AvatarProfiles.vue', import.meta.url), 'utf8')
-const app = readFileSync(new URL('../src/App.vue', import.meta.url), 'utf8')
+const app = consoleSource
 
 test('知識庫工作台與角色知識範圍分工清楚，使用新知識庫端點且無 RAGFlow 殘留', () => {
   assert.match(panel, /AvatarProfiles/)

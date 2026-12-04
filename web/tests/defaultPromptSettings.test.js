@@ -1,19 +1,15 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { consoleSource } from './helpers/consoleSource.js'
+import { settingsPanelSource } from './helpers/settingsPanelSource.js'
 import { settingsSource } from './helpers/settingsSource.js'
 import test from 'node:test'
 
-const panel = readFileSync(
-  new URL('../src/components/SettingsPanel.vue', import.meta.url),
-  'utf8'
-)
+const panel = settingsPanelSource
 const editor = readFileSync(new URL('../src/components/AvatarProfileEditor.vue', import.meta.url), 'utf8')
 const profiles = readFileSync(new URL('../src/components/AvatarProfiles.vue', import.meta.url), 'utf8')
 const settings = settingsSource
-const app = readFileSync(
-  new URL('../src/App.vue', import.meta.url),
-  'utf8'
-)
+const app = consoleSource
 const standaloneStage = readFileSync(
   new URL('../stage.html', import.meta.url),
   'utf8'
@@ -253,7 +249,7 @@ test('主題只保留卡片選擇，角色 Prompt 與 Rule 編輯器保留高度
 test('控制台空狀態不以固定示範對話與看板冒充即時資料', () => {
   assert.doesNotMatch(app, /return \{\s*title:\s*'核心優勢看板',[\s\S]*全雙工打斷機制/)
   assert.doesNotMatch(app, /chatMessages = ref\(\[[\s\S]*boardItems:/)
-  assert.match(app, /return \{ title: '', items: \[\], preview: false \}/)
+  assert.match(consoleSource, /return \{ title: '', items: \[\], preview: false \}/)
 })
 
 test('正式控制台不顯示原型展示列、假延遲，且可預覽目前數位人', () => {

@@ -1,11 +1,6 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
-
-const panel = readFileSync(
-  new URL('../src/components/SettingsPanel.vue', import.meta.url),
-  'utf8'
-)
+import { settingsPanelSource as panel } from './helpers/settingsPanelSource.js'
 
 test('STT 預熱期間顯示可存取的不確定進度條', () => {
   assert.match(panel, /v-if="applyingStt"[\s\S]*class="stt-prewarm-progress"/)
