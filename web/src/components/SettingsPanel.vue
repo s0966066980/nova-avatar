@@ -33,15 +33,14 @@
           </div>
         </button>
       </nav>
-      <section class="rail-status" aria-labelledby="railStatusTitle">
-        <h2 id="railStatusTitle" class="rail-status-title">系統狀態</h2>
-        <ul class="rail-status-list" aria-live="polite">
-          <li v-for="row in systemStatus" :key="row.id" class="sys-row" :data-tone="row.tone" :title="`${row.name}：${row.text}`">
-            <i :class="[row.icon, { spin: row.tone === 'busy' && row.icon.includes('arrow-repeat') }]" aria-hidden="true"></i>
-            <div><b>{{ row.name }}</b><span>{{ row.text }}</span></div>
-          </li>
-        </ul>
-      </section>
+      <SettingsSystemStatus
+        :connection-status="connectionStatus"
+        :session-id="sessionId"
+        :llm-partial-gpu="llmPartialGpu"
+        :loading="loadingSettings"
+        :error="settingsError"
+        :knowledge="knowledgeStatus"
+      />
     </aside>
 
     <!-- ★ 右側主設定空間：100% 滿板自適應，無任何 1100px 截斷！ -->
@@ -268,23 +267,7 @@
               </div>
             </section>
 
-            <!-- 聲線模型：Matcha 設定檔可選的聲線模型，名稱後面是使用限制標示 -->
-            <VoiceModelCatalog />
-
-            <!-- 雲端語音額度護欄與聲線更新 -->
-            <GoogleTtsQuotaCard
-              id="googleTtsQuotaCard"
-              :quota="speech.tts.google_tts_quota"
-              :credentials="speech.tts.google_tts_credentials"
-              :alert="googleQuotaCardAlert"
-              :updating="updatingGoogleQuota"
-              :refreshing-voices="refreshingGoogleVoices"
-              :error-message="googleQuotaError"
-              :voices-error="googleVoicesError"
-              @refresh="handleRefreshGoogleQuota"
-              @refresh-voices="handleRefreshGoogleVoices"
-              @update-quota="handleUpdateGoogleQuota"
-            />
+            <SettingsVoiceAndQuota @notification="(message, type) => emit('notification', message, type)" />
 
           </div>
         </div>
@@ -812,89 +795,10 @@
           </div>
 
           <!-- 9:16 舞台即時對照（所見即所得），尺寸隨格子高度縮放 -->
-          <section class="stage-live-preview-card stage-layout-preview">
-            <span class="preview-title">
-              <i class="bi bi-eye-fill" aria-hidden="true"></i> 9:16 舞台即時對照全景 (所見即所得)
-            </span>
-            <div class="stage-preview-viewport">
-              <div
-                ref="stagePreviewRef" data-composer-canvas
-                class="interactive-large-stage stage-direct-editor standalone-stage-preview"
-                :data-board-style="selectedBoardStyle"
-                @pointermove="moveStageDirectEdit"
-                @pointerup="finishStageDirectEdit"
-                @pointercancel="finishStageDirectEdit"
-              >
-                <img
-                  v-if="stageScenePreviewUrl"
-                  class="stage-preview-avatar"
-                  :src="stageScenePreviewUrl"
-                  :alt="`${stagePreviewAvatarName} 數位人舞台預覽`"
-                >
-                <div v-else class="mini-avatar-shape"></div>
-                <div class="stage-preview-mode"><span class="stage-preview-mode-dot"></span><span>點擊開始收音</span></div>
-                <!-- 即時同步的浮動看板 -->
-                <div
-                  class="mini-board-rect stage-preview-float-board"
-                  id="miniBoardRect"
-                  :class="`board-style-${selectedBoardStyle}`"
-                  :style="stagePreviewBoardStyle"
-                  role="button"
-                  tabindex="0"
-                  aria-label="拖曳調整看板位置"
-                  @pointerdown.stop.prevent="startStageDirectEdit('board', $event)"
-                >
-                  <div class="stage-preview-board-header">
-                    <span>回答看板</span>
-                    <span class="stage-preview-count-pill">預覽</span>
-                  </div>
-                  <div class="stage-preview-board-content">
-                    <span class="stage-preview-kicker">ON SCREEN</span>
-                    <strong>第一次展示，準備這四件事</strong>
-                    <span class="stage-preview-source">控制台預覽 · 對位置與大小</span>
-                    <span class="stage-preview-item"><b>01</b> 選擇看板位置，避免遮擋人物與字幕。</span>
-                    <span class="stage-preview-item"><b>02</b> 拖曳整張看板即可移動。</span>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  class="stage-preview-board-open"
-                  :style="stagePreviewBoardOpenPresentation.style"
-                  :data-edge="stagePreviewBoardOpenPresentation.edge"
-                  aria-label="拖曳調整展開看板按鈕位置"
-                  @pointerdown.stop.prevent="startStageDirectEdit('board-open', $event)"
-                ><span class="stage-board-open-icon" aria-hidden="true">{{ stagePreviewBoardOpenPresentation.icon }}</span> 展開看板</button>
-                <ConversationComposer v-if="composerDraft.composer_enabled" stage preview :settings="composerDraft" :enabled="true"
-                  style="z-index:6;cursor:grab;touch-action:none" @pointerdown.stop.prevent="startStageDirectEdit('composer', $event)" />
-                <div class="stage-preview-mic-wrap" :style="stagePreviewMicStyle">
-                  <button
-                    type="button"
-                    class="stage-preview-mic"
-                    aria-label="拖曳調整麥克風位置"
-                    @pointerdown.stop.prevent="startStageDirectEdit('mic', $event)"
-                  >
-                    <span class="stage-preview-ring"></span><span class="stage-preview-ring second"></span>
-                    <i class="bi bi-mic-fill"></i>
-                  </button>
-                  <span class="stage-preview-mic-hint">直接說話</span>
-                </div>
-                <div
-                  class="stage-preview-captions"
-                  :style="stagePreviewCaptionStyle"
-                  role="button"
-                  tabindex="0"
-                  aria-label="拖曳調整即時字幕帶展示區域"
-                  @pointerdown.stop.prevent="startStageDirectEdit('caption', $event)"
-                >
-                  <span class="stage-preview-said">準備好後，直接開始對話</span>
-                  <div class="stage-preview-reply">「即時字幕帶展示區域」</div>
-                </div>
-              </div>
-            </div>
-            <span class="card-footnote">
-              可直接拖曳看板、麥克風或展開看板按鈕；放開後會套用並保存到數位人舞台。亦可用左側滑桿微調。
-            </span>
-          </section>
+          <SettingsStagePreview
+            :apply-stage-settings="applyStageSettings"
+            @notification="(message, type) => emit('notification', message, type)"
+          />
         </div>
 
         <!-- ── 分類 5：系統偏好與自訂 ── -->
@@ -1036,9 +940,7 @@
 </template>
 
 <script setup>
-import ConversationComposer from './ConversationComposer.vue'
 import ConversationPanel from './ConversationPanel.vue'
-import { composerGeometry } from '../conversationAttachments.js'
 import { computed, defineAsyncComponent, nextTick, ref, watch, onMounted, onUnmounted } from 'vue'
 import { useI18n } from '../composables/useI18n'
 import { useRuntimeSettings } from '../composables/useRuntimeSettings'
@@ -1046,24 +948,15 @@ import SettingsRecycleBin from './settings/SettingsRecycleBin.vue'
 import SettingsConfirmDialog from './settings/SettingsConfirmDialog.vue'
 import { useAssetTrash } from '../composables/useAssetTrash.js'
 import { useSettingsNavigation } from '../composables/useSettingsNavigation.js'
-import { avatarScenePreviewUrl } from '../stage/scenePreview.js'
 import AvatarProfiles from './AvatarProfiles.vue'
 import RoleComposition from './RoleComposition.vue'
 import IdleGreetingSettings from './IdleGreetingSettings.vue'
-import VoiceModelCatalog from './VoiceModelCatalog.vue'
-import GoogleTtsQuotaCard from './GoogleTtsQuotaCard.vue'
-import { evaluateGoogleQuotaAlert } from '../googleTtsQuota.js'
-import {
-  boardReopenPresentation,
-  captionStyle,
-  micStyle,
-  placeStageBoard,
-  previewScale,
-  STAGE_CAPTION_RATIO
-} from '../stage/stageBoardLayout.js'
+import SettingsStagePreview from './settings/SettingsStagePreview.vue'
+import SettingsVoiceAndQuota from './settings/SettingsVoiceAndQuota.vue'
 import { LEGACY_STORAGE_KEYS, STORAGE_KEYS, readMigratedStorage } from '../storageKeys.js'
 import { normalizeThemePreference } from '../console/consoleTheme.js'
-import { systemStatusRows } from '../systemStatus.js'
+import SettingsSystemStatus from './settings/SettingsSystemStatus.vue'
+import { useKnowledgeStatus } from '../composables/useKnowledgeStatus.js'
 
 const KnowledgeWorkbench = defineAsyncComponent(() => import('./KnowledgeWorkbench.vue'))
 const VoiceTrainingWorkbench = defineAsyncComponent(() => import('./voice-training/VoiceTrainingWorkbench.vue'))
@@ -1108,7 +1001,7 @@ const compositionRef = ref(null)
 const compositionDirtyCount = computed(() => compositionRef.value?.dirtyCount || 0)
 const profilesRef = ref(null)
 const greetingRef = ref(null)
-const knowledgeStatus = ref({ loading: true })
+const { knowledgeStatus, updateKnowledgeStatus, loadKnowledgeStatus } = useKnowledgeStatus()
 const settingsContentRef = ref(null)
 const {
   activeSettingsTab,
@@ -1128,10 +1021,6 @@ const {
   openProfilesForVoice,
   openGoogleQuotaSettings
 } = useSettingsNavigation({ initialTab: props.initialTab, t, settingsContentRef })
-const stagePreviewRef = ref(null)
-const stagePreviewSize = ref({ width: 405, height: 720 })
-let stagePreviewObserver = null
-const stageDirectEditTarget = ref('')
 const stageBoardStyles = [
   { id: 'glass', icon: 'bi bi-window-stack', label: '毛玻璃視窗', desc: '半透霧面高雅質感' },
   { id: 'slate', icon: 'bi bi-film', label: '場記板', desc: '實色底與高對比色條' },
@@ -1239,109 +1128,8 @@ const {
   selectedSttEngine,
   sttModelOptions,
   applyingStt,
-  applySttSettings,
-  refreshingGoogleVoices,
-  updatingGoogleQuota,
-  googleQuotaError,
-  googleVoicesError,
-  loadGoogleTtsQuota,
-  updateGoogleTtsQuota,
-  refreshGoogleTtsVoices
+  applySttSettings
 } = useRuntimeSettings()
-
-const googleQuotaCardAlert = computed(() => evaluateGoogleQuotaAlert({
-  ...speech.tts,
-  type: 'googletts',
-}))
-
-const handleRefreshGoogleVoices = async () => {
-  try {
-    await refreshGoogleTtsVoices()
-    emit('notification', '已重新載入 Google Cloud TTS 聲線清單', 'success')
-  } catch (error) {
-    emit('notification', error.message, 'error')
-  }
-}
-
-const handleRefreshGoogleQuota = async () => {
-  try {
-    await loadGoogleTtsQuota()
-    emit('notification', '已更新 Google Cloud TTS 額度狀態', 'success')
-  } catch (error) {
-    emit('notification', error.message, 'error')
-  }
-}
-
-const handleUpdateGoogleQuota = async (payload) => {
-  try {
-    await updateGoogleTtsQuota(payload)
-    emit('notification', 'Google Cloud TTS 額度護欄設定已更新', 'success')
-  } catch (error) {
-    emit('notification', error.message, 'error')
-  }
-}
-
-const stagePreviewAvatar = computed(() => {
-  const avatarId = selectedAvatarId.value || runtime.avatar.avatar_id
-  return runtime.characters.find((character) => character.id === avatarId) || null
-})
-
-const stageScenePreviewUrl = computed(() => avatarScenePreviewUrl(
-  stagePreviewAvatar.value,
-  runtime.stage?.background_id
-))
-
-const stagePreviewAvatarName = computed(() => (
-  stagePreviewAvatar.value?.label || stagePreviewAvatar.value?.name || stagePreviewAvatar.value?.id || '目前數位人'
-))
-
-const stagePreviewBoardStyle = computed(() => {
-  const stageWidth = stagePreviewSize.value.width
-  const stageHeight = stagePreviewSize.value.height
-  const scale = previewScale(stageWidth, stageHeight)
-  const box = placeStageBoard({
-    stageW: stageWidth,
-    stageH: stageHeight,
-    targetW: Number(selectedBoardWidth.value),
-    targetH: Number(selectedBoardHeight.value),
-    x: Number(selectedBoardX.value),
-    y: Number(selectedBoardY.value),
-    scale,
-    captionRatio: STAGE_CAPTION_RATIO
-  })
-  return {
-    top: `${box.top}px`,
-    left: `${box.left}px`,
-    width: `${box.width}px`,
-    height: `${box.height}px`,
-    opacity: Math.max(0.2, 1 - Number(selectedBoardTransparency.value) / 100)
-  }
-})
-
-const stagePreviewMicStyle = computed(() => micStyle(selectedMicX.value, selectedMicY.value))
-const stagePreviewBoardOpenPresentation = computed(() => boardReopenPresentation(
-  selectedBoardOpenX.value,
-  selectedBoardOpenY.value
-))
-const stagePreviewCaptionStyle = computed(() => captionStyle(
-  selectedCaptionX.value,
-  selectedCaptionY.value,
-  selectedCaptionWidth.value
-))
-
-const measureStagePreview = () => {
-  const stageNode = stagePreviewRef.value
-  if (!stageNode?.clientWidth || !stageNode?.clientHeight) return
-  stagePreviewSize.value = { width: stageNode.clientWidth, height: stageNode.clientHeight }
-}
-
-const observeStagePreview = () => {
-  stagePreviewObserver?.disconnect()
-  if (!window.ResizeObserver) return
-  stagePreviewObserver = new ResizeObserver(measureStagePreview)
-  if (stagePreviewRef.value) stagePreviewObserver.observe(stagePreviewRef.value)
-  measureStagePreview()
-}
 
 const composerFields = [
   { key:'composer_x', label:'輸入框水平位置', min:0, max:100, unit:'%' },
@@ -1351,76 +1139,6 @@ const composerFields = [
   { key:'composer_font_size', label:'輸入框字級', min:12, max:28, unit:'px' },
   { key:'composer_opacity', label:'輸入框背景不透明度', min:0, max:100, unit:'%' }
 ]
-
-const clampPercent = (value) => Math.max(0, Math.min(100, Math.round(value)))
-
-const startStageDirectEdit = (target, event) => {
-  stageDirectEditTarget.value = target
-  event.currentTarget.setPointerCapture?.(event.pointerId)
-}
-
-const moveStageDirectEdit = (event) => {
-  const target = stageDirectEditTarget.value
-  const rect = stagePreviewRef.value?.getBoundingClientRect()
-  if (!target || !rect?.width || !rect?.height) return
-
-  if (target === 'composer') {
-    const box = composerGeometry(composerDraft, stagePreviewSize.value.width, stagePreviewSize.value.height)
-    composerDraft.composer_x = clampPercent(((event.clientX - rect.left) / rect.width * stagePreviewSize.value.width - box.width / 2 - box.pad) / Math.max(1, stagePreviewSize.value.width - box.width - box.pad * 2) * 100)
-    composerDraft.composer_y = clampPercent(((event.clientY - rect.top) / rect.height * stagePreviewSize.value.height - box.height / 2 - box.pad) / Math.max(1, stagePreviewSize.value.height - box.height - box.pad * 2) * 100)
-    return
-  }
-  const x = ((event.clientX - rect.left) / rect.width) * 100
-  const y = ((event.clientY - rect.top) / rect.height) * 100
-  if (target === 'mic') {
-    selectedMicX.value = clampPercent(x)
-    selectedMicY.value = clampPercent(y)
-    selectedMicPreset.value = 'custom'
-    return
-  }
-  if (target === 'board-open') {
-    selectedBoardOpenX.value = clampPercent(x)
-    selectedBoardOpenY.value = clampPercent(y)
-    return
-  }
-  if (target === 'caption') {
-    selectedCaptionX.value = clampPercent(x)
-    selectedCaptionY.value = clampPercent(y)
-    return
-  }
-
-  const stageWidth = rect.width
-  const stageHeight = rect.height
-  const scale = previewScale(stageWidth, stageHeight)
-  const box = placeStageBoard({
-    stageW: stageWidth,
-    stageH: stageHeight,
-    targetW: Number(selectedBoardWidth.value),
-    targetH: Number(selectedBoardHeight.value),
-    x: Number(selectedBoardX.value),
-    y: Number(selectedBoardY.value),
-    scale,
-    captionRatio: STAGE_CAPTION_RATIO
-  })
-  const stageX = ((event.clientX - rect.left) / rect.width) * stageWidth
-  const stageY = ((event.clientY - rect.top) / rect.height) * stageHeight
-  const maxX = Math.max(1, stageWidth - box.inset * 2 - box.width)
-  const maxY = Math.max(1, stageHeight - box.captionH - box.inset - box.height)
-  selectedBoardX.value = clampPercent(((stageX - box.inset - box.width / 2) / maxX) * 100)
-  selectedBoardY.value = clampPercent(((stageY - box.inset - box.height / 2) / maxY) * 100)
-  selectedBoardPreset.value = 'custom'
-}
-
-const finishStageDirectEdit = async () => {
-  if (!stageDirectEditTarget.value) return
-  stageDirectEditTarget.value = ''
-  try {
-    await applyStageSettings()
-    emit('notification', '舞台位置已套用。', 'success')
-  } catch (error) {
-    emit('notification', error.message, 'error')
-  }
-}
 
 const defaultSettings = {
   useStun: false,
@@ -1437,37 +1155,6 @@ const defaultSettings = {
 
 const settings = ref({ ...defaultSettings })
 const selectedThemeValue = ref(normalizeThemePreference(props.themePreference))
-
-const systemStatus = computed(() => systemStatusRows({
-  connectionStatus: props.connectionStatus,
-  sessionId: props.sessionId,
-  llmPartialGpu: props.llmPartialGpu,
-  loading: loadingSettings.value,
-  error: settingsError.value,
-  runtime,
-  stt: speech.stt,
-  knowledge: knowledgeStatus.value
-}))
-
-const updateKnowledgeStatus = (nextStatus) => {
-  if (nextStatus && typeof nextStatus === 'object') {
-    knowledgeStatus.value = { ...nextStatus, loading: false }
-  }
-}
-
-const loadKnowledgeStatus = async () => {
-  try {
-    const response = await fetch('/api/knowledge/status')
-    const body = await response.json()
-    if (response.ok && body?.code === 0 && body.data) {
-      knowledgeStatus.value = { ...body.data, loading: false }
-    } else {
-      knowledgeStatus.value = { configured: true, ready: false, error: body?.msg || '', loading: false }
-    }
-  } catch {
-    knowledgeStatus.value = { configured: true, ready: false, error: '無法讀取狀態', loading: false }
-  }
-}
 
 // 角色組合 asks to edit a profile, e.g. its voice: open it in the first segment.
 const editRoleProfile = (profileId, section) => {
@@ -1710,7 +1397,6 @@ const loadRuntimePanel = async () => {
 }
 
 onMounted(() => {
-  observeStagePreview()
   loadRuntimePanel()
   const savedSettings = readMigratedStorage(
     localStorage,
@@ -1726,10 +1412,6 @@ onMounted(() => {
   }
   // The theme has its own storage key; an older settings blob must not override it.
   selectTheme(props.themePreference)
-})
-
-onUnmounted(() => {
-  stagePreviewObserver?.disconnect()
 })
 
 watch(activeSettingsTab, (tab) => {
@@ -1885,16 +1567,6 @@ defineExpose({
   color: var(--text-tertiary);
   line-height: 1.5;
 }
-.preview-title {
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--text-primary);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  text-align: center;
-}
-.preview-title i { color: var(--brand); }
 
 .theme-swatches { display: flex; gap: 4px; margin-top: 4px; }
 .theme-swatches i { width: 18px; height: 18px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); }

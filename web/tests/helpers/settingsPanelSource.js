@@ -17,5 +17,6 @@ export const settingsPanelSource = [
   'components/SettingsPanel.vue',
   ...children,
   'composables/useSettingsNavigation.js',
-  'composables/useAssetTrash.js'
+  'composables/useAssetTrash.js',
+  'composables/useKnowledgeStatus.js'
 ].filter(file => existsSync(new URL(file, src))).map(file => readFileSync(new URL(file, src), 'utf8')).join('\n')
