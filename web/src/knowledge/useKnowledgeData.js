@@ -1,0 +1,199 @@
+// Copyright (c) 2026 HongXian0903
+// SPDX-License-Identifier: Apache-2.0
+
+import { computed, ref } from 'vue'
+import { knowledgeApi } from './api.js'
+
+export const emptyDocumentsEntry = () => ({ documents: [], total: 0, page: 1, has_more: false, loading: false, error: '' })
+
+// Engine status, datasets, selection, per-dataset documents and the reindex
+// actions. ``onStatusUpdated`` receives a copy of each loaded status.
+export function useKnowledgeData({ feedback, onStatusUpdated = () => {}, api = knowledgeApi }) {
+  const { setErrorSummary, clearErrorSummary, setNotice, isUnmounted } = feedback
+
+  const status = ref({
+    configured: false,
+    ready: false,
+    engine: 'Haystack + Qdrant',
+    dataset_count: 0,
+    document_count: 0,
+    chunk_count: 0,
+    embedding_model: '',
+    embedding_dim: 0,
+    embedding_pooling: '',
+    embedding_url: '',
+    embedding_owned: false,
+    embedding_pid: null,
+    storage_path: '',
+    error: ''
+  })
+  const loadingStatus = ref(false)
+  const loadingDatasets = ref(false)
+  const datasets = ref([])
+  const selectedDatasetId = ref('')
+  const documentMap = ref({})
+  const deletingDatasetId = ref('')
+  const reindexingDatasetId = ref('')
+  const reindexingAll = ref(false)
+
+  const selectedDataset = computed(() => datasets.value.find(d => d.id === selectedDatasetId.value) || null)
+  const needsReindexDatasets = computed(() => datasets.value.filter(d => d.needs_reindex))
+  const currentDocumentsEntry = computed(() => documentMap.value[selectedDatasetId.value] || emptyDocumentsEntry())
+
+  async function loadStatus() {
+    loadingStatus.value = true
+    try {
+      const data = await api.getStatus()
+      if (isUnmounted()) return
+      status.value = { ...status.value, ...data }
+      onStatusUpdated({ ...status.value })
+      if (!status.value.ready && status.value.error) {
+        setErrorSummary('知識庫嵌入服務未就緒', status.value.error, { canRetry: true })
+      }
+    } catch (error) {
+      if (!isUnmounted()) {
+        setErrorSummary('無法讀取知識庫引擎狀態', error.message, { canRetry: true })
+      }
+    } finally {
+      if (!isUnmounted()) loadingStatus.value = false
+    }
+  }
+
+  async function loadDatasets() {
+    loadingDatasets.value = true
+    try {
+      const data = await api.listDatasets()
+      if (isUnmounted()) return
+      datasets.value = data.datasets || []
+      if (!datasets.value.some(d => d.id === selectedDatasetId.value)) {
+        selectedDatasetId.value = datasets.value[0]?.id || ''
+      }
+      if (selectedDatasetId.value) {
+        await loadDocuments(selectedDatasetId.value)
+      }
+    } catch (error) {
+      if (!isUnmounted()) {
+        setErrorSummary('無法載入知識庫清單', error.message, { canRetry: true })
+      }
+    } finally {
+      if (!isUnmounted()) loadingDatasets.value = false
+    }
+  }
+
+  async function loadDocuments(datasetId, page = 1) {
+    if (!datasetId) return
+    const prev = page > 1 ? (documentMap.value[datasetId]?.documents || []) : []
+    documentMap.value = {
+      ...documentMap.value,
+      [datasetId]: { documents: prev, total: documentMap.value[datasetId]?.total || 0, page, has_more: false, loading: true, error: '' }
+    }
+    try {
+      const data = await api.listDocuments(datasetId, page)
+      if (isUnmounted()) return
+      documentMap.value = {
+        ...documentMap.value,
+        [datasetId]: {
+          documents: page > 1 ? [...prev, ...(data.documents || [])] : (data.documents || []),
+          total: data.total ?? (data.documents || []).length,
+          page: data.page ?? page,
+          has_more: Boolean(data.has_more),
+          loading: false,
+          error: ''
+        }
+      }
+    } catch (error) {
+      if (!isUnmounted()) {
+        documentMap.value = {
+          ...documentMap.value,
+          [datasetId]: { documents: prev, total: prev.length, page, has_more: false, loading: false, error: error.message }
+        }
+      }
+    }
+  }
+
+  async function deleteDataset(ds) {
+    deletingDatasetId.value = ds.id
+    clearErrorSummary()
+    try {
+      await api.deleteDataset(ds.id)
+      datasets.value = datasets.value.filter(item => item.id !== ds.id)
+      const nextMap = { ...documentMap.value }
+      delete nextMap[ds.id]
+      documentMap.value = nextMap
+      if (selectedDatasetId.value === ds.id) {
+        selectedDatasetId.value = datasets.value[0]?.id || ''
+        if (selectedDatasetId.value) await loadDocuments(selectedDatasetId.value)
+      }
+      setNotice(`已刪除知識庫「${ds.name}」。`)
+      await loadStatus()
+    } catch (error) {
+      setErrorSummary('無法刪除知識庫', error.message)
+    } finally {
+      deletingDatasetId.value = ''
+    }
+  }
+
+  async function reindexDataset(ds) {
+    reindexingDatasetId.value = ds.id
+    clearErrorSummary()
+    try {
+      const result = await api.reindexDataset(ds.id)
+      if (result?.dataset) {
+        datasets.value = datasets.value.map(item => item.id === ds.id ? result.dataset : item)
+      }
+      if (selectedDatasetId.value === ds.id) {
+        await loadDocuments(ds.id)
+      }
+      setNotice(`已完成「${ds.name}」索引重建（${result.indexed_documents ?? 0} 份文件、${result.chunk_count ?? 0} 片段）。`)
+      await loadStatus()
+    } catch (error) {
+      setErrorSummary('重建索引失敗', error.message)
+    } finally {
+      reindexingDatasetId.value = ''
+    }
+  }
+
+  async function reindexAllDatasets() {
+    reindexingAll.value = true
+    clearErrorSummary()
+    try {
+      const result = await api.reindexAll()
+      if (Array.isArray(result?.datasets) && result.datasets.length) {
+        const byId = Object.fromEntries(result.datasets.map(d => [d.id, d]))
+        datasets.value = datasets.value.map(d => byId[d.id] || d)
+      } else {
+        await loadDatasets()
+      }
+      if (selectedDatasetId.value) {
+        await loadDocuments(selectedDatasetId.value)
+      }
+      setNotice(`已完成 ${result.reindexed_datasets ?? 0} 個知識庫批次重建索引。`)
+      await loadStatus()
+    } catch (error) {
+      setErrorSummary('批次重建索引失敗', error.message)
+    } finally {
+      reindexingAll.value = false
+    }
+  }
+
+  return {
+    status,
+    loadingStatus,
+    loadingDatasets,
+    datasets,
+    selectedDatasetId,
+    documentMap,
+    deletingDatasetId,
+    reindexingDatasetId,
+    reindexingAll,
+    selectedDataset,
+    needsReindexDatasets,
+    currentDocumentsEntry,
+    loadStatus,
+    loadDatasets,
+    loadDocuments,
+    deleteDataset,
+    reindexDataset,
+    reindexAllDatasets
+  }
+}

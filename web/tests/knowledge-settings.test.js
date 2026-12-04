@@ -9,6 +9,8 @@ import { settingsPanelSource as panel } from './helpers/settingsPanelSource.js'
 import { consoleSource } from './helpers/consoleSource.js'
 const knowledge = readFileSync(new URL('../src/components/KnowledgeSettings.vue', import.meta.url), 'utf8')
 const workbench = readFileSync(new URL('../src/components/KnowledgeWorkbench.vue', import.meta.url), 'utf8')
+const knowledgeApiSource = readFileSync(new URL('../src/knowledge/api.js', import.meta.url), 'utf8')
+const knowledgeDataSource = readFileSync(new URL('../src/knowledge/useKnowledgeData.js', import.meta.url), 'utf8')
 const editor = readFileSync(new URL('../src/components/AvatarProfileEditor.vue', import.meta.url), 'utf8')
 const profiles = readFileSync(new URL('../src/components/AvatarProfiles.vue', import.meta.url), 'utf8')
 const app = consoleSource
@@ -33,8 +35,11 @@ test('知識庫工作台與角色知識範圍分工清楚，使用新知識庫�
   assert.doesNotMatch(knowledge, /ragflow/i)
   assert.doesNotMatch(knowledge, /NOVA_RAGFLOW_API_KEY|Authorization.*Bearer/)
   assert.match(workbench, /Haystack \+ Qdrant/)
-  assert.match(workbench, /\/api\/knowledge\/models/)
-  assert.match(workbench, /\/api\/knowledge\/reindex-all/)
+  assert.match(knowledgeDataSource, /api\.reindexAll/)
+  assert.match(knowledgeApiSource, /const BASE = '\/api\/knowledge'/)
+  assert.match(knowledgeApiSource, /listModels: \(\) => get\(`\$\{BASE\}\/models`\)/)
+  assert.match(knowledgeApiSource, /reindexAll: \(\) => request\('POST', `\$\{BASE\}\/reindex-all`\)/)
+  assert.doesNotMatch(knowledgeApiSource, /ragflow/i)
   assert.doesNotMatch(workbench, /ragflow/i)
 })
 

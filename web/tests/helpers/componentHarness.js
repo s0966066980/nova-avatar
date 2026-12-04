@@ -20,6 +20,8 @@ export async function loadComponent(url, stubs = {}, { inlineTemplate = true } =
   }
   const importModule = async specifier => {
     if (stubs[specifier]) return { ...stubs[specifier], [Symbol.toStringTag]: 'Module' }
+    // Child single-file components have no native loader; compile them recursively.
+    if (specifier.endsWith('.vue')) return { default: await loadComponent(new URL(specifier, url), stubs, { inlineTemplate }) }
     return import(specifier.startsWith('.') ? new URL(specifier, url).href : specifier)
   }
   const imports = []
