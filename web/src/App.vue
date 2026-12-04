@@ -506,8 +506,7 @@ See LICENSE and NOTICE.
 
 <script setup>
 import WebSearchSources from './components/WebSearchSources.vue'
-import { webSearchState } from './webSearchState.js'
-import { ref, reactive, computed, onMounted, onUnmounted, nextTick } from 'vue'
+import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import DebugPanel from './components/DebugPanel.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import VoiceTestPanel from './components/VoiceTestPanel.vue'
@@ -520,12 +519,13 @@ import { useRoles } from './composables/useRoles.js'
 import { canRoleInput, canRoleReturn, rolePhaseLabel } from './roles/roleState.js'
 import { logout } from './adminSession.js'
 import { avatarScenePreviewUrl } from './stage/scenePreview.js'
+import { useConsoleConversation } from './composables/useConsoleConversation.js'
 import { createVoiceEventHandler } from './console/consoleVoiceEvents.js'
 import { useConsoleBoard } from './console/useConsoleBoard.js'
 import { useRecording } from './console/useRecording.js'
 import { useConsoleConnection } from './console/useConsoleConnection.js'
 import { useConsolePreferences } from './console/useConsolePreferences.js'
-import { renderMarkdown, stripProtocolMarkers } from './markdown.js'
+import { renderMarkdown } from './markdown.js'
 import { useBackendHealth } from './console/useBackendHealth.js'
 import { useGoogleQuotaAlert } from './console/useGoogleQuotaAlert.js'
 
@@ -641,12 +641,6 @@ const quickSend = (txt) => {
 const openStageWindow = () => {
   window.open('stage.html', '_blank')
 }
-const stageCaptionText = computed(() => {
-  const lastAi = [...chatMessages.value].reverse().find(m => m.type === 'ai' && m.captionEpoch === captionEpoch.value)
-  if (!lastAi || !lastAi.text) return ''
-  const clean = stripProtocolMarkers(lastAi.text)
-  return clean.length > 80 ? clean.slice(-80) : clean
-})
 
 const currentAvatar = computed(() => {
   const characters = Array.isArray(runtime.characters) ? runtime.characters : []
@@ -751,17 +745,6 @@ const {
 const videoRef = ref(null)
 const { appSettings, themePreference, onSettingsChanged } = useConsolePreferences({ setLocale, videoRef })
 
-const chatMessages = ref([])
-const captionEpoch = ref(0)
-const visibleChatMessages = computed(() => historyProfile.value
-  ? chatMessages.value.filter(m => m.profileId === historyProfile.value) : chatMessages.value)
-const ragByTurn = reactive({})
-const webByTurn = reactive({})
-const activeWebSearch = reactive(webSearchState())
-
-// 每個語音 turn 保留最後接受的 LLM delta 序號；晚到或重複事件不得污染文字預覽。
-const assistantStreamState = new Map()
-
 const isConnected = computed(() => connectionStatus.value === 'connected')
 const canConnect = computed(() => (
   backendReady.value
@@ -828,30 +811,21 @@ const voiceStateLabel = computed(() => {
   return t(`voiceStates.${key}`)
 })
 
-function getCurrentTime() {
-  const now = new Date()
-  return `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`
-}
-
-const scrollMessagesToEnd = () => {
-  nextTick(() => {
-    if (messagesRef.value) {
-      messagesRef.value.scrollTop = messagesRef.value.scrollHeight
-    }
-  })
-}
-
-const addMessage = (text, type = 'user', metadata = {}) => {
-  chatMessages.value.push({
-    text,
-    type,
-    time: getCurrentTime(),
-    profileId: roleRuntime.enabled ? roleRuntime.active_profile_id : '',
-    captionEpoch: captionEpoch.value,
-    ...metadata,
-  })
-  scrollMessagesToEnd()
-}
+const {
+  chatMessages,
+  captionEpoch,
+  visibleChatMessages,
+  ragByTurn,
+  webByTurn,
+  activeWebSearch,
+  assistantStreamState,
+  getCurrentTime,
+  scrollMessagesToEnd,
+  addMessage,
+  resetChatMessages,
+  clearChatHistory,
+  stageCaptionText
+} = useConsoleConversation({ roleRuntime, historyProfile, sessionId, isConnected, messagesRef, showNotification, t })
 
 const { handleVoiceEvent, handleVoiceTestStarted, handleVoiceTestFinished } = createVoiceEventHandler({
   composerRef, activeWebSearch, webByTurn, roleEvent, voiceTestPanelRef,
@@ -982,47 +956,6 @@ onUnmounted(() => {
   detachConsoleBoard()
 })
 
-// 清空對話歷史
-const resetChatMessages = () => {
-  chatMessages.value = []
-  Object.keys(ragByTurn).forEach(key => delete ragByTurn[key])
-  Object.keys(webByTurn).forEach(key => delete webByTurn[key])
-  Object.assign(activeWebSearch, webSearchState())
-}
-
-const clearChatHistory = async () => {
-  if (!isConnected.value) {
-    showNotification(t('notifications.connectFirst'), 'warning')
-    return
-  }
-
-  try {
-    const response = await fetch('/clear_history', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        sessionid: sessionId.value
-      })
-    })
-
-    let payload = {}
-    try {
-      payload = await response.json()
-    } catch (error) {
-      payload = {}
-    }
-
-    if (!response.ok || payload.code === -1) {
-      throw new Error(payload.msg || `HTTP ${response.status}`)
-    }
-
-    resetChatMessages()
-    showNotification(t('notifications.historyCleared'), 'success')
-  } catch (error) {
-    console.error('Failed to clear history:', error)
-    showNotification(`${t('notifications.historyClearFailed')}: ${error.message}`, 'error')
-  }
-}
 
 onMounted(async () => {
   roleRequest().catch(error => showNotification(error.message, 'error'))
