@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
-const panel = readFileSync(new URL('../src/components/SettingsPanel.vue', import.meta.url), 'utf8')
+import { settingsPanelSource as panel } from './helpers/settingsPanelSource.js'
 const knowledge = readFileSync(new URL('../src/components/KnowledgeSettings.vue', import.meta.url), 'utf8')
 const workbench = readFileSync(new URL('../src/components/KnowledgeWorkbench.vue', import.meta.url), 'utf8')
 const editor = readFileSync(new URL('../src/components/AvatarProfileEditor.vue', import.meta.url), 'utf8')
