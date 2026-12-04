@@ -3,12 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Set the console administrator password; only its scrypt hash is stored."""
 import getpass
-import sys
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
-from nova_core.server.admin_password import (  # noqa: E402
+from nova_core.server.admin_password import (
     ADMIN_ENV_PATH,
     MAX_PASSWORD_LENGTH,
     MIN_PASSWORD_LENGTH,

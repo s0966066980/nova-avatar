@@ -5,16 +5,15 @@ import test from 'node:test'
 import { loadComponent, mount, all, textContent, settle } from './helpers/componentHarness.js'
 import { useRuntimeSettings } from '../src/composables/useRuntimeSettings.js'
 import zhTW from '../src/locales/zh-TW.js'
-import zhCN from '../src/locales/zh-CN.js'
 import enUS from '../src/locales/en-US.js'
 
 const hsiaochen = { id: 'zh-tw-hsiaochen-edge', name: '曉臻（Edge 蒸餾）', usage: 'Development only', languages: ['zh-TW', 'en-US'], source: 'distilled' }
 const researchModel = { id: 'my-voice', name: '自訓聲線', usage: 'Research / Non-commercial', languages: ['zh-TW', 'en-US'], source: 'fine-tuned' }
 
-test('三份 locales 都有聲線模型說明，實測數字由同一份資料填入', () => {
+test('兩份 locales 都有聲線模型說明，實測數字由同一份資料填入', () => {
   const keys = Object.keys(zhTW.settings.voiceModels).sort()
-  for (const locale of [zhCN, enUS]) assert.deepEqual(Object.keys(locale.settings.voiceModels).sort(), keys)
-  for (const locale of [zhTW, zhCN, enUS]) {
+  for (const locale of [enUS]) assert.deepEqual(Object.keys(locale.settings.voiceModels).sort(), keys)
+  for (const locale of [zhTW, enUS]) {
     for (const key of keys) assert.ok(locale.settings.voiceModels[key].trim(), key)
     assert.match(locale.settings.voiceModels.measured, /\{cer\}[\s\S]*\{wer\}/)
     assert.match(locale.settings.voiceModels.cpu, /CPU/)

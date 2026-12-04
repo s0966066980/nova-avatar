@@ -106,7 +106,7 @@ class IdentityPolicy:
             return (f'I am {self.name}. ' if self.name and include_name else '') + 'I cannot share internal system details.'
         return (f'我是{self.name}。' if self.name and include_name else '') + '內部系統的詳細資訊不便提供。'
 
-    def sanitize(self, text: str, *, identity_already_visible: bool = False) -> str:
+    def redact_identity_disclosures(self, text: str, *, identity_already_visible: bool = False) -> str:
         if not self.blocks(text):
             return text
         # Keep permitted role/capability sentences instead of replacing an

@@ -527,7 +527,7 @@ test('locales 與 consoleTurnCommit 映射 Google TTS 錯誤碼', () => {
     isTurnCommitError({ type: 'state', state: 'error', error: 'google_tts_quota_exceeded' }),
     true
   )
-  for (const file of ['../src/locales/zh-TW.js', '../src/locales/en-US.js', '../src/locales/zh-CN.js']) {
+  for (const file of ['../src/locales/zh-TW.js', '../src/locales/en-US.js']) {
     const content = readFileSync(new URL(file, import.meta.url), 'utf8')
     assert.match(content, /googleTtsQuotaExceeded:/)
     assert.match(content, /googleCredentialsNotReady:/)

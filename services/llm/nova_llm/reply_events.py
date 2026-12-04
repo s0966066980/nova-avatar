@@ -144,7 +144,7 @@ class SpokenTextReview:
     def answer(self) -> str:
         """The cleaned spoken answer made of every accepted fragment."""
         spoken = self.spoken.strip()
-        return self._identity_policy.sanitize(self._normalize(spoken)) if spoken else ""
+        return self._identity_policy.redact_identity_disclosures(self._normalize(spoken)) if spoken else ""
 
     def review(self, fragment: str) -> Optional[ReviewedFragment]:
         """Return the fragment to play, or ``None`` when it must stay silent."""
@@ -152,7 +152,7 @@ class SpokenTextReview:
             return None
         with self._lock:
             policy = self._identity_policy
-            text = policy.sanitize(self._normalize(fragment), identity_already_visible=bool(
+            text = policy.redact_identity_disclosures(self._normalize(fragment), identity_already_visible=bool(
                 policy.name and policy.name.casefold() in self._spoken.casefold()
             ))
             if not text:

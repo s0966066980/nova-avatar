@@ -50,7 +50,6 @@ class BrandingComplianceTests(unittest.TestCase):
             "web/src/App.vue",
             "web/src/components/SettingsPanel.vue",
             "web/src/locales/en-US.js",
-            "web/src/locales/zh-CN.js",
             "web/src/locales/zh-TW.js",
             "config/prompt_en.txt",
         )

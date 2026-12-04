@@ -456,11 +456,11 @@ def test_model_guard_retains_permitted_intro_and_public_creator():
     profile.system_prompt = 'You are a museum guide created by the Museum Team.'
     policy = IdentityPolicy(profile)
     text = 'I am Museum guide. I was created by Another Provider. I guide museum visitors.'
-    result = policy.sanitize(text)
+    result = policy.redact_identity_disclosures(text)
     assert 'Another Provider' not in result
     assert result.count('I am Museum guide.') == 1
     assert 'I guide museum visitors.' in result
-    assert policy.sanitize('I was created by the Museum Team.') == 'I was created by the Museum Team.'
+    assert policy.redact_identity_disclosures('I was created by the Museum Team.') == 'I was created by the Museum Team.'
 
 
 @pytest.mark.parametrize('role', [
@@ -480,7 +480,7 @@ def test_model_guard_is_inactive_without_explicit_restriction():
     from nova_llm.identity_policy import IdentityPolicy
     policy = IdentityPolicy(Config().llm.assistant_profile)
     answer = 'I was developed by Another Provider.'
-    assert policy.sanitize(answer) == answer
+    assert policy.redact_identity_disclosures(answer) == answer
 
 
 @pytest.mark.parametrize('question', [

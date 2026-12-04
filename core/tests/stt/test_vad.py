@@ -1,4 +1,3 @@
-import sys
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -6,8 +5,6 @@ from unittest.mock import patch
 import numpy as np
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
 
 from nova_core.config.loader import dict_to_config
 from nova_core.vad.audio import decode_audio, pcm16_to_wav_bytes, resample_int16
@@ -26,12 +23,6 @@ import pytest
 pytestmark = pytest.mark.speech
 
 SR = 16000
-
-
-def _has(module: str) -> bool:
-    import importlib.util
-
-    return importlib.util.find_spec(module) is not None
 
 
 class EnergyVAD(BaseVAD):
@@ -346,7 +337,6 @@ def _speech_like(duration_ms: int, seed: int = 0) -> np.ndarray:
     return (sig / np.max(np.abs(sig)) * 0.6 * 32767).astype(np.int16)
 
 
-@unittest.skipUnless(_has("silero_vad"), "未安裝 silero-vad")
 class SileroEngineTests(unittest.TestCase):
     def tearDown(self):
         release_vad_engine()

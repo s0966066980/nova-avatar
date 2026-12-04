@@ -293,12 +293,12 @@ class BaseLLM(ABC):
                 )
                 items.append(BoardItem(
                     title=title, content=content,
-                    subtitle=identity_policy.sanitize(normalize_visible_text(item.subtitle or "")) or None,
-                    badge=identity_policy.sanitize(normalize_visible_text(item.badge or "")) or None,
+                    subtitle=identity_policy.redact_identity_disclosures(normalize_visible_text(item.subtitle or "")) or None,
+                    badge=identity_policy.redact_identity_disclosures(normalize_visible_text(item.badge or "")) or None,
                 ))
             return BoardPayload(
-                title=identity_policy.sanitize(normalize_visible_text(payload.title)),
-                summary=identity_policy.sanitize(normalize_visible_text(payload.summary or "")) or None,
+                title=identity_policy.redact_identity_disclosures(normalize_visible_text(payload.title)),
+                summary=identity_policy.redact_identity_disclosures(normalize_visible_text(payload.summary or "")) or None,
                 items=items,
             )
 
@@ -393,12 +393,12 @@ class BaseLLM(ABC):
         total_time = time.perf_counter()
         logger.info(f"Total LLM response time: {total_time - start_time:.3f}s")
 
-        clean_spoken = identity_policy.sanitize(normalize_visible_text(
+        clean_spoken = identity_policy.redact_identity_disclosures(normalize_visible_text(
             unplayed_speech.strip() or parser.speech_text.strip()
         ))
         # The parser is the sole authority for visible content. Never fall
         # back to raw model output after structured data was suppressed.
-        clean_full = "" if parser.structured_payload_suppressed else identity_policy.sanitize(full_response.strip())
+        clean_full = "" if parser.structured_payload_suppressed else identity_policy.redact_identity_disclosures(full_response.strip())
         yield ReplyDone(spoken=clean_spoken, visible=clean_full)
 
     def generate_response(

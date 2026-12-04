@@ -4,12 +4,11 @@ import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import test from 'node:test'
 import zhTW from '../src/locales/zh-TW.js'
-import zhCN from '../src/locales/zh-CN.js'
 import enUS from '../src/locales/en-US.js'
 import { DECLARATIONS, EDGE_PRESETS, PREVIEW_SENTENCES, WHISPER_MODELS } from '../src/voiceTraining/constants.js'
 import { stepList } from '../src/voiceTraining/flow.js'
 
-const locales = { 'zh-TW': zhTW, 'zh-CN': zhCN, 'en-US': enUS }
+const locales = { 'zh-TW': zhTW, 'en-US': enUS }
 
 function flatten(node, prefix = '') {
   return Object.entries(node).flatMap(([key, value]) => (
@@ -19,7 +18,7 @@ function flatten(node, prefix = '') {
 const entries = locale => new Map(flatten(locale.settings.voiceTraining))
 const placeholders = text => [...String(text).matchAll(/\{(\w+)\}/g)].map(match => match[1]).sort().join(',')
 
-test('聲線訓練的字串在三份 locales 完整：同樣的鍵、都不是空字串、佔位符一致', () => {
+test('聲線訓練的字串在兩份 locales 完整：同樣的鍵、都不是空字串、佔位符一致', () => {
   const base = entries(zhTW)
   assert.ok(base.size > 300)
   for (const [name, locale] of Object.entries(locales)) {
