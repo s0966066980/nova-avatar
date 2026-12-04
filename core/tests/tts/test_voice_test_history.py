@@ -264,3 +264,20 @@ class VoiceTestRouteTests(unittest.IsolatedAsyncioTestCase):
                 state.voice_sessions,
                 state.avatar_streams,
             ) = previous
+
+
+def test_history_kept_under_logs_moves_to_data_on_first_use(tmp_path, monkeypatch):
+    from nova_core.server import voice_test_history as module
+
+    legacy = tmp_path / "logs" / "voice-test-history.json"
+    legacy.parent.mkdir()
+    legacy.write_text(json.dumps({"schema_version": 2, "records": []}), encoding="utf-8")
+    target = tmp_path / "data" / "voice-test-history.json"
+    monkeypatch.setattr(module, "DEFAULT_HISTORY_PATH", target)
+    monkeypatch.setattr(module, "_LEGACY_HISTORY_PATH", legacy)
+    monkeypatch.delenv("NOVA_AVATAR_VOICE_TEST_HISTORY")
+
+    history = VoiceTestHistory()
+
+    assert history.path == target
+    assert target.exists() and not legacy.exists()

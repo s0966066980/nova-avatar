@@ -576,7 +576,7 @@ class HumanPlayer:
             and self.__media_event_keys.get("audio")
             == self.__media_event_keys.get("video")
         )
-        if updates_are_coincident:
+        if updates_are_coincident and audio_seconds is not None and video_seconds is not None:
             av_offset = round(video_seconds - audio_seconds, 6)
         self.__on_media_timing(
             media_debt_seconds=round(self.__audio.buffered_duration, 6),

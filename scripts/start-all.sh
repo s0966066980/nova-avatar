@@ -134,6 +134,14 @@ mkdir -p "$PROJECT_ROOT/logs"
 BACKEND_LOG="$PROJECT_ROOT/logs/start-all-backend.log"
 EMBEDDING_LOG="$PROJECT_ROOT/logs/start-all-embedding.log"
 
+# Keep the log of the previous run as <log>.<timestamp> and the newest five.
+rotate_log() {
+    local file="$1"
+    [ -s "$file" ] || return 0
+    mv -- "$file" "$file.$(date +%Y%m%d-%H%M%S)"
+    ls -1t -- "$file".* 2>/dev/null | tail -n +6 | while IFS= read -r old; do rm -f -- "$old"; done
+}
+
 start_knowledge_embedding_if_available() {
     local model="${NOVA_EMBEDDING_MODEL_PATH:-$PROJECT_ROOT/models/knowledge/bge-m3-f16.gguf}"
     local port="${NOVA_EMBEDDING_PORT:-11437}"
@@ -146,6 +154,7 @@ start_knowledge_embedding_if_available() {
         return 0
     fi
     echo -e "${BLUE}🧠 背景啟動本機知識庫嵌入服務（127.0.0.1:$port）...${NC}"
+    rotate_log "$EMBEDDING_LOG"
     (
         exec setsid bash "$script"
     ) >>"$EMBEDDING_LOG" 2>&1 &
@@ -157,6 +166,7 @@ start_knowledge_embedding_if_available
 
 echo -e "${BLUE}🔧 啟動後端...${NC}"
 cd "$PROJECT_ROOT"
+rotate_log "$BACKEND_LOG"
 (
     # 非互動腳本的背景子程序不是群組領頭，setsid 不會 fork：PID 即 PGID。
     exec setsid uv run python core/nova_core/server/app.py --config "$CONFIG_FILE"
