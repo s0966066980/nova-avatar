@@ -51,6 +51,7 @@ from nova_contracts.llm import (
 )
 from nova_llm.config_section import reply_rules
 from nova_core.profiles.knowledge_scope import avatar_settings
+from nova_core.profiles.language import CIRCUIT_OPEN_REPLY
 from nova_core.server.answer_stages import (
     AnswerInputs, Speak, StageContext, run_answer_stages, run_input_stages, web_search,
 )
@@ -238,7 +239,9 @@ class VoiceTurnSession:
         self._web_cache = EvidenceCache()
         self._rag_snapshot = {"enabled": False, "dataset_ids": []}
         self._circuit_breaker = ReplyCircuitBreaker(clock=clock)
-        self._pipeline_mode = "legacy"
+        # Set per visitor turn: the open breaker ends the turn with a fixed
+        # sentence instead of calling the LLM.
+        self._circuit_refused = False
         self._fragment_lock = RLock()
         self._fragment_texts: dict[int, str] = {}
         self._played_fragment_sequences: set[int] = set()
@@ -396,10 +399,7 @@ class VoiceTurnSession:
     def attach_media_player(self, player) -> None:
         self._media_player = player
         reply_streaming = getattr(self.config, "reply_streaming", None)
-        if (
-            bool(getattr(reply_streaming, "enabled", False))
-            and bool(getattr(reply_streaming, "decoupled_audio_clock", False))
-        ):
+        if bool(getattr(reply_streaming, "decoupled_audio_clock", False)):
             try:
                 self.avatar.renderer.configure_audio_output(player.audio, asyncio.get_running_loop())
             except RuntimeError:
@@ -742,7 +742,6 @@ class VoiceTurnSession:
             )
             return {
                 "turn_id": turn_id,
-                "reply_mode": self._pipeline_mode,
                 "delivery": "events",
             }
 
@@ -897,6 +896,11 @@ class VoiceTurnSession:
         if self._metrics is not None:
             self._metrics.mark_prompt_accepted()
         self.mark_stage_start("pre_answer")
+        if self._circuit_refused:
+            # The breaker is open: no retrieval, routing or LLM call. The fixed
+            # sentence takes the normal fragment path to playback and commit.
+            self._speak_fixed(text, CIRCUIT_OPEN_REPLY, turn_id, generation, input_source)
+            return
         roles = self._role_coordinator
         if roles is None or not roles.enabled:
             await self._answer_turn(text, turn_id, generation, input_source, None)
@@ -1095,8 +1099,7 @@ class VoiceTurnSession:
                 sources=rag_result["sources"],
             )
         self._emit("state", state="llm", turn_id=turn_id)
-        if self._pipeline_mode == "streaming":
-            self._emit("assistant_response_start", turn_id=turn_id, mode="streaming", input_source=input_source)
+        self._emit("assistant_response_start", turn_id=turn_id, input_source=input_source)
         turn_context = self._turn_context
         if turn_context is None:
             return None
@@ -1109,11 +1112,8 @@ class VoiceTurnSession:
         self.mark_stage_start("llm_total")
         self.mark_stage_start("first_fragment")
 
-        chunk_guard: Optional[Callable[[int], bool]] = None
-        if self._pipeline_mode == "streaming" or getattr(self.config, "profile_id", ""):
-            def guard(sequence):
-                return self._accept_llm_chunk(turn_context, sequence)
-            chunk_guard = guard
+        def chunk_guard(sequence):
+            return self._accept_llm_chunk(turn_context, sequence)
         retrieval = ()
         if rag_result and rag_result["status"] == "matched":
             retrieval = tuple(RetrievedChunk.model_validate(source)
@@ -1132,19 +1132,14 @@ class VoiceTurnSession:
                 selection=(WebEvidenceSelection.model_validate(inputs.web_selection)
                            if inputs.web_selection else None))
 
-        streaming = self._pipeline_mode == "streaming"
-        speech = None
-        if streaming or web is not None:
-            # The core cuts the answer's spoken deltas into playable fragments.
-            # Without streaming nothing is played, but web speech is still
-            # bounded at fragment boundaries.
-            config = getattr(self.avatar, "config", None) or self.config
-            speech = ReplySpeech(
-                self.avatar if streaming else None,
-                {"turn_id": turn_id, "generation": generation},
-                settings=getattr(config, "reply_streaming", None),
-                chunk_guard=chunk_guard,
-            )
+        # The core cuts the answer's spoken deltas into playable fragments.
+        config = getattr(self.avatar, "config", None) or self.config
+        speech = ReplySpeech(
+            self.avatar,
+            {"turn_id": turn_id, "generation": generation},
+            settings=getattr(config, "reply_streaming", None),
+            chunk_guard=chunk_guard,
+        )
         report_stage = self._threadsafe_stage_reporter(loop, turn_id, generation)
         rules = self._rules_snapshot
         profile = self._assistant_profile_snapshot
@@ -1159,7 +1154,7 @@ class VoiceTurnSession:
                 report_mode=True,
                 report_board=True,
                 incremental_board=True,
-                stream_speech=speech is not None,
+                stream_speech=True,
                 retrieval=retrieval,
                 role_context=role_context,
                 weather=weather,
@@ -1206,27 +1201,11 @@ class VoiceTurnSession:
         if not response:
             self._end_silent_turn(turn_id)
             return
-        if self._pipeline_mode == "legacy":
-            eventpoint = {
-                "turn_id": turn_id,
-                "generation": generation,
-                "fragment_sequence": 0,
-            }
-            self.avatar.put_msg_txt(response, eventpoint)
-            self._emit(
-                "assistant_response",
-                text=response,
-                turn_id=turn_id,
-                mode="legacy",
-                input_source=input_source,
-            )
-        else:
-            self._emit(
-                "assistant_response_done",
-                turn_id=turn_id,
-                mode="streaming",
-                terminal_reason="completed",
-            )
+        self._emit(
+            "assistant_response_done",
+            turn_id=turn_id,
+            terminal_reason="completed",
+        )
         self._turn_task = None
         self._end_turn_if_nothing_speakable(turn_id)
 
@@ -1315,18 +1294,14 @@ class VoiceTurnSession:
                 question=str(question), turn_id=turn_id))
         if self._turn_context is not None and self._turn_context.state == TurnState.CREATED:
             self._turn_context.transition(TurnState.LLM_STREAMING)
-        if self._pipeline_mode == "streaming":
-            self._emit("assistant_response_start", turn_id=turn_id, mode="streaming", input_source=input_source)
-            self._emit("assistant_response_delta", turn_id=turn_id, sequence=0, text_delta=response)
-        else:
-            self._emit("assistant_response", turn_id=turn_id, text=response, mode="legacy", input_source=input_source)
+        self._emit("assistant_response_start", turn_id=turn_id, input_source=input_source)
+        self._emit("assistant_response_delta", turn_id=turn_id, sequence=0, text_delta=response)
         self.avatar.put_msg_txt(response, {
             "turn_id": turn_id, "generation": generation, "fragment_sequence": 0})
         self._llm_finished = True
         self._turn_task = None
         self._emit("state", state="tts_ready", turn_id=turn_id)
-        if self._pipeline_mode == "streaming":
-            self._emit("assistant_response_done", turn_id=turn_id, mode="streaming", terminal_reason="completed")
+        self._emit("assistant_response_done", turn_id=turn_id, terminal_reason="completed")
         self._end_turn_if_nothing_speakable(turn_id)
 
     def on_output_video_frame(self, eventpoint):
@@ -1709,9 +1684,10 @@ class VoiceTurnSession:
         self._refresh_gate()
 
     def _counts_toward_circuit(self) -> bool:
-        """Only visitor streaming turns judge the streaming pipeline; greetings
-        always stream regardless of the breaker, so they never count."""
-        return self._pipeline_mode == "streaming" and self._turn_origin != "greeting"
+        """Only visitor turns that tried the LLM judge the pipeline. A greeting
+        ignores the breaker, and the fixed sentence a refused turn plays is not
+        a streaming attempt, so neither counts."""
+        return self._turn_origin != "greeting" and not self._circuit_refused
 
     async def _finish_tail_guard(self) -> None:
         completed_turn = self._turn_id
@@ -1907,7 +1883,6 @@ class VoiceTurnSession:
         metric_payload = {
             "turn_id": target_turn,
             "terminal_reason": terminal_reason,
-            "pipeline_mode": self._pipeline_mode,
             "metrics": snapshot,
         }
         if callable(self._test_result_sink):
@@ -1990,7 +1965,7 @@ class VoiceTurnSession:
 
     def _on_llm_chunk(self, text: str, eventpoint: dict) -> None:
         """Forward generated text to the event loop without blocking LLM work."""
-        if not text or self._closed or self._pipeline_mode != "streaming":
+        if not text or self._closed:
             return
         turn_id = str(eventpoint.get("turn_id") or self._turn_id or "")
         generation = eventpoint.get("generation")
@@ -2047,15 +2022,14 @@ class VoiceTurnSession:
             self._rag_snapshot = getattr(self.config, "profile_rag", None) or avatar_settings(
                 str(getattr(getattr(self.config, "model", None), "avatar_id", "") or "")
             )
-            enabled = bool(
-                getattr(getattr(self.config, "reply_streaming", None), "enabled", False)
+            # A greeting never asks the breaker: it neither waits for the LLM
+            # nor judges it.
+            self._circuit_refused = (
+                origin != "greeting" and not self._circuit_breaker.allows_streaming()
             )
-            self._pipeline_mode = (
-                self._circuit_breaker.mode_for_next_turn() if enabled else "legacy"
-            )
-            if enabled and self._pipeline_mode == "legacy":
+            if self._circuit_refused:
                 logger.info(
-                    "reply streaming circuit fallback session=%s mode=legacy",
+                    "reply streaming circuit open session=%s: answering with the fixed sentence",
                     self.sessionid,
                 )
             with self._fragment_lock:
@@ -2130,8 +2104,6 @@ class VoiceTurnSession:
         self._turn_id = uuid4().hex
         self._greeting_started = False
         self._start_turn_context(self._turn_id, origin="greeting")
-        # Always use played-only subtitles, independent of visitor reply mode.
-        self._pipeline_mode = "streaming"
         try:
             self._speak_fixed("", text, self._turn_id, self._generation, "greeting")
         except Exception:

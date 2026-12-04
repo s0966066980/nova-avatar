@@ -69,7 +69,7 @@ class KnowledgeTurnTests(unittest.IsolatedAsyncioTestCase):
             model=SimpleNamespace(avatar_id="alpha"),
             asr=SimpleNamespace(type="whisper", model_size="base", language="zh"),
             vad=SimpleNamespace(),
-            reply_streaming=SimpleNamespace(enabled=False),
+            reply_streaming=SimpleNamespace(),
         )
         self.session = VoiceTurnSession(93, config, self.avatar, llm=FakeLlm())
         self.session._segmenter = SimpleNamespace(reset=lambda: None, is_speaking=False)
@@ -117,10 +117,6 @@ class KnowledgeTurnTests(unittest.IsolatedAsyncioTestCase):
         request = await self._turn(Retrieval(status="empty", sources=()))
         self.assertEqual(request.retrieval, ())
         self.assertEqual(self.avatar.messages[0][0], "一般回答")
-        self.assertEqual(
-            [e["text"] for e in self.events if e["type"] == "assistant_response"],
-            ["一般回答"],
-        )
         self.assertEqual(
             [e["status"] for e in self.events if e["type"] == "rag_retrieval"],
             ["empty"],

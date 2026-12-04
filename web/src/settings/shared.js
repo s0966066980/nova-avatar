@@ -16,7 +16,6 @@ export const runtime = reactive({
     assistant_profile: { assistant_name: '', system_prompt: '', restriction_prompt: '', output_locale: 'zh-TW', enforce_output_locale: true, forbidden_self_names: [] },
     response_max_chars: 120,
     board_max_items: 8,
-    reply_mode: 'legacy',
     semantic_wait_seconds: 0.5,
     reply_rules: { revision: 1, activation: '', speech: '', board: '' }
   },

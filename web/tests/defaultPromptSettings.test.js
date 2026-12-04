@@ -184,11 +184,9 @@ test('套用 LLM 設定時會送出並同步回覆字數', () => {
   assert.match(settings, /value < 20 \|\| value > 2000/)
 })
 
-test('設定面板可選擇舊有或串流回覆模式並持久化', () => {
-  assert.match(editor, /for="llm-reply-mode"/)
-  assert.match(editor, /id="llm-reply-mode"[\s\S]*value="legacy"[\s\S]*value="streaming"/)
-  assert.match(settings, /reply_mode:\s*replyMode/)
-  assert.match(settings, /runtime\.llm\.reply_mode\s*=\s*data\.reply_mode/)
+test('設定面板不再提供回覆模式，串流是唯一的回覆模式', () => {
+  assert.doesNotMatch(editor, /llm-reply-mode|reply_mode/)
+  assert.doesNotMatch(settings, /reply_mode|selectedReplyMode/)
 })
 
 test('角色設定檔提供三區可編輯規則並以設定檔版本一次儲存', () => {

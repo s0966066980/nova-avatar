@@ -175,7 +175,7 @@ class OverridePersistTests(unittest.TestCase):
             class Config:
                 llm = LLM()
                 model = Model()
-                reply_streaming = SimpleNamespace(enabled=True)
+                reply_streaming = SimpleNamespace()
 
             with patch("nova_core.config.overrides.RUNTIME_OVERRIDES_FILE", path):
                 persist_runtime_overrides(Config())
@@ -187,7 +187,7 @@ class OverridePersistTests(unittest.TestCase):
             self.assertEqual(data["llm"]["assistant_profile"]["system_prompt"], "")
             self.assertEqual(data["model"]["type"], "musetalk")
             self.assertEqual(data["model"]["avatar_id"], "musetalk_avatar1")
-            self.assertIs(data["reply_streaming"]["enabled"], True)
+            self.assertNotIn("enabled", data["reply_streaming"])
 
     def test_a_config_without_stage_settings_saves_the_stage_schema_defaults(self):
         """The writer's fallbacks for a missing stage section must not drift from StageConfig."""
@@ -210,17 +210,16 @@ class OverridePersistTests(unittest.TestCase):
 
 
 class DefaultPromptSettingsTests(unittest.TestCase):
-    def test_snapshot_exposes_user_selectable_reply_mode(self):
+    def test_snapshot_has_no_reply_mode(self):
         config = Config()
-        config.reply_streaming.enabled = True
         with patch(
             "nova_render.catalog.list_avatar_characters", return_value=[]
         ), patch("nova_render.catalog.list_engines", return_value=[]):
             snapshot = current_snapshot(config, tts=in_process_tts(), avatars=create_avatar_service())
 
-        self.assertEqual(snapshot["llm"]["reply_mode"], "streaming")
+        self.assertNotIn("reply_mode", snapshot["llm"])
 
-    def test_apply_llm_updates_and_persists_reply_mode(self):
+    def test_apply_llm_updates_and_persists_without_a_reply_mode(self):
         config = Config()
         config.llm.provider = "ollama"
         config.llm.base_url = "http://localhost:11434/v1"
@@ -233,12 +232,10 @@ class DefaultPromptSettingsTests(unittest.TestCase):
                 "ollama",
                 "請使用繁體中文回答。",
                 120,
-                "legacy",
                 llm=llm,
             )
 
-        self.assertFalse(config.reply_streaming.enabled)
-        self.assertEqual(result["reply_mode"], "legacy")
+        self.assertNotIn("reply_mode", result)
         persist.assert_called_once_with(config)
 
     def test_snapshot_exposes_effective_default_prompt(self):

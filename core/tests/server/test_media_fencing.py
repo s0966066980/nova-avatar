@@ -442,7 +442,6 @@ class DirectAudioFanoutTests(unittest.IsolatedAsyncioTestCase):
         session.avatar = SimpleNamespace(renderer=Renderer())
         session.config = SimpleNamespace(
             reply_streaming=SimpleNamespace(
-                enabled=True,
                 decoupled_audio_clock=False,
             )
         )
@@ -467,7 +466,6 @@ class DirectAudioFanoutTests(unittest.IsolatedAsyncioTestCase):
         session.avatar = SimpleNamespace(renderer=Renderer())
         session.config = SimpleNamespace(
             reply_streaming=SimpleNamespace(
-                enabled=True,
                 decoupled_audio_clock=True,
             )
         )

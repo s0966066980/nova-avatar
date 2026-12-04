@@ -109,12 +109,12 @@ class FakeLlm(InProcessLlmService):
 
 
 @contextmanager
-def answering(voice, script: Union[str, Script] = "", *, speak: bool = False):
+def answering(voice, script: Union[str, Script] = "", *, speak: bool = True):
     """Script the answers ``voice`` gets inside the block; yields the service.
 
-    Text is only returned by default (``speak`` false), as when nothing is
-    played; the requests recorded start empty and
-    stay readable after the block.
+    Text streams as spoken deltas the core plays (``speak`` false returns it
+    only in ``ReplyDone``); the requests recorded start empty and stay
+    readable after the block.
     """
     if not isinstance(voice._llm, FakeLlm):
         voice._llm = FakeLlm()

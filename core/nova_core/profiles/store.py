@@ -36,13 +36,12 @@ __all__ = ["ProfileError", "ProfileStore", "profile_config", "validate_library",
 LLM_FIELDS = ("endpoint", "model", "max_tokens", "response_max_chars")
 # Profiles saved before the endpoint allowlist stored a URL instead of a name.
 LEGACY_LLM_FIELDS = ("provider", "base_url")
-LLM_PLAYBACK_DEFAULTS = {"board_max_items": 8, "reply_mode": "legacy", "semantic_wait_seconds": 0.5}
+LLM_PLAYBACK_DEFAULTS = {"board_max_items": 8, "semantic_wait_seconds": 0.5}
 _MEMBER_INPUT = {"profile_id", "revision", "enabled", "tools", *HANDOFF_FIELDS}
 
 
 def _playback_settings(config):
     return dict(board_max_items=config.llm.board.max_items,
-                reply_mode="streaming" if config.reply_streaming.enabled else "legacy",
                 semantic_wait_seconds=config.reply_streaming.semantic_wait_seconds)
 
 
@@ -102,8 +101,6 @@ def profile_config(base, profile: dict):
             setattr(result.llm, key, llm[key])
     if "board_max_items" in llm:
         result.llm.board.max_items = llm["board_max_items"]
-    if "reply_mode" in llm:
-        result.reply_streaming.enabled = llm["reply_mode"] == "streaming"
     if "semantic_wait_seconds" in llm:
         result.reply_streaming.semantic_wait_seconds = llm["semantic_wait_seconds"]
     result.llm.assistant_profile = AssistantProfileConfig(**profile["assistant_profile"])
@@ -141,7 +138,12 @@ def validate_profile(value: dict, endpoints=None, *, require_endpoint=False, req
     if not isinstance(names, list) or len(names) > 30:
         raise ProfileError("禁止自稱名稱格式不正確")
     identity["forbidden_self_names"] = [_text(x, "禁止自稱名稱", 80, empty=False) for x in names]
-    llm = _object(value.get("llm"), (*LLM_FIELDS, *LEGACY_LLM_FIELDS, *LLM_PLAYBACK_DEFAULTS), "回答模型")
+    raw_llm = value.get("llm")
+    if isinstance(raw_llm, dict) and "reply_mode" in raw_llm:
+        # Streaming is the only reply mode; an older profile's field is dropped.
+        raw_llm = {k: v for k, v in raw_llm.items() if k != "reply_mode"}
+        logger.info("數位人設定檔「%s」的 llm.reply_mode 已不再使用：串流是唯一的回覆模式", name)
+    llm = _object(raw_llm, (*LLM_FIELDS, *LEGACY_LLM_FIELDS, *LLM_PLAYBACK_DEFAULTS), "回答模型")
     endpoint = _llm_endpoint(llm, endpoints)
     if require_endpoint and endpoint not in (endpoints or {}):
         raise ProfileError(f"角色「{name}」請選擇設定檔中的 LLM 端點")
@@ -155,8 +157,6 @@ def validate_profile(value: dict, endpoints=None, *, require_endpoint=False, req
         llm[key] = number
     if type(llm["board_max_items"]) is not int or not 1 <= llm["board_max_items"] <= 12:
         raise ProfileError("看板項目上限必須介於 1–12")
-    if not isinstance(llm["reply_mode"], str) or llm["reply_mode"] not in {"legacy", "streaming"}:
-        raise ProfileError("回覆模式不正確")
     wait = llm["semantic_wait_seconds"]
     if type(wait) not in {int, float} or not 0.5 <= wait <= 30:
         raise ProfileError("語意等待上限必須介於 0.5–30 秒")

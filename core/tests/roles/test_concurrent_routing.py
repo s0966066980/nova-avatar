@@ -113,7 +113,7 @@ def _streaming_config(**extra):
         model=SimpleNamespace(avatar_id="alpha"),
         asr=SimpleNamespace(type="whisper", model_size="base", language="zh"),
         vad=SimpleNamespace(),
-        reply_streaming=SimpleNamespace(enabled=True),
+        reply_streaming=SimpleNamespace(),
         **extra,
     )
 
@@ -532,7 +532,6 @@ async def test_general_turn_with_real_roles_delivers_the_concurrent_answer_once(
         llm.assert_called_once()
         assert ANSWER_CONTEXT in llm.request.role_context
         assert [text for text, _ in voice.avatar.messages] == ["主角色的回答"]
-        assert [e["text"] for e in events if e["type"] == "assistant_response"] == ["主角色的回答"]
         assert voice._role_coordinator.phase == "ready"
     finally:
         await voice.close()

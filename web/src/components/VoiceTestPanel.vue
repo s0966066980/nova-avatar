@@ -160,7 +160,7 @@ SPDX-License-Identifier: Apache-2.0
           <span class="history-status" :class="`status-${record.status}`"><i class="bi" :class="statusIcon(record.status)"></i></span>
           <span class="history-copy">
             <strong>{{ record.label || record.prompt }}</strong>
-            <small>{{ formatDate(record.started_at) }} · {{ record.environment?.avatar || 'avatar' }} · {{ record.pipeline_mode || '—' }}</small>
+            <small>{{ formatDate(record.started_at) }} · {{ record.environment?.avatar || 'avatar' }}</small>
           </span>
           <span class="history-latency">{{ formatSeconds(record.metrics?.first_audio_seconds) }}</span>
           <i class="bi bi-chevron-right"></i>
@@ -351,7 +351,6 @@ function environmentLabel(key) {
     avatar_id: '角色',
     asr: 'ASR',
     tts: 'TTS',
-    reply_mode: '回覆模式',
   }[key] || key
 }
 

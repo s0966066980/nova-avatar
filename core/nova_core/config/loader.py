@@ -112,7 +112,11 @@ def dict_to_config(config_dict: Dict) -> Config:
     audio_config = AudioConfig(**config_dict.get('audio', {}))
     video_config = VideoConfig(**config_dict.get('video', {}))
     custom_video_config = CustomVideoConfig(**config_dict.get('custom_video', {}))
-    reply_streaming_config = ReplyStreamingConfig(**config_dict.get('reply_streaming', {}))
+    reply_streaming_dict = dict(config_dict.get('reply_streaming') or {})
+    # Streaming is the only reply mode; an older file's switch is dropped.
+    if reply_streaming_dict.pop('enabled', None) is not None:
+        logger.info("reply_streaming.enabled 已不再使用：串流是唯一的回覆模式")
+    reply_streaming_config = ReplyStreamingConfig(**reply_streaming_dict)
     stage_dict = config_dict.get('stage', {}) or {}
     if not isinstance(stage_dict, dict):
         stage_dict = {}
@@ -196,22 +200,13 @@ def load_config(
     if overrides:
         config_dict = _merge_dicts(config_dict, overrides)
 
-    # Process-scoped rollout switch for an isolated soak/canary.  The checked-in
-    # default remains off until the real-hardware gate passes.
-    reply_streaming_env = os.getenv("NOVA_AVATAR_REPLY_STREAMING_ENABLED")
-    if reply_streaming_env is None:
-        legacy_env_name = "_".join(("LINLY", "REPLY", "STREAMING", "ENABLED"))
-        reply_streaming_env = os.getenv(legacy_env_name)
-    if reply_streaming_env is not None:
-        normalized = reply_streaming_env.strip().lower()
-        if normalized not in {"0", "1", "false", "true"}:
-            raise ValueError(
-                "NOVA_AVATAR_REPLY_STREAMING_ENABLED must be 0, 1, false, or true"
-            )
-        config_dict = _merge_dicts(
-            config_dict,
-            {"reply_streaming": {"enabled": normalized in {"1", "true"}}},
-        )
+    # The old rollout switch no longer selects a reply mode; ignore it.
+    for env_name in (
+        "NOVA_AVATAR_REPLY_STREAMING_ENABLED",
+        "_".join(("LINLY", "REPLY", "STREAMING", "ENABLED")),
+    ):
+        if os.getenv(env_name) is not None:
+            logger.info(f"環境變數 {env_name} 已不再使用：串流是唯一的回覆模式")
 
     # Process-only control for cold/warm comparisons; never persist a benchmark
     # choice into the administrator's runtime settings.

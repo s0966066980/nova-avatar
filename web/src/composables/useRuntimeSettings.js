@@ -20,7 +20,6 @@ import {
   selectedForbiddenSelfNames,
   selectedResponseMaxChars,
   selectedBoardMaxItems,
-  selectedReplyMode,
   selectedSemanticWaitSeconds,
   rulesDraft,
   rulesApplied,
@@ -232,7 +231,6 @@ function applySnapshot(data) {
   selectedForbiddenSelfNames.value = (data.llm?.assistant_profile?.forbidden_self_names || []).join('\n')
   selectedResponseMaxChars.value = Number(data.llm?.response_max_chars || 120)
   selectedBoardMaxItems.value = Number(data.llm?.board_max_items || 8)
-  selectedReplyMode.value = data.llm?.reply_mode || 'legacy'
   selectedSemanticWaitSeconds.value = Number(data.llm?.semantic_wait_seconds || 0.5)
   selectedStageCaptionMaxChars.value = runtime.stage.caption_max_chars
   selectedVisitorResetSeconds.value = runtime.stage.idle_reset_seconds
@@ -311,7 +309,6 @@ export function useRuntimeSettings() {
   selectedForbiddenSelfNames,
     selectedResponseMaxChars,
     selectedBoardMaxItems,
-    selectedReplyMode,
     selectedSemanticWaitSeconds,
     rulesDraft,
     rulesApplied,

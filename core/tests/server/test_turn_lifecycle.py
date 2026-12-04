@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from nova_contracts.llm import Outcome
 from nova_core.server.reply_streaming.circuit_breaker import ReplyCircuitBreaker
-from nova_core.server.voice_session import VoiceTurnSession
+from nova_core.server.voice_session import OUTPUT_STALL_FRAMES, VoiceTurnSession
 from nova_contracts.tts import strip_visual_markup
 from clock_fakes import FakeClock
 from llm_fakes import FakeLlm, answering
@@ -19,11 +19,11 @@ import pytest
 pytestmark = pytest.mark.conversation
 
 
-def make_session(*, streaming):
+def make_session():
     config = SimpleNamespace(
         asr=SimpleNamespace(type="whisper", model_size="base", language="zh"),
         vad=SimpleNamespace(),
-        reply_streaming=SimpleNamespace(enabled=streaming),
+        reply_streaming=SimpleNamespace(),
     )
     avatar = FakeAvatar()
     session = VoiceTurnSession(7, config, avatar, llm=FakeLlm())
@@ -45,10 +45,10 @@ class SilentReplyTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(following["turn_id"], started["turn_id"])
 
     async def test_streaming_board_only_reply_ends_the_turn(self):
-        session, avatar, events = make_session(streaming=True)
+        session, avatar, events = make_session()
 
         # The board went out as board events; no speakable fragment did.
-        with answering(session, "看板：營業時間"):
+        with answering(session, "看板：營業時間", speak=False):
             started = await session.start_text_turn("營業時間？", interrupt=False)
             await session._turn_task
 
@@ -56,8 +56,8 @@ class SilentReplyTests(unittest.IsolatedAsyncioTestCase):
         await self.assert_turn_ends_without_audio(session, events, started)
         await session.close()
 
-    async def test_legacy_reply_with_no_speakable_text_ends_the_turn(self):
-        session, avatar, events = make_session(streaming=False)
+    async def test_reply_with_no_speakable_text_ends_the_turn(self):
+        session, avatar, events = make_session()
 
         with answering(session, "😀😀"):
             started = await session.start_text_turn("笑一個", interrupt=False)
@@ -74,7 +74,7 @@ class PublishedConfigTests(unittest.IsolatedAsyncioTestCase):
         # reply rules the console last published with every answer request.
         from nova_core.server.state import state
 
-        session, _avatar, _events = make_session(streaming=False)
+        session, _avatar, _events = make_session()
         session.config.conversation_snapshot = False
         published = SimpleNamespace(llm=SimpleNamespace(reply_rules={"revision": 7}))
         with patch.object(state, "config", published), answering(session, "") as llm:
@@ -89,56 +89,208 @@ class StreamingCircuitTests(unittest.IsolatedAsyncioTestCase):
         now = [0.0]
         breaker = ReplyCircuitBreaker(clock=lambda: now[0], cooldown_seconds=60.0)
         for _ in range(3):
-            breaker.mode_for_next_turn()
+            breaker.allows_streaming()
             breaker.record_pipeline_error()
         return breaker, now
 
     def test_open_circuit_retries_streaming_after_cooldown_and_closes_on_success(self):
         breaker, now = self.make_breaker()
-        self.assertEqual(breaker.mode_for_next_turn(), "legacy")
+        self.assertFalse(breaker.allows_streaming())
         now[0] = 59.0
-        self.assertEqual(breaker.mode_for_next_turn(), "legacy")
+        self.assertFalse(breaker.allows_streaming())
 
         now[0] = 61.0
-        self.assertEqual(breaker.mode_for_next_turn(), "streaming")
+        self.assertTrue(breaker.allows_streaming())
         breaker.record_turn_success()
 
         self.assertFalse(breaker.is_open)
-        self.assertEqual(breaker.mode_for_next_turn(), "streaming")
+        self.assertTrue(breaker.allows_streaming())
 
     def test_failed_retry_reopens_for_a_full_cooldown(self):
         breaker, now = self.make_breaker()
         now[0] = 61.0
-        self.assertEqual(breaker.mode_for_next_turn(), "streaming")
+        self.assertTrue(breaker.allows_streaming())
         breaker.record_pipeline_error()
 
         now[0] = 100.0
-        self.assertEqual(breaker.mode_for_next_turn(), "legacy")
+        self.assertFalse(breaker.allows_streaming())
         now[0] = 122.0
-        self.assertEqual(breaker.mode_for_next_turn(), "streaming")
-
-    def test_legacy_turn_success_does_not_close_an_open_circuit(self):
-        breaker, now = self.make_breaker()
-        self.assertEqual(breaker.mode_for_next_turn(), "legacy")
-        breaker.record_turn_success()
-        self.assertTrue(breaker.is_open)
+        self.assertTrue(breaker.allows_streaming())
 
     async def test_greeting_playback_failures_do_not_open_the_circuit(self):
-        session, _avatar, _events = make_session(streaming=True)
+        session, _avatar, _events = make_session()
         session.greetings.finished = lambda **_kwargs: None
         for _ in range(3):
             session.start_greeting("歡迎光臨")
             session._fail_playback_turn()
 
         self.assertFalse(session._circuit_breaker.is_open)
-        started = await session.start_text_turn("你好", interrupt=False)
-        self.assertEqual(started["reply_mode"], "streaming")
+        self.assertTrue(session._circuit_breaker.allows_streaming())
+        with answering(session, "") as llm:
+            await session.start_text_turn("你好", interrupt=False)
+            await session._turn_task
+        llm.assert_called_once()
+        await session.close()
+
+
+def broken_llm(request):
+    raise RuntimeError("model unreachable")
+
+
+class OpenCircuitSessionTests(unittest.IsolatedAsyncioTestCase):
+    """An open breaker ends a visitor turn with a fixed sentence, never the LLM."""
+
+    ZH = "我現在暫時無法回答，請稍後再試。"
+    EN = "I cannot answer right now. Please try again in a moment."
+
+    def make_session(self, locale="zh-TW"):
+        now = [0.0]
+        session, avatar, events = make_session()
+        session._circuit_breaker = ReplyCircuitBreaker(
+            clock=lambda: now[0], cooldown_seconds=60.0)
+        session._conversation["locale"] = locale
+        return session, avatar, events, now
+
+    async def fail_turns(self, session, count=3):
+        for _ in range(count):
+            with answering(session, broken_llm):
+                await session.start_text_turn("你好", interrupt=False)
+                await session._turn_task
+            self.assertIsNone(session._turn_id)
+
+    async def play_and_end(self, session, avatar):
+        """Play the queued fragment to its end and let the turn finish."""
+        text, eventpoint = avatar.messages[-1]
+        session.on_output_audio(True)
+        session.on_output_audio_frame({**eventpoint, "fragment_end": True}, True)
+        for _ in range(OUTPUT_STALL_FRAMES):
+            session.on_output_audio(False)
+        await session._tail_task
+        return text
+
+    async def test_three_failed_turns_then_the_fixed_sentence_in_either_language(self):
+        for locale, sentence in (("zh-TW", self.ZH), ("en-US", self.EN)):
+            with self.subTest(locale=locale):
+                session, avatar, events, _now = self.make_session(locale)
+                await self.fail_turns(session)
+                self.assertTrue(session._circuit_breaker.is_open)
+
+                with answering(session, "不該被呼叫", speak=True) as llm:
+                    started = await session.start_text_turn("請問營業時間", interrupt=False)
+                    await session._turn_task
+                llm.assert_not_called()
+
+                # One fragment on the normal path, subtitled once it plays.
+                self.assertEqual(
+                    [(text, point["fragment_sequence"]) for text, point in avatar.messages],
+                    [(sentence, 0)])
+                self.assertEqual(avatar.messages[0][1]["turn_id"], started["turn_id"])
+                self.assertEqual(await self.play_and_end(session, avatar), sentence)
+                subtitles = [e["text"] for e in events if e["type"] == "assistant_fragment"]
+                self.assertEqual(subtitles, [sentence])
+                committed = [e for e in events if e["type"] == "turn_committed"
+                             and e["turn_id"] == started["turn_id"]]
+                self.assertEqual([e["played_text"] for e in committed], [sentence])
+                # The stage returns to idle and the breaker still refuses.
+                self.assertIsNone(session._turn_id)
+                self.assertEqual(events[-1].get("state"), "listening")
+                self.assertTrue(session._circuit_breaker.is_open)
+                await session.close()
+
+    async def test_the_refused_turn_stays_isolated_from_the_previous_turn(self):
+        session, avatar, _events, _now = self.make_session()
+        await self.fail_turns(session)
+        with answering(session, ""):
+            first = await session.start_text_turn("第一題", interrupt=False)
+            await session._turn_task
+        stale = dict(avatar.messages[0][1])
+        with answering(session, ""):
+            await session.interrupt()
+            second = await session.start_text_turn("第二題", interrupt=False)
+            await session._turn_task
+        self.assertNotEqual(first["turn_id"], second["turn_id"])
+        self.assertEqual(avatar.messages[-1][1]["turn_id"], second["turn_id"])
+        self.assertNotEqual(avatar.messages[-1][1]["generation"], stale["generation"])
+        await session.close()
+
+    async def test_half_open_trial_streams_and_success_closes_the_circuit(self):
+        session, avatar, _events, now = self.make_session()
+        await self.fail_turns(session)
+        now[0] = 59.0
+        with answering(session, "") as llm:
+            await session.start_text_turn("冷卻中", interrupt=False)
+            await session._turn_task
+        llm.assert_not_called()
+        await self.play_and_end(session, avatar)
+
+        now[0] = 61.0
+        with answering(session, "試一次", speak=True) as llm:
+            await session.start_text_turn("半開", interrupt=False)
+            await session._turn_task
+        llm.assert_called_once()
+        self.assertEqual(await self.play_and_end(session, avatar), "試一次")
+        self.assertFalse(session._circuit_breaker.is_open)
+        await session.close()
+
+    async def test_half_open_trial_failure_reopens_for_a_full_cooldown(self):
+        session, avatar, _events, now = self.make_session()
+        await self.fail_turns(session)
+        now[0] = 61.0
+        with answering(session, broken_llm) as llm:
+            await session.start_text_turn("半開", interrupt=False)
+            await session._turn_task
+        llm.assert_called_once()
+
+        now[0] = 100.0
+        with answering(session, "") as llm:
+            await session.start_text_turn("再冷卻", interrupt=False)
+            await session._turn_task
+        llm.assert_not_called()
+        self.assertEqual(avatar.messages[-1][0], self.ZH)
+        await session.close()
+
+    async def test_a_refused_turn_whose_tts_fails_ends_in_error_without_a_second_sentence(self):
+        session, avatar, events, _now = self.make_session()
+        session._event_loop = asyncio.get_running_loop()
+        await self.fail_turns(session)
+        with answering(session, ""):
+            started = await session.start_text_turn("你好", interrupt=False)
+            await session._turn_task
+        self.assertEqual(len(avatar.messages), 1)
+        eventpoint = avatar.messages[0][1]
+        calls_before = session._llm.calls
+
+        avatar.on_fragment_failed(eventpoint, "tts_exhausted_before_audio")
+        await asyncio.sleep(0)
+
+        error = [e for e in events if e.get("state") == "error"][-1]
+        self.assertEqual(error["error"], "tts_error_before_commit")
+        subtitle = [e for e in events if e["type"] == "assistant_response_delta"
+                    and e["turn_id"] == started["turn_id"]]
+        self.assertEqual([e["text_delta"] for e in subtitle], [self.ZH])
+        # Nothing else was queued and the LLM was not asked for another answer.
+        self.assertEqual(avatar.messages, [])
+        self.assertEqual(session._llm.calls, calls_before)
+        self.assertIsNone(session._turn_id)
+        await session.close()
+
+    async def test_greeting_turns_neither_count_nor_get_the_sentence(self):
+        session, avatar, _events, _now = self.make_session()
+        await self.fail_turns(session)
+        session.greetings.finished = lambda **_kwargs: None
+        session.start_greeting("歡迎光臨")
+        self.assertEqual(avatar.messages[-1][0], "歡迎光臨")
+        for _ in range(5):
+            session._fail_playback_turn()
+            session.start_greeting("歡迎光臨")
+        # Open stays open and is not extended: the greeting reported nothing.
+        self.assertTrue(session._circuit_breaker.is_open)
         await session.close()
 
 
 class MicrophoneTrackLossTests(unittest.IsolatedAsyncioTestCase):
     async def test_track_error_reports_the_connection_lost(self):
-        session, _avatar, events = make_session(streaming=True)
+        session, _avatar, events = make_session()
         lost = asyncio.Event()
 
         class BrokenTrack:
@@ -152,7 +304,7 @@ class MicrophoneTrackLossTests(unittest.IsolatedAsyncioTestCase):
         await session.close()
 
     async def test_cancelled_track_is_not_reported_lost(self):
-        session, _avatar, _events = make_session(streaming=True)
+        session, _avatar, _events = make_session()
         lost = []
 
         class QuietTrack:
@@ -169,7 +321,7 @@ class MicrophoneTrackLossTests(unittest.IsolatedAsyncioTestCase):
 
 class SessionTaskTests(unittest.IsolatedAsyncioTestCase):
     async def test_close_cancels_work_started_by_control_messages(self):
-        session, _avatar, _events = make_session(streaming=True)
+        session, _avatar, _events = make_session()
         started, cancelled = asyncio.Event(), asyncio.Event()
 
         async def slow_settings(_values):
@@ -189,7 +341,7 @@ class SessionTaskTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(cancelled.wait(), 1)
 
     async def test_second_finalize_cannot_orphan_the_running_one(self):
-        session, _avatar, _events = make_session(streaming=True)
+        session, _avatar, _events = make_session()
         release = __import__("threading").Event()
         flushes = []
 
@@ -222,7 +374,7 @@ class SessionTaskTests(unittest.IsolatedAsyncioTestCase):
 
 class PerTurnMemoryTests(unittest.IsolatedAsyncioTestCase):
     async def test_long_running_session_keeps_bounded_turn_bookkeeping(self):
-        session, _avatar, _events = make_session(streaming=False)
+        session, _avatar, _events = make_session()
         session._llm.acknowledge_board_item = lambda _receipt: Outcome(done=True)
         with answering(session, ""):
             for index in range(300):
@@ -272,32 +424,22 @@ class ReplyCircuitBreakerTests(unittest.TestCase):
         clock = FakeClock()
         breaker = ReplyCircuitBreaker(clock=clock)
 
-        self.assertEqual(breaker.mode_for_next_turn(), "streaming")
+        self.assertTrue(breaker.allows_streaming())
         for _ in range(2):
             self.assertFalse(breaker.record_pipeline_error())
-            self.assertEqual(breaker.mode_for_active_turn(), "streaming")
+            self.assertTrue(breaker.allows_streaming())
         self.assertTrue(breaker.record_pipeline_error())
-        self.assertEqual(breaker.mode_for_active_turn(), "streaming")
 
-        self.assertEqual(breaker.mode_for_next_turn(), "legacy")
-        self.assertEqual(breaker.mode_for_active_turn(), "legacy")
+        self.assertFalse(breaker.allows_streaming())
 
-    def test_old_errors_expire_and_probe_is_required_to_recover(self):
+    def test_old_errors_expire(self):
         clock = FakeClock()
         breaker = ReplyCircuitBreaker(clock=clock)
-        for _ in range(3):
-            breaker.record_pipeline_error()
-        self.assertEqual(breaker.mode_for_next_turn(), "legacy")
-        self.assertFalse(breaker.record_health_probe(False))
-        self.assertEqual(breaker.mode_for_next_turn(), "legacy")
-        self.assertTrue(breaker.record_health_probe(True))
-        self.assertEqual(breaker.mode_for_next_turn(), "streaming")
-
         breaker.record_pipeline_error()
         clock.advance(301)
         breaker.record_pipeline_error()
         breaker.record_pipeline_error()
-        self.assertEqual(breaker.mode_for_next_turn(), "streaming")
+        self.assertTrue(breaker.allows_streaming())
 
     def test_successful_streaming_turn_resets_consecutive_error_streak(self):
         breaker = ReplyCircuitBreaker()
@@ -306,7 +448,7 @@ class ReplyCircuitBreakerTests(unittest.TestCase):
         breaker.record_turn_success()
         breaker.record_pipeline_error()
 
-        self.assertEqual(breaker.mode_for_next_turn(), "streaming")
+        self.assertTrue(breaker.allows_streaming())
 
 
 if __name__ == "__main__":

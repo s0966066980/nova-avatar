@@ -52,8 +52,6 @@ export const selectedResponseMaxChars = ref(120)
 
 export const selectedBoardMaxItems = ref(8)
 
-export const selectedReplyMode = ref('legacy')
-
 export const selectedSemanticWaitSeconds = ref(0.5)
 
 export const rulesDraft = reactive({ activation: '', speech: '', board: '' })
@@ -108,7 +106,6 @@ export const llmDirty = computed(() => {
     selectedLlm.value !== runtime.llm.model ||
     Number(selectedResponseMaxChars.value) !== Number(runtime.llm.response_max_chars || 120) ||
     Number(selectedBoardMaxItems.value) !== Number(runtime.llm.board_max_items || 8) ||
-    selectedReplyMode.value !== (runtime.llm.reply_mode || 'legacy') ||
     Number(selectedSemanticWaitSeconds.value) !== Number(runtime.llm.semantic_wait_seconds || 0.5)
   )
 })
@@ -270,7 +267,6 @@ export async function applyLlmModel(
   provider = selectedProvider.value,
   systemPrompt = selectedSystemPrompt.value,
   responseMaxChars = selectedResponseMaxChars.value,
-  replyMode = selectedReplyMode.value,
   boardMaxItems = selectedBoardMaxItems.value
 ) {
   applyingLlm.value = true
@@ -284,7 +280,6 @@ export async function applyLlmModel(
         endpoint,
         system_prompt: systemPrompt,
         response_max_chars: Number(responseMaxChars),
-        reply_mode: replyMode,
         board_max_items: Number(boardMaxItems),
         semantic_wait_seconds: Number(selectedSemanticWaitSeconds.value),
         assistant_profile: {
@@ -306,7 +301,6 @@ export async function applyLlmModel(
     runtime.llm.assistant_profile = data.assistant_profile || runtime.llm.assistant_profile
     runtime.llm.response_max_chars = Number(data.response_max_chars || responseMaxChars)
     runtime.llm.board_max_items = Number(data.board_max_items || boardMaxItems)
-    runtime.llm.reply_mode = data.reply_mode || replyMode
     runtime.llm.semantic_wait_seconds = Number(data.semantic_wait_seconds || selectedSemanticWaitSeconds.value)
     ollama.current = data.model
     selectedLlm.value = data.model
@@ -319,7 +313,6 @@ export async function applyLlmModel(
     selectedForbiddenSelfNames.value = (runtime.llm.assistant_profile?.forbidden_self_names || []).join('\n')
     selectedResponseMaxChars.value = runtime.llm.response_max_chars
     selectedBoardMaxItems.value = runtime.llm.board_max_items
-    selectedReplyMode.value = runtime.llm.reply_mode
     selectedSemanticWaitSeconds.value = runtime.llm.semantic_wait_seconds
     return data
   } finally {

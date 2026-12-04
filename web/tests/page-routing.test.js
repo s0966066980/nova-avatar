@@ -96,11 +96,10 @@ test('控制台與舞台在看板項目完成渲染後回傳一次顯示收據',
   assert.match(stage, /presenter:'stage'/)
 })
 
-test('控制台不會把舊模式完整回覆與播放提交片段重複顯示', () => {
+test('控制台不會把串流預覽與播放提交片段重複顯示', () => {
   const app = readFileSync(new URL('../src/App.vue', import.meta.url), 'utf8')
   assert.doesNotMatch(app, /event\.type === 'assistant_text'/)
   assert.match(app, /event\.type === 'assistant_fragment'/)
   assert.match(app, /lastMessage\.voiceTurnId === event\.turn_id/)
-  assert.match(app, /replyMode:\s*event\.mode\s*\|\|\s*'legacy'/)
-  assert.match(app, /lastMessage\.replyMode === 'legacy'/)
+  assert.doesNotMatch(app, /replyMode|event\.type === 'assistant_response' /)
 })

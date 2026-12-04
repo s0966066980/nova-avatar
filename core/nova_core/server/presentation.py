@@ -66,7 +66,7 @@ class SessionPresentation:
         if kind == 'answer_clear':
             source.fragments.clear()
             source.fragment_chars = 0
-            source.events = deque((e for e in source.events if e['type'] not in {'user_transcript', 'assistant_response_start', 'assistant_response', 'turn_committed'}), maxlen=128)
+            source.events = deque((e for e in source.events if e['type'] not in {'user_transcript', 'assistant_response_start', 'turn_committed'}), maxlen=128)
         if kind == "assistant_fragment":
             source.fragments.append(event)
             source.fragment_chars += len(event.get("text", ""))

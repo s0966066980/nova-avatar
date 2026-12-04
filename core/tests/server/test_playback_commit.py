@@ -29,7 +29,7 @@ class PlaybackCommitTests(unittest.IsolatedAsyncioTestCase):
         config = SimpleNamespace(
             asr=SimpleNamespace(type="whisper", model_size="base", language="zh"),
             vad=SimpleNamespace(),
-            reply_streaming=SimpleNamespace(enabled=True),
+            reply_streaming=SimpleNamespace(),
         )
         avatar = FakeAvatar()
         session = VoiceTurnSession(9, config, avatar, llm=FakeLlm())

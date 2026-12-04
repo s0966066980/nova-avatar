@@ -37,7 +37,7 @@ class StageIdleResetTests(unittest.IsolatedAsyncioTestCase):
         config = SimpleNamespace(
             asr=SimpleNamespace(type="whisper", model_size="base", language="zh"),
             vad=SimpleNamespace(),
-            reply_streaming=SimpleNamespace(enabled=False),
+            reply_streaming=SimpleNamespace(),
             stage=SimpleNamespace(idle_reset_seconds=seconds),
         )
         session = VoiceTurnSession(7, config, FakeAvatar(), presenter=presenter, llm=FakeLlm())

@@ -50,7 +50,9 @@ class FakeAvatar:
             self.on_fragment_queued(text, eventpoint)
 
     def flush_talk(self):
+        # Like the real avatar: text queued for synthesis and not yet played is dropped.
         self.flush_count += 1
+        self.messages.clear()
 
     def configure_media_fence(
         self,

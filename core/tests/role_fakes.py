@@ -78,7 +78,6 @@ def field(tmp_path, monkeypatch):
     config = Config()
     config.model.type = 'musetalk'
     config.model.avatar_id = 'musetalk_angela'
-    config.reply_streaming.enabled = False
     store = ProfileStore(tmp_path / 'profiles.yaml')
     library = store.initialize(config)
     library['composition']['enabled'] = True
@@ -108,7 +107,7 @@ def connect(roles, sid=7, presenter='console'):
     return voice, events
 
 
-def answers(roles, text, *, speak=False):
+def answers(roles, text, *, speak=True):
     """Script what the shared LLM service answers; returns it to read its requests."""
     llm = roles.state.llm
     llm.script, llm.speak = text, speak

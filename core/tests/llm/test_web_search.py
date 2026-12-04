@@ -200,7 +200,7 @@ def test_real_turn_uses_raw_question_not_attachment_or_rag_and_cancels_stale_res
     asyncio.run(run())
 
 
-def test_legacy_web_turn_bounds_speech_at_fragments_without_playing_it():
+def test_web_turn_bounds_speech_at_fragment_boundaries():
     async def run():
         from nova_contracts.llm import (AssistantProfile, FragmentReviewContext, ModelChunk, ReplyDone,
                                         ReplyStarted, SpeechEnd, SpokenDelta)
@@ -226,11 +226,9 @@ def test_legacy_web_turn_bounds_speech_at_fragments_without_playing_it():
                     voice, '_answer_inputs', AsyncMock(return_value=AnswerInputs('台北有什麼活動', None))):
                 await voice.start_text_turn('台北有什麼活動')
                 await voice._turn_task
-            assert voice._pipeline_mode == 'legacy'
-            # The core still cuts the web answer so the service can bound it: the
-            # over-budget fragment is dropped and only the whole answer is played.
-            assert [text for text, _ in avatar.messages] == ['臺北有市集。臺北有展覽。']
-            assert [e['text'] for e in events if e['type'] == 'assistant_response'] == ['臺北有市集。臺北有展覽。']
+            # The core cuts the web answer so the service can bound it: the
+            # over-budget fragment is dropped before it is played.
+            assert ''.join(text for text, _ in avatar.messages) == '臺北有市集。臺北有展覽。'
         finally:
             await voice.close()
     asyncio.run(run())
@@ -334,7 +332,7 @@ def test_search_failure_never_asks_answer_model_to_invent_current_information():
                 await voice.start_text_turn('台北最新活動')
                 await voice._turn_task
                 assert voice._llm.calls == 0
-                assert any(e['type'] == 'assistant_response' and '尚未查證' in e['text'] for e in events)
+                assert any(e['type'] == 'assistant_response_delta' and '尚未查證' in e['text_delta'] for e in events)
         finally:
             await voice.close()
     asyncio.run(run())
@@ -556,7 +554,7 @@ def test_single_fact_uses_validated_quote_without_a_second_model_elaboration(que
                 await voice.start_text_turn(question)
                 await voice._turn_task
                 assert voice._llm.calls == 0
-                assert [e['text'] for e in events if e['type'] == 'assistant_response'] == [quote]
+                assert [e['text_delta'] for e in events if e['type'] == 'assistant_response_delta'] == [quote]
         finally:
             await voice.close()
     asyncio.run(run())
@@ -572,7 +570,7 @@ def test_failed_organization_does_not_fall_back_to_reading_raw_search_pages():
                 await voice.start_text_turn('公開資料')
                 await voice._turn_task
                 assert voice._llm.calls == 0
-                assert any('未能整理' in e.get('text', '') for e in events)
+                assert any('未能整理' in e.get('text_delta', '') for e in events)
         finally:
             await voice.close()
     asyncio.run(run())
@@ -625,7 +623,7 @@ def test_interrupt_while_organizing_never_speaks_or_commits_stale_quotes():
                 await asyncio.sleep(.01)
                 assert voice._llm.calls == 0
                 assert not avatar.messages
-                assert not any(e['type'] in ('assistant_response', 'assistant_response_delta') for e in events)
+                assert not any(e['type'] == 'assistant_response_delta' for e in events)
         finally:
             await voice.close()
     asyncio.run(run())

@@ -33,7 +33,7 @@ function profile(id, name, tts = 'matcha') {
     },
     llm: {
       endpoint: 'local', model: 'local-model', response_max_chars: 120, max_tokens: 512,
-      board_max_items: 8, reply_mode: 'streaming', semantic_wait_seconds: 0.5
+      board_max_items: 8, semantic_wait_seconds: 0.5
     },
     reply_rules: { activation: longText('看板時機。', 3), speech: longText('口語規則。', 3), board: longText('看板內容。', 3) },
     tts: tts === 'matcha'

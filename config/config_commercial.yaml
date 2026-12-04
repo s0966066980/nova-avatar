@@ -64,8 +64,5 @@ llm:
   max_tokens: 128
   response_max_chars: 120
 
-reply_streaming:
-  enabled: false
-
 stage:
   caption_max_chars: 120

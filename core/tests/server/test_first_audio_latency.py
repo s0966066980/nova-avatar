@@ -167,7 +167,7 @@ class VoiceSessionPreAnswerStageTests(unittest.IsolatedAsyncioTestCase):
             model=SimpleNamespace(avatar_id="alpha"),
             asr=SimpleNamespace(type="whisper", model_size="base", language="zh"),
             vad=SimpleNamespace(),
-            reply_streaming=SimpleNamespace(enabled=False),
+            reply_streaming=SimpleNamespace(),
             profile_rag={"enabled": True, "dataset_ids": ["a" * 32]},
         )
         self.session = VoiceTurnSession(94, config, self.avatar, clock=self.clock, llm=FakeLlm())
@@ -264,7 +264,7 @@ class VoiceSessionClientOffsetTests(unittest.IsolatedAsyncioTestCase):
             model=SimpleNamespace(avatar_id="alpha"),
             asr=SimpleNamespace(type="whisper", model_size="base", language="zh"),
             vad=SimpleNamespace(),
-            reply_streaming=SimpleNamespace(enabled=False),
+            reply_streaming=SimpleNamespace(),
         )
         self.session = VoiceTurnSession(95, config, FakeAvatar(), clock=self.clock, llm=FakeLlm())
 

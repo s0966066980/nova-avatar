@@ -24,7 +24,7 @@ class ReplySpeech:
 
     With a turn envelope (``turn_id`` and ``generation``) fragments are cut
     semantically and carry a ``fragment_sequence``; without one, whole
-    sentences are released for legacy callers. With no avatar nothing is
+    sentences are released, as the human-audio route does. With no avatar nothing is
     played, but fragments still pass the review, which bounds web speech.
     """
 
@@ -119,7 +119,7 @@ class ReplySpeech:
             info["fragment_sequence"] = self._fragment_sequence
             logger.info("Queueing turn-aware LLM fragment sequence=%d", self._fragment_sequence)
         else:
-            logger.info("Queueing legacy LLM fragment")
+            logger.info("Queueing LLM sentence without a turn envelope")
         avatar.put_msg_txt(reviewed.text, info)
         self._fragment_sequence += 1
 

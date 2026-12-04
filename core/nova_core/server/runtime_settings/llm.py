@@ -330,7 +330,6 @@ def apply_llm_model(
     endpoint: str = "",
     system_prompt: Optional[str] = None,
     response_max_chars: Optional[int] = None,
-    reply_mode: Optional[str] = None,
     board_max_items: Optional[int] = None,
     assistant_profile: Optional[Dict[str, Any]] = None,
     semantic_wait_seconds: Optional[float] = None,
@@ -373,11 +372,6 @@ def apply_llm_model(
     except ValueError as exc:
         raise SettingsError(str(exc)) from exc
     next_max_tokens = response_token_budget(next_response_max_chars)
-    next_reply_mode = (
-        "streaming" if bool(config.reply_streaming.enabled) else "legacy"
-    ) if reply_mode is None else str(reply_mode).strip().lower()
-    if next_reply_mode not in {"legacy", "streaming"}:
-        raise SettingsError("回覆模式必須是 legacy 或 streaming")
     next_semantic_wait = float(
         getattr(config.reply_streaming, "semantic_wait_seconds", 0.5)
         if semantic_wait_seconds is None
@@ -435,7 +429,6 @@ def apply_llm_model(
         # always use the latest published profile instead of an earlier snapshot.
         profile_changed = profile_requested and previous_profile != next_profile
         config.llm.extra_body = extra_body
-        config.reply_streaming.enabled = next_reply_mode == "streaming"
         config.reply_streaming.semantic_wait_seconds = next_semantic_wait
         llm.apply_engine(LlmEngineSettings(
             model=model,
@@ -459,7 +452,6 @@ def apply_llm_model(
         "history_reset": profile_changed,
         "response_max_chars": next_response_max_chars,
         "board_max_items": next_board_max_items,
-        "reply_mode": next_reply_mode,
         "semantic_wait_seconds": next_semantic_wait,
     }
 

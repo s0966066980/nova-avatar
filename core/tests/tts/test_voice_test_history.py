@@ -78,7 +78,7 @@ class VoiceTestHistoryTests(unittest.TestCase):
             turn_id="turn-1",
             prompt="請自我介紹",
             session_id=123456,
-            environment={"avatar": "musetalk", "reply_mode": "streaming"},
+            environment={"avatar": "musetalk"},
         )
 
         self.assertEqual(started["status"], "running")
@@ -86,7 +86,6 @@ class VoiceTestHistoryTests(unittest.TestCase):
             {
                 "turn_id": "turn-1",
                 "terminal_reason": "completed",
-                "pipeline_mode": "streaming",
                 "assistant_response": "你好，我是 Nova Avatar。",
                 "metrics": passing_metrics(),
             }
@@ -95,9 +94,30 @@ class VoiceTestHistoryTests(unittest.TestCase):
         self.assertTrue(completed["passed"])
         self.assertEqual(completed["status"], "passed")
         self.assertEqual(completed["assistant_response"], "你好，我是 Nova Avatar。")
+        self.assertNotIn("pipeline_mode", completed)
+        self.assertNotIn("reply_mode", completed["environment"])
         reloaded = VoiceTestHistory(self.path).list()
         self.assertEqual(reloaded[0]["prompt"], "請自我介紹")
         self.assertEqual(reloaded[0]["metrics"]["first_audio_seconds"], 1.4)
+
+    def test_records_saved_with_a_reply_mode_still_load(self):
+        self.path.write_text(
+            json.dumps({
+                "schema_version": 1,
+                "results": [{
+                    "id": "old-1", "turn_id": "turn-old", "status": "interrupted", "passed": False,
+                    "pipeline_mode": "legacy",
+                    "environment": {"avatar": "musetalk", "reply_mode": "legacy"},
+                }],
+            }),
+            encoding="utf-8",
+        )
+
+        record = VoiceTestHistory(self.path).list()[0]
+
+        self.assertEqual(record["status"], "interrupted")
+        self.assertEqual(record["pipeline_mode"], "legacy")
+        self.assertEqual(record["environment"]["reply_mode"], "legacy")
 
     def test_normal_conversation_metrics_are_not_persisted(self):
         history = VoiceTestHistory(self.path)

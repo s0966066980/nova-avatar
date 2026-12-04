@@ -48,7 +48,6 @@
         <label for="llm-response-max-chars">口語字數上限<input id="llm-response-max-chars" type="number" v-model.number="profile.llm.response_max_chars" min="20" max="2000" required aria-describedby="llm-response-max-chars-hint"></label>
         <label>模型 Token 預算<input type="number" v-model.number="profile.llm.max_tokens" min="16" max="8192" required></label>
         <label for="llm-board-max-items">看板項目上限<input id="llm-board-max-items" type="number" v-model.number="profile.llm.board_max_items" min="1" max="12" required></label>
-        <label for="llm-reply-mode">回覆模式<select id="llm-reply-mode" v-model="profile.llm.reply_mode"><option value="legacy">完整生成後回覆</option><option value="streaming">回覆語音串流</option></select></label>
       </div>
       <p id="llm-response-max-chars-hint">口語上限為 20–2000 字。看板的系統固定規則會維持資料與語音分流，JSON 不會送入語音。</p>
       <label for="semantic-wait">語意等待上限（秒）<input id="semantic-wait" type="number" v-model.number="profile.llm.semantic_wait_seconds" min="0.5" max="30" step="0.5" required></label>

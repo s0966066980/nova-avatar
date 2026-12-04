@@ -155,11 +155,6 @@ def current_snapshot(config, *, tts: TtsService, avatars: AvatarService) -> Dict
             "board_max_items": validate_board_max_items(
                 getattr(getattr(llm, "board", None), "max_items", 8)
             ),
-            "reply_mode": (
-                "streaming"
-                if bool(getattr(config.reply_streaming, "enabled", False))
-                else "legacy"
-            ),
             "semantic_wait_seconds": float(
                 getattr(config.reply_streaming, "semantic_wait_seconds", 0.5) or 0.5
             ),
