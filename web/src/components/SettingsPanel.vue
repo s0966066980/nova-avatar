@@ -33,15 +33,14 @@
           </div>
         </button>
       </nav>
-      <section class="rail-status" aria-labelledby="railStatusTitle">
-        <h2 id="railStatusTitle" class="rail-status-title">系統狀態</h2>
-        <ul class="rail-status-list" aria-live="polite">
-          <li v-for="row in systemStatus" :key="row.id" class="sys-row" :data-tone="row.tone" :title="`${row.name}：${row.text}`">
-            <i :class="[row.icon, { spin: row.tone === 'busy' && row.icon.includes('arrow-repeat') }]" aria-hidden="true"></i>
-            <div><b>{{ row.name }}</b><span>{{ row.text }}</span></div>
-          </li>
-        </ul>
-      </section>
+      <SettingsSystemStatus
+        :connection-status="connectionStatus"
+        :session-id="sessionId"
+        :llm-partial-gpu="llmPartialGpu"
+        :loading="loadingSettings"
+        :error="settingsError"
+        :knowledge="knowledgeStatus"
+      />
     </aside>
 
     <!-- ★ 右側主設定空間：100% 滿板自適應，無任何 1100px 截斷！ -->
@@ -1045,7 +1044,8 @@ import {
 } from '../stage/stageBoardLayout.js'
 import { LEGACY_STORAGE_KEYS, STORAGE_KEYS, readMigratedStorage } from '../storageKeys.js'
 import { normalizeThemePreference } from '../console/consoleTheme.js'
-import { systemStatusRows } from '../systemStatus.js'
+import SettingsSystemStatus from './settings/SettingsSystemStatus.vue'
+import { useKnowledgeStatus } from '../composables/useKnowledgeStatus.js'
 
 const KnowledgeWorkbench = defineAsyncComponent(() => import('./KnowledgeWorkbench.vue'))
 const VoiceTrainingWorkbench = defineAsyncComponent(() => import('./voice-training/VoiceTrainingWorkbench.vue'))
@@ -1090,7 +1090,7 @@ const compositionRef = ref(null)
 const compositionDirtyCount = computed(() => compositionRef.value?.dirtyCount || 0)
 const profilesRef = ref(null)
 const greetingRef = ref(null)
-const knowledgeStatus = ref({ loading: true })
+const { knowledgeStatus, updateKnowledgeStatus, loadKnowledgeStatus } = useKnowledgeStatus()
 const settingsContentRef = ref(null)
 const {
   activeSettingsTab,
@@ -1380,37 +1380,6 @@ const defaultSettings = {
 
 const settings = ref({ ...defaultSettings })
 const selectedThemeValue = ref(normalizeThemePreference(props.themePreference))
-
-const systemStatus = computed(() => systemStatusRows({
-  connectionStatus: props.connectionStatus,
-  sessionId: props.sessionId,
-  llmPartialGpu: props.llmPartialGpu,
-  loading: loadingSettings.value,
-  error: settingsError.value,
-  runtime,
-  stt: speech.stt,
-  knowledge: knowledgeStatus.value
-}))
-
-const updateKnowledgeStatus = (nextStatus) => {
-  if (nextStatus && typeof nextStatus === 'object') {
-    knowledgeStatus.value = { ...nextStatus, loading: false }
-  }
-}
-
-const loadKnowledgeStatus = async () => {
-  try {
-    const response = await fetch('/api/knowledge/status')
-    const body = await response.json()
-    if (response.ok && body?.code === 0 && body.data) {
-      knowledgeStatus.value = { ...body.data, loading: false }
-    } else {
-      knowledgeStatus.value = { configured: true, ready: false, error: body?.msg || '', loading: false }
-    }
-  } catch {
-    knowledgeStatus.value = { configured: true, ready: false, error: '無法讀取狀態', loading: false }
-  }
-}
 
 // 角色組合 asks to edit a profile, e.g. its voice: open it in the first segment.
 const editRoleProfile = (profileId, section) => {
