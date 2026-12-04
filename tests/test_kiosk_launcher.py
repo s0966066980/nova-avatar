@@ -109,8 +109,9 @@ class KioskLauncherTests(unittest.TestCase):
     def test_profile_is_separate_from_the_users_browser_and_ignored_by_git(self):
         command = _dry_run()
         self.assertIn(f"--user-data-dir={ROOT}/.local/kiosk-profile", command)
-        gitignore = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
-        self.assertIn(".local/kiosk-profile/", gitignore)
+        ignored = subprocess.run(["git", "check-ignore", "-q", ".local/kiosk-profile/Default/Preferences"],
+                                 cwd=ROOT, check=False)
+        self.assertEqual(ignored.returncode, 0)
 
     def test_environment_overrides_url_and_profile(self):
         command = _dry_run(NOVA_KIOSK_URL="https://venue.example/stage.html?kiosk=1", NOVA_KIOSK_PROFILE="/tmp/profile")

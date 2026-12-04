@@ -4,17 +4,17 @@ __pycache__/
 *$py.class
 *.so
 .Python
-build/
+/build/
 develop-eggs/
 dist/
-downloads/
+/downloads/
 eggs/
 .eggs/
-lib/
+/lib/
 lib64/
-parts/
+/parts/
 sdist/
-var/
+/var/
 wheels/
 pip-wheel-metadata/
 share/python-wheels/
@@ -27,7 +27,7 @@ MANIFEST
 .venv
 venv/
 ENV/
-env/
+/env/
 .env
 .env.*
 !.env.example
@@ -46,16 +46,16 @@ env/
 *.sublime-workspace
 
 # Project specific
-models/
-data/
-data/knowledge/
-logs/
+/models/
+/data/
+/logs/
+# MuseTalk runtime avatar cache (generated); the sibling models/ source is tracked
+/avatar/nova_render/musetalk/data/
 config/runtime_overrides.yaml
 config/knowledge_settings.yaml
-config/cwa.env
-config/brave.env
-config/google_tts.env
 config/*.env
+# Listed explicitly on purpose: it holds the administrator password hash.
+config/admin.env
 !config/*.env.example
 config/*.json
 secrets/
@@ -63,16 +63,13 @@ secrets/
 *service_account*.json
 *-credentials.json
 *_credentials.json
-config/admin.env
+*-sa.json
 config/avatar_profiles.yaml
 config/avatar_profiles.yaml.*.bak
 outputs/
 *.pt
 *.pth
 *.ckpt
-
-# Recordings
-data/records/
 
 # Local working notes, specs, tickets and measurement output; never pushed
 .scratch/
@@ -81,7 +78,7 @@ data/records/
 docs/
 
 # Certificates
-certs/
+/ssl_certs/
 *.pem
 *.key
 *.crt
@@ -94,16 +91,6 @@ certs/
 # Local CUDA toolkit (used when system nvcc is missing)
 .cuda-toolkit/
 
+# Local tool installs and experiments (llama.cpp, TensorRT, training data)
+/.local/
 
-src/omni/
-
-results/
-.local/kiosk-profile/
-.local/tensorrt/
-.local/jetson-to-pc-port/
-.local/ocr-packages/
-.local/matcha-train/
-.local/matcha-base/
-
-# Saved resource changes awaiting all peers to disconnect.
-config/pending_settings.json
