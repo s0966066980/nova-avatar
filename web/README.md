@@ -40,13 +40,16 @@ web/
 ├── vite.config.js           讀取 config/ 的埠與 SSL；開發伺服器代理 API 到後端
 ├── eslint.config.js
 ├── src/
-│   ├── main.js、App.vue、ConsoleRoot.vue   控制台進入點與根元件
+│   ├── main.js、App.vue、ConsoleRoot.vue   控制台進入點與根元件；App.vue 的狀態與副作用拆在 console/ 與 composables/
 │   ├── components/          Vue 元件（設定面板、角色、對話、語音訓練…）
-│   ├── composables/         useRuntimeSettings、useWebRTC、useI18n 等組合函式
+│   │   └── settings/        SettingsPanel.vue 的分頁本體、互動卡片、回收桶、確認對話框與頁尾
+│   ├── composables/         useRuntimeSettings、useWebRTC、useI18n，以及設定導覽、資產回收桶、
+│   │                        知識庫狀態、通知、主控台對話等組合函式
 │   ├── settings/            語音、LLM、舞台、數位人各自的設定狀態與請求
 │   ├── stage/               舞台的字幕、看板、連線與 kiosk 邏輯
 │   ├── roles/               角色組合與交接的狀態
-│   ├── console/             控制台的主題、看板與輪次提交狀態
+│   ├── console/             控制台的主題、看板與輪次提交狀態，以及後端健康檢查、Google 配額提醒、
+│   │                        錄影、偏好、WebRTC 連線與語音事件處理
 │   ├── voiceTraining/       聲線訓練工作區的狀態與 API
 │   ├── locales/             zh-TW、zh-CN、en-US 文字；單一功能的文字在 locales/<功能>/
 │   └── *.js                 單一用途的輔助模組（markdown、knowledgeScope、greeting…）
