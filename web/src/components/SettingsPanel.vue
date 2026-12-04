@@ -1032,29 +1032,14 @@
     </main>
 
     <!-- 確認對話方塊 -->
-    <transition name="fade">
-      <div v-if="confirmKind" class="confirm-dialog-overlay" @click="confirmKind = ''">
-        <div class="confirm-dialog" @click.stop role="dialog" aria-modal="true">
-          <div class="confirm-header">
-            <i class="bi bi-exclamation-triangle"></i>
-            <h4>{{ confirmDialogTitle }}</h4>
-          </div>
-          <div class="confirm-body">
-            {{ confirmDialogMessage }}
-          </div>
-          <div class="confirm-footer">
-            <button type="button" class="btn-secondary" @click="confirmKind = ''">{{ t('settings.cancel') }}</button>
-            <button
-              type="button"
-              :class="['reset', 'delete-avatar', 'delete-background', 'purge-avatar'].includes(confirmKind) ? 'btn-danger' : 'btn-primary'"
-              @click="confirmAction"
-            >
-              {{ t('settings.confirm') }}
-            </button>
-          </div>
-        </div>
-      </div>
-    </transition>
+    <SettingsConfirmDialog
+      :open="!!confirmKind"
+      :title="confirmDialogTitle"
+      :message="confirmDialogMessage"
+      :danger="confirmDialogDanger"
+      @confirm="confirmAction"
+      @cancel="cancelConfirm"
+    />
 
   </div>
 </template>
@@ -1066,6 +1051,8 @@ import { composerGeometry } from '../conversationAttachments.js'
 import { computed, defineAsyncComponent, nextTick, ref, watch, onMounted, onUnmounted } from 'vue'
 import { useI18n } from '../composables/useI18n'
 import { useRuntimeSettings } from '../composables/useRuntimeSettings'
+import SettingsConfirmDialog from './settings/SettingsConfirmDialog.vue'
+import { useAssetTrash } from '../composables/useAssetTrash.js'
 import { useSettingsNavigation } from '../composables/useSettingsNavigation.js'
 import { avatarScenePreviewUrl } from '../stage/scenePreview.js'
 import AvatarProfiles from './AvatarProfiles.vue'
@@ -1149,7 +1136,6 @@ const {
   openProfilesForVoice,
   openGoogleQuotaSettings
 } = useSettingsNavigation({ initialTab: props.initialTab, t, settingsContentRef })
-const confirmKind = ref('')
 const stagePreviewRef = ref(null)
 const stagePreviewSize = ref({ width: 405, height: 720 })
 let stagePreviewObserver = null
@@ -1629,9 +1615,6 @@ const importFile = ref(null)
 const importAvatarId = ref('')
 const importGreenScreen = ref(true)
 const backgroundFileInput = ref(null)
-const avatarToDelete = ref(null)
-const archivedAvatarToDelete = ref(null)
-const backgroundToDelete = ref(null)
 const importFileInput = ref(null)
 const importNamePlaceholder = computed(() => `${selectedEngine.value || 'avatar'}_custom`)
 const canStartImport = computed(() => !!importFile.value && !importing.value && !applyingAvatar.value)
@@ -1688,97 +1671,31 @@ const handleSelectBackground = async (id) => {
   }
 }
 
-const requestDeleteBackground = (background) => {
-  backgroundToDelete.value = background
-  confirmKind.value = 'delete-background'
-}
-
-const handleDeleteBackground = async () => {
-  try {
-    await deleteBackground(backgroundToDelete.value.id)
-    emit('notification', '背景已移至本機回收區', 'success')
-  } catch (error) {
-    emit('notification', error.message, 'error')
-  } finally {
-    backgroundToDelete.value = null
+const {
+  confirmKind,
+  confirmDialogTitle,
+  confirmDialogMessage,
+  confirmDialogDanger,
+  cancelConfirm,
+  confirmAction,
+  requestDeleteBackground,
+  handleRestoreBackground,
+  requestDeleteAvatar,
+  handleRestoreAvatar,
+  requestPermanentlyDeleteAvatar
+} = useAssetTrash({
+  t,
+  notify: (message, type) => emit('notification', message, type),
+  deleteBackground,
+  restoreBackground,
+  deleteCharacter,
+  restoreCharacter,
+  permanentlyDeleteCharacter,
+  confirmOther: (kind) => {
+    if (kind === 'reset') resetSettings()
+    else if (kind === 'avatar') applyAvatarChange()
   }
-}
-
-const handleRestoreBackground = async (archiveName) => {
-  try {
-    await restoreBackground(archiveName)
-    emit('notification', '背景已復原', 'success')
-  } catch (error) {
-    emit('notification', error.message, 'error')
-  }
-}
-
-const requestDeleteAvatar = (character) => {
-  avatarToDelete.value = character
-  confirmKind.value = 'delete-avatar'
-}
-
-const handleDeleteAvatar = async () => {
-  try {
-    await deleteCharacter(avatarToDelete.value.id)
-    emit('notification', '數字人已移至本機封存', 'success')
-  } catch (error) {
-    emit('notification', error.message, 'error')
-  } finally {
-    avatarToDelete.value = null
-  }
-}
-
-const handleRestoreAvatar = async (archiveName) => {
-  try {
-    await restoreCharacter(archiveName)
-    emit('notification', '數字人已復原', 'success')
-  } catch (error) {
-    emit('notification', error.message, 'error')
-  }
-}
-
-const requestPermanentlyDeleteAvatar = (item) => {
-  archivedAvatarToDelete.value = item
-  confirmKind.value = 'purge-avatar'
-}
-
-const handlePermanentlyDeleteAvatar = async () => {
-  try {
-    await permanentlyDeleteCharacter(archivedAvatarToDelete.value.archive_name)
-    emit('notification', '數字人已永久刪除', 'success')
-  } catch (error) {
-    emit('notification', error.message, 'error')
-  } finally {
-    archivedAvatarToDelete.value = null
-  }
-}
-
-const confirmDialogTitle = computed(() => {
-  if (confirmKind.value === 'delete-background') return '刪除背景'
-  if (confirmKind.value === 'delete-avatar') return '刪除數字人'
-  if (confirmKind.value === 'purge-avatar') return '永久刪除數字人'
-  if (confirmKind.value === 'avatar') return t('settings.avatar.confirmTitle')
-  return t('settings.confirmTitle')
 })
-
-const confirmDialogMessage = computed(() => {
-  if (confirmKind.value === 'delete-background') return `將 ${backgroundToDelete.value?.label || ''} 移至本機背景回收區？之後可以復原。`
-  if (confirmKind.value === 'delete-avatar') return `將 ${avatarToDelete.value?.label || avatarToDelete.value?.id || ''} 從角色庫移出並封存於本機？`
-  if (confirmKind.value === 'purge-avatar') return `永久刪除 ${archivedAvatarToDelete.value?.avatar_id || ''}？回收區中的原片和角色素材都會移除，且無法復原。`
-  if (confirmKind.value === 'avatar') return t('settings.avatar.confirmMessage')
-  return t('settings.confirmMessage')
-})
-
-const confirmAction = () => {
-  const kind = confirmKind.value
-  confirmKind.value = ''
-  if (kind === 'reset') resetSettings()
-  else if (kind === 'delete-background') handleDeleteBackground()
-  else if (kind === 'delete-avatar') handleDeleteAvatar()
-  else if (kind === 'purge-avatar') handlePermanentlyDeleteAvatar()
-  else if (kind === 'avatar') applyAvatarChange()
-}
 
 const loadRuntimePanel = async () => {
   loadKnowledgeStatus()
@@ -1998,56 +1915,6 @@ defineExpose({
   text-align: center;
 }
 .preview-title i { color: var(--brand); }
-
-.confirm-dialog-overlay {
-  position: fixed;
-  inset: 0;
-  background: var(--scrim);
-  backdrop-filter: blur(4px);
-  z-index: 9999;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.confirm-dialog {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-lg);
-  padding: 24px;
-  max-width: 440px;
-  width: 90%;
-  box-shadow: var(--shadow-lg);
-}
-
-.confirm-header {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 12px;
-  color: var(--warning);
-  font-size: 18px;
-}
-
-.confirm-header h4 {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--text-primary);
-}
-
-.confirm-body {
-  font-size: 13.5px;
-  color: var(--text-secondary);
-  line-height: 1.5;
-  margin-bottom: 20px;
-}
-
-.confirm-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-}
 
 .theme-swatches { display: flex; gap: 4px; margin-top: 4px; }
 .theme-swatches i { width: 18px; height: 18px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); }
