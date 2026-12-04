@@ -262,7 +262,6 @@ protected_modules = [
     "nova_llm.context_usage",
     "nova_llm.endpoints",
     "nova_llm.engines",
-    "nova_llm.factory",
     "nova_llm.greeting",
     "nova_llm.handoff",
     "nova_llm.history",

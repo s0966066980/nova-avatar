@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 import threading
 import time
 from types import SimpleNamespace
@@ -199,9 +200,9 @@ CHUNK = 320
 
 
 def _fake_config():
-    from nova_core.config.defaults import get_default_config
+    from nova_core.config.loader import dict_to_config, load_yaml_config
 
-    config = get_default_config()
+    config = dict_to_config(load_yaml_config(Path(__file__).resolve().parents[3] / "config" / "config.yaml"))
     config.model.type = "fake"
     return config
 

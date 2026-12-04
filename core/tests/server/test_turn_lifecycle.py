@@ -67,15 +67,6 @@ class SilentReplyTests(unittest.IsolatedAsyncioTestCase):
         await self.assert_turn_ends_without_audio(session, events, started)
         await session.close()
 
-    async def test_read_aloud_of_unspeakable_text_ends_the_turn(self):
-        session, avatar, events = make_session(streaming=False)
-
-        started = await session.start_read_aloud_turn("👍", interrupt=False)
-
-        self.assertEqual(avatar.messages, [])
-        await self.assert_turn_ends_without_audio(session, events, started)
-        await session.close()
-
 
 class PublishedConfigTests(unittest.IsolatedAsyncioTestCase):
     async def test_the_core_hands_the_published_config_to_the_llm_layer(self):

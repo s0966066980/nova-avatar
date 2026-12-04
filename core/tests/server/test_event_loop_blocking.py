@@ -22,7 +22,8 @@ from nova_stt.adapter import InProcessSttService
 from nova_render import base as avatar_base
 from nova_render.adapter import create_avatar_service
 from nova_render.base import BaseAvatar
-from nova_core.config.schema import Config, TTSConfig
+from nova_core.config.schema import Config
+from nova_tts.config_section import TTSConfig
 from nova_core.server.routes import audio as audio_routes
 from nova_core.server.speaking_avatar import SpeakingAvatar
 from nova_core.server.state import state

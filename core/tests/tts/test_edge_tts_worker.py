@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlsplit
 import numpy as np
 
 from nova_contracts.tts import TtsEngineSettings
-from nova_core.config.schema import TTSConfig
+from nova_tts.config_section import TTSConfig
 from nova_core.server.app import _await_edge_tts_prewarm, _start_edge_tts_prewarm
 from nova_tts.adapter import InProcessTtsService
 from edge_fakes import (

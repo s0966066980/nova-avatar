@@ -10,12 +10,14 @@ from dataclasses import fields
 from pathlib import Path
 from typing import Optional, Dict
 from .schema import (
-    Config, AppConfig, ModelConfig, TTSConfig, MatchaConfig, ASRConfig, VADConfig, LLMConfig,
+    Config, AppConfig, ModelConfig, VADConfig, LLMConfig,
     AudioConfig, VideoConfig, CustomVideoConfig,
     MuseTalkQualityConfig, ReplyStreamingConfig, StageConfig,
     BoardConfig, ReplyRulesConfig, AssistantProfileConfig, GreetingConfig, ConversationConfig,
 )
 from nova_stt import config_section as asr_section
+from nova_stt.config_section import ASRConfig
+from nova_tts.config_section import MatchaConfig, TTSConfig
 from nova_render import config_section as avatar_section
 from nova_llm import config_section as llm_section
 from nova_tts import config_section as tts_section

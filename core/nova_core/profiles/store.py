@@ -17,9 +17,9 @@ from urllib.parse import urlsplit
 
 import yaml
 
-from nova_core.config.schema import (AssistantProfileConfig, GreetingConfig, ReplyRulesConfig, TTSConfig,
-                                     VenueIdentityConfig)
+from nova_core.config.schema import AssistantProfileConfig, GreetingConfig, ReplyRulesConfig, VenueIdentityConfig
 from nova_core.greetings.content import validate_content
+from nova_tts.config_section import TTSConfig
 from nova_llm.config_section import (EndpointError, active_endpoint_name, apply_endpoint,
                                     configured_endpoints, endpoint_for_url, rules_from_config,
                                     validate_rules)

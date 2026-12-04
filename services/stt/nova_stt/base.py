@@ -42,7 +42,6 @@ class BaseASR(ABC):
     
     統一介面：
     - transcribe: 識別音訊位元組資料
-    - set_language: 設定識別語言
     - get_info: 獲取引擎資訊
     """
     
@@ -171,29 +170,6 @@ class BaseASR(ABC):
         sf.write(wav, np.zeros(16000, dtype=np.float32), 16000,
                  format="WAV", subtype="PCM_16")
         self.transcribe(wav.getvalue())
-    
-    def transcribe_text(self, audio_bytes: bytes) -> str:
-        """
-        簡化介面：只返回識別的文本
-        
-        Args:
-            audio_bytes: 音訊檔案的位元組資料
-            
-        Returns:
-            識別的文本字串
-        """
-        result = self.transcribe(audio_bytes)
-        return result.get("text", "")
-    
-    def set_language(self, language: str):
-        """
-        設定識別語言
-        
-        Args:
-            language: 語言程式碼（如 'zh', 'en', 'auto'）
-        """
-        self.language = language
-        logger.info(f'[ASR] 語言設定為: {language}')
     
     def get_info(self) -> Dict[str, Any]:
         """

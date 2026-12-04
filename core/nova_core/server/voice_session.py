@@ -746,43 +746,6 @@ class VoiceTurnSession:
                 "delivery": "events",
             }
 
-    async def start_read_aloud_turn(self, text: str, *, interrupt: bool = True) -> dict:
-        """Send fixed text to TTS with the normal capture and media fences."""
-        text = str(text or "").strip()
-        if not text:
-            raise ValueError("朗讀文字不可為空")
-        if self._closed:
-            raise RuntimeError("語音工作階段已關閉")
-        async with self._turn_lock:
-            return await self._start_read_aloud_locked(text, interrupt=interrupt)
-
-    async def _start_read_aloud_locked(self, text: str, *, interrupt: bool) -> dict:
-        if interrupt and (
-            self._turn_id is not None
-            or self._turn_task is not None
-            or self._output_active
-        ):
-            await self._interrupt_locked(tail_guard=False)
-        if self._turn_id is not None or self._turn_task is not None:
-            raise RuntimeError("上一個對話輪次尚未結束")
-        self._turn_id = uuid4().hex
-        self._start_turn_context(self._turn_id)
-        self._pipeline_mode = "read_aloud"
-        self._event_loop = asyncio.get_running_loop()
-        self._close_gate()
-        self._metrics.mark_speech_end()
-        self._llm_finished = True
-        envelope = {
-            "turn_id": self._turn_id,
-            "generation": self._generation,
-            "fragment_sequence": 0,
-        }
-        self._emit("state", state="tts_ready", turn_id=self._turn_id)
-        turn_id = self._turn_id
-        self.avatar.put_msg_txt(text, envelope)
-        self._end_turn_if_nothing_speakable(turn_id)
-        return {"turn_id": turn_id, "reply_mode": "read_aloud", "delivery": "events"}
-
     async def cancel_text_request(self, request_id: str) -> None:
         if not isinstance(request_id, str) or not 1 <= len(request_id) <= 64:
             raise ValueError('invalid_request')
@@ -2133,16 +2096,6 @@ class VoiceTurnSession:
             assistant_text=played_text,
             terminal_reason=terminal_reason,
         )).done
-
-    def record_streaming_health_probe(self, healthy: bool) -> bool:
-        """Allow an external content-free probe to close the breaker."""
-        recovered = self._circuit_breaker.record_health_probe(healthy)
-        logger.info(
-            "reply streaming health probe session=%s result=%s",
-            self.sessionid,
-            "healthy" if healthy else "unhealthy",
-        )
-        return recovered
 
     @property
     def is_greeting(self) -> bool:

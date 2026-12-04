@@ -14,7 +14,7 @@ from nova_contracts.llm import SessionProfile, SessionRef, WeatherQuery
 from nova_llm.config_section import local_server_settings
 from nova_core.profiles.media import TransitionMedia
 from nova_core.profiles.routing import route_question, weather_member
-from nova_core.config.schema import TTSConfig
+from nova_tts.config_section import TTSConfig
 from nova_core.greetings.content import validate_content
 from nova_core.profiles.composition import MAIN_ANNOUNCEMENTS, live_members, main_profile_id, referenced_media, transition
 from nova_core.profiles.store import ProfileError, ProfileStore, profile_config

@@ -366,23 +366,19 @@ class VoiceTurnSessionTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.Event().wait()
 
         session._process_text_turn = hold_turn
-        for start in (
-            lambda: session.start_text_turn("新問題", interrupt=True),
-            lambda: session.start_read_aloud_turn("朗讀", interrupt=True),
-        ):
-            session._turn_id = "old-turn"
-            sleep = AsyncMock()
-            with patch("nova_core.server.voice_session.asyncio.sleep", new=sleep):
-                started = await start()
-            # The guard only keeps capture closed while old audio drains; a
-            # replacement turn closes capture itself, so the 0.3 s delayed
-            # its first audio for nothing.
-            sleep.assert_not_awaited()
-            self.assertEqual(session._turn_id, started["turn_id"])
-            self.assertFalse(session._gate_open)
-        self.assertEqual(avatar.flush_count, 2)
+        session._turn_id = "old-turn"
+        sleep = AsyncMock()
+        with patch("nova_core.server.voice_session.asyncio.sleep", new=sleep):
+            started = await session.start_text_turn("新問題", interrupt=True)
+        # The guard only keeps capture closed while old audio drains; a
+        # replacement turn closes capture itself, so the 0.3 s delayed
+        # its first audio for nothing.
+        sleep.assert_not_awaited()
+        self.assertEqual(session._turn_id, started["turn_id"])
+        self.assertFalse(session._gate_open)
+        self.assertEqual(avatar.flush_count, 1)
         self.assertEqual(
-            sum(item["type"] == "turn_cancelled" for item in events), 2)
+            sum(item["type"] == "turn_cancelled" for item in events), 1)
         if session._turn_task:
             session._turn_task.cancel()
         await session.close()

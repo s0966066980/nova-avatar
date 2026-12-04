@@ -12,7 +12,8 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-from nova_core.config.schema import Config, TTSConfig
+from nova_core.config.schema import Config
+from nova_tts.config_section import TTSConfig
 from nova_core.server.runtime_settings import (
     SettingsError,
     TTS_ENGINE_META,

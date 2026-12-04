@@ -254,21 +254,6 @@ class SemanticFragmenter:
             return boundary
         return None
 
-    def _length_boundary(self) -> int | None:
-        content_chars = 0
-        hard_boundary = None
-        for start, end in _grapheme_spans(self._buffer):
-            content_chars += any(
-                character.isalnum() for character in self._buffer[start:end]
-            )
-            if content_chars < self._hard_limit_chars:
-                continue
-            if hard_boundary is None:
-                hard_boundary = end
-            if self._is_safe_boundary(end):
-                return end
-        return hard_boundary
-
     def _is_protected_punctuation(self, index: int) -> bool:
         if self._buffer[index] not in STRONG_PUNCTUATION | WEAK_PUNCTUATION:
             return False

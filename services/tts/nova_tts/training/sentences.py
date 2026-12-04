@@ -96,11 +96,6 @@ def library() -> tuple[Sentence, ...]:
     return tuple(Sentence(text, key) for key, _label, texts in CATEGORIES for text in texts)
 
 
-def category_labels() -> dict[str, str]:
-    """Category key to the Traditional Chinese label shown to the administrator."""
-    return {key: label for key, label, _texts in CATEGORIES}
-
-
 def estimate_seconds(text: str) -> float:
     """Estimated speaking time of ``text`` once its digits are read out."""
     spoken = normalize_digits(text).text

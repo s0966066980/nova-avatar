@@ -258,11 +258,6 @@ def live_members(library: dict) -> list[dict]:
             if m["enabled"] and not incompatibility(main, profiles[m["profile_id"]])]
 
 
-def weather_holder(library: dict) -> dict | None:
-    """The member holding the weather tool, enabled or not."""
-    return next((m for m in library["composition"]["members"] if m["tools"]["weather"]["enabled"]), None)
-
-
 def transition(library: dict, source: str, target: str) -> dict:
     """The override for ``source`` -> ``target``, otherwise the default."""
     transitions = library["composition"]["transitions"]

@@ -10,15 +10,6 @@ from typing import Optional, List, Dict, Any
 from nova_stt.config_section import ASRConfig
 from nova_tts.config_section import MatchaConfig, TTSConfig
 
-__all__ = ["ASRConfig", "MatchaConfig", "TTSConfig"]  # re-exported for the core's existing imports
-
-
-@dataclass
-class WebConfig:
-    """前端 Web 配置"""
-    port: int = 3000
-    host: str = "0.0.0.0"
-
 
 @dataclass
 class AppConfig:
@@ -35,7 +26,7 @@ class AppConfig:
     ssl_cert: Optional[str] = None  # SSL 證書檔案路徑（.pem 或 .crt）
     ssl_key: Optional[str] = None   # SSL 私鑰檔案路徑（.key）
     
-    # 前端配置（可選，支援巢狀字典或 WebConfig 物件）
+    # 前端開發伺服器設定（只有 web/vite.config.js 讀取）
     web: Optional[Dict[str, Any]] = field(default_factory=lambda: {"port": 3000, "host": "0.0.0.0"})
 
 

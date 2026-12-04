@@ -122,21 +122,6 @@ def read_imgs(img_list):
         frames.append(frame)
     return frames
 
-def play_audio(quit_event,queue):        
-    import pyaudio
-    p = pyaudio.PyAudio()
-    stream = p.open(
-        rate=16000,
-        channels=1,
-        format=8,
-        output=True,
-        output_device_index=1,
-    )
-    stream.start_stream()
-    while not quit_event.is_set():
-        stream.write(queue.get(block=True))
-    stream.close()
-
 class BaseAvatar:
     # How long the frame processor waits for a result before it checks for quit.
     result_poll_seconds = 1.0
