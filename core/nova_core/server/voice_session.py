@@ -18,7 +18,7 @@ import json
 import time
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
-from threading import Event, RLock
+from threading import Event
 from typing import Callable, Optional
 from uuid import uuid4
 
@@ -53,6 +53,7 @@ from nova_llm.config_section import reply_rules
 from nova_core.profiles.knowledge_scope import avatar_settings
 from nova_core.profiles.language import CIRCUIT_OPEN_REPLY
 from nova_core.server.board_events import dispatch_board_event
+from nova_core.server.fragment_ledger import FragmentLedger
 from nova_core.server.recent_keys import RecentKeys
 from nova_core.server.turn_metrics_recorder import TurnMetricsRecorder
 from nova_core.server.answer_stages import (
@@ -65,7 +66,6 @@ from nova_core.server.reply_streaming.speech import ReplySpeech
 from nova_core.server.reply_streaming.turn import TurnContext, TurnEnvelope, TurnState
 from nova_core.server.web_evidence import EvidenceCache
 from nova_core.utils.logging import logger
-from nova_core.utils.spoken_text import join_spoken_fragments
 from nova_core.utils.stage_timing import observe_stages
 from nova_core.vad.service import create_segmenter
 
@@ -223,11 +223,7 @@ class VoiceTurnSession:
         # Set per visitor turn: the open breaker ends the turn with a fixed
         # sentence instead of calling the LLM.
         self._circuit_refused = False
-        self._fragment_lock = RLock()
-        self._fragment_texts: dict[int, str] = {}
-        self._played_fragment_sequences: set[int] = set()
-        self._ended_fragment_sequences: set[int] = set()
-        self._played_fragments: list[str] = []
+        self._fragments = FragmentLedger()
         self._history_finalized_turns = RecentKeys(64)
         self._board_display_receipts = RecentKeys(256)
         self._conversation_dirty = False
@@ -241,7 +237,6 @@ class VoiceTurnSession:
         # Serializes every interrupt source with turn acceptance, so a tail
         # guard can never clear a turn accepted while it was sleeping.
         self._turn_lock = asyncio.Lock()
-        self._llm_finished = False
         # Playback hold: (turn_id, generation) of a main answer generated
         # before routing decided. TTS threads wait at the audio boundary.
         self._playback_hold: Optional[tuple[str, int]] = None
@@ -1000,12 +995,7 @@ class VoiceTurnSession:
 
     def _reset_fragment_state(self) -> None:
         """Forget every fragment registered for the previous answer."""
-        with self._fragment_lock:
-            self._fragment_texts.clear()
-            self._played_fragment_sequences.clear()
-            self._ended_fragment_sequences.clear()
-            self._played_fragments.clear()
-            self._llm_finished = False
+        self._fragments.reset()
 
     def _fence_held_answer(self, turn_id: str) -> int:
         """Same turn, new generation: everything the held answer queued is stale."""
@@ -1180,7 +1170,7 @@ class VoiceTurnSession:
     def _finish_answer(self, response, turn_id, generation, input_source) -> None:
         if not self._is_current(turn_id, generation):
             return
-        self._llm_finished = True
+        self._fragments.llm_finished = True
         self._emit("state", state="tts_ready", turn_id=turn_id)
         if not response:
             self._end_silent_turn(turn_id)
@@ -1261,9 +1251,8 @@ class VoiceTurnSession:
         whose playback could ever end the turn, so end it now."""
         if self._turn_id != turn_id or self.is_greeting:
             return
-        with self._fragment_lock:
-            if self._fragment_texts:
-                return
+        if not self._fragments.is_empty():
+            return
         self._end_silent_turn(turn_id)
 
     def _speak_fixed(self, question, response, turn_id, generation, input_source):
@@ -1282,7 +1271,7 @@ class VoiceTurnSession:
         self._emit("assistant_response_delta", turn_id=turn_id, sequence=0, text_delta=response)
         self.avatar.put_msg_txt(response, {
             "turn_id": turn_id, "generation": generation, "fragment_sequence": 0})
-        self._llm_finished = True
+        self._fragments.llm_finished = True
         self._turn_task = None
         self._emit("state", state="tts_ready", turn_id=turn_id)
         self._emit("assistant_response_done", turn_id=turn_id, terminal_reason="completed")
@@ -1376,7 +1365,7 @@ class VoiceTurnSession:
             self._tts_pending_silent_frames = 0
             return
         if not self._output_active:
-            if self._has_unended_fragments():
+            if self._fragments.has_unended():
                 if self._tts_has_pending_work():
                     self._tts_pending_silent_frames += 1
                     max_tts_stall = max(
@@ -1404,7 +1393,7 @@ class VoiceTurnSession:
         self._silent_output_frames += 1
         if self._silent_output_frames < 3:
             return
-        if not self._all_registered_fragments_ended():
+        if not self._fragments.all_ended():
             if self._tts_has_pending_work():
                 self._tts_pending_silent_frames += 1
                 max_tts_stall = max(
@@ -1416,7 +1405,7 @@ class VoiceTurnSession:
                         "Output stalled awaiting TTS pending work (silent=%d/%d llm_finished=%s)",
                         self._tts_pending_silent_frames,
                         max_tts_stall,
-                        self._llm_finished,
+                        self._fragments.llm_finished,
                     )
                     self._fail_playback_turn()
                 else:
@@ -1424,7 +1413,7 @@ class VoiceTurnSession:
                 return
             stall_limit = (
                 self._inter_fragment_stall_frames
-                if not self._llm_finished
+                if not self._fragments.llm_finished
                 else OUTPUT_STALL_FRAMES
             )
             if self._silent_output_frames >= stall_limit:
@@ -1447,8 +1436,7 @@ class VoiceTurnSession:
             sequence = int(eventpoint["fragment_sequence"])
         except (KeyError, TypeError, ValueError):
             return False
-        with self._fragment_lock:
-            self._fragment_texts.setdefault(sequence, str(text))
+        self._fragments.register(sequence, text)
         self.mark_stage_end("first_fragment")
         self.mark_stage_start("tts_first_encoded")
         self.mark_stage_start("tts_pcm_available")
@@ -1509,11 +1497,10 @@ class VoiceTurnSession:
             sequence = int(eventpoint["fragment_sequence"])
         except (KeyError, TypeError, ValueError):
             return
-        with self._fragment_lock:
-            if sequence not in self._fragment_texts:
-                return
-            if sequence in self._ended_fragment_sequences:
-                return
+        if not self._fragments.has_registered(sequence):
+            return
+        if self._fragments.is_ended(sequence):
+            return
         logger.warning(
             "TTS fragment failed turn=%s generation=%s fragment=%s reason=%s",
             eventpoint.get("turn_id"),
@@ -1535,8 +1522,7 @@ class VoiceTurnSession:
             sequence = int(eventpoint["fragment_sequence"])
         except (KeyError, TypeError, ValueError):
             return False
-        with self._fragment_lock:
-            return sequence in self._played_fragment_sequences
+        return self._fragments.is_committed(sequence)
 
     def fragment_playback_ended(self, eventpoint: dict) -> bool:
         if not self.accepts_media(eventpoint, "fragment_playback_end"):
@@ -1545,8 +1531,7 @@ class VoiceTurnSession:
             sequence = int(eventpoint["fragment_sequence"])
         except (KeyError, TypeError, ValueError):
             return True
-        with self._fragment_lock:
-            return sequence in self._ended_fragment_sequences
+        return self._fragments.is_ended(sequence)
 
     def on_output_audio_frame(self, eventpoint: dict, active: bool) -> None:
         """Commit subtitle/text only after a current non-silent audio frame."""
@@ -1560,22 +1545,11 @@ class VoiceTurnSession:
         except (KeyError, TypeError, ValueError):
             return
 
-        committed_text = None
-        ended = False
-        with self._fragment_lock:
-            if active and sequence not in self._played_fragment_sequences:
-                text = self._fragment_texts.get(sequence)
-                if text is not None:
-                    self._played_fragment_sequences.add(sequence)
-                    self._played_fragments.append(text)
-                    committed_text = text
-            if (
-                eventpoint.get("fragment_end")
-                and sequence in self._played_fragment_sequences
-                and sequence not in self._ended_fragment_sequences
-            ):
-                self._ended_fragment_sequences.add(sequence)
-                ended = True
+        committed_text, ended = self._fragments.mark_played(
+            sequence,
+            active=active,
+            end=bool(eventpoint.get("fragment_end")),
+        )
 
         if committed_text is not None:
             if self.is_greeting:
@@ -1595,27 +1569,32 @@ class VoiceTurnSession:
 
     @property
     def played_assistant_text(self) -> str:
-        with self._fragment_lock:
-            return join_spoken_fragments(self._played_fragments)
+        return self._fragments.played_text
 
-    def _all_registered_fragments_ended(self) -> bool:
-        with self._fragment_lock:
-            registered = set(self._fragment_texts)
-            if not registered:
-                return True
-            return self._llm_finished and registered.issubset(
-                self._ended_fragment_sequences
-            )
+    # Compatibility aliases: tests read and assign these directly.
+    @property
+    def _llm_finished(self) -> bool:
+        return self._fragments.llm_finished
 
-    def _has_unended_fragments(self) -> bool:
-        with self._fragment_lock:
-            return (
-                self._llm_finished
-                and bool(self._fragment_texts)
-                and not set(self._fragment_texts).issubset(
-                    self._ended_fragment_sequences
-                )
-            )
+    @_llm_finished.setter
+    def _llm_finished(self, value: bool) -> None:
+        self._fragments.llm_finished = value
+
+    @property
+    def _fragment_lock(self):
+        return self._fragments.lock
+
+    @property
+    def _fragment_texts(self) -> dict[int, str]:
+        return self._fragments.texts
+
+    @property
+    def _played_fragments(self) -> list[str]:
+        return self._fragments.played
+
+    @_played_fragments.setter
+    def _played_fragments(self, value: list[str]) -> None:
+        self._fragments.played = value
 
     def _tts_has_pending_work(self) -> bool:
         tts = getattr(self.avatar, "tts", None)
