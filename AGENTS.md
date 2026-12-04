@@ -13,8 +13,7 @@ Written artifacts follow the existing convention of this repository:
 - Commit messages and code comments: English (Conventional Commits prefixes
   such as `feat:`, `fix:`, `docs:`).
 - `README.md` files, and the local-only `docs/` (including ADRs) and `.scratch/`
-  issues and specs: Traditional Chinese. Keep the English headings of `AGENTS.md`
-  and `docs/agents/*`.
+  issues and specs: Traditional Chinese. Keep the English headings of `AGENTS.md`.
 - User-visible UI text: Traditional Chinese.
 
 ## Agent skills
@@ -86,9 +85,9 @@ in the local-only `docs/adr/`.
 ## Repository layout
 
 Code is split by processing layer (ADR 0027, ADR 0028); there is no `src/`
-directory. Every folder below has its own `pyproject.toml`, `tests/` and
-`README.md`, which state its responsibility, public interface, engines and how
-to test it.
+directory. Every folder below has its own `pyproject.toml` and `README.md`, which state
+its responsibility, public interface, engines and how to test it; every folder
+but `contracts/` (its tests live in `core/tests/`) also has its own `tests/`.
 
 | Folder | Python package | Holds |
 |---|---|---|

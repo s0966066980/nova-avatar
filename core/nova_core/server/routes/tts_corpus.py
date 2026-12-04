@@ -7,9 +7,9 @@ Every route is an ``ADMIN`` route (ADR 0021) and is listed in ``ROUTES`` and in
 ``nova_core.server.access.ROUTE_ACCESS``. Corpora are TTS assets (ADR 0027): these routes
 read the request, enforce its size limits and hand it to the TTS layer through
 ``state.tts`` (``TtsService``), which validates the corpus slug and line ID, builds
-every path on disk itself (CODING_STANDARDS 1) and keeps an uploaded file's own name
+every path on disk itself (AGENTS.md Coding Standards 1) and keeps an uploaded file's own name
 as display text only. Every layer call blocks (decoding, QC, manifest writes, file
-reads), so it runs in ``asyncio.to_thread`` (CODING_STANDARDS 3); the automatic
+reads), so it runs in ``asyncio.to_thread`` (AGENTS.md Coding Standards 3); the automatic
 transcription runs on the layer's own worker thread. Whether a connected stage rules
 out the GPU for a transcription is the core's call (``stage_guard``).
 

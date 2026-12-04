@@ -11,7 +11,7 @@ words its verdict for the administrator in Traditional Chinese.
 Decoding names its FFmpeg demuxer from the file's magic bytes
 (``nova_core.utils.audio_container``), because letting FFmpeg probe could follow
 playlist formats to other files on the host. It is CPU work that can take longer
-than 50 ms: async callers run it in ``asyncio.to_thread`` (CODING_STANDARDS 3).
+than 50 ms: async callers run it in ``asyncio.to_thread`` (AGENTS.md Coding Standards 3).
 """
 
 from __future__ import annotations

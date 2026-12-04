@@ -128,7 +128,7 @@ class TtsVoice(ContractModel):
     """The voice a role speaks with: its engine and what that engine needs.
 
     ``voice`` is an Edge voice name, a Google Cloud voice name, or a voice-model
-    ID (Matcha), an ID the core validated (CODING_STANDARDS rule 1), never a path.
+    ID (Matcha), an ID the core validated (AGENTS.md Coding Standards rule 1), never a path.
     """
 
     engine: TtsEngine

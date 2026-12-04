@@ -4,7 +4,7 @@
 """Automatic transcripts for a training corpus, produced in a background thread.
 
 ``TranscriptionJobs`` runs one job at a time on a worker thread, so a request
-never waits for a model (CODING_STANDARDS 3): ``start`` returns at once, the
+never waits for a model (AGENTS.md Coding Standards 3): ``start`` returns at once, the
 console polls ``status`` and may ``cancel``. The worker builds its transcriber
 from an injected factory, so tests use a fake and the server uses
 ``FasterWhisperTranscriber``; the transcriber is closed when the job ends for

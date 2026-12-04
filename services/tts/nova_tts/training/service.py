@@ -6,7 +6,7 @@
 Corpora (``corpus``), their automatic transcription (``transcription``) and the
 training job (``jobs``) are TTS assets (ADR 0027); the console reaches them only
 through the core, which calls these operations. Everything here is blocking: the
-core calls it from a worker thread (CODING_STANDARDS 3).
+core calls it from a worker thread (AGENTS.md Coding Standards 3).
 
 The training gate is split (spec decision 14): the core checks for a connected
 stage and the administrator, this layer judges free VRAM and everything else.

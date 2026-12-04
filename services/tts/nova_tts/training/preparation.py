@@ -3,7 +3,7 @@
 
 """Audio preparation for a training job: conversion of uploads and the quality check.
 
-Two steps, both blocking (run them in the job's worker thread, CODING_STANDARDS 3):
+Two steps, both blocking (run them in the job's worker thread, AGENTS.md Coding Standards 3):
 
 ``convert_uploads`` (corpus preparation of an uploaded recording): decode every
 confirmed line, whatever its format, to 16 kHz mono PCM16 WAV under

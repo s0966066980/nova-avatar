@@ -22,7 +22,7 @@ file name is kept only as display text; paths come from the store. The Whisper
 similarity check is optional: pass ``recognizer`` (16 kHz float samples to text)
 together with ``text`` to refuse a transcript the audio does not support.
 
-This is blocking CPU work; async callers use ``asyncio.to_thread`` (CODING_STANDARDS 3).
+This is blocking CPU work; async callers use ``asyncio.to_thread`` (AGENTS.md Coding Standards 3).
 """
 
 from __future__ import annotations

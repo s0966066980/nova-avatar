@@ -30,7 +30,7 @@ is saved under ``<training root>/.jobs/`` so that a restart marks a job that was
 failed and stops a training child that outlived the server.
 
 Everything blocking (``nvidia-smi``, files, children) happens in worker threads or in
-the route's ``asyncio.to_thread`` call (CODING_STANDARDS 3); the manager's lock is never
+the route's ``asyncio.to_thread`` call (AGENTS.md Coding Standards 3); the manager's lock is never
 held across ``nvidia-smi`` or other slow IO, so status and cancel stay responsive.
 
 Lifecycle: the server calls ``recover()`` once at startup (jobs that were running are

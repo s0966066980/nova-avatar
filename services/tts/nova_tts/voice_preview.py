@@ -16,7 +16,7 @@ Synthesis goes through the live engine's own loader and per-model lock
 for a role is not loaded a second time, and a preview takes turns with a spoken
 reply instead of running beside it. It runs on the CPU (sherpa-onnx, ``provider="cpu"``).
 
-This is blocking work; async callers use ``asyncio.to_thread`` (CODING_STANDARDS 3).
+This is blocking work; async callers use ``asyncio.to_thread`` (AGENTS.md Coding Standards 3).
 """
 
 from __future__ import annotations

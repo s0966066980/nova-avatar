@@ -103,7 +103,7 @@ def delete_voice_model(voice_id: str, root: Path | None = None) -> Path:
     """Move a listed voice model into ``<root>/.deleted``; returns its folder there.
 
     The recycle bin is a hidden directory, so ``list_voice_models`` stops listing the
-    model at once and nothing is erased (CODING_STANDARDS 4). Whether a role or a running
+    model at once and nothing is erased (AGENTS.md Coding Standards 4). Whether a role or a running
     training job still uses the model is the caller's question, asked first.
     """
     root = VOICE_MODELS_ROOT if root is None else root

@@ -34,7 +34,7 @@ A corpus is trainable (``Corpus.trainability``) only when the source is
 declared, no line is pending, at least one line is confirmed, and no confirmed
 line has unresolved digits. This module is the data layer only: it has no
 routes, never touches the GPU and loads no model. ``CorpusStore.delete`` moves a
-corpus into the root's ``.deleted`` recycle bin (CODING_STANDARDS 4); whether a
+corpus into the root's ``.deleted`` recycle bin (AGENTS.md Coding Standards 4); whether a
 transcription or training job still needs it is the caller's question, asked first.
 """
 

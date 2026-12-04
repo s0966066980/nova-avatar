@@ -17,7 +17,7 @@ keyed by the core's session id; the core decides when a turn is committed,
 discarded or forgotten.
 
 Endpoint URLs, keys and model directories in these DTOs always come from the
-configuration file's allowlist, resolved by the core (CODING_STANDARDS rule 1);
+configuration file's allowlist, resolved by the core (AGENTS.md Coding Standards rule 1);
 the service only ever listens on loopback.
 """
 from __future__ import annotations

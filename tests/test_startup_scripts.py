@@ -292,7 +292,7 @@ def test_start_all_builds_the_frontend_and_serves_it_from_the_backend(launcher):
     assert "控制台 Local: \x1b[0mhttp://localhost:8010" in output
     assert "數字人舞台 Local: \x1b[0mhttp://localhost:8010/stage.html" in output
     assert ":3000" not in output
-    # The stage is loopback-only (docs/adr/0021): a LAN address would answer 403.
+    # The stage is loopback-only (ADR 0021): a LAN address would answer 403.
     assert "舞台 Network" not in output
 
 

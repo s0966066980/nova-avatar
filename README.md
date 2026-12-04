@@ -22,7 +22,7 @@ Nova Avatar 是即時對話數位人系統。瀏覽器透過 WebRTC 雙向傳輸
 
 ### 處理層與專案目錄
 
-程式碼依處理層劃分，各層維持獨立的 `pyproject.toml`、`tests/` 與 `README.md`，由 `lint-imports` 強制層邊界（處理層之間不互相呼叫，一律經由核心）：
+程式碼依處理層劃分，各層維持獨立的 `pyproject.toml` 與 `README.md`（除 `contracts/` 外也各有 `tests/`，原因見 [contracts/README.md](contracts/README.md)），由 `lint-imports` 強制層邊界（處理層之間不互相呼叫，一律經由核心）：
 
 ```text
 nova-avatar/
@@ -52,7 +52,7 @@ nova-avatar/
 | 語音辨識（STT） | faster-whisper `small` | 其他 Whisper 大小 | 中英文自動偵測 |
 | 回答模型（LLM） | llama.cpp（`models/llm/` GGUF，預設 Gemma 4 E2B） | Ollama、OpenAI 相容端點 | 核心受控啟停 `Owned llama-server` |
 | 知識庫檢索（RAG） | 內嵌 Haystack + Qdrant 本機磁碟儲存 | CPU `Owned llama-server --embedding`（預設 `bge-m3`） | 控制台內建工作台管理文件與模型權重 |
-| 語音合成（TTS） | Edge TTS（**僅供開發**） | CPU Matcha 聲線模型（sherpa-onnx） | 聲線模型安裝見 [services/tts/README.md](services/tts/README.md) |
+| 語音合成（TTS） | Edge TTS（**僅供開發**） | CPU Matcha 聲線模型（sherpa-onnx）、Google Cloud TTS（付費 API，需伺服器端憑證） | 聲線模型安裝見 [services/tts/README.md](services/tts/README.md) |
 | 網頁搜尋（選用） | 關閉 | Brave Search API / DDGS | DDGS 僅限研究與非商用 |
 
 ## 運作流程
