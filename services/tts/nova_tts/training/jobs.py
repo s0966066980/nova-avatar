@@ -208,9 +208,6 @@ class TrainingJobManager:
         """Every check with its reason; blocking (``nvidia-smi``, files), call it from a thread."""
         return self._preflight.evaluate(corpus, name)
 
-    def _other_job_check(self) -> Check:
-        return self._preflight.other_job_check()
-
     def _transcription_check(self) -> Check:
         return self._preflight.transcription_check()
 
@@ -291,7 +288,7 @@ class TrainingJobManager:
             # Another start or a transcription may have begun since the pre-flight looked.
             # Once the job is registered, POST /offer refuses new stages; the core checks
             # for a stage that connected meanwhile once this returns.
-            fresh = {check.id: check for check in (self._other_job_check(), self._transcription_check())}
+            fresh = {check.id: check for check in (self._preflight.other_job_check(), self._transcription_check())}
             if any(check.status == FAIL for check in fresh.values()):
                 raise self._refusal(Preflight(tuple(fresh.get(check.id, check) for check in preflight.checks)))
             job = Job(
