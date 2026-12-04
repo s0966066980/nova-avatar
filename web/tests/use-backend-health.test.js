@@ -5,6 +5,7 @@ import { useBackendHealth } from '../src/console/useBackendHealth.js'
 
 function setup(t, health) {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] })
+  t.mock.method(console, 'log', () => {})
   const calls = []
   const messages = []
   const original = globalThis.fetch

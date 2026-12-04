@@ -527,7 +527,8 @@ import { boardReopenPresentation, placeStageBoard, STAGE_BOARD_PREVIEW_ITEMS, ST
 import { applyThemePreference, readThemePreference, saveThemePreference } from './console/consoleTheme.js'
 import { renderMarkdown, stripProtocolMarkers } from './markdown.js'
 import { useBackendHealth } from './console/useBackendHealth.js'
-import { evaluateGoogleQuotaAlert, shouldRefreshGoogleQuotaOnVoiceEvent } from './googleTtsQuota.js'
+import { shouldRefreshGoogleQuotaOnVoiceEvent } from './googleTtsQuota.js'
+import { useGoogleQuotaAlert } from './console/useGoogleQuotaAlert.js'
 
 const { t, setLocale, loadLocale } = useI18n()
 const { roleRuntime, roleLibrary, roleRequest, roleEvent } = useRoles()
@@ -554,32 +555,7 @@ const {
   isStageConfiguring,
   selectedBoardPreview
 } = useRuntimeSettings()
-const activeRoleProfile = computed(() => {
-  const profiles = roleLibrary.value?.profiles || []
-  if (!profiles.length) return null
-  const activeId = roleRuntime.active_profile_id || roleLibrary.value?.composition?.main?.profile_id
-  return profiles.find(p => p.id === activeId) || profiles[0]
-})
-const activeTtsType = computed(() => activeRoleProfile.value?.tts?.type || speech?.tts?.type || runtime?.tts?.type || '')
-const googleQuotaAlert = computed(() => {
-  const profiles = roleLibrary.value?.profiles || []
-  const comp = roleLibrary.value?.composition
-  const enabledIds = new Set([
-    roleRuntime.active_profile_id,
-    comp?.main?.profile_id,
-    ...(comp?.members || []).filter(m => m.enabled).map(m => m.profile_id),
-  ].filter(Boolean))
-  const googleProfiles = profiles.filter(p => (enabledIds.size ? enabledIds.has(p.id) : true) && p.tts?.type === 'googletts')
-  const effectiveType = googleProfiles.length ? 'googletts' : activeTtsType.value
-  const activeVoices = googleProfiles.flatMap(p => [p.tts?.ref_file, p.tts?.voice_en_us].filter(Boolean))
-  return evaluateGoogleQuotaAlert({
-    ...(speech?.tts || {}),
-    type: effectiveType,
-    ref_file: activeRoleProfile.value?.tts?.ref_file || speech?.tts?.ref_file,
-    voice_en_us: activeRoleProfile.value?.tts?.voice_en_us || speech?.tts?.voice_en_us,
-    activeVoices,
-  })
-})
+const { activeRoleProfile, activeTtsType, googleQuotaAlert } = useGoogleQuotaAlert({ roleRuntime, roleLibrary, speech, runtime })
 const handsFreeTalk = computed(() => Boolean(vad.enabled))
 
 const sessionId = ref(0)
