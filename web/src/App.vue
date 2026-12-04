@@ -522,8 +522,8 @@ import { downloadMedia } from './mediaDownload.js'
 import { logout } from './adminSession.js'
 import { avatarScenePreviewUrl } from './stage/scenePreview.js'
 import { applyTurnCommitted } from './console/consoleTurnCommit.js'
-import { applyConsoleBoardEvent, createConsoleBoardState } from './console/consoleBoardState.js'
-import { boardReopenPresentation, placeStageBoard, STAGE_BOARD_PREVIEW_ITEMS, STAGE_BOARD_PREVIEW_TITLE } from './stage/stageBoardLayout.js'
+import { applyConsoleBoardEvent } from './console/consoleBoardState.js'
+import { useConsoleBoard } from './console/useConsoleBoard.js'
 import { applyThemePreference, readThemePreference, saveThemePreference } from './console/consoleTheme.js'
 import { renderMarkdown, stripProtocolMarkers } from './markdown.js'
 import { useBackendHealth } from './console/useBackendHealth.js'
@@ -733,46 +733,23 @@ const {
   start: startBackendHealth,
   stop: stopBackendHealth
 } = useBackendHealth({ showNotification, t })
-const stageBoard = reactive(createConsoleBoardState())
 const voiceTestPanelRef = ref(null)
 const videoWrapperRef = ref(null)
-const videoSizeBox = reactive({ w: 400, h: 400 })
-const visibleBoard = computed(() => {
-  if (stageBoard.items.length) {
-    return { title: stageBoard.title || '核心優勢看板', items: stageBoard.items, preview: false }
-  }
-  if (isStageConfiguring.value && (selectedBoardPreview.value || runtime.stage?.board_preview)) {
-    return { title: STAGE_BOARD_PREVIEW_TITLE, items: STAGE_BOARD_PREVIEW_ITEMS, preview: true }
-  }
-  return { title: '', items: [], preview: false }
+const {
+  stageBoard,
+  visibleBoard,
+  consoleBoardStyle,
+  consoleBoardOpenPresentation,
+  acknowledgeRenderedBoardItems,
+  attach: attachConsoleBoard,
+  detach: detachConsoleBoard
+} = useConsoleBoard({
+  runtime,
+  isStageConfiguring,
+  selectedBoardPreview,
+  // useWebRTC is created after handleVoiceEvent, so resolve it on first use.
+  getAcknowledgeBoardDisplay: () => acknowledgeBoardDisplay
 })
-const consoleBoardStyle = computed(() => {
-  const stage = runtime.stage || {}
-  const alpha = 1 - Number(stage.board_transparency ?? 28) / 100
-  const box = placeStageBoard({
-    stageW: videoSizeBox.w || 400,
-    stageH: videoSizeBox.h || 400,
-    targetW: Number(stage.board_width || 252),
-    targetH: Number(stage.board_height || 300),
-    x: Number(stage.board_x ?? 100),
-    y: Number(stage.board_y ?? 0),
-    scale: 1
-  })
-  return {
-    width: `${box.width}px`,
-    height: `${box.height}px`,
-    left: `${box.left}px`,
-    top: `${box.top}px`,
-    transform: 'none',
-    '--board-alpha': alpha,
-    '--board-blur': `${alpha * 12}px`
-  }
-})
-
-const consoleBoardOpenPresentation = computed(() => boardReopenPresentation(
-  runtime.stage?.board_open_x ?? 50,
-  runtime.stage?.board_open_y ?? 8
-))
 
 // 應用設定
 const appSettings = ref({
@@ -1095,20 +1072,6 @@ const {
   }
 })
 
-function acknowledgeRenderedBoardItems(event, count, onlyIndex = null) {
-  const turnId = event.turn_id || ''
-  const boardId = event.board_id || turnId
-  if (!turnId || boardId !== turnId) return
-  nextTick(() => {
-    const indices = Number.isInteger(onlyIndex)
-      ? [onlyIndex]
-      : Array.from({ length: count }, (_item, index) => index)
-    indices.forEach((itemIndex) => {
-      acknowledgeBoardDisplay({ turnId, boardId, itemIndex })
-    })
-  })
-}
-
 // 設定變更處理
 const onSettingsChanged = (newSettings) => {
   appSettings.value = { ...newSettings }
@@ -1404,7 +1367,7 @@ watch(handsFreeTalk, (enabled) => {
 onUnmounted(() => {
   stopBackendHealth()
   stopPlay()
-  videoResizeObserver?.disconnect()
+  detachConsoleBoard()
 })
 
 // 清空對話歷史
@@ -1449,8 +1412,6 @@ const clearChatHistory = async () => {
   }
 }
 
-let videoResizeObserver = null
-
 onMounted(async () => {
   roleRequest().catch(error => showNotification(error.message, 'error'))
   console.log('✅ Vue 應用已掛載')
@@ -1460,16 +1421,7 @@ onMounted(async () => {
   loadLocale()
   
   
-  const wrap = videoWrapperRef.value
-  if (wrap && window.ResizeObserver) {
-    const measure = () => {
-      videoSizeBox.w = wrap.clientWidth
-      videoSizeBox.h = wrap.clientHeight
-    }
-    videoResizeObserver = new ResizeObserver(measure)
-    videoResizeObserver.observe(wrap)
-    measure()
-  }
+  attachConsoleBoard(videoWrapperRef.value)
 
   // 拉一次 VAD / 識別來源，決定錄音走瀏覽器識別還是後端（後端才過 VAD）
   loadVadSettings().then(async () => {
