@@ -53,6 +53,8 @@ from nova_llm.config_section import reply_rules
 from nova_core.profiles.knowledge_scope import avatar_settings
 from nova_core.profiles.language import CIRCUIT_OPEN_REPLY
 from nova_core.server.board_events import dispatch_board_event
+from nova_core.server.recent_keys import RecentKeys
+from nova_core.server.turn_metrics_recorder import TurnMetricsRecorder
 from nova_core.server.answer_stages import (
     AnswerInputs, Speak, StageContext, run_answer_stages, run_input_stages, web_search,
 )
@@ -137,33 +139,6 @@ class HeldAnswer:
     worker: "Optional[asyncio.Future]" = None
 
 
-class RecentKeys:
-    """A set that forgets its oldest members beyond ``limit``.
-
-    Per-turn duplicate guards only ever see the latest few turns, so a
-    long-running kiosk session must not remember every turn it has served.
-    """
-
-    def __init__(self, limit: int) -> None:
-        self._limit = limit
-        self._items: OrderedDict = OrderedDict()
-
-    def __contains__(self, item) -> bool:
-        return item in self._items
-
-    def __len__(self) -> int:
-        return len(self._items)
-
-    def add(self, item) -> None:
-        self._items[item] = None
-        self._items.move_to_end(item)
-        while len(self._items) > self._limit:
-            self._items.popitem(last=False)
-
-    def clear(self) -> None:
-        self._items.clear()
-
-
 class VoiceTurnSession:
     """Own the complete lifetime of hands-free turns for one peer connection."""
 
@@ -189,7 +164,6 @@ class VoiceTurnSession:
         self.avatar.config = self.config
         self._presenter = presenter if presenter in {"console", "stage"} else "console"
         self._event_sink: Optional[EventSink] = None
-        self._test_result_sink = test_result_sink
         self._sequence = 0
         self._role_coordinator = None
         self._role_reset_task = None
@@ -233,7 +207,13 @@ class VoiceTurnSession:
         self._background_tasks: set[asyncio.Task] = set()
         self._output_active = False
         self._metrics_clock = clock
-        self._metrics: Optional[TurnMetrics] = None
+        self.metrics = TurnMetricsRecorder(
+            clock,
+            test_result_sink,
+            emit=lambda *args, **kwargs: self._emit(*args, **kwargs),
+            played_text=lambda: self.played_assistant_text,
+            is_current=lambda turn_id, generation: self._is_current(turn_id, generation),
+        )
         self._turn_context: Optional[TurnContext] = None
         self._rules_snapshot = None
         self._assistant_profile_snapshot = None
@@ -249,7 +229,6 @@ class VoiceTurnSession:
         self._ended_fragment_sequences: set[int] = set()
         self._played_fragments: list[str] = []
         self._history_finalized_turns = RecentKeys(64)
-        self._metrics_emitted_turns = RecentKeys(64)
         self._board_display_receipts = RecentKeys(256)
         self._conversation_dirty = False
         self._idle_reset_task: Optional[asyncio.Task] = None
@@ -1145,7 +1124,7 @@ class VoiceTurnSession:
             settings=getattr(config, "reply_streaming", None),
             chunk_guard=chunk_guard,
         )
-        report_stage = self._threadsafe_stage_reporter(loop, turn_id, generation)
+        report_stage = self.metrics.stage_reporter(loop, turn_id, generation)
         rules = self._rules_snapshot
         profile = self._assistant_profile_snapshot
 
@@ -1859,14 +1838,11 @@ class VoiceTurnSession:
         return self._turn_context is turn_context and turn_context.accepts(envelope)
 
     def record_stale_drop(self, stage: str, reason: str) -> None:
-        if self._metrics is not None:
-            self._metrics.record_stale_drop(stage, reason)
+        self.metrics.record_stale_drop(stage, reason)
 
     def metrics_snapshot(self) -> Optional[dict]:
         """Return the latest turn's content-free baseline measurements."""
-        if self._metrics is None:
-            return None
-        return self._metrics.snapshot()
+        return self.metrics.snapshot()
 
     def _emit_turn_metrics(
         self,
@@ -1874,36 +1850,7 @@ class VoiceTurnSession:
         *,
         turn_id: Optional[str] = None,
     ) -> None:
-        target_turn = turn_id or self._turn_id
-        if (
-            not target_turn
-            or target_turn in self._metrics_emitted_turns
-            or self._metrics is None
-        ):
-            return
-        snapshot = self._metrics.snapshot()
-        if snapshot.get("turn_id") != target_turn:
-            return
-        self._metrics_emitted_turns.add(target_turn)
-        metric_payload = {
-            "turn_id": target_turn,
-            "terminal_reason": terminal_reason,
-            "metrics": snapshot,
-        }
-        if callable(self._test_result_sink):
-            try:
-                self._test_result_sink(
-                    {
-                        **metric_payload,
-                        "assistant_response": self.played_assistant_text,
-                    }
-                )
-            except Exception:
-                logger.exception("Persisting voice test result failed")
-        self._emit(
-            "turn_metrics",
-            **metric_payload,
-        )
+        self.metrics.emit_turn(terminal_reason, turn_id=turn_id or self._turn_id)
 
     def observe_media_timing(
         self,
@@ -1911,13 +1858,10 @@ class VoiceTurnSession:
         media_debt_seconds: Optional[float] = None,
         av_offset_seconds: Optional[float] = None,
     ) -> None:
-        """Record outbound queue and A/V timing without accepting media content."""
-        if self._metrics is None:
-            return
-        if media_debt_seconds is not None:
-            self._metrics.observe_media_debt(media_debt_seconds)
-        if av_offset_seconds is not None:
-            self._metrics.observe_av_offset(av_offset_seconds)
+        self.metrics.observe_media_timing(
+            media_debt_seconds=media_debt_seconds,
+            av_offset_seconds=av_offset_seconds,
+        )
 
     def observe_audio_pacing(
         self,
@@ -1927,9 +1871,7 @@ class VoiceTurnSession:
         min_release_interval_seconds: Optional[float] = None,
         catch_up_burst_count: int = 0,
     ) -> None:
-        if self._metrics is None:
-            return
-        self._metrics.observe_audio_pacing(
+        self.metrics.observe_audio_pacing(
             lag_seconds=lag_seconds,
             rebase_count=rebase_count,
             min_release_interval_seconds=min_release_interval_seconds,
@@ -1937,36 +1879,38 @@ class VoiceTurnSession:
         )
 
     def observe_tts_onset_preroll_ms(self, milliseconds: float) -> None:
-        if self._metrics is None:
-            return
-        self._metrics.observe_tts_onset_preroll_ms(milliseconds)
+        self.metrics.observe_tts_onset_preroll_ms(milliseconds)
 
     def observe_tts_retry(self, *, after_commit: bool) -> None:
-        if self._metrics is None:
-            return
-        self._metrics.observe_tts_retry(after_commit=after_commit)
+        self.metrics.observe_tts_retry(after_commit=after_commit)
 
     def mark_stage_start(self, stage: str) -> None:
-        if self._metrics is not None:
-            self._metrics.mark_stage_start(stage)
+        self.metrics.mark_stage_start(stage)
 
     def mark_stage_end(self, stage: str) -> None:
-        if self._metrics is not None:
-            self._metrics.mark_stage_end(stage)
+        self.metrics.mark_stage_end(stage)
 
-    def _threadsafe_stage_reporter(self, loop, turn_id: str, generation: int):
-        """Deliver a worker-thread stage duration to this turn on its loop."""
-        def deliver(stage: str, seconds: float) -> None:
-            if self._metrics is not None and self._is_current(turn_id, generation):
-                self._metrics.record_stage_duration(stage, seconds)
+    # Aliases kept so call sites and tests can still reach the recorder state
+    # through the session.
+    @property
+    def _metrics(self) -> Optional[TurnMetrics]:
+        return self.metrics.current
 
-        def report(stage: str, seconds: float) -> None:
-            try:
-                loop.call_soon_threadsafe(deliver, stage, seconds)
-            except RuntimeError:
-                logger.debug("Dropped %s timing: session loop closed", stage)
+    @_metrics.setter
+    def _metrics(self, value: Optional[TurnMetrics]) -> None:
+        self.metrics.current = value
 
-        return report
+    @property
+    def _metrics_emitted_turns(self) -> RecentKeys:
+        return self.metrics.emitted_turns
+
+    @property
+    def _test_result_sink(self):
+        return self.metrics.test_result_sink
+
+    @_test_result_sink.setter
+    def _test_result_sink(self, value) -> None:
+        self.metrics.test_result_sink = value
 
     def _on_llm_chunk(self, text: str, eventpoint: dict) -> None:
         """Forward generated text to the event loop without blocking LLM work."""
@@ -2038,8 +1982,7 @@ class VoiceTurnSession:
                     self.sessionid,
                 )
             self._reset_fragment_state()
-        if self._metrics is None or self._metrics.snapshot()["turn_id"] != turn_id:
-            self._metrics = TurnMetrics(turn_id, clock=self._metrics_clock)
+        self.metrics.begin(turn_id)
 
     def _commit_history(
         self,
