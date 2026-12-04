@@ -11,10 +11,7 @@ const panel = readFileSync(
 const editor = readFileSync(new URL('../src/components/AvatarProfileEditor.vue', import.meta.url), 'utf8')
 const profiles = readFileSync(new URL('../src/components/AvatarProfiles.vue', import.meta.url), 'utf8')
 const settings = settingsSource
-const app = readFileSync(
-  new URL('../src/App.vue', import.meta.url),
-  'utf8'
-)
+const app = consoleSource
 const standaloneStage = readFileSync(
   new URL('../stage.html', import.meta.url),
   'utf8'
