@@ -835,6 +835,8 @@
 
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { knowledgeApi } from '../knowledge/api.js'
+import { docIcon, docStatusClass, docStatusLabel, downloadPercent, formatBytes, formatScore, isTextDocument } from '../knowledge/format.js'
 
 const props = defineProps({
   active: { type: Boolean, default: true }
@@ -977,65 +979,6 @@ function setNotice(message) {
   emit('notification', message, 'success')
 }
 
-async function readJson(response) {
-  let body = null
-  try {
-    body = await response.json()
-  } catch {
-    throw Error(`伺服器回應格式錯誤（HTTP ${response.status}）`)
-  }
-  if (!response.ok || body?.code !== 0) {
-    throw Error(body?.msg || `請求失敗（HTTP ${response.status}）`)
-  }
-  return body.data
-}
-
-function formatBytes(bytes) {
-  const n = Number(bytes) || 0
-  if (n <= 0) return '0 B'
-  if (n < 1024) return `${n} B`
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
-  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`
-  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`
-}
-
-function formatScore(score) {
-  if (typeof score !== 'number' || !Number.isFinite(score)) return ''
-  return `相似度 ${score.toFixed(3)}（${(score * 100).toFixed(1)}%）`
-}
-
-function isTextDocument(name = '') {
-  const lower = String(name).toLowerCase()
-  return lower.endsWith('.txt') || lower.endsWith('.md')
-}
-
-function docIcon(name = '') {
-  const lower = String(name).toLowerCase()
-  if (lower.endsWith('.pdf')) return 'bi bi-file-earmark-pdf'
-  if (lower.endsWith('.docx')) return 'bi bi-file-earmark-word'
-  if (lower.endsWith('.md')) return 'bi bi-markdown'
-  return 'bi bi-file-earmark-text'
-}
-
-function docStatusLabel(st) {
-  if (st === 'ready') return '解析完成'
-  if (st === 'empty') return '無可抽取文字'
-  if (st === 'failed') return '解析失敗'
-  return '未知狀態'
-}
-
-function docStatusClass(st) {
-  if (st === 'ready') return 'is-ok'
-  if (st === 'empty') return 'is-warn'
-  if (st === 'failed') return 'is-danger'
-  return ''
-}
-
-function downloadPercent(model) {
-  if (!model.total_bytes || model.total_bytes <= 0) return 0
-  return Math.max(0, Math.min(100, Math.round((model.downloaded_bytes / model.total_bytes) * 100)))
-}
-
 function syncLocalOverrides(models) {
   for (const m of models || []) {
     if (m.source === 'local' && !localOverrides[m.id]) {
@@ -1062,7 +1005,7 @@ function ensureModelPolling() {
     if (pollingInFlight || unmounted) return
     pollingInFlight = true
     try {
-      const data = await readJson(await fetch('/api/knowledge/models'))
+      const data = await knowledgeApi.listModels()
       if (unmounted) return
       modelsCatalog.value = { ...modelsCatalog.value, ...data, models: data.models || [] }
       syncLocalOverrides(modelsCatalog.value.models)
@@ -1078,7 +1021,7 @@ function ensureModelPolling() {
 async function loadStatus() {
   loadingStatus.value = true
   try {
-    const data = await readJson(await fetch('/api/knowledge/status'))
+    const data = await knowledgeApi.getStatus()
     if (unmounted) return
     status.value = { ...status.value, ...data }
     emit('status-updated', { ...status.value })
@@ -1097,7 +1040,7 @@ async function loadStatus() {
 async function loadDatasets() {
   loadingDatasets.value = true
   try {
-    const data = await readJson(await fetch('/api/knowledge/datasets'))
+    const data = await knowledgeApi.listDatasets()
     if (unmounted) return
     datasets.value = data.datasets || []
     if (!datasets.value.some(d => d.id === selectedDatasetId.value)) {
@@ -1123,7 +1066,7 @@ async function loadDocuments(datasetId, page = 1) {
     [datasetId]: { documents: prev, total: documentMap.value[datasetId]?.total || 0, page, has_more: false, loading: true, error: '' }
   }
   try {
-    const data = await readJson(await fetch(`/api/knowledge/datasets/${encodeURIComponent(datasetId)}/documents?page=${page}`))
+    const data = await knowledgeApi.listDocuments(datasetId, page)
     if (unmounted) return
     documentMap.value = {
       ...documentMap.value,
@@ -1149,7 +1092,7 @@ async function loadDocuments(datasetId, page = 1) {
 async function loadModels() {
   loadingModels.value = true
   try {
-    const data = await readJson(await fetch('/api/knowledge/models'))
+    const data = await knowledgeApi.listModels()
     if (unmounted) return
     modelsCatalog.value = { ...modelsCatalog.value, ...data, models: data.models || [] }
     syncLocalOverrides(modelsCatalog.value.models)
@@ -1203,11 +1146,7 @@ async function createDataset() {
   creatingDataset.value = true
   clearErrorSummary()
   try {
-    const created = await readJson(await fetch('/api/knowledge/datasets', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name })
-    }))
+    const created = await knowledgeApi.createDataset(name)
     datasets.value = [...datasets.value, created]
     newDatasetName.value = ''
     selectedDatasetId.value = created.id
@@ -1248,11 +1187,7 @@ async function saveRenameDataset(ds) {
   savingRename.value = true
   clearErrorSummary()
   try {
-    const updated = await readJson(await fetch(`/api/knowledge/datasets/${encodeURIComponent(ds.id)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name })
-    }))
+    const updated = await knowledgeApi.renameDataset(ds.id, name)
     datasets.value = datasets.value.map(item => item.id === ds.id ? updated : item)
     cancelRenameDataset()
     setNotice(`知識庫已重新命名為「${updated.name}」。`)
@@ -1268,7 +1203,7 @@ async function deleteDataset(ds) {
   deletingDatasetId.value = ds.id
   clearErrorSummary()
   try {
-    await readJson(await fetch(`/api/knowledge/datasets/${encodeURIComponent(ds.id)}`, { method: 'DELETE' }))
+    await knowledgeApi.deleteDataset(ds.id)
     datasets.value = datasets.value.filter(item => item.id !== ds.id)
     const nextMap = { ...documentMap.value }
     delete nextMap[ds.id]
@@ -1290,7 +1225,7 @@ async function reindexDataset(ds) {
   reindexingDatasetId.value = ds.id
   clearErrorSummary()
   try {
-    const result = await readJson(await fetch(`/api/knowledge/datasets/${encodeURIComponent(ds.id)}/reindex`, { method: 'POST' }))
+    const result = await knowledgeApi.reindexDataset(ds.id)
     if (result?.dataset) {
       datasets.value = datasets.value.map(item => item.id === ds.id ? result.dataset : item)
     }
@@ -1310,7 +1245,7 @@ async function reindexAllDatasets() {
   reindexingAll.value = true
   clearErrorSummary()
   try {
-    const result = await readJson(await fetch('/api/knowledge/reindex-all', { method: 'POST' }))
+    const result = await knowledgeApi.reindexAll()
     if (Array.isArray(result?.datasets) && result.datasets.length) {
       const byId = Object.fromEntries(result.datasets.map(d => [d.id, d]))
       datasets.value = datasets.value.map(d => byId[d.id] || d)
@@ -1341,10 +1276,7 @@ async function uploadSingleFile(file) {
   try {
     const formData = new FormData()
     formData.append('file', file)
-    const uploaded = await readJson(await fetch(`/api/knowledge/datasets/${encodeURIComponent(datasetId)}/documents`, {
-      method: 'POST',
-      body: formData
-    }))
+    const uploaded = await knowledgeApi.uploadDocument(datasetId, formData)
     const entry = documentMap.value[datasetId] || { documents: [], total: 0, page: 1, has_more: false, loading: false, error: '' }
     const rest = entry.documents.filter(d => d.id !== uploaded.id)
     documentMap.value = {
@@ -1393,7 +1325,7 @@ async function openEditDocument(doc) {
   loadingDocId.value = doc.id
   clearErrorSummary()
   try {
-    const data = await readJson(await fetch(`/api/knowledge/datasets/${encodeURIComponent(selectedDatasetId.value)}/documents/${encodeURIComponent(doc.id)}/content`))
+    const data = await knowledgeApi.getDocumentContent(selectedDatasetId.value, doc.id)
     if (data.editable === false) {
       setErrorSummary('此文件不支援線上文字編輯', '請使用「重新命名 / 覆蓋上傳」更新此檔案。')
       return
@@ -1432,17 +1364,9 @@ async function saveNote() {
   try {
     let savedDoc
     if (editorMode.value === 'create') {
-      savedDoc = await readJson(await fetch(`/api/knowledge/datasets/${encodeURIComponent(datasetId)}/notes`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, content: noteDraft.content })
-      }))
+      savedDoc = await knowledgeApi.createNote(datasetId, { name, content: noteDraft.content })
     } else {
-      savedDoc = await readJson(await fetch(`/api/knowledge/datasets/${encodeURIComponent(datasetId)}/documents/${encodeURIComponent(noteDraft.documentId)}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, content: noteDraft.content })
-      }))
+      savedDoc = await knowledgeApi.saveNote(datasetId, noteDraft.documentId, { name, content: noteDraft.content })
       const nextCache = { ...chunksCache.value }
       delete nextCache[noteDraft.documentId]
       chunksCache.value = nextCache
@@ -1489,20 +1413,7 @@ async function submitReplaceDocument(doc) {
   savingReplace.value = true
   clearErrorSummary()
   try {
-    let options
-    if (replaceDraft.file) {
-      const formData = new FormData()
-      formData.append('file', replaceDraft.file)
-      if (name) formData.append('name', name)
-      options = { method: 'PUT', body: formData }
-    } else {
-      options = {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name })
-      }
-    }
-    const updated = await readJson(await fetch(`/api/knowledge/datasets/${encodeURIComponent(datasetId)}/documents/${encodeURIComponent(doc.id)}`, options))
+    const updated = await knowledgeApi.updateDocument(datasetId, doc.id, { name, file: replaceDraft.file })
     const entry = documentMap.value[datasetId]
     if (entry) {
       documentMap.value = {
@@ -1532,7 +1443,7 @@ async function toggleDocumentChunks(doc) {
   loadingChunksDocId.value = doc.id
   clearErrorSummary()
   try {
-    const data = await readJson(await fetch(`/api/knowledge/datasets/${encodeURIComponent(selectedDatasetId.value)}/documents/${encodeURIComponent(doc.id)}/chunks`))
+    const data = await knowledgeApi.getChunks(selectedDatasetId.value, doc.id)
     chunksCache.value = { ...chunksCache.value, [doc.id]: data.chunks || [] }
   } catch (error) {
     expandedChunksDocId.value = ''
@@ -1547,7 +1458,7 @@ async function deleteDocument(doc) {
   deletingDocId.value = doc.id
   clearErrorSummary()
   try {
-    await readJson(await fetch(`/api/knowledge/datasets/${encodeURIComponent(datasetId)}/documents/${encodeURIComponent(doc.id)}`, { method: 'DELETE' }))
+    await knowledgeApi.deleteDocument(datasetId, doc.id)
     const entry = documentMap.value[datasetId]
     if (entry) {
       const nextDocs = entry.documents.filter(d => d.id !== doc.id)
@@ -1574,11 +1485,7 @@ async function runRetrievalTest() {
   testResult.value = null
   clearErrorSummary()
   try {
-    const data = await readJson(await fetch('/api/knowledge/test', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question, dataset_ids: [selectedDatasetId.value] })
-    }))
+    const data = await knowledgeApi.testRetrieval(question, [selectedDatasetId.value])
     testResult.value = data
   } catch (error) {
     setErrorSummary('檢索試測失敗', error.message)
@@ -1591,11 +1498,7 @@ async function downloadModel(model) {
   downloadingModelId.value = model.id
   clearErrorSummary()
   try {
-    const updated = await readJson(await fetch('/api/knowledge/models/download', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model_id: model.id })
-    }))
+    const updated = await knowledgeApi.downloadModel(model.id)
     modelsCatalog.value = {
       ...modelsCatalog.value,
       models: modelsCatalog.value.models.map(m => m.id === model.id ? updated : m)
@@ -1624,11 +1527,7 @@ async function activateModel(model) {
   activatingModelId.value = model.id
   clearErrorSummary()
   try {
-    const data = await readJson(await fetch('/api/knowledge/models/activate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
-    }))
+    const data = await knowledgeApi.activateModel(body)
     modelsCatalog.value = { ...modelsCatalog.value, ...data, models: data.models || [] }
     syncLocalOverrides(modelsCatalog.value.models)
     setNotice(`已啟用嵌入模型「${model.name}」。`)
@@ -1644,7 +1543,7 @@ async function deleteModelWeight(model) {
   deletingModelId.value = model.id
   clearErrorSummary()
   try {
-    await readJson(await fetch(`/api/knowledge/models/${encodeURIComponent(model.id)}`, { method: 'DELETE' }))
+    await knowledgeApi.deleteModel(model.id)
     await loadModels()
     setNotice(`已刪除權重「${model.filename}」。`)
   } catch (error) {
