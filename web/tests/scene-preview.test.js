@@ -8,7 +8,7 @@ import test from 'node:test'
 import { avatarScenePreviewUrl } from '../src/stage/scenePreview.js'
 
 const app = readFileSync(new URL('../src/App.vue', import.meta.url), 'utf8')
-const panel = readFileSync(new URL('../src/components/SettingsPanel.vue', import.meta.url), 'utf8')
+import { settingsPanelSource as panel } from './helpers/settingsPanelSource.js'
 const settings = settingsSource
 
 test('控制台離線畫面與舞台設定預覽都使用合成後的數字人背景', () => {

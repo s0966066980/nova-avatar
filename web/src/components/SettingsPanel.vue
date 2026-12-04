@@ -475,19 +475,13 @@
               <span v-else>{{ t('settings.avatar.emptyCharacters') }}</span>
             </div>
 
-            <details v-if="archivedCharacters.items.length" class="recycle-bin">
-              <summary>本機回收區（{{ archivedCharacters.items.length }}）</summary>
-              <div v-for="item in archivedCharacters.items" :key="item.archive_name" class="recycle-row">
-                <span>{{ item.avatar_id }}</span>
-                <div class="recycle-actions">
-                  <button type="button" class="btn-secondary btn-xs"
-                    @click="handleRestoreAvatar(item.archive_name)">復原</button>
-                  <button type="button" class="btn-danger btn-xs"
-                    :aria-label="`永久刪除 ${item.avatar_id}`"
-                    @click="requestPermanentlyDeleteAvatar(item)">刪除</button>
-                </div>
-              </div>
-            </details>
+            <SettingsRecycleBin
+              title="本機回收區"
+              :rows="archivedCharacters.items"
+              label-key="avatar_id"
+              purgeable
+              @restore="item => handleRestoreAvatar(item.archive_name)"
+              @purge="item => requestPermanentlyDeleteAvatar(item)" />
 
             <div class="card-section">
               <span class="card-section-title">
@@ -573,14 +567,11 @@
                 </div>
               </div>
               <p v-if="!backgrounds.items.length && !backgrounds.loading" class="card-footnote">尚無背景，請先上傳。</p>
-              <details v-if="backgrounds.archivedItems.length" class="recycle-bin">
-                <summary>背景回收區（{{ backgrounds.archivedItems.length }}）</summary>
-                <div v-for="item in backgrounds.archivedItems" :key="item.archive_name" class="recycle-row">
-                  <span>{{ item.label }}</span>
-                  <button type="button" class="btn-secondary btn-xs"
-                    :disabled="backgrounds.busy" @click="handleRestoreBackground(item.archive_name)">復原</button>
-                </div>
-              </details>
+              <SettingsRecycleBin
+                title="背景回收區"
+                :rows="backgrounds.archivedItems"
+                :busy="backgrounds.busy"
+                @restore="item => handleRestoreBackground(item.archive_name)" />
             </section>
 
             <!-- 看板外觀與尺寸 -->
@@ -1032,29 +1023,14 @@
     </main>
 
     <!-- 確認對話方塊 -->
-    <transition name="fade">
-      <div v-if="confirmKind" class="confirm-dialog-overlay" @click="confirmKind = ''">
-        <div class="confirm-dialog" @click.stop role="dialog" aria-modal="true">
-          <div class="confirm-header">
-            <i class="bi bi-exclamation-triangle"></i>
-            <h4>{{ confirmDialogTitle }}</h4>
-          </div>
-          <div class="confirm-body">
-            {{ confirmDialogMessage }}
-          </div>
-          <div class="confirm-footer">
-            <button type="button" class="btn-secondary" @click="confirmKind = ''">{{ t('settings.cancel') }}</button>
-            <button
-              type="button"
-              :class="['reset', 'delete-avatar', 'delete-background', 'purge-avatar'].includes(confirmKind) ? 'btn-danger' : 'btn-primary'"
-              @click="confirmAction"
-            >
-              {{ t('settings.confirm') }}
-            </button>
-          </div>
-        </div>
-      </div>
-    </transition>
+    <SettingsConfirmDialog
+      :open="!!confirmKind"
+      :title="confirmDialogTitle"
+      :message="confirmDialogMessage"
+      :danger="confirmDialogDanger"
+      @confirm="confirmAction"
+      @cancel="cancelConfirm"
+    />
 
   </div>
 </template>
@@ -1066,6 +1042,10 @@ import { composerGeometry } from '../conversationAttachments.js'
 import { computed, defineAsyncComponent, nextTick, ref, watch, onMounted, onUnmounted } from 'vue'
 import { useI18n } from '../composables/useI18n'
 import { useRuntimeSettings } from '../composables/useRuntimeSettings'
+import SettingsRecycleBin from './settings/SettingsRecycleBin.vue'
+import SettingsConfirmDialog from './settings/SettingsConfirmDialog.vue'
+import { useAssetTrash } from '../composables/useAssetTrash.js'
+import { useSettingsNavigation } from '../composables/useSettingsNavigation.js'
 import { avatarScenePreviewUrl } from '../stage/scenePreview.js'
 import AvatarProfiles from './AvatarProfiles.vue'
 import RoleComposition from './RoleComposition.vue'
@@ -1124,28 +1104,30 @@ const emit = defineEmits([
 
 const showSettings = ref(true)
 const isFullBleed = ref(true)
-// 訪客互動與語音辨識 is the third segment of the roles page; 'interaction' still opens it.
-const activeSettingsTab = ref(['ai', 'rag', 'roles', 'interaction'].includes(props.initialTab) ? 'roles' : props.initialTab || 'roles')
-const roleSegment = ref(props.initialTab === 'interaction' ? 'interaction' : 'profiles')
-const composeVisited = ref(false)
 const compositionRef = ref(null)
-const roleSegments = [
-  { id: 'profiles', icon: 'bi bi-person-badge', label: '數位人設定檔', panel: 'roleSeg-profiles' },
-  { id: 'compose', icon: 'bi bi-diagram-3', label: '角色組合與交接', panel: 'roleSeg-compose' },
-  { id: 'interaction', icon: 'bi bi-mic', label: '訪客互動與語音辨識', panel: 'catPanel-interaction' }
-]
-// What the footer saves: the interaction segment keeps its own page actions.
-const activePage = computed(() => activeSettingsTab.value === 'roles' && roleSegment.value === 'interaction' ? 'interaction' : activeSettingsTab.value)
 const compositionDirtyCount = computed(() => compositionRef.value?.dirtyCount || 0)
 const profilesRef = ref(null)
 const greetingRef = ref(null)
-const knowledgeVisited = ref(props.initialTab === 'knowledge')
-const greetingVisited = ref(props.initialTab === 'greeting')
-const trainingVisited = ref(props.initialTab === 'voiceTraining')
 const knowledgeStatus = ref({ loading: true })
-const roleInitialSection = ref(props.initialTab === 'rag' ? 'rag' : props.initialTab === 'ai' ? 'model' : 'identity')
 const settingsContentRef = ref(null)
-const confirmKind = ref('')
+const {
+  activeSettingsTab,
+  roleSegment,
+  composeVisited,
+  roleSegments,
+  activePage,
+  knowledgeVisited,
+  greetingVisited,
+  trainingVisited,
+  roleInitialSection,
+  settingsTabs,
+  selectRoleSegment,
+  handleSegmentKeydown,
+  selectSettingsTab,
+  handleTabKeydown,
+  openProfilesForVoice,
+  openGoogleQuotaSettings
+} = useSettingsNavigation({ initialTab: props.initialTab, t, settingsContentRef })
 const stagePreviewRef = ref(null)
 const stagePreviewSize = ref({ width: 405, height: 720 })
 let stagePreviewObserver = null
@@ -1298,17 +1280,6 @@ const handleUpdateGoogleQuota = async (payload) => {
     emit('notification', error.message, 'error')
   }
 }
-
-const settingsTabs = computed(() => [
-  { id: 'conversation', icon: 'bi bi-chat-square-text', label: '對話記憶與語系' },
-  { id: 'roles', icon: 'bi bi-people-fill', label: '數位人、AI 與知識設定' },
-  { id: 'knowledge', icon: 'bi bi-database-fill-gear', label: '知識庫與檢索' },
-  { id: 'greeting', icon: 'bi bi-chat-heart', label: '閒置招呼' },
-  { id: 'avatar', icon: 'bi bi-person-video3', label: '數位人與畫質' },
-  { id: 'voiceTraining', icon: 'bi bi-soundwave', label: t('settings.voiceTraining.tab') },
-  { id: 'stage', icon: 'bi bi-badge-cc-fill', label: '舞台與看板排版' },
-  { id: 'experience', icon: 'bi bi-palette-fill', label: '系統偏好與自訂' }
-])
 
 const stagePreviewAvatar = computed(() => {
   const avatarId = selectedAvatarId.value || runtime.avatar.avatar_id
@@ -1498,71 +1469,10 @@ const loadKnowledgeStatus = async () => {
   }
 }
 
-const selectRoleSegment = (segment) => {
-  roleSegment.value = segment
-  if (segment === 'compose') composeVisited.value = true
-}
-
-const handleSegmentKeydown = (event, currentIndex) => {
-  const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key]
-  if (!step) return
-  event.preventDefault()
-  const next = roleSegments[(currentIndex + step + roleSegments.length) % roleSegments.length].id
-  selectRoleSegment(next)
-  nextTick(() => globalThis.document?.getElementById(`roleSegTab-${next}`)?.focus())
-}
-
 // 角色組合 asks to edit a profile, e.g. its voice: open it in the first segment.
 const editRoleProfile = (profileId, section) => {
   selectRoleSegment('profiles')
   profilesRef.value?.openProfile(profileId, section)
-}
-
-// A trained voice model is chosen in a digital-human profile: open the profile list.
-const openProfilesForVoice = () => {
-  selectSettingsTab('roles')
-  selectRoleSegment('profiles')
-}
-
-const openGoogleQuotaSettings = () => {
-  selectSettingsTab('interaction')
-  nextTick(() => {
-    globalThis.document?.getElementById?.('googleTtsQuotaCard')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
-  })
-}
-
-const selectSettingsTab = (tabId) => {
-  if (tabId === 'knowledge') knowledgeVisited.value = true
-  if (tabId === 'greeting') greetingVisited.value = true
-  if (tabId === 'voiceTraining') trainingVisited.value = true
-  if (tabId === 'interaction') {
-    selectRoleSegment('interaction')
-    tabId = 'roles'
-  }
-  if (tabId === 'ai' || tabId === 'rag') {
-    roleInitialSection.value = tabId === 'rag' ? 'rag' : 'model'
-    selectRoleSegment('profiles')
-    tabId = 'roles'
-  }
-  activeSettingsTab.value = tabId
-  if (settingsContentRef.value) settingsContentRef.value.scrollTop = 0
-}
-
-const handleTabKeydown = (event, currentIndex) => {
-  const lastIndex = settingsTabs.value.length - 1
-  let nextIndex = currentIndex
-  if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
-    nextIndex = currentIndex === lastIndex ? 0 : currentIndex + 1
-  } else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
-    nextIndex = currentIndex === 0 ? lastIndex : currentIndex - 1
-  } else {
-    return
-  }
-  event.preventDefault()
-  const nextId = settingsTabs.value[nextIndex].id
-  selectSettingsTab(nextId)
-  // Roving tabindex: keyboard focus follows the selected tab.
-  nextTick(() => globalThis.document?.getElementById(`railTab-${nextId}`)?.focus())
 }
 
 const handleApplyMouthQuality = async () => {
@@ -1697,9 +1607,6 @@ const importFile = ref(null)
 const importAvatarId = ref('')
 const importGreenScreen = ref(true)
 const backgroundFileInput = ref(null)
-const avatarToDelete = ref(null)
-const archivedAvatarToDelete = ref(null)
-const backgroundToDelete = ref(null)
 const importFileInput = ref(null)
 const importNamePlaceholder = computed(() => `${selectedEngine.value || 'avatar'}_custom`)
 const canStartImport = computed(() => !!importFile.value && !importing.value && !applyingAvatar.value)
@@ -1756,97 +1663,31 @@ const handleSelectBackground = async (id) => {
   }
 }
 
-const requestDeleteBackground = (background) => {
-  backgroundToDelete.value = background
-  confirmKind.value = 'delete-background'
-}
-
-const handleDeleteBackground = async () => {
-  try {
-    await deleteBackground(backgroundToDelete.value.id)
-    emit('notification', '背景已移至本機回收區', 'success')
-  } catch (error) {
-    emit('notification', error.message, 'error')
-  } finally {
-    backgroundToDelete.value = null
+const {
+  confirmKind,
+  confirmDialogTitle,
+  confirmDialogMessage,
+  confirmDialogDanger,
+  cancelConfirm,
+  confirmAction,
+  requestDeleteBackground,
+  handleRestoreBackground,
+  requestDeleteAvatar,
+  handleRestoreAvatar,
+  requestPermanentlyDeleteAvatar
+} = useAssetTrash({
+  t,
+  notify: (message, type) => emit('notification', message, type),
+  deleteBackground,
+  restoreBackground,
+  deleteCharacter,
+  restoreCharacter,
+  permanentlyDeleteCharacter,
+  confirmOther: (kind) => {
+    if (kind === 'reset') resetSettings()
+    else if (kind === 'avatar') applyAvatarChange()
   }
-}
-
-const handleRestoreBackground = async (archiveName) => {
-  try {
-    await restoreBackground(archiveName)
-    emit('notification', '背景已復原', 'success')
-  } catch (error) {
-    emit('notification', error.message, 'error')
-  }
-}
-
-const requestDeleteAvatar = (character) => {
-  avatarToDelete.value = character
-  confirmKind.value = 'delete-avatar'
-}
-
-const handleDeleteAvatar = async () => {
-  try {
-    await deleteCharacter(avatarToDelete.value.id)
-    emit('notification', '數字人已移至本機封存', 'success')
-  } catch (error) {
-    emit('notification', error.message, 'error')
-  } finally {
-    avatarToDelete.value = null
-  }
-}
-
-const handleRestoreAvatar = async (archiveName) => {
-  try {
-    await restoreCharacter(archiveName)
-    emit('notification', '數字人已復原', 'success')
-  } catch (error) {
-    emit('notification', error.message, 'error')
-  }
-}
-
-const requestPermanentlyDeleteAvatar = (item) => {
-  archivedAvatarToDelete.value = item
-  confirmKind.value = 'purge-avatar'
-}
-
-const handlePermanentlyDeleteAvatar = async () => {
-  try {
-    await permanentlyDeleteCharacter(archivedAvatarToDelete.value.archive_name)
-    emit('notification', '數字人已永久刪除', 'success')
-  } catch (error) {
-    emit('notification', error.message, 'error')
-  } finally {
-    archivedAvatarToDelete.value = null
-  }
-}
-
-const confirmDialogTitle = computed(() => {
-  if (confirmKind.value === 'delete-background') return '刪除背景'
-  if (confirmKind.value === 'delete-avatar') return '刪除數字人'
-  if (confirmKind.value === 'purge-avatar') return '永久刪除數字人'
-  if (confirmKind.value === 'avatar') return t('settings.avatar.confirmTitle')
-  return t('settings.confirmTitle')
 })
-
-const confirmDialogMessage = computed(() => {
-  if (confirmKind.value === 'delete-background') return `將 ${backgroundToDelete.value?.label || ''} 移至本機背景回收區？之後可以復原。`
-  if (confirmKind.value === 'delete-avatar') return `將 ${avatarToDelete.value?.label || avatarToDelete.value?.id || ''} 從角色庫移出並封存於本機？`
-  if (confirmKind.value === 'purge-avatar') return `永久刪除 ${archivedAvatarToDelete.value?.avatar_id || ''}？回收區中的原片和角色素材都會移除，且無法復原。`
-  if (confirmKind.value === 'avatar') return t('settings.avatar.confirmMessage')
-  return t('settings.confirmMessage')
-})
-
-const confirmAction = () => {
-  const kind = confirmKind.value
-  confirmKind.value = ''
-  if (kind === 'reset') resetSettings()
-  else if (kind === 'delete-background') handleDeleteBackground()
-  else if (kind === 'delete-avatar') handleDeleteAvatar()
-  else if (kind === 'purge-avatar') handlePermanentlyDeleteAvatar()
-  else if (kind === 'avatar') applyAvatarChange()
-}
 
 const loadRuntimePanel = async () => {
   loadKnowledgeStatus()
@@ -1979,18 +1820,6 @@ defineExpose({
   min-width: 0;
 }
 
-.recycle-bin summary { cursor: pointer; font-size: 12px; }
-.recycle-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 8px 0;
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-.recycle-actions { display: flex; align-items: center; gap: 6px; flex: none; }
-
 .import-dropzone {
   border: 1.5px dashed var(--border-default);
   border-radius: var(--radius-md);
@@ -2066,56 +1895,6 @@ defineExpose({
   text-align: center;
 }
 .preview-title i { color: var(--brand); }
-
-.confirm-dialog-overlay {
-  position: fixed;
-  inset: 0;
-  background: var(--scrim);
-  backdrop-filter: blur(4px);
-  z-index: 9999;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.confirm-dialog {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-lg);
-  padding: 24px;
-  max-width: 440px;
-  width: 90%;
-  box-shadow: var(--shadow-lg);
-}
-
-.confirm-header {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 12px;
-  color: var(--warning);
-  font-size: 18px;
-}
-
-.confirm-header h4 {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--text-primary);
-}
-
-.confirm-body {
-  font-size: 13.5px;
-  color: var(--text-secondary);
-  line-height: 1.5;
-  margin-bottom: 20px;
-}
-
-.confirm-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-}
 
 .theme-swatches { display: flex; gap: 4px; margin-top: 4px; }
 .theme-swatches i { width: 18px; height: 18px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); }
