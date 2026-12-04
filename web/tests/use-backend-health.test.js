@@ -1,3 +1,5 @@
+// Copyright (c) 2026 HongXian0903
+// SPDX-License-Identifier: Apache-2.0
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -79,4 +81,69 @@ test('onAvatarReady 標記模型就緒並重新讀取 /health', async (t) => {
   await api.onAvatarReady()
   assert.equal(api.modelReady.value, true)
   assert.equal(calls.length, 1)
+})
+
+// fetch whose responses are released manually, to model slow overlapping checks.
+function setupDeferred(t) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] })
+  t.mock.method(console, 'log', () => {})
+  const pending = []
+  const messages = []
+  const original = globalThis.fetch
+  globalThis.fetch = () => new Promise((resolve) => { pending.push(resolve) })
+  t.after(() => { globalThis.fetch = original })
+  const api = useBackendHealth({
+    showNotification: (message, type) => messages.push([message, type]),
+    t: (key) => key
+  })
+  const release = async (index) => {
+    pending[index]({ ok: true, json: async () => ({ ready: true, model_ready: true }) })
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  return { api, pending, messages, release }
+}
+
+test('逾時後才回來的就緒結果仍通知並啟動 30 秒更新', async (t) => {
+  const { api, pending, messages, release } = setupDeferred(t)
+  api.start()
+  t.mock.timers.tick(2000)
+  t.mock.timers.tick(58000)
+  assert.deepEqual(messages, [['notifications.backendTimeout', 'error']])
+  await release(0)
+  assert.equal(api.backendReady.value, true)
+  assert.deepEqual(messages, [
+    ['notifications.backendTimeout', 'error'],
+    ['notifications.backendReady', 'success']
+  ])
+  const before = pending.length
+  t.mock.timers.tick(30000)
+  assert.equal(pending.length, before + 1)
+  api.stop()
+})
+
+test('兩個重疊的就緒結果只啟動一個 30 秒更新並通知一次', async (t) => {
+  const { api, pending, messages, release } = setupDeferred(t)
+  api.start()
+  t.mock.timers.tick(2000)
+  t.mock.timers.tick(2000)
+  assert.equal(pending.length, 2)
+  await release(0)
+  await release(1)
+  assert.deepEqual(messages, [['notifications.backendReady', 'success']])
+  const before = pending.length
+  t.mock.timers.tick(30000)
+  assert.equal(pending.length, before + 1)
+  api.stop()
+})
+
+test('stop 之後才回來的就緒結果不啟動任何東西', async (t) => {
+  const { api, pending, messages, release } = setupDeferred(t)
+  api.start()
+  t.mock.timers.tick(2000)
+  api.stop()
+  await release(0)
+  assert.deepEqual(messages, [])
+  const before = pending.length
+  t.mock.timers.tick(120000)
+  assert.equal(pending.length, before)
 })
