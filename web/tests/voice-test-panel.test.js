@@ -7,12 +7,13 @@ import {
   statusLabel,
   voicePhaseLabel,
 } from '../src/voiceTestMetrics.js'
+import { consoleSource } from './helpers/consoleSource.js'
 
 const panel = readFileSync(
   new URL('../src/components/VoiceTestPanel.vue', import.meta.url),
   'utf8'
 )
-const app = readFileSync(new URL('../src/App.vue', import.meta.url), 'utf8')
+const app = consoleSource
 
 test('語音驗證面板使用真實 API 並等待相同 turn metrics', () => {
   assert.match(panel, /fetch\('\/api\/voice-tests\/run'/)
