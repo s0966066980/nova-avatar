@@ -514,6 +514,7 @@ import VoiceTestPanel from './components/VoiceTestPanel.vue'
 import ConversationComposer from './components/ConversationComposer.vue'
 import { useWebRTC } from './composables/useWebRTC'
 import { useI18n } from './composables/useI18n'
+import { useNotifications } from './composables/useNotifications.js'
 import { useRuntimeSettings } from './composables/useRuntimeSettings'
 import { useRoles } from './composables/useRoles.js'
 import { canRoleInput, canRoleReturn, rolePhaseLabel } from './roles/roleState.js'
@@ -525,8 +526,9 @@ import { applyConsoleBoardEvent, createConsoleBoardState } from './console/conso
 import { boardReopenPresentation, placeStageBoard, STAGE_BOARD_PREVIEW_ITEMS, STAGE_BOARD_PREVIEW_TITLE } from './stage/stageBoardLayout.js'
 import { applyThemePreference, readThemePreference, saveThemePreference } from './console/consoleTheme.js'
 import { renderMarkdown, stripProtocolMarkers } from './markdown.js'
-import { readBackendHealth } from './systemStatus.js'
-import { evaluateGoogleQuotaAlert, shouldRefreshGoogleQuotaOnVoiceEvent } from './googleTtsQuota.js'
+import { useBackendHealth } from './console/useBackendHealth.js'
+import { shouldRefreshGoogleQuotaOnVoiceEvent } from './googleTtsQuota.js'
+import { useGoogleQuotaAlert } from './console/useGoogleQuotaAlert.js'
 
 const { t, setLocale, loadLocale } = useI18n()
 const { roleRuntime, roleLibrary, roleRequest, roleEvent } = useRoles()
@@ -553,32 +555,7 @@ const {
   isStageConfiguring,
   selectedBoardPreview
 } = useRuntimeSettings()
-const activeRoleProfile = computed(() => {
-  const profiles = roleLibrary.value?.profiles || []
-  if (!profiles.length) return null
-  const activeId = roleRuntime.active_profile_id || roleLibrary.value?.composition?.main?.profile_id
-  return profiles.find(p => p.id === activeId) || profiles[0]
-})
-const activeTtsType = computed(() => activeRoleProfile.value?.tts?.type || speech?.tts?.type || runtime?.tts?.type || '')
-const googleQuotaAlert = computed(() => {
-  const profiles = roleLibrary.value?.profiles || []
-  const comp = roleLibrary.value?.composition
-  const enabledIds = new Set([
-    roleRuntime.active_profile_id,
-    comp?.main?.profile_id,
-    ...(comp?.members || []).filter(m => m.enabled).map(m => m.profile_id),
-  ].filter(Boolean))
-  const googleProfiles = profiles.filter(p => (enabledIds.size ? enabledIds.has(p.id) : true) && p.tts?.type === 'googletts')
-  const effectiveType = googleProfiles.length ? 'googletts' : activeTtsType.value
-  const activeVoices = googleProfiles.flatMap(p => [p.tts?.ref_file, p.tts?.voice_en_us].filter(Boolean))
-  return evaluateGoogleQuotaAlert({
-    ...(speech?.tts || {}),
-    type: effectiveType,
-    ref_file: activeRoleProfile.value?.tts?.ref_file || speech?.tts?.ref_file,
-    voice_en_us: activeRoleProfile.value?.tts?.voice_en_us || speech?.tts?.voice_en_us,
-    activeVoices,
-  })
-})
+const { activeRoleProfile, activeTtsType, googleQuotaAlert } = useGoogleQuotaAlert({ roleRuntime, roleLibrary, speech, runtime })
 const handsFreeTalk = computed(() => Boolean(vad.enabled))
 
 const sessionId = ref(0)
@@ -628,8 +605,7 @@ const handsFreePaused = ref(false)
 const voiceState = ref('disconnected')
 const avatarSpeaking = computed(() => voiceState.value === 'avatar_speaking')
 const messagesRef = ref(null)
-const notifications = ref([])
-let notificationIdCounter = 0
+const { notifications, showNotification, getNotificationIcon } = useNotifications()
 const lastRecordFile = ref(null)  // 最後一次錄製的檔案資訊
 
 // 設定中心與導航參照
@@ -748,10 +724,15 @@ function askPreset(query) {
   chatInput.value = query
   return sendChatMessage(query)
 }
-const backendReady = ref(false)  // 後端是否就緒
-const modelReady = ref(false)    // 是否已套用數字人引擎
-const llmPartialGpu = ref(false) // 本機 LLM 未全 GPU 執行（回覆會明顯變慢）
-let healthRefresh = null
+const {
+  backendReady,
+  modelReady,
+  llmPartialGpu,
+  checkBackendReady,
+  onAvatarReady,
+  start: startBackendHealth,
+  stop: stopBackendHealth
+} = useBackendHealth({ showNotification, t })
 const stageBoard = reactive(createConsoleBoardState())
 const voiceTestPanelRef = ref(null)
 const videoWrapperRef = ref(null)
@@ -887,30 +868,6 @@ const voiceStateLabel = computed(() => {
 function getCurrentTime() {
   const now = new Date()
   return `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`
-}
-
-// 通知系統
-const showNotification = (message, type = 'info') => {
-  const id = notificationIdCounter++
-  const notification = { id, message, type }
-  notifications.value.push(notification)
-
-  // 3秒後自動移除
-  setTimeout(() => {
-    const index = notifications.value.findIndex(n => n.id === id)
-    if (index > -1) {
-      notifications.value.splice(index, 1)
-    }
-  }, 3000)
-}
-
-const getNotificationIcon = (type) => {
-  switch (type) {
-    case 'success': return 'bi bi-check-circle-fill'
-    case 'error': return 'bi bi-x-circle-fill'
-    case 'warning': return 'bi bi-exclamation-triangle-fill'
-    default: return 'bi bi-info-circle-fill'
-  }
 }
 
 const handleVoiceEvent = (event) => {
@@ -1174,31 +1131,6 @@ const updateVideoSize = (size) => {
   if (video) {
     video.style.width = `${size}%`
   }
-}
-
-// 檢查後端是否就緒
-const checkBackendReady = async () => {
-  try {
-    const response = await fetch('/health')
-    if (response.ok) {
-      const health = readBackendHealth(await response.json())
-      llmPartialGpu.value = health.llmPartialGpu
-      if (health.ready) {
-        backendReady.value = true
-        modelReady.value = health.modelReady
-        console.log('✅ 後端已就緒, model_ready=', modelReady.value)
-        return true
-      }
-    }
-  } catch (error) {
-    console.log('⏳ 等待後端啟動...')
-  }
-  return false
-}
-
-const onAvatarReady = async () => {
-  modelReady.value = true
-  await checkBackendReady()
 }
 
 let connectionAttempt = 0
@@ -1470,7 +1402,7 @@ watch(handsFreeTalk, (enabled) => {
 })
 
 onUnmounted(() => {
-  clearInterval(healthRefresh)
+  stopBackendHealth()
   stopPlay()
   videoResizeObserver?.disconnect()
 })
@@ -1551,24 +1483,7 @@ onMounted(async () => {
   void loadSpeechSettings?.().catch(() => {})
 
   // 開始輪詢檢查後端是否就緒
-  console.log('🔍 開始檢查後端狀態...')
-  const checkInterval = setInterval(async () => {
-    const ready = await checkBackendReady()
-    if (ready) {
-      clearInterval(checkInterval)
-      showNotification(t('notifications.backendReady'), 'success')
-      // A model switch can move the LLM off the GPU; keep the warning current.
-      healthRefresh = setInterval(checkBackendReady, 30000)
-    }
-  }, 2000)  // 每2秒檢查一次
-  
-  // 最多檢查60秒
-  setTimeout(() => {
-    if (!backendReady.value) {
-      clearInterval(checkInterval)
-      showNotification(t('notifications.backendTimeout'), 'error')
-    }
-  }, 60000)
+  startBackendHealth()
 })
 </script>
 
