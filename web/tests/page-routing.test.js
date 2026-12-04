@@ -12,6 +12,7 @@ const startup = readFileSync(
   'utf8'
 )
 import { settingsPanelSource as settingsPanel } from './helpers/settingsPanelSource.js'
+import { consoleSource } from './helpers/consoleSource.js'
 
 test('控制台與舞台 offer 帶有不同 client role', () => {
   assert.match(consoleWebRTC, /client_role:\s*['"]console['"]/) // console offer
@@ -94,7 +95,7 @@ test('控制台與舞台在看板項目完成渲染後回傳一次顯示收據',
 })
 
 test('控制台不會把串流預覽與播放提交片段重複顯示', () => {
-  const app = readFileSync(new URL('../src/App.vue', import.meta.url), 'utf8')
+  const app = consoleSource
   assert.doesNotMatch(app, /event\.type === 'assistant_text'/)
   assert.match(app, /event\.type === 'assistant_fragment'/)
   assert.match(app, /lastMessage\.voiceTurnId === event\.turn_id/)
