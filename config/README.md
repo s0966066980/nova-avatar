@@ -17,7 +17,7 @@ SPDX-License-Identifier: Apache-2.0
 
 | 檔案 | 進 git | 用途 |
 | --- | --- | --- |
-| `config.yaml` | 是 | 出廠預設：服務埠、SSL、允許的主機名稱、Avatar、VAD、STT、LLM 端點、TTS、字幕與回覆模式 |
+| `config.yaml` | 是 | 出廠預設：服務埠、SSL、允許的主機名稱、Avatar、VAD、STT、LLM 端點、TTS、字幕與回覆串流設定 |
 | `config_musetalk.yaml`、`config_commercial.yaml` | 是 | 引擎專用與商業審查設定檔（商業審查設定檔只列授權可散布的元件） |
 | `avatar_profiles.defaults.yaml` | 是 | 首次啟動建立主角色的預設 |
 | `prompt_en.txt` | 是 | 英文系統提示詞範本 |
