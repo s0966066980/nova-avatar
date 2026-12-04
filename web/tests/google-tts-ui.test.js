@@ -491,7 +491,9 @@ test('GoogleTtsQuotaCard 顯示額度護欄進度、GCP 計費警語、向上校
 })
 
 test('SettingsPanel 掛載 GoogleTtsQuotaCard 並連動額度與聲線刷新', () => {
-  const panel = readFileSync(new URL('../src/components/SettingsPanel.vue', import.meta.url), 'utf8')
+  const host = readFileSync(new URL('../src/components/SettingsPanel.vue', import.meta.url), 'utf8')
+  assert.match(host, /<SettingsVoiceAndQuota/)
+  const panel = readFileSync(new URL('../src/components/settings/SettingsVoiceAndQuota.vue', import.meta.url), 'utf8')
   assert.match(panel, /<GoogleTtsQuotaCard/)
   assert.match(panel, /loadGoogleTtsQuota/)
   assert.match(panel, /updateGoogleTtsQuota/)

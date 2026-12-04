@@ -268,23 +268,7 @@
               </div>
             </section>
 
-            <!-- 聲線模型：Matcha 設定檔可選的聲線模型，名稱後面是使用限制標示 -->
-            <VoiceModelCatalog />
-
-            <!-- 雲端語音額度護欄與聲線更新 -->
-            <GoogleTtsQuotaCard
-              id="googleTtsQuotaCard"
-              :quota="speech.tts.google_tts_quota"
-              :credentials="speech.tts.google_tts_credentials"
-              :alert="googleQuotaCardAlert"
-              :updating="updatingGoogleQuota"
-              :refreshing-voices="refreshingGoogleVoices"
-              :error-message="googleQuotaError"
-              :voices-error="googleVoicesError"
-              @refresh="handleRefreshGoogleQuota"
-              @refresh-voices="handleRefreshGoogleVoices"
-              @update-quota="handleUpdateGoogleQuota"
-            />
+            <SettingsVoiceAndQuota @notification="(message, type) => emit('notification', message, type)" />
 
           </div>
         </div>
@@ -1050,9 +1034,7 @@ import { avatarScenePreviewUrl } from '../stage/scenePreview.js'
 import AvatarProfiles from './AvatarProfiles.vue'
 import RoleComposition from './RoleComposition.vue'
 import IdleGreetingSettings from './IdleGreetingSettings.vue'
-import VoiceModelCatalog from './VoiceModelCatalog.vue'
-import GoogleTtsQuotaCard from './GoogleTtsQuotaCard.vue'
-import { evaluateGoogleQuotaAlert } from '../googleTtsQuota.js'
+import SettingsVoiceAndQuota from './settings/SettingsVoiceAndQuota.vue'
 import {
   boardReopenPresentation,
   captionStyle,
@@ -1239,47 +1221,8 @@ const {
   selectedSttEngine,
   sttModelOptions,
   applyingStt,
-  applySttSettings,
-  refreshingGoogleVoices,
-  updatingGoogleQuota,
-  googleQuotaError,
-  googleVoicesError,
-  loadGoogleTtsQuota,
-  updateGoogleTtsQuota,
-  refreshGoogleTtsVoices
+  applySttSettings
 } = useRuntimeSettings()
-
-const googleQuotaCardAlert = computed(() => evaluateGoogleQuotaAlert({
-  ...speech.tts,
-  type: 'googletts',
-}))
-
-const handleRefreshGoogleVoices = async () => {
-  try {
-    await refreshGoogleTtsVoices()
-    emit('notification', '已重新載入 Google Cloud TTS 聲線清單', 'success')
-  } catch (error) {
-    emit('notification', error.message, 'error')
-  }
-}
-
-const handleRefreshGoogleQuota = async () => {
-  try {
-    await loadGoogleTtsQuota()
-    emit('notification', '已更新 Google Cloud TTS 額度狀態', 'success')
-  } catch (error) {
-    emit('notification', error.message, 'error')
-  }
-}
-
-const handleUpdateGoogleQuota = async (payload) => {
-  try {
-    await updateGoogleTtsQuota(payload)
-    emit('notification', 'Google Cloud TTS 額度護欄設定已更新', 'success')
-  } catch (error) {
-    emit('notification', error.message, 'error')
-  }
-}
 
 const stagePreviewAvatar = computed(() => {
   const avatarId = selectedAvatarId.value || runtime.avatar.avatar_id
