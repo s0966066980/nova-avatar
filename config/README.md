@@ -26,8 +26,12 @@ SPDX-License-Identifier: Apache-2.0
 | `admin.env` | **否** | 管理者密碼的 scrypt hash，權限 0600；以 `scripts/configure-admin.py` 寫入 |
 | `cwa.env` | **否** | 中央氣象署金鑰（`NOVA_CWA_API_KEY`）；以 `services/llm/scripts/configure-cwa.py` 寫入 |
 | `brave.env` | **否** | Brave Search API 金鑰（`NOVA_BRAVE_API_KEY`）；以 `services/llm/scripts/configure-brave.py` 寫入 |
+| `google_tts.env` | **否** | Google Cloud TTS 的憑證路徑（`NOVA_GOOGLE_TTS_CREDENTIALS`）或 API key，權限 0600；範本為 `google_tts.env.example`，以 `services/tts/scripts/configure-google-tts.py` 寫入 |
+| `google-tts-sa.json` | **否** | Google Cloud TTS 的 service account 金鑰，權限 0600 |
 | `knowledge_settings.yaml` | **否** | 各數位人的知識庫檢索範圍設定 |
 | `pending_settings.json` | **否** | 等所有連線中斷後才套用的資源變更 |
+
+另有 `data/tts_quota/google_tts_usage.json`（不在 `config/`，同樣不進 git）：Google TTS 每月字元用量帳本，用來擋住超額。
 
 機密檔皆可用環境變數取代（見各檔註解與根目錄 [README](../README.md#首次設定)）。
 

@@ -14,7 +14,7 @@ import hashlib
 from pathlib import Path
 from typing import Callable, Iterable, NamedTuple
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 
 
 class WeightSource(NamedTuple):
@@ -32,14 +32,12 @@ MODELS: tuple[WeightSource, ...] = (
     WeightSource("stabilityai/sd-vae-ft-mse", "31f26fdeee1355a5c34592e401dd41e45d25a493", "models/sd-vae", {
         "config.json": "92d3dfb746fca211a2c9e019e285f8597412211728dce3c5bcf4eda0f2d62e7e",
         "diffusion_pytorch_model.bin": "1b4889b6b1d4ce7ae320a02dedaeff1780ad77d415ea0d744b476155c6377ddc",
+        "diffusion_pytorch_model.safetensors": "a1d993488569e928462932c8c38a0760b874d166399b14414135bd9c42df5815",
     }),
     WeightSource("openai/whisper-tiny", "169d4a4341b33bc18d8881c4b69c2e104e1cc0af", "models/musetalk/whisper", {
         "config.json": "ffdccec4f3211f4c63310f2b7098f309fe70f3952cedc5e4d11e43f5b2379b98",
         "pytorch_model.bin": "9607f98a2b22d9e229ae43c52ecea79dcede9e0c5cfae67e8da6eda86d8aac1d",
         "preprocessor_config.json": "9b5cd03a36fbb8a627c64d98a5b5b126ead95a77720723944487311f0110b666",
-    }),
-    WeightSource("yzd-v/DWPose", "1a7144101628d69ee7a3768d1ee3a094070dc388", "models/musetalk/dwpose", {
-        "dw-ll_ucoco_384.pth": "0d9408b13cd863c4e95a149dd31232f88f2a12aa6cf8964ed74d7d97748c7a07",
     }),
     WeightSource("ManyOtherFunctions/face-parse-bisent", "0073b233a5a3c4b1377d4dbf49245017938a72b5",
                  "models/face-parse-bisent", {

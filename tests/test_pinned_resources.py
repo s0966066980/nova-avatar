@@ -18,7 +18,7 @@ import textwrap
 
 import pytest
 
-from scripts import musetalk_weights
+import musetalk_weights
 
 pytestmark = pytest.mark.runtime
 
@@ -164,7 +164,7 @@ def test_main_exits_non_zero_when_verification_fails(tmp_path, monkeypatch):
 
 def test_download_script_delegates_to_the_pinned_module():
     text = (ROOT / "avatar/scripts/download_musetalk_weights.sh").read_text(encoding="utf-8")
-    assert "scripts/musetalk_weights.py" in text
+    assert "avatar/scripts/musetalk_weights.py" in text
     assert "snapshot_download" not in text
 
 

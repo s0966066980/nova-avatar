@@ -20,7 +20,7 @@ app:
 model:
   # 啟動時若該角色素材齊全會預載；否則服務仍會啟動，到設定裡再選
   type: musetalk
-  avatar_id: musetalk_avatar1
+  avatar_id: musetalk_1
   # Low-latency conversation: 8 frames = 320ms at 25fps (was 640ms at 16).
   batch_size: 8
   model_path: ./models
@@ -57,7 +57,7 @@ model:
 
 # TTS：第一次建立數位人設定檔時成為主數位人的初始聲音；之後預設聲音由主數位人設定檔決定
 tts:
-  type: edgetts  # edgetts | matcha（其他已移除的引擎在啟動時改用 edgetts）
+  type: edgetts  # edgetts | matcha | google（其他已移除的引擎在啟動時改用 edgetts）
   ref_file: zh-TW-HsiaoChenNeural  # 臺灣女聲（曉臻）；Matcha 填聲線模型 ID
   edge_persistent_worker: true  # 重用 Edge 的本機 event loop，不是持久遠端連線
   edge_prefetch: true  # 第一片段出聲後最多預取下一段，降低片段間空窗

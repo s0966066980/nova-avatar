@@ -128,6 +128,7 @@ pythonpath = [
     "services/tts/tests",
     "services/llm/scripts",
     "services/tts/scripts",
+    "avatar/scripts",
 ]
 
 # Processing-layer boundaries (ADR 0027). Layers: STT = nova_stt

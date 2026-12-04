@@ -6,5 +6,5 @@ PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$PROJECT_ROOT"
 # Use the project's pinned huggingface-hub; do not upgrade it with system pip.
 # Weights come from the official Hugging Face Hub only. Revisions and SHA-256
-# checksums live in scripts/musetalk_weights.py; any mismatch fails.
-exec uv run --no-sync python scripts/musetalk_weights.py "$@"
+# checksums live in avatar/scripts/musetalk_weights.py; any mismatch fails.
+exec uv run --no-sync python avatar/scripts/musetalk_weights.py "$@"

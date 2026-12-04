@@ -23,14 +23,12 @@ SPDX-License-Identifier: Apache-2.0
 | `start-backend.sh`、`start-frontend.sh` | 分開啟動後端／建置或開發前端（`--dev`） |
 | `start-kiosk.sh` | 以全螢幕瀏覽器開啟場域舞台（`?kiosk=1`） |
 | `process-control.sh` | 啟動腳本共用的程序管理，只終止屬於本專案目錄的程序 |
-| `musetalk_weights.py` | 下載並以 SHA-256 驗證 MuseTalk 權重（由 `avatar/scripts/download_musetalk_weights.sh` 呼叫） |
 
-## 設定與遷移
+## 設定
 
 | 腳本 | 用途 |
 | --- | --- |
 | `configure-admin.py` | 設定控制台管理者密碼，只存 scrypt hash 到 `config/admin.env` |
-| `migrate-pc-conversations.py` | 套用 15／60／30 秒與 Whisper small／auto 的對話預設，先備份原設定 |
 
 ## 檢查與量測
 
@@ -41,7 +39,7 @@ SPDX-License-Identifier: Apache-2.0
 | `generate_openapi.py` | 由 `contracts/` 產生（或 `--check` 驗證）OpenAPI 文件 |
 | `ci_select_tests.py` | 依變更的檔案選出 CI 要跑的測試資料夾 |
 | `measure_first_audio.py` | 以真實 WebRTC 量測首音延遲（需關閉舞台頁，只在場域主機執行） |
-| `run_voice_soak.py`、`run_role_soak.py` | 語音回合與角色交接的真實 WebRTC 長跑，只保存數值不保存內容 |
+| `run_voice_soak.py` | 語音回合的真實 WebRTC 長跑，只保存數值不保存內容 |
 | `replay_voice_baseline.py` | 決定性的語音回合重播，輸出不含內容的 SLO JSON |
 | `benchmark-prewarm.py` | 比較預熱關閉／開啟的新後端程序 |
 

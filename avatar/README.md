@@ -80,7 +80,7 @@ uv run --no-sync pytest avatar
 
 | 腳本 | 用途 |
 |---|---|
-| `download_musetalk_weights.sh` | 下載 MuseTalk 權重並驗證（清單與雜湊在根目錄 `scripts/musetalk_weights.py`，因 TTS 的權重腳本也共用其中的驗證函式） |
+| `download_musetalk_weights.sh` | 下載 MuseTalk 權重並驗證（清單與雜湊在 `avatar/scripts/musetalk_weights.py`） |
 | `post_musetalk_install.sh` | 安裝 MuseTalk 之後修補專案 venv 的 mmdet 版本檢查 |
 | `setup-tensorrt.sh`、`build-musetalk-tensorrt.py`、`verify-musetalk-tensorrt.py` | 建置與驗證 TensorRT 引擎 |
 | `benchmark-compositor.py` | 綠幕合成的效能比較 |

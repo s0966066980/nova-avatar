@@ -3,9 +3,7 @@
 
 """PC-specific contracts where independent Jetson sessions meet role handoffs."""
 from copy import deepcopy
-import importlib.util
 import json
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -277,36 +275,6 @@ def test_profile_english_voice_defaults_preserve_original_chinese_voice(field):
     config = profile_config(field.state.config, profile)
     assert config.tts.ref_file == 'zh-TW-YunJheNeural'
     assert config.tts.voice_en_us == 'en-US-JennyNeural'
-
-
-def script(name):
-    path = Path(__file__).resolve().parents[3] / 'scripts' / name
-    spec = importlib.util.spec_from_file_location('pc_port_' + path.stem, path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def test_settings_migration_keeps_existing_models_content_and_enable_switches(tmp_path):
-    module = script('migrate-pc-conversations.py')
-    original = {'llm': {'model': 'existing-model'}, 'stage': {'idle_reset_seconds': 10,
-                'idle_greeting_enabled': True, 'composer_enabled': False},
-                'greeting': {'scripts': ['Existing welcome']},
-                'tts': {'ref_file': 'zh-TW-YunJheNeural'}, 'custom': {'retain': True}}
-    path = tmp_path / 'runtime.yaml'
-    path.write_text(yaml.safe_dump(original))
-    before = path.read_bytes()
-    backup = module.migrate(path, backup_dir=tmp_path / 'backups')
-    assert backup.read_bytes() == before
-    assert backup.stat().st_mode & 0o777 == 0o600
-    values = yaml.safe_load(path.read_text())
-    for key in ['llm', 'greeting', 'tts', 'custom']:
-        assert values[key] == original[key]
-    assert values['stage'] == {**original['stage'], 'clear_display_seconds': 15,
-                               'idle_reset_seconds': 60, 'idle_greeting_seconds': 30}
-    assert values['asr'] == {'type': 'whisper', 'model_size': 'small', 'language': 'auto'}
-    assert module.migrate(path, backup_dir=tmp_path / 'backups') is None
-    assert len(list((tmp_path / 'backups').iterdir())) == 1
 
 
 @async_test

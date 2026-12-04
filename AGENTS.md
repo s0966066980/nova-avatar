@@ -243,14 +243,14 @@ in-progress specs and work items live in `.scratch/` (see Issue tracker).
    and record the report path in the work item.
 
 `.github/workflows/ci.yml` runs these offline checks on push and pull request. Its
-Python job uses Python 3.11, the CPU PyTorch wheel, the `vad` extra, and the `dev`
+Python job runs on Python 3.10 (the deployment interpreter) and 3.11 in a matrix, with the CPU PyTorch wheel, the `vad` extra, and the `dev`
 and `ci` dependency groups; the `ci` group provides the MuseTalk import probe the
 offline checks need, without loading models. To reproduce the Python job in an
 isolated environment:
 
 ```bash
 export UV_PROJECT_ENVIRONMENT=/tmp/nova-avatar-ci-venv
-uv venv --python 3.11 "$UV_PROJECT_ENVIRONMENT"
+uv venv --python 3.10 "$UV_PROJECT_ENVIRONMENT"  # or 3.11
 uv pip install --python "$UV_PROJECT_ENVIRONMENT/bin/python" \
   --no-sources --torch-backend cpu --group dev --group ci \
   -e ./contracts -e './core[vad]' -e ./services/stt -e ./services/llm \

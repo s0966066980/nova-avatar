@@ -14,7 +14,7 @@ app:
 
 model:
   type: musetalk  # 預設使用 MuseTalk；模型與依賴需另行核對授權
-  avatar_id: musetalk_avatar1
+  avatar_id: musetalk_1
   batch_size: 16  
   musetalk:
     mouth_continuity: true
@@ -34,7 +34,7 @@ model:
 
 
 tts:
-  type: edgetts  # edgetts | matcha
+  type: edgetts  # edgetts | matcha | google
   ref_file: zh-TW-HsiaoChenNeural  # 臺灣女聲（曉臻）
 
 asr:

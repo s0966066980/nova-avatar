@@ -17,9 +17,15 @@ concurrency:
 
 jobs:
   python:
-    name: Python lint, integration check, and tests
+    name: Python ${{ matrix.python }} lint, integration check, and tests
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.10 is the deployment interpreter (scripts/start-backend.sh);
+        # 3.11 is the other version pyproject.toml allows.
+        python: ['3.10', '3.11']
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -30,7 +36,7 @@ jobs:
       - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9 # v7
         with:
           version: '0.11.21'
-          python-version: '3.11'
+          python-version: ${{ matrix.python }}
           enable-cache: true
           cache-dependency-glob: |
             pyproject.toml
@@ -42,7 +48,7 @@ jobs:
         # --no-sources skips path sources, so the contracts, the core and the
         # processing layers are named here.
         run: |
-          uv venv --python 3.11
+          uv venv --python ${{ matrix.python }}
           uv pip install --python .venv/bin/python --no-sources --torch-backend cpu --group dev --group ci -e ./contracts -e './core[vad]' -e ./services/stt -e ./services/llm -e ./services/tts -e ./avatar -e .
       - name: Check the Edge TTS connection pool imports
         run: uv run --no-sync python -c 'from nova_tts.edge_connection import EdgeConnectionPool'
