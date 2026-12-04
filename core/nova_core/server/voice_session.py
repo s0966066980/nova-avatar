@@ -1994,6 +1994,25 @@ class VoiceTurnSession:
         )).done
 
     @property
+    def llm(self):
+        return self._llm
+
+    @property
+    def presenter(self) -> str:
+        return self._presenter
+
+    @property
+    def role_coordinator(self):
+        return self._role_coordinator
+
+    @property
+    def greeting_started(self) -> bool:
+        return self._greeting_started
+
+    def emit(self, event_type: str, **payload) -> None:
+        self._emit(event_type, **payload)
+
+    @property
     def is_greeting(self) -> bool:
         return self._turn_origin == "greeting" and self._turn_id is not None
 

@@ -8,12 +8,30 @@ import asyncio
 from copy import deepcopy
 from dataclasses import asdict
 import time
+from typing import Any, Protocol
 
 from nova_core.greetings.content import GreetingError, prepare_greeting
 
 
+class GreetingHost(Protocol):
+    """What the idle-greeting controller needs from the voice session."""
+
+    config: Any
+    llm: Any
+    presenter: str
+    role_coordinator: Any
+    greeting_started: bool
+    is_greeting: bool
+
+    def emit(self, event_type: str, **payload: Any) -> None: ...
+    def greeting_conditions(self) -> tuple[bool, bool, bool]: ...
+    def cancel_greeting_trial(self) -> None: ...
+    def cancel_greeting(self, *, stop_playing: bool = False) -> None: ...
+    def start_greeting(self, text: str, *, playback_config: Any = None) -> str: ...
+
+
 class IdleGreetingController:
-    def __init__(self, host, *, clock=time.monotonic, prepare=None):
+    def __init__(self, host: GreetingHost, *, clock=time.monotonic, prepare=None):
         self.host = host
         self.clock = clock
         # An AI greeting is the LLM service's; scripted ones need none.
@@ -28,12 +46,12 @@ class IdleGreetingController:
         self._closed = False
 
     async def _prepare_with_service(self, config, *, previous=""):
-        return await prepare_greeting(config, llm=self.host._llm, previous=previous)
+        return await prepare_greeting(config, llm=self.host.llm, previous=previous)
 
     def report(self, status, error=""):
         if (status, error) != (self.status, self.error):
             self.status, self.error = status, error
-            self.host._emit("idle_greeting", status=status, error=error)
+            self.host.emit("idle_greeting", status=status, error=error)
 
     def reset(self, *, stop_playing=False):
         self.deadline = None
@@ -44,10 +62,10 @@ class IdleGreetingController:
         self.host.cancel_greeting(stop_playing=stop_playing)
 
     def refresh(self):
-        if self._closed or self.host._presenter != "stage":
+        if self._closed or self.host.presenter != "stage":
             return
         self.tick()
-        if self.task is None and self.host._presenter == "stage":
+        if self.task is None and self.host.presenter == "stage":
             try:
                 self.task = asyncio.get_running_loop().create_task(self._watch())
             except RuntimeError:
@@ -68,7 +86,7 @@ class IdleGreetingController:
             self.report("paused", self.error)
             return
         active, idle, clear = host.greeting_conditions()
-        roles = host._role_coordinator
+        roles = host.role_coordinator
         content = (roles.profiles[roles.main_id] if roles is not None
                    else (asdict(host.config.greeting), asdict(host.config.llm)))
         settings = (content, host.config.stage.idle_greeting_enabled,
@@ -82,7 +100,7 @@ class IdleGreetingController:
             self.report("paused", self.error)
             return
         if host.is_greeting:
-            self.report("playing" if host._greeting_started else "preparing")
+            self.report("playing" if host.greeting_started else "preparing")
             return
         if not idle or not clear:
             self.reset()
