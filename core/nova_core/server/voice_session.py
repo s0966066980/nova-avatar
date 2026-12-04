@@ -18,7 +18,6 @@ import json
 import time
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
-from threading import Event
 from typing import Callable, Optional
 from uuid import uuid4
 
@@ -54,6 +53,7 @@ from nova_core.profiles.language import CIRCUIT_OPEN_REPLY
 from nova_core.server.board_events import dispatch_board_event
 from nova_core.server.fragment_ledger import FragmentLedger
 from nova_core.server.greeting_playback import GreetingPlayback
+from nova_core.server.playback_gate import PlaybackGate
 from nova_core.server.recent_keys import RecentKeys
 from nova_core.server.turn_metrics_recorder import TurnMetricsRecorder
 from nova_core.server.answer_stages import (
@@ -77,17 +77,6 @@ OUTPUT_STALL_FRAMES = 50  # one second at the 20 ms audio commit clock
 # on the CPU llama.cpp server, local knowledge retrieval measured P50 0.11 s / P95
 # 0.15 s; the cap is twice the P95 (issue 15).
 RETRIEVAL_BUDGET_SECONDS = 0.3
-# Answer content a held turn keeps from clients until routing releases it.
-_HELD_EVENT_TYPES = frozenset({
-    "rag_retrieval",
-    "assistant_response_start",
-    "assistant_response_delta",
-    "assistant_response_mode",
-    "assistant_board",
-    "board_begin",
-    "board_item",
-    "board_end",
-})
 
 
 def speech_input_rejection_reason(
@@ -239,13 +228,17 @@ class VoiceTurnSession:
         # Serializes every interrupt source with turn acceptance, so a tail
         # guard can never clear a turn accepted while it was sleeping.
         self._turn_lock = asyncio.Lock()
-        # Playback hold: (turn_id, generation) of a main answer generated
-        # before routing decided. TTS threads wait at the audio boundary.
-        self._playback_hold: Optional[tuple[str, int]] = None
-        self._playback_released = Event()
-        self._playback_released.set()
-        self._playback_blocked_at: Optional[float] = None
-        self._held_events: list[tuple[str, Optional[str], dict]] = []
+        # Playback hold: a main answer generated before routing decided.
+        # TTS threads wait at the audio boundary (ADR 0022).
+        self._gate = PlaybackGate(
+            clock=clock,
+            current_key=lambda: (self._turn_id, self._generation),
+            emit_released=lambda event_type, turn_id, payload: self._emit(
+                event_type, turn_id=turn_id, **payload),
+            loop=lambda: self._event_loop,
+            is_closed=lambda: self._closed,
+            record_routing_hold=self._record_routing_hold,
+        )
         self._media_player = None
         self._event_loop: Optional[asyncio.AbstractEventLoop] = None
         self._silent_output_frames = 0
@@ -905,7 +898,7 @@ class VoiceTurnSession:
         history.
         """
         speculative_plan = roles.speculative_plan()
-        self._hold_playback(turn_id, generation)
+        self._gate.hold(turn_id, generation)
         self.mark_stage_start("routing")
         routing = asyncio.create_task(roles.before_generate(self, text, turn_id, generation))
         held = HeldAnswer(inputs=asyncio.create_task(
@@ -933,7 +926,7 @@ class VoiceTurnSession:
             await self._discard_speculation(turn_id, held)
             return
         if plan == speculative_plan:
-            self._release_playback(turn_id, generation)
+            self._gate.release(turn_id, generation)
             try:
                 response = await held.answer
             except asyncio.CancelledError:
@@ -1003,7 +996,7 @@ class VoiceTurnSession:
         """Same turn, new generation: everything the held answer queued is stale."""
         self._generation += 1
         self._turn_context = TurnContext(turn_id=turn_id, generation=self._generation)
-        self._release_playback(turn_id, None)
+        self._gate.release(turn_id, None)
         self.avatar.flush_talk()
         if self._media_player is not None:
             self._media_player.discard_stale_media()
@@ -1185,60 +1178,13 @@ class VoiceTurnSession:
         self._turn_task = None
         self._end_turn_if_nothing_speakable(turn_id)
 
-    def _hold_playback(self, turn_id: str, generation: int) -> None:
-        self._held_events = []
-        self._playback_blocked_at = None
-        self._playback_hold = (turn_id, generation)
-        self._playback_released.clear()
+    def _record_routing_hold(self, seconds: float) -> None:
+        if self._metrics is not None:
+            self._metrics.record_stage_duration("routing_hold", seconds)
 
     def _playback_held(self) -> bool:
-        """Whether the active turn's answer still waits for routing."""
-        hold = self._playback_hold
-        return hold is not None and hold == (self._turn_id, self._generation)
-
-    def _release_playback(self, turn_id: str, generation: Optional[int]) -> None:
-        """Let a held answer play (``generation``) or drop it (``None``)."""
-        hold = self._playback_hold
-        blocked_at = self._playback_blocked_at
-        held, self._held_events = self._held_events, []
-        self._playback_hold = None
-        self._playback_blocked_at = None
-        self._playback_released.set()
-        if generation is None or hold != (turn_id, generation):
-            return
-        if self._metrics is not None:
-            waited = 0.0 if blocked_at is None else self._metrics_clock() - blocked_at
-            self._metrics.record_stage_duration("routing_hold", max(0.0, waited))
-        for event_type, event_turn, payload in held:
-            self._emit(event_type, turn_id=event_turn, **payload)
-
-    def _await_playback_release(self, eventpoint: dict) -> None:
-        """Block a TTS thread's held answer audio until routing decides."""
-        try:
-            key = (str(eventpoint["turn_id"]), int(eventpoint["generation"]))
-        except (KeyError, TypeError, ValueError):
-            return
-        if self._playback_hold != key:
-            return
-        loop = self._event_loop
-        try:
-            if asyncio.get_running_loop() is loop:
-                return  # never block the session loop itself
-        except RuntimeError:
-            pass
-        if loop is not None and not loop.is_closed():
-            try:
-                loop.call_soon_threadsafe(
-                    self._note_playback_blocked, key, self._metrics_clock())
-            except RuntimeError:
-                logger.debug("Dropped playback hold timing: session loop closed")
-        while (self._playback_hold == key and self._generation == key[1]
-               and not self._closed):
-            self._playback_released.wait(0.05)
-
-    def _note_playback_blocked(self, key, blocked_at: float) -> None:
-        if self._playback_hold == key and self._playback_blocked_at is None:
-            self._playback_blocked_at = blocked_at
+        # Compat alias for tests that read the gate through the session.
+        return self._gate.is_held()
 
     def _end_silent_turn(self, turn_id: str) -> None:
         """Finish a turn that will never produce playback audio."""
@@ -1361,7 +1307,7 @@ class VoiceTurnSession:
             return
         if self._metrics is not None:
             self._metrics.mark_output_stopped()
-        if not self._output_active and self._playback_held():
+        if not self._output_active and self._gate.is_held():
             # Silence while routing decides is the hold, not a stalled TTS.
             self._silent_output_frames = 0
             self._tts_pending_silent_frames = 0
@@ -1785,7 +1731,7 @@ class VoiceTurnSession:
         for the routing decision, so its audio is synthesized but not sent.
         """
         if stage == "avatar_audio_enqueue" and isinstance(eventpoint, dict):
-            self._await_playback_release(eventpoint)
+            self._gate.await_release(eventpoint)
         if isinstance(eventpoint, dict) and "avatar_epoch" in eventpoint:
             if self._closed or eventpoint["avatar_epoch"] != self.avatar.renderer.asset_epoch:
                 return False
@@ -2265,9 +2211,7 @@ class VoiceTurnSession:
             self._emit("assistant_response_mode", turn_id=turn_id, mode=value)
 
     def _emit(self, event_type: str, *, turn_id: Optional[str] = None, **payload) -> None:
-        if event_type in _HELD_EVENT_TYPES and self._playback_held():
-            # Routing may still discard this answer; clients see it on release.
-            self._held_events.append((event_type, turn_id, payload))
+        if self._gate.defer(event_type, turn_id, payload):
             return
         event = {
             "type": event_type,
