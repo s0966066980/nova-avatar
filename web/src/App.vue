@@ -518,12 +518,12 @@ import { useNotifications } from './composables/useNotifications.js'
 import { useRuntimeSettings } from './composables/useRuntimeSettings'
 import { useRoles } from './composables/useRoles.js'
 import { canRoleInput, canRoleReturn, rolePhaseLabel } from './roles/roleState.js'
-import { downloadMedia } from './mediaDownload.js'
 import { logout } from './adminSession.js'
 import { avatarScenePreviewUrl } from './stage/scenePreview.js'
 import { applyTurnCommitted } from './console/consoleTurnCommit.js'
 import { applyConsoleBoardEvent } from './console/consoleBoardState.js'
 import { useConsoleBoard } from './console/useConsoleBoard.js'
+import { useRecording } from './console/useRecording.js'
 import { applyThemePreference, readThemePreference, saveThemePreference } from './console/consoleTheme.js'
 import { renderMarkdown, stripProtocolMarkers } from './markdown.js'
 import { useBackendHealth } from './console/useBackendHealth.js'
@@ -560,7 +560,6 @@ const handsFreeTalk = computed(() => Boolean(vad.enabled))
 
 const sessionId = ref(0)
 const connectionStatus = ref('disconnected')
-const isRecording = ref(false)
 const activeMode = ref('chat')
 const voiceTestVisited = ref(false)
 const selectMode = (mode) => {
@@ -606,7 +605,13 @@ const voiceState = ref('disconnected')
 const avatarSpeaking = computed(() => voiceState.value === 'avatar_speaking')
 const messagesRef = ref(null)
 const { notifications, showNotification, getNotificationIcon } = useNotifications()
-const lastRecordFile = ref(null)  // 最後一次錄製的檔案資訊
+const {
+  isRecording,
+  lastRecordFile,
+  startRecord: handleStartRecord,
+  stopRecord: handleStopRecord,
+  downloadRecord
+} = useRecording({ sessionId, showNotification, t })
 
 // 設定中心與導航參照
 const settingsPanelRef = ref(null)
@@ -1148,102 +1153,6 @@ const handleStopConnection = () => {
   isRecordingVoice.value = false
   connectionStatus.value = 'disconnected'
   showNotification(t('notifications.disconnected'), 'info')
-}
-
-const handleStartRecord = async () => {
-  if (!sessionId.value) {
-    console.error('無法錄製：sessionId 為空')
-    showNotification(t('notifications.connectFirst'), 'warning')
-    return
-  }
-  
-  console.log('🔴 開始錄製，sessionId:', sessionId.value)
-  
-  try {
-    const response = await fetch('/record', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        type: 'start_record',
-        sessionid: sessionId.value
-      })
-    })
-    
-    console.log('錄製請求響應狀態:', response.status)
-    
-    if (response.ok) {
-      const data = await response.json()
-      console.log('錄製開始成功:', data)
-      isRecording.value = true
-      showNotification(t('notifications.recordStart'), 'success')
-    } else {
-      const errorText = await response.text()
-      console.error('錄製開始失敗:', response.status, errorText)
-      showNotification(`${t('notifications.recordStartFailed')}: ${response.status}`, 'error')
-    }
-  } catch (error) {
-    console.error('Failed to start recording:', error)
-    showNotification(`${t('notifications.recordStartFailed')}: ${error.message}`, 'error')
-  }
-}
-
-const handleStopRecord = async () => {
-  if (!sessionId.value) {
-    console.error('無法停止錄製：sessionId 為空')
-    return
-  }
-  
-  console.log('⏹️ 停止錄製，sessionId:', sessionId.value)
-  
-  try {
-    const response = await fetch('/record', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        type: 'end_record',
-        sessionid: sessionId.value
-      })
-    })
-    
-    console.log('停止錄製響應狀態:', response.status)
-    
-    if (response.ok) {
-      const data = await response.json()
-      console.log('錄製停止成功:', data)
-      isRecording.value = false
-      
-      // 儲存檔案資訊
-      if (data.filename) {
-        lastRecordFile.value = {
-          filename: data.filename,
-          filepath: data.filepath
-        }
-        showNotification(t('notifications.recordStop'), 'success')
-      } else {
-        showNotification(t('notifications.recordStopSimple'), 'success')
-      }
-    } else {
-      const errorText = await response.text()
-      console.error('停止錄製失敗:', response.status, errorText)
-      showNotification(`${t('notifications.recordStopFailed')}: ${response.status}`, 'error')
-    }
-  } catch (error) {
-    console.error('Failed to stop recording:', error)
-    showNotification(`${t('notifications.recordStopFailed')}: ${error.message}`, 'error')
-  }
-}
-
-const downloadRecord = async () => {
-  if (!lastRecordFile.value) {
-    showNotification(t('notifications.noRecordFile'), 'warning')
-    return
-  }
-  
-  const downloadUrl = lastRecordFile.value.url || `/download/${lastRecordFile.value.filename}`
-  try {
-    showNotification(t('notifications.downloading'), 'info')
-    await downloadMedia(downloadUrl, lastRecordFile.value.filename)
-  } catch (error) { showNotification(error.message, 'error') }
 }
 
 const scrollMessagesToEnd = () => {
