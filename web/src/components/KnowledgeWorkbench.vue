@@ -59,7 +59,7 @@
             <p>從左側選擇一個知識庫即可上傳文件、新增 Markdown 筆記、預覽唯讀片段與測試檢索效果。</p>
           </div>
 
-          <KnowledgeDocumentPanel v-else :key="selectedDataset.id" :dataset="selectedDataset" />
+          <KnowledgeDocumentPanel v-else :key="`${selectedDataset.id}:${panelEpoch}`" :dataset="selectedDataset" />
         </section>
       </div>
     </div>
@@ -102,9 +102,12 @@ async function refreshAll() {
   await Promise.all([loadDatasets(), loadModels()])
 }
 
-// The document panel is keyed by dataset id, so its local state (editor,
+// The document panel is keyed by dataset id plus an epoch bumped on every
+// selection (including re-clicking the selected dataset), so its local state (editor,
 // replace, chunk preview, retrieval test) resets with the selection.
+const panelEpoch = ref(0)
 function selectDataset(datasetId) {
+  panelEpoch.value++
   selectedDatasetId.value = datasetId
   loadDocuments(datasetId)
 }
