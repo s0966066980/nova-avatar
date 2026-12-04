@@ -348,7 +348,7 @@ See LICENSE and NOTICE.
                   <path d="M92 135Q100 144 108 135Q100 139 92 135Z" fill="#f43f5e"/>
                 </svg>
 
-                <video id="video" autoplay playsinline style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 1;" :style="{ opacity: isConnected ? 1 : 0 }"></video>
+                <video id="video" ref="videoRef" autoplay playsinline style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 1;" :style="{ opacity: isConnected ? 1 : 0 }"></video>
 
                 <!-- 舞台回答看板 (浮層) -->
                 <div
@@ -507,26 +507,29 @@ See LICENSE and NOTICE.
 <script setup>
 import WebSearchSources from './components/WebSearchSources.vue'
 import { webSearchState, receiveWebSearch } from './webSearchState.js'
-import { ref, reactive, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import DebugPanel from './components/DebugPanel.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import VoiceTestPanel from './components/VoiceTestPanel.vue'
 import ConversationComposer from './components/ConversationComposer.vue'
 import { useWebRTC } from './composables/useWebRTC'
 import { useI18n } from './composables/useI18n'
+import { useNotifications } from './composables/useNotifications.js'
 import { useRuntimeSettings } from './composables/useRuntimeSettings'
 import { useRoles } from './composables/useRoles.js'
 import { canRoleInput, canRoleReturn, rolePhaseLabel } from './roles/roleState.js'
-import { downloadMedia } from './mediaDownload.js'
 import { logout } from './adminSession.js'
 import { avatarScenePreviewUrl } from './stage/scenePreview.js'
 import { applyTurnCommitted } from './console/consoleTurnCommit.js'
-import { applyConsoleBoardEvent, createConsoleBoardState } from './console/consoleBoardState.js'
-import { boardReopenPresentation, placeStageBoard, STAGE_BOARD_PREVIEW_ITEMS, STAGE_BOARD_PREVIEW_TITLE } from './stage/stageBoardLayout.js'
-import { applyThemePreference, readThemePreference, saveThemePreference } from './console/consoleTheme.js'
+import { applyConsoleBoardEvent } from './console/consoleBoardState.js'
+import { useConsoleBoard } from './console/useConsoleBoard.js'
+import { useRecording } from './console/useRecording.js'
+import { useConsoleConnection } from './console/useConsoleConnection.js'
+import { useConsolePreferences } from './console/useConsolePreferences.js'
 import { renderMarkdown, stripProtocolMarkers } from './markdown.js'
-import { readBackendHealth } from './systemStatus.js'
-import { evaluateGoogleQuotaAlert, shouldRefreshGoogleQuotaOnVoiceEvent } from './googleTtsQuota.js'
+import { useBackendHealth } from './console/useBackendHealth.js'
+import { shouldRefreshGoogleQuotaOnVoiceEvent } from './googleTtsQuota.js'
+import { useGoogleQuotaAlert } from './console/useGoogleQuotaAlert.js'
 
 const { t, setLocale, loadLocale } = useI18n()
 const { roleRuntime, roleLibrary, roleRequest, roleEvent } = useRoles()
@@ -553,37 +556,11 @@ const {
   isStageConfiguring,
   selectedBoardPreview
 } = useRuntimeSettings()
-const activeRoleProfile = computed(() => {
-  const profiles = roleLibrary.value?.profiles || []
-  if (!profiles.length) return null
-  const activeId = roleRuntime.active_profile_id || roleLibrary.value?.composition?.main?.profile_id
-  return profiles.find(p => p.id === activeId) || profiles[0]
-})
-const activeTtsType = computed(() => activeRoleProfile.value?.tts?.type || speech?.tts?.type || runtime?.tts?.type || '')
-const googleQuotaAlert = computed(() => {
-  const profiles = roleLibrary.value?.profiles || []
-  const comp = roleLibrary.value?.composition
-  const enabledIds = new Set([
-    roleRuntime.active_profile_id,
-    comp?.main?.profile_id,
-    ...(comp?.members || []).filter(m => m.enabled).map(m => m.profile_id),
-  ].filter(Boolean))
-  const googleProfiles = profiles.filter(p => (enabledIds.size ? enabledIds.has(p.id) : true) && p.tts?.type === 'googletts')
-  const effectiveType = googleProfiles.length ? 'googletts' : activeTtsType.value
-  const activeVoices = googleProfiles.flatMap(p => [p.tts?.ref_file, p.tts?.voice_en_us].filter(Boolean))
-  return evaluateGoogleQuotaAlert({
-    ...(speech?.tts || {}),
-    type: effectiveType,
-    ref_file: activeRoleProfile.value?.tts?.ref_file || speech?.tts?.ref_file,
-    voice_en_us: activeRoleProfile.value?.tts?.voice_en_us || speech?.tts?.voice_en_us,
-    activeVoices,
-  })
-})
+const { activeRoleProfile, activeTtsType, googleQuotaAlert } = useGoogleQuotaAlert({ roleRuntime, roleLibrary, speech, runtime })
 const handsFreeTalk = computed(() => Boolean(vad.enabled))
 
 const sessionId = ref(0)
 const connectionStatus = ref('disconnected')
-const isRecording = ref(false)
 const activeMode = ref('chat')
 const voiceTestVisited = ref(false)
 const selectMode = (mode) => {
@@ -624,23 +601,21 @@ const onComposerEditing = (editing) => {
 const ttsInput = ref('')
 const isThinking = ref(false)
 const isRecordingVoice = ref(false)
-const handsFreePaused = ref(false)
 const voiceState = ref('disconnected')
 const avatarSpeaking = computed(() => voiceState.value === 'avatar_speaking')
 const messagesRef = ref(null)
-const notifications = ref([])
-let notificationIdCounter = 0
-const lastRecordFile = ref(null)  // 最後一次錄製的檔案資訊
+const { notifications, showNotification, getNotificationIcon } = useNotifications()
+const {
+  isRecording,
+  lastRecordFile,
+  startRecord: handleStartRecord,
+  stopRecord: handleStopRecord,
+  downloadRecord
+} = useRecording({ sessionId, showNotification, t })
 
 // 設定中心與導航參照
 const settingsPanelRef = ref(null)
 const currentMainView = ref('console')
-// 跟隨系統、淺色或深色；配色全在 console-prototype.css 的 token
-const themePreference = ref(readThemePreference(globalThis.localStorage))
-const setThemePreference = (preference) => {
-  themePreference.value = applyThemePreference(preference)
-  saveThemePreference(globalThis.localStorage, themePreference.value)
-}
 
 const isSettingsCenterActive = computed(() => {
   return currentMainView.value === 'settings'
@@ -748,64 +723,35 @@ function askPreset(query) {
   chatInput.value = query
   return sendChatMessage(query)
 }
-const backendReady = ref(false)  // 後端是否就緒
-const modelReady = ref(false)    // 是否已套用數字人引擎
-const llmPartialGpu = ref(false) // 本機 LLM 未全 GPU 執行（回覆會明顯變慢）
-let healthRefresh = null
-const stageBoard = reactive(createConsoleBoardState())
+const {
+  backendReady,
+  modelReady,
+  llmPartialGpu,
+  checkBackendReady,
+  onAvatarReady,
+  start: startBackendHealth,
+  stop: stopBackendHealth
+} = useBackendHealth({ showNotification, t })
 const voiceTestPanelRef = ref(null)
 const videoWrapperRef = ref(null)
-const videoSizeBox = reactive({ w: 400, h: 400 })
-const visibleBoard = computed(() => {
-  if (stageBoard.items.length) {
-    return { title: stageBoard.title || '核心優勢看板', items: stageBoard.items, preview: false }
-  }
-  if (isStageConfiguring.value && (selectedBoardPreview.value || runtime.stage?.board_preview)) {
-    return { title: STAGE_BOARD_PREVIEW_TITLE, items: STAGE_BOARD_PREVIEW_ITEMS, preview: true }
-  }
-  return { title: '', items: [], preview: false }
-})
-const consoleBoardStyle = computed(() => {
-  const stage = runtime.stage || {}
-  const alpha = 1 - Number(stage.board_transparency ?? 28) / 100
-  const box = placeStageBoard({
-    stageW: videoSizeBox.w || 400,
-    stageH: videoSizeBox.h || 400,
-    targetW: Number(stage.board_width || 252),
-    targetH: Number(stage.board_height || 300),
-    x: Number(stage.board_x ?? 100),
-    y: Number(stage.board_y ?? 0),
-    scale: 1
-  })
-  return {
-    width: `${box.width}px`,
-    height: `${box.height}px`,
-    left: `${box.left}px`,
-    top: `${box.top}px`,
-    transform: 'none',
-    '--board-alpha': alpha,
-    '--board-blur': `${alpha * 12}px`
-  }
+const {
+  stageBoard,
+  visibleBoard,
+  consoleBoardStyle,
+  consoleBoardOpenPresentation,
+  acknowledgeRenderedBoardItems,
+  attach: attachConsoleBoard,
+  detach: detachConsoleBoard
+} = useConsoleBoard({
+  runtime,
+  isStageConfiguring,
+  selectedBoardPreview,
+  // useWebRTC is created after handleVoiceEvent, so resolve it on first use.
+  getAcknowledgeBoardDisplay: () => acknowledgeBoardDisplay
 })
 
-const consoleBoardOpenPresentation = computed(() => boardReopenPresentation(
-  runtime.stage?.board_open_x ?? 50,
-  runtime.stage?.board_open_y ?? 8
-))
-
-// 應用設定
-const appSettings = ref({
-  useStun: false,
-  stunServer: 'stun:stun.miwifi.com:3478',
-  customStunServer: '',
-  autoRecord: false,
-  recordFormat: 'mp4',
-  showDebugPanel: false,
-  showTimestamp: true,
-  theme: 'system',
-  uiLanguage: 'zh-TW',
-  videoSize: 100
-})
+const videoRef = ref(null)
+const { appSettings, themePreference, onSettingsChanged } = useConsolePreferences({ setLocale, videoRef })
 
 const chatMessages = ref([])
 const captionEpoch = ref(0)
@@ -887,30 +833,6 @@ const voiceStateLabel = computed(() => {
 function getCurrentTime() {
   const now = new Date()
   return `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`
-}
-
-// 通知系統
-const showNotification = (message, type = 'info') => {
-  const id = notificationIdCounter++
-  const notification = { id, message, type }
-  notifications.value.push(notification)
-
-  // 3秒後自動移除
-  setTimeout(() => {
-    const index = notifications.value.findIndex(n => n.id === id)
-    if (index > -1) {
-      notifications.value.splice(index, 1)
-    }
-  }, 3000)
-}
-
-const getNotificationIcon = (type) => {
-  switch (type) {
-    case 'success': return 'bi bi-check-circle-fill'
-    case 'error': return 'bi bi-x-circle-fill'
-    case 'warning': return 'bi bi-exclamation-triangle-fill'
-    default: return 'bi bi-info-circle-fill'
-  }
 }
 
 const handleVoiceEvent = (event) => {
@@ -1110,15 +1032,7 @@ const handleVoiceTestFinished = (record) => {
 
 const replyPlaybackState = ref('idle')
 
-const {
-  startPlay,
-  stopPlay,
-  resumePlayback,
-  setCaptureEnabled,
-  getCaptureRequested,
-  interruptVoice,
-  acknowledgeBoardDisplay,
-} = useWebRTC({
+const webrtc = useWebRTC({
   onNotification: showNotification,
   onVoiceEvent: handleVoiceEvent,
   onPlaybackState: (state) => {
@@ -1137,219 +1051,38 @@ const {
     if (state === 'text_only') voiceState.value = 'degraded'
   }
 })
-
-function acknowledgeRenderedBoardItems(event, count, onlyIndex = null) {
-  const turnId = event.turn_id || ''
-  const boardId = event.board_id || turnId
-  if (!turnId || boardId !== turnId) return
-  nextTick(() => {
-    const indices = Number.isInteger(onlyIndex)
-      ? [onlyIndex]
-      : Array.from({ length: count }, (_item, index) => index)
-    indices.forEach((itemIndex) => {
-      acknowledgeBoardDisplay({ turnId, boardId, itemIndex })
-    })
-  })
-}
-
-// 設定變更處理
-const onSettingsChanged = (newSettings) => {
-  appSettings.value = { ...newSettings }
-  console.log('設定已更新:', appSettings.value)
-  
-  // 更新影片大小
-  updateVideoSize(newSettings.videoSize)
-  
-  // 更新主題
-  if (newSettings.theme) setThemePreference(newSettings.theme)
-  
-  // 更新介面語言
-  if (newSettings.uiLanguage) {
-    setLocale(newSettings.uiLanguage)
-  }
-}
-
-const updateVideoSize = (size) => {
-  const video = document.getElementById('video')
-  if (video) {
-    video.style.width = `${size}%`
-  }
-}
-
-// 檢查後端是否就緒
-const checkBackendReady = async () => {
-  try {
-    const response = await fetch('/health')
-    if (response.ok) {
-      const health = readBackendHealth(await response.json())
-      llmPartialGpu.value = health.llmPartialGpu
-      if (health.ready) {
-        backendReady.value = true
-        modelReady.value = health.modelReady
-        console.log('✅ 後端已就緒, model_ready=', modelReady.value)
-        return true
-      }
-    }
-  } catch (error) {
-    console.log('⏳ 等待後端啟動...')
-  }
-  return false
-}
-
-const onAvatarReady = async () => {
-  modelReady.value = true
-  await checkBackendReady()
-}
-
-let connectionAttempt = 0
-const handleStartConnection = async () => {
-  console.log('🚀 使用者點選"開始連線"按鈕')
-  if (connectionStatus.value === 'connecting') return
-  
-  // 再次確認後端是否就緒
-  if (!backendReady.value) {
-    showNotification(t('notifications.backendNotReady'), 'warning')
-    return
-  }
-  if (!modelReady.value) {
-    showNotification(t('notifications.selectAvatarFirst'), 'warning')
-    return
-  }
-  
-  const attempt = ++connectionAttempt
-  connectionStatus.value = 'connecting'
-  // Establish A/V first. Even with Silero VAD enabled, the user must press
-  // the microphone before the console transmits any microphone audio.
-  handsFreePaused.value = true
-  
-  try {
-    // 使用設定中的 STUN 配置
-    const newSessionId = await startPlay(null, false)
-    if (newSessionId) {
-      sessionId.value = newSessionId
-      showNotification(t('notifications.connectSuccess'), 'success')
-    }
-    
-    if (attempt !== connectionAttempt) return
-    if (appSettings.value.autoRecord) {
-      setTimeout(() => {
-        if (attempt === connectionAttempt && connectionStatus.value === 'connected') handleStartRecord()
-      }, 1000)
-    }
-  } catch (error) {
-    if (attempt !== connectionAttempt || error.name === 'AbortError') return
-    console.error('連線失敗:', error)
-    connectionStatus.value = 'disconnected'
-    showNotification(t('notifications.connectFailed'), 'error')
-  }
-}
-
-const handleStopConnection = () => {
-  connectionAttempt++
-  handsFreePaused.value = false
-  stopPlay()
-  sessionId.value = 0
-  voiceState.value = 'disconnected'
-  isRecordingVoice.value = false
-  connectionStatus.value = 'disconnected'
-  showNotification(t('notifications.disconnected'), 'info')
-}
-
-const handleStartRecord = async () => {
-  if (!sessionId.value) {
-    console.error('無法錄製：sessionId 為空')
-    showNotification(t('notifications.connectFirst'), 'warning')
-    return
-  }
-  
-  console.log('🔴 開始錄製，sessionId:', sessionId.value)
-  
-  try {
-    const response = await fetch('/record', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        type: 'start_record',
-        sessionid: sessionId.value
-      })
-    })
-    
-    console.log('錄製請求響應狀態:', response.status)
-    
-    if (response.ok) {
-      const data = await response.json()
-      console.log('錄製開始成功:', data)
-      isRecording.value = true
-      showNotification(t('notifications.recordStart'), 'success')
-    } else {
-      const errorText = await response.text()
-      console.error('錄製開始失敗:', response.status, errorText)
-      showNotification(`${t('notifications.recordStartFailed')}: ${response.status}`, 'error')
-    }
-  } catch (error) {
-    console.error('Failed to start recording:', error)
-    showNotification(`${t('notifications.recordStartFailed')}: ${error.message}`, 'error')
-  }
-}
-
-const handleStopRecord = async () => {
-  if (!sessionId.value) {
-    console.error('無法停止錄製：sessionId 為空')
-    return
-  }
-  
-  console.log('⏹️ 停止錄製，sessionId:', sessionId.value)
-  
-  try {
-    const response = await fetch('/record', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        type: 'end_record',
-        sessionid: sessionId.value
-      })
-    })
-    
-    console.log('停止錄製響應狀態:', response.status)
-    
-    if (response.ok) {
-      const data = await response.json()
-      console.log('錄製停止成功:', data)
-      isRecording.value = false
-      
-      // 儲存檔案資訊
-      if (data.filename) {
-        lastRecordFile.value = {
-          filename: data.filename,
-          filepath: data.filepath
-        }
-        showNotification(t('notifications.recordStop'), 'success')
-      } else {
-        showNotification(t('notifications.recordStopSimple'), 'success')
-      }
-    } else {
-      const errorText = await response.text()
-      console.error('停止錄製失敗:', response.status, errorText)
-      showNotification(`${t('notifications.recordStopFailed')}: ${response.status}`, 'error')
-    }
-  } catch (error) {
-    console.error('Failed to stop recording:', error)
-    showNotification(`${t('notifications.recordStopFailed')}: ${error.message}`, 'error')
-  }
-}
-
-const downloadRecord = async () => {
-  if (!lastRecordFile.value) {
-    showNotification(t('notifications.noRecordFile'), 'warning')
-    return
-  }
-  
-  const downloadUrl = lastRecordFile.value.url || `/download/${lastRecordFile.value.filename}`
-  try {
-    showNotification(t('notifications.downloading'), 'info')
-    await downloadMedia(downloadUrl, lastRecordFile.value.filename)
-  } catch (error) { showNotification(error.message, 'error') }
-}
+const {
+  startPlay,
+  stopPlay,
+  resumePlayback,
+  setCaptureEnabled,
+  getCaptureRequested,
+  acknowledgeBoardDisplay,
+} = webrtc
+const {
+  handleStartConnection,
+  handleStopConnection,
+  handleVoiceButtonPress,
+  handleVoiceButtonRelease,
+  handleVoiceButtonClick
+} = useConsoleConnection({
+  webrtc,
+  openSession: () => startPlay(null, false),
+  connectionStatus,
+  sessionId,
+  voiceState,
+  isRecordingVoice,
+  handsFreeTalk,
+  roleInputAllowed,
+  isConnected,
+  avatarSpeaking,
+  backendReady,
+  modelReady,
+  appSettings,
+  startRecord: handleStartRecord,
+  showNotification,
+  t
+})
 
 const scrollMessagesToEnd = () => {
   nextTick(() => {
@@ -1432,47 +1165,10 @@ const sendTTSMessage = async () => {
   }
 }
 
-// WebRTC microphone controls; server-side Silero owns endpointing and STT.
-const handleVoiceButtonPress = () => {
-  if (!roleInputAllowed.value) return
-  if (handsFreeTalk.value || !isConnected.value) return
-  handsFreePaused.value = false
-  voiceState.value = 'listening'
-  isRecordingVoice.value = true
-  setCaptureEnabled(true)
-}
-
-const handleVoiceButtonRelease = () => {
-  if (!roleInputAllowed.value) return
-  if (handsFreeTalk.value || !isConnected.value) return
-  isRecordingVoice.value = false
-  voiceState.value = 'paused'
-  setCaptureEnabled(false, { finalize: true })
-}
-
-const handleVoiceButtonClick = () => {
-  if (!roleInputAllowed.value) return
-  if (!handsFreeTalk.value || !isConnected.value) return
-  if (avatarSpeaking.value) {
-    handsFreePaused.value = false
-    interruptVoice()
-    return
-  }
-  handsFreePaused.value = !handsFreePaused.value
-  setCaptureEnabled(!handsFreePaused.value)
-}
-
-watch(handsFreeTalk, (enabled) => {
-  // Changing VAD mode changes endpointing only; it is not consent to begin
-  // capture. A microphone-button click remains required after every change.
-  handsFreePaused.value = true
-  if (isConnected.value) setCaptureEnabled(false)
-})
-
 onUnmounted(() => {
-  clearInterval(healthRefresh)
+  stopBackendHealth()
   stopPlay()
-  videoResizeObserver?.disconnect()
+  detachConsoleBoard()
 })
 
 // 清空對話歷史
@@ -1517,8 +1213,6 @@ const clearChatHistory = async () => {
   }
 }
 
-let videoResizeObserver = null
-
 onMounted(async () => {
   roleRequest().catch(error => showNotification(error.message, 'error'))
   console.log('✅ Vue 應用已掛載')
@@ -1528,16 +1222,7 @@ onMounted(async () => {
   loadLocale()
   
   
-  const wrap = videoWrapperRef.value
-  if (wrap && window.ResizeObserver) {
-    const measure = () => {
-      videoSizeBox.w = wrap.clientWidth
-      videoSizeBox.h = wrap.clientHeight
-    }
-    videoResizeObserver = new ResizeObserver(measure)
-    videoResizeObserver.observe(wrap)
-    measure()
-  }
+  attachConsoleBoard(videoWrapperRef.value)
 
   // 拉一次 VAD / 識別來源，決定錄音走瀏覽器識別還是後端（後端才過 VAD）
   loadVadSettings().then(async () => {
@@ -1551,24 +1236,7 @@ onMounted(async () => {
   void loadSpeechSettings?.().catch(() => {})
 
   // 開始輪詢檢查後端是否就緒
-  console.log('🔍 開始檢查後端狀態...')
-  const checkInterval = setInterval(async () => {
-    const ready = await checkBackendReady()
-    if (ready) {
-      clearInterval(checkInterval)
-      showNotification(t('notifications.backendReady'), 'success')
-      // A model switch can move the LLM off the GPU; keep the warning current.
-      healthRefresh = setInterval(checkBackendReady, 30000)
-    }
-  }, 2000)  // 每2秒檢查一次
-  
-  // 最多檢查60秒
-  setTimeout(() => {
-    if (!backendReady.value) {
-      clearInterval(checkInterval)
-      showNotification(t('notifications.backendTimeout'), 'error')
-    }
-  }, 60000)
+  startBackendHealth()
 })
 </script>
 
