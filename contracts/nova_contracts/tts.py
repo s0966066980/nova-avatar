@@ -200,7 +200,7 @@ class VoiceModelPreview(ContractModel):
 
 
 # ------------------------------------------------------------------ voice training
-# Corpora, transcription and training jobs (ticket 07 step 2, TTS part 2). The
+# Corpora, transcription and training jobs. The
 # stage check and the administrator check of the training gate are the core's
 # (spec decision 14): the layer's pre-flight lists only its own checks, and the
 # core puts its two in front.

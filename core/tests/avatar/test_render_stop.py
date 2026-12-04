@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, Mock, patch
 import numpy as np
 import pytest
 
-from nova_core.utils.webrtc import HumanPlayer
+from nova_core.server.webrtc_player import HumanPlayer
 
 pytestmark = pytest.mark.conversation
 
@@ -77,7 +77,7 @@ def test_track_stop_does_not_block_the_event_loop():
 
 
 def test_track_stop_gives_up_on_a_renderer_that_never_quits(monkeypatch):
-    import nova_core.utils.webrtc as module
+    import nova_core.server.webrtc_player as module
 
     monkeypatch.setattr(module, "RENDER_THREAD_JOIN_TIMEOUT", 0.1)
     release = threading.Event()

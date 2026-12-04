@@ -187,7 +187,7 @@ def route(config, question: str, members: list[RoleCandidate], context: HandoffC
     empty = dict.fromkeys(WEATHER_FIELDS, "")
     if holder is not None:
         # A clear weather question about one county skips the small model,
-        # which may drop or misspell an English county name (ticket 17); it
+        # which may drop or misspell an English county name; it
         # goes to the weather holder from any current role.
         decided = keyword_route(question, now.date(), confirmed=confirmed, site=holder.weather_site)
         if decided is not None:

@@ -1,7 +1,7 @@
 # Copyright (c) 2026 HongXian0903
 # SPDX-License-Identifier: Apache-2.0
 
-"""Keyword pre-filter in front of the small routing model (ticket 17)."""
+"""Keyword pre-filter in front of the small routing model."""
 from __future__ import annotations
 
 import json

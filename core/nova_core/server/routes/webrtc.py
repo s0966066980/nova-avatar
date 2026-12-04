@@ -13,7 +13,7 @@ from aiortc.rtcrtpsender import RTCRtpSender
 import asyncio
 
 from nova_contracts.avatar import AvatarService
-from nova_core.utils.webrtc import HumanPlayer
+from nova_core.server.webrtc_player import HumanPlayer
 from nova_core.utils.logging import logger
 from nova_core.server.state import state
 from nova_core.server.utils import randN

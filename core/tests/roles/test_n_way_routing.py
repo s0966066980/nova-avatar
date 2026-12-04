@@ -1,7 +1,7 @@
 # Copyright (c) 2026 HongXian0903
 # SPDX-License-Identifier: Apache-2.0
 
-"""N-way routing: any enabled member, including the main avatar, answers a turn (ticket 02)."""
+"""N-way routing: any enabled member, including the main avatar, answers a turn."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta

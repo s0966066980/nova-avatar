@@ -5,7 +5,7 @@
 
 The renderer composes every video frame through it while role composition is
 on; the core directs a transition (which edge, when it starts) through
-``AvatarRenderer``. Moved from ``core/nova_core/profiles/media.py`` (ticket 07).
+``AvatarRenderer``. Moved from ``core/nova_core/profiles/media.py``.
 """
 from __future__ import annotations
 

@@ -236,7 +236,7 @@ forbidden_modules = [
     "nova_core.vad",
 ]
 
-# Converted layers (ticket 07): the core reaches the layer only through
+# Converted layers: the core reaches the layer only through
 # nova_<layer>.adapter (its in-process service) and nova_<layer>.config_section.
 # One block per layer, id "<layer>-internals-private"; protected_modules lists
 # every other module of the layer (tests/test_layer_entry_points.py fails when

@@ -384,7 +384,7 @@ class PlaybackCommitTests(unittest.IsolatedAsyncioTestCase):
 
 class PlaybackMetadataTests(unittest.IsolatedAsyncioTestCase):
     async def test_audio_track_reports_activity_with_committed_eventpoint(self):
-        from nova_core.utils.webrtc import PlayerStreamTrack
+        from nova_core.server.webrtc_player import PlayerStreamTrack
 
         callbacks = []
 

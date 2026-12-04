@@ -1,7 +1,7 @@
 # Copyright (c) 2026 HongXian0903
 # SPDX-License-Identifier: Apache-2.0
 
-"""Any member hands a question directly to any other (ticket 03, ADR 0023)."""
+"""Any member hands a question directly to any other (ADR 0023)."""
 from copy import deepcopy
 import json
 from unittest.mock import Mock

@@ -11,7 +11,7 @@ An upload corpus declares where its audio comes from before any file is added
   Non-commercial at best (``usage``), never commercial.
 * ``development-unlicensed`` needs no statement and yields Development only.
 * ``edge-test-teacher`` is not an upload source: only the Edge teacher
-  (ticket 04) writes such corpora, so an upload can neither claim it nor be
+  writes such corpora, so an upload can neither claim it nor be
   added to one.
 
 ``ingest_audio`` validates the file name's extension and size, really decodes the

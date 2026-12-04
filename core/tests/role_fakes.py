@@ -62,7 +62,7 @@ class Avatar(FakeAvatar):
 
 
 def route_to(target, **fields):
-    """A router decision in ticket 02's shape: a member id, or None to clarify."""
+    """A router decision in the N-way router's shape: a member id, or None to clarify."""
     today = datetime.now().date().isoformat()
     route = dict(target=target, clarification='', context='', county='', town='', kind='',
                  start_date='', end_date='', accepted_at=datetime.now().isoformat(), decided_by='model')

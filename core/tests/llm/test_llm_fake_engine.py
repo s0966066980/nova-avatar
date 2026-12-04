@@ -1,7 +1,7 @@
 # Copyright (c) 2026 HongXian0903
 # SPDX-License-Identifier: Apache-2.0
 
-"""The LLM layer's ``fake`` engine, driven through the in-process adapter (ticket 08).
+"""The LLM layer's ``fake`` engine, driven through the in-process adapter.
 
 The engine answers with fixed spoken text and a board, offline, so these tests
 hold the layer's contract (its models, event order, cancellation and turn

@@ -13,8 +13,8 @@ Time estimate (CPU, int8, measured once on the development host while it was bus
 child is ready in 1 to 4 seconds; ``small`` takes about 1.1 s for a 2 to 3 second sentence
 (roughly 0.4 to 0.5 times real time), ``tiny`` about 0.3 s but it mis-hears more. The
 quick-test preset (about 220 sentences) therefore needs about 4 to 5 minutes with
-``small`` and the standard preset (about 830 sentences) about 15 to 17 minutes; ticket 10
-re-measures this on the venue host. The job never skips this check silently.
+``small`` and the standard preset (about 830 sentences) about 15 to 17 minutes; re-measure this
+on the venue host. The job never skips this check silently.
 
 The child never blocks the caller for good: the start-up and every request have a
 timeout, and an optional ``cancel`` event is watched while waiting. On a timeout or a

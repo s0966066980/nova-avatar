@@ -234,7 +234,7 @@ def test_public_search_keeps_allowed_domains_even_when_official_domains_exist():
     assert llm.requests[0].allowed_domains == ("public.example",)
 
 
-# --- ticket 04: one path log line per turn, never the question -------------------------
+# --- one path log line per turn, never the question -------------------------
 
 SECRET = "停車費到底多少錢SECRET"
 SCORED = {"status": "matched", "sources": [

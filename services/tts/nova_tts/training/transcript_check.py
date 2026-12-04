@@ -6,7 +6,7 @@
 """Whisper comparison hook for a synthesised corpus.
 
 The Edge teacher's own quality check (``audio_quality``) never loads a model. The
-check of what was actually said is this hook: the training job (ticket 06)
+check of what was actually said is this hook: the training job
 passes a ``transcribe`` callable that wraps faster-whisper (load the model there,
 on the GPU or the CPU as it sees fit, and release it afterwards), and
 ``verify_with_asr`` excludes every confirmed line whose recognised text is too

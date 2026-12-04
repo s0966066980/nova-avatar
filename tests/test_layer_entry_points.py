@@ -1,7 +1,7 @@
 # Copyright (c) 2026 HongXian0903
 # SPDX-License-Identifier: Apache-2.0
 
-"""The core reaches a converted layer only through its entry modules (ticket 07).
+"""The core reaches a converted layer only through its entry modules.
 
 A converted layer has an import-linter ``protected`` contract whose id ends in
 ``-internals-private``: its internals may be imported only by the layer itself.

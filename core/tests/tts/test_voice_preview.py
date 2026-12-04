@@ -1,7 +1,7 @@
 # Copyright (c) 2026 HongXian0903
 # SPDX-License-Identifier: Apache-2.0
 
-"""The three preset preview sentences of a finished voice model (ticket 14).
+"""The three preset preview sentences of a finished voice model.
 
 No real weights are loaded: sherpa-onnx is the fake module of the Matcha engine
 tests and each voice model is a fixture directory. The point is what the preview

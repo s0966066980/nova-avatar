@@ -376,7 +376,7 @@ def test_the_layer_reads_its_settings_live(tmp_path):
     assert (settings.min_free_vram_gb, settings.whisper_model) == (12, "medium")
 
 
-# ------------------------------------------------------------------ preset voice preview (ticket 14)
+# ------------------------------------------------------------------ preset voice preview
 
 WAV = b"RIFF\x24\x00\x00\x00WAVEfmt fake audio"
 

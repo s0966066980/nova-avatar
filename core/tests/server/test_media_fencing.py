@@ -530,7 +530,7 @@ class DirectAudioFanoutTests(unittest.IsolatedAsyncioTestCase):
 
 class WebRTCMediaFenceTests(unittest.IsolatedAsyncioTestCase):
     async def test_slow_video_drops_oldest_frame_without_blocking_audio_path(self):
-        from nova_core.utils.webrtc import HumanPlayer
+        from nova_core.server.webrtc_player import HumanPlayer
 
         drops = []
         player = HumanPlayer(
@@ -555,7 +555,7 @@ class WebRTCMediaFenceTests(unittest.IsolatedAsyncioTestCase):
         player.video.stop()
 
     async def test_video_repeats_last_valid_frame_when_gpu_is_late(self):
-        from nova_core.utils.webrtc import PlayerStreamTrack
+        from nova_core.server.webrtc_player import PlayerStreamTrack
 
         class Player:
             @staticmethod
@@ -588,14 +588,14 @@ class WebRTCMediaFenceTests(unittest.IsolatedAsyncioTestCase):
     async def test_video_stall_cannot_rebase_the_audio_master_clock(self):
         from unittest.mock import AsyncMock, patch
 
-        from nova_core.utils.webrtc import HumanPlayer
+        from nova_core.server.webrtc_player import HumanPlayer
 
         now = [100.0]
         player = HumanPlayer(None)
         with (
-            patch("nova_core.utils.webrtc.time.monotonic", side_effect=lambda: now[0]),
-            patch("nova_core.utils.webrtc.asyncio.sleep", new=AsyncMock()),
-            patch("nova_core.utils.webrtc.mylogger"),
+            patch("nova_core.server.webrtc_player.time.monotonic", side_effect=lambda: now[0]),
+            patch("nova_core.server.webrtc_player.asyncio.sleep", new=AsyncMock()),
+            patch("nova_core.server.webrtc_player.mylogger"),
         ):
             await player.audio.next_timestamp()
             await player.video.next_timestamp()
@@ -608,7 +608,7 @@ class WebRTCMediaFenceTests(unittest.IsolatedAsyncioTestCase):
         player.video.stop()
 
     async def test_interrupt_drain_removes_only_stale_outbound_media(self):
-        from nova_core.utils.webrtc import HumanPlayer
+        from nova_core.server.webrtc_player import HumanPlayer
 
         generation = [1]
         stale_drops = []
@@ -845,7 +845,7 @@ class WebRTCMediaFenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(int(second[0, 0].mean()), 0)
 
     async def test_commit_boundary_skips_queued_frame_after_generation_changes(self):
-        from nova_core.utils.webrtc import PlayerStreamTrack
+        from nova_core.server.webrtc_player import PlayerStreamTrack
 
         generation = [1]
         stale_drops = []
@@ -909,7 +909,7 @@ class WebRTCMediaFenceTests(unittest.IsolatedAsyncioTestCase):
         track.stop()
 
     async def test_commit_boundary_rechecks_generation_after_pacing(self):
-        from nova_core.utils.webrtc import PlayerStreamTrack
+        from nova_core.server.webrtc_player import PlayerStreamTrack
 
         generation = [1]
         callbacks = []

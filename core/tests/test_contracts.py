@@ -1,7 +1,7 @@
 # Copyright (c) 2026 HongXian0903
 # SPDX-License-Identifier: Apache-2.0
 
-"""Rules every layer contract in nova_contracts follows (ticket 07)."""
+"""Rules every layer contract in nova_contracts follows."""
 from __future__ import annotations
 
 import importlib

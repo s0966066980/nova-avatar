@@ -1,7 +1,7 @@
 // Copyright (c) 2026 HongXian0903
 // SPDX-License-Identifier: Apache-2.0
 
-// The only caller of POST /api/tts/training/text-preview (ticket 13). The exact
+// The only caller of POST /api/tts/training/text-preview. The exact
 // response shape is still being finalised on the server, so it is normalised
 // here: if a field name changes, this file is the only fix.
 //

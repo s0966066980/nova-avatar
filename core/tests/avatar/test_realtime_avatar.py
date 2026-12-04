@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 from av import AudioFrame, VideoFrame
 
-from nova_core.utils.webrtc import HumanPlayer
+from nova_core.server.webrtc_player import HumanPlayer
 
 pytestmark = pytest.mark.conversation
 
@@ -148,8 +148,8 @@ def test_audio_timeout_uses_remaining_packet_budget_after_encoding(monkeypatch):
             now[0] += timeout
             return set(), set(pending)
 
-        monkeypatch.setattr('nova_core.utils.webrtc.time.monotonic', lambda: now[0])
-        monkeypatch.setattr('nova_core.utils.webrtc.asyncio.wait', timeout_wait)
+        monkeypatch.setattr('nova_core.server.webrtc_player.time.monotonic', lambda: now[0])
+        monkeypatch.setattr('nova_core.server.webrtc_player.asyncio.wait', timeout_wait)
         try:
             for _ in range(20):
                 frame = await player.audio.recv()

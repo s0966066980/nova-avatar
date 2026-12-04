@@ -22,7 +22,7 @@ const profile = (id, name, tts = 'edgetts') => ({ id, name, engine: 'musetalk', 
 const member = (profile_id, extra = {}) => ({ profile_id, revision: 2, enabled: true, description: '', rules: '',
   announcement: `請${profile_id}回答。`, announcement_en: '', tools: { weather: { enabled: false, county: '', town: '' } }, ...extra })
 
-// The routes of ticket 01, enough to check what the console sends.
+// The role-composition routes, enough to check what the console sends.
 function server(t, setup = () => {}) {
   const previousFetch = globalThis.fetch
   const library = {

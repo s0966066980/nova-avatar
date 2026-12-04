@@ -1,8 +1,8 @@
 // Copyright (c) 2026 HongXian0903
 // SPDX-License-Identifier: Apache-2.0
 
-// View rules of the training job (ticket 06) and the automatic transcription
-// job (tickets 05, 12): stage rows, log merging by absolute offset, live-region
+// View rules of the training job and the automatic transcription
+// job: stage rows, log merging by absolute offset, live-region
 // announcements.
 
 export const LOG_LIMIT = 2000

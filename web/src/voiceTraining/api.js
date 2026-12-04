@@ -1,7 +1,7 @@
 // Copyright (c) 2026 HongXian0903
 // SPDX-License-Identifier: Apache-2.0
 
-// Client of the admin-only voice-training routes (tickets 05, 06, 12). Every
+// Client of the admin-only voice-training routes. Every
 // route answers {code, msg, data}; errors carry the Traditional Chinese reason.
 // No download or export call exists: the first version has no such route.
 

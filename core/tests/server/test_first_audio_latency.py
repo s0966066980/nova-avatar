@@ -352,7 +352,7 @@ class OutboundAudioPeakTests(unittest.IsolatedAsyncioTestCase):
     async def test_outbound_track_reports_each_frame_peak(self):
         from av import AudioFrame
 
-        from nova_core.utils.webrtc import HumanPlayer, PlayerStreamTrack
+        from nova_core.server.webrtc_player import HumanPlayer, PlayerStreamTrack
 
         reported = []
 
