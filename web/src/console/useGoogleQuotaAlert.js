@@ -1,5 +1,7 @@
 // Copyright (c) 2026 HongXian0903
 // SPDX-License-Identifier: Apache-2.0
+// Derived from Kedreamix/Linly-Talker-Stream (Apache-2.0); split out of web/src/App.vue.
+// Modified by HongXian0903, 2026. See LICENSE and NOTICE.
 // Console-only: the stage must never import this module (no billing or quota code).
 import { computed } from 'vue'
 import { evaluateGoogleQuotaAlert } from '../googleTtsQuota.js'

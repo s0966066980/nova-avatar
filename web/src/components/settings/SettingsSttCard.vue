@@ -1,6 +1,9 @@
 <!--
 Copyright (c) 2026 HongXian0903
 SPDX-License-Identifier: Apache-2.0
+
+Derived from Kedreamix/Linly-Talker-Stream (Apache-2.0); split out of web/src/components/SettingsPanel.vue.
+Modified by HongXian0903, 2026. See LICENSE and NOTICE.
 -->
 <template>
   <!-- 語音辨識：引擎與模型都依伺服器的引擎清單呈現 -->

@@ -1,5 +1,7 @@
 // Copyright (c) 2026 HongXian0903
 // SPDX-License-Identifier: Apache-2.0
+// Derived from Kedreamix/Linly-Talker-Stream (Apache-2.0); split out of web/src/App.vue.
+// Modified by HongXian0903, 2026. See LICENSE and NOTICE.
 
 // Console conversation state: chat messages, per-turn RAG / web-search results,
 // caption epoch and history clearing. Dependencies are injected by App.vue.
