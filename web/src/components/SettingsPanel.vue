@@ -475,19 +475,13 @@
               <span v-else>{{ t('settings.avatar.emptyCharacters') }}</span>
             </div>
 
-            <details v-if="archivedCharacters.items.length" class="recycle-bin">
-              <summary>本機回收區（{{ archivedCharacters.items.length }}）</summary>
-              <div v-for="item in archivedCharacters.items" :key="item.archive_name" class="recycle-row">
-                <span>{{ item.avatar_id }}</span>
-                <div class="recycle-actions">
-                  <button type="button" class="btn-secondary btn-xs"
-                    @click="handleRestoreAvatar(item.archive_name)">復原</button>
-                  <button type="button" class="btn-danger btn-xs"
-                    :aria-label="`永久刪除 ${item.avatar_id}`"
-                    @click="requestPermanentlyDeleteAvatar(item)">刪除</button>
-                </div>
-              </div>
-            </details>
+            <SettingsRecycleBin
+              title="本機回收區"
+              :rows="archivedCharacters.items"
+              label-key="avatar_id"
+              purgeable
+              @restore="item => handleRestoreAvatar(item.archive_name)"
+              @purge="item => requestPermanentlyDeleteAvatar(item)" />
 
             <div class="card-section">
               <span class="card-section-title">
@@ -573,14 +567,11 @@
                 </div>
               </div>
               <p v-if="!backgrounds.items.length && !backgrounds.loading" class="card-footnote">尚無背景，請先上傳。</p>
-              <details v-if="backgrounds.archivedItems.length" class="recycle-bin">
-                <summary>背景回收區（{{ backgrounds.archivedItems.length }}）</summary>
-                <div v-for="item in backgrounds.archivedItems" :key="item.archive_name" class="recycle-row">
-                  <span>{{ item.label }}</span>
-                  <button type="button" class="btn-secondary btn-xs"
-                    :disabled="backgrounds.busy" @click="handleRestoreBackground(item.archive_name)">復原</button>
-                </div>
-              </details>
+              <SettingsRecycleBin
+                title="背景回收區"
+                :rows="backgrounds.archivedItems"
+                :busy="backgrounds.busy"
+                @restore="item => handleRestoreBackground(item.archive_name)" />
             </section>
 
             <!-- 看板外觀與尺寸 -->
@@ -1051,6 +1042,7 @@ import { composerGeometry } from '../conversationAttachments.js'
 import { computed, defineAsyncComponent, nextTick, ref, watch, onMounted, onUnmounted } from 'vue'
 import { useI18n } from '../composables/useI18n'
 import { useRuntimeSettings } from '../composables/useRuntimeSettings'
+import SettingsRecycleBin from './settings/SettingsRecycleBin.vue'
 import SettingsConfirmDialog from './settings/SettingsConfirmDialog.vue'
 import { useAssetTrash } from '../composables/useAssetTrash.js'
 import { useSettingsNavigation } from '../composables/useSettingsNavigation.js'
@@ -1827,18 +1819,6 @@ defineExpose({
   gap: 8px;
   min-width: 0;
 }
-
-.recycle-bin summary { cursor: pointer; font-size: 12px; }
-.recycle-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 8px 0;
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-.recycle-actions { display: flex; align-items: center; gap: 6px; flex: none; }
 
 .import-dropzone {
   border: 1.5px dashed var(--border-default);
