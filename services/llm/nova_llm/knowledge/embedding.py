@@ -14,7 +14,7 @@ from haystack.utils import Secret
 
 from nova_llm.knowledge.config import KnowledgeConfig, KnowledgeError
 from nova_llm.knowledge.embedding_supervisor import ActiveEmbeddingConfig
-from nova_llm.knowledge.parsers import split_document
+from nova_llm.knowledge.parsers import max_chars_for_context, split_document
 from nova_llm.knowledge.vector_store import VectorIndex
 
 
@@ -63,6 +63,7 @@ class ChunkEmbedder:
                 "document_id": document_id,
                 "document_name": document_name,
             },
+            max_chars=max_chars_for_context(emb.context_size),
         )
         if not chunks:
             return []
