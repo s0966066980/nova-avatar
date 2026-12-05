@@ -93,7 +93,7 @@ async def on_shutdown(app):
     if state.llm is not None:
         await state.llm.close_connections()
     if state.tts_runtime is not None:
-        # Training jobs, transcription, and Edge's shared sockets.
+        # Edge's shared sockets.
         await asyncio.to_thread(state.tts_runtime.close)
     _stop_local_llm()
     if state.avatar_service is not None:
@@ -122,12 +122,6 @@ def create_app(*, admin_env_path: Path | None = None, frontend_dir: Path | None 
     app.router.add_post(r'/api/conversations/{sessionid:\d+}/clear', conversations.clear_conversation)
     app.on_shutdown.append(on_shutdown)
 
-    async def start_tts(app):
-        # Before any request: fail interrupted training jobs, stop their children.
-        if state.tts_runtime is not None:
-            await asyncio.to_thread(state.tts_runtime.start)
-    app.on_startup.append(start_tts)
-
     async def prepare_roles(app):
         if state.config is not None and state.config_path:
             from nova_core.server.deferred_settings import apply_pending
@@ -154,9 +148,6 @@ def create_app(*, admin_env_path: Path | None = None, frontend_dir: Path | None 
         )
     app.on_startup.append(start_embedding_server)
     register_profile_routes(app)
-    routes.register_tts_corpus_routes(app)
-    from nova_core.server.routes.tts_training import register as register_tts_training
-    register_tts_training(app)
 
     # 路由集中註冊，避免分散難維護
     app.router.add_post("/offer", routes.offer)
@@ -216,7 +207,6 @@ def create_app(*, admin_env_path: Path | None = None, frontend_dir: Path | None 
     app.router.add_post("/api/vad", routes.set_vad_settings)
     app.router.add_get("/api/speech", routes.get_speech_settings)
     app.router.add_post("/api/speech/stt", routes.set_stt_settings)
-    app.router.add_delete("/api/speech/voice-models/{voice_id}", routes.delete_tts_voice_model)
     app.router.add_post("/api/speech/preview", routes.preview_voice)
     app.router.add_get("/api/settings/google_tts_quota", routes.get_google_tts_quota)
     app.router.add_post("/api/settings/google_tts_quota", routes.set_google_tts_quota)

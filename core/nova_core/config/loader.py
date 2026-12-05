@@ -17,7 +17,7 @@ from .schema import (
 )
 from nova_stt import config_section as asr_section
 from nova_stt.config_section import ASRConfig
-from nova_tts.config_section import MatchaConfig, TTSConfig
+from nova_tts.config_section import TTSConfig
 from nova_render import config_section as avatar_section
 from nova_llm import config_section as llm_section
 from nova_tts import config_section as tts_section
@@ -84,8 +84,6 @@ def dict_to_config(config_dict: Dict) -> Config:
     model_config = ModelConfig(**model_dict, musetalk=musetalk_config)
 
     tts_config = TTSConfig(**tts_section.migrate_config(config_dict.get('tts', {}) or {}))
-    matcha_config = MatchaConfig(**(config_dict.get('matcha', {}) or {}))
-    tts_section.validate_config(matcha_config)
     asr_config = ASRConfig(**asr_section.migrate_config(config_dict.get('asr', {}) or {}))
     vad_config = VADConfig(**config_dict.get('vad', {}))
     llm_dict = llm_section.migrate_config(config_dict.get('llm', {}) or {})
@@ -135,7 +133,6 @@ def dict_to_config(config_dict: Dict) -> Config:
         app=app_config,
         model=model_config,
         tts=tts_config,
-        matcha=matcha_config,
         asr=asr_config,
         vad=vad_config,
         llm=llm_config,

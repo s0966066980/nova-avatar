@@ -91,7 +91,7 @@ async function load() {
 // Open the first profile whose voice cannot be saved and explain why.
 function requireVoices() {
   for (const p of draft.value.profiles) {
-    const problem = ttsVoiceProblem(p.tts, speech.tts.voice_models, speech.tts.engines)
+    const problem = ttsVoiceProblem(p.tts, speech.tts.engines)
     if (!problem) continue
     selected.value = p.id; editorRef.value?.openSection('voice')
     throw Error(`「${p.name}」${problem}`)

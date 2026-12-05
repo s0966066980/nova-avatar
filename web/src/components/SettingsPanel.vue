@@ -117,11 +117,6 @@
           <IdleGreetingSettings v-if="greetingVisited" ref="greetingRef" :active="activeSettingsTab === 'greeting'" />
         </div>
 
-        <!-- 聲線訓練：Edge 測試用老師或自己的錄音，訓練可選用的聲線模型 -->
-        <div v-show="activeSettingsTab === 'voiceTraining'" class="settings-category-panel unified-role-panel" id="catPanel-voiceTraining" role="tabpanel" aria-labelledby="railTab-voiceTraining">
-          <VoiceTrainingWorkbench v-if="trainingVisited" :active="activeSettingsTab === 'voiceTraining'" @open-profiles="openProfilesForVoice" />
-        </div>
-
         <!-- ── 分類 2：數位人與畫質 (滿板寬敞角色展示) ── -->
         <div
           v-show="activeSettingsTab === 'avatar'"
@@ -228,7 +223,6 @@ import SettingsSystemStatus from './settings/SettingsSystemStatus.vue'
 import { useKnowledgeStatus } from '../composables/useKnowledgeStatus.js'
 
 const KnowledgeWorkbench = defineAsyncComponent(() => import('./KnowledgeWorkbench.vue'))
-const VoiceTrainingWorkbench = defineAsyncComponent(() => import('./voice-training/VoiceTrainingWorkbench.vue'))
 
 const { t } = useI18n()
 const props = defineProps({
@@ -281,16 +275,14 @@ const {
   activePage,
   knowledgeVisited,
   greetingVisited,
-  trainingVisited,
   roleInitialSection,
   settingsTabs,
   selectRoleSegment,
   handleSegmentKeydown,
   selectSettingsTab,
   handleTabKeydown,
-  openProfilesForVoice,
   openGoogleQuotaSettings
-} = useSettingsNavigation({ initialTab: props.initialTab, t, settingsContentRef })
+} = useSettingsNavigation({ initialTab: props.initialTab, settingsContentRef })
 
 // The panel keeps the only handle on the apply actions; the cards and tabs emit `apply`.
 const {
@@ -513,7 +505,6 @@ defineExpose({
   .unified-role-panel > .role-settings,
   .unified-role-panel > .kw-root,
   .unified-role-panel > .idle-greeting-settings,
-  .unified-role-panel > .vt-root { flex: 1 1 0; min-height: 0; }
   .role-workspace > .role-page-head { flex: none; }
   .role-workspace > .role-seg-panel:not(.settings-category-panel) { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
   .role-seg-panel > .role-settings,

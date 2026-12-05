@@ -13,7 +13,6 @@ from the engine's own thread straight to the core's ``AudioSink`` (ADR 0007).
 """
 from __future__ import annotations
 
-import time
 from collections.abc import Callable, Iterator
 from types import SimpleNamespace
 from typing import Any, Optional
@@ -26,14 +25,10 @@ from nova_contracts.tts import (
     AudioSink,
     SpeechChannel,
     SynthesisRequest,
-    TtsCatalog,
     TtsEngineSettings,
     TtsError,
     TtsVoice,
-    VoiceModelInfo,
-    VoiceModelPreview,
     VoicePreparation,
-    VoiceRef,
     strip_visual_markup,
 )
 from nova_tts import google_auth, google_quota
@@ -42,15 +37,10 @@ from nova_tts.engines import edge
 from nova_tts.factory import create_tts_engine
 from nova_tts.google_auth import GoogleAuthError
 from nova_tts.google_quota import GoogleTTSQuotaExceededError
-from nova_tts.training.service import InProcessVoiceTraining
 from nova_tts.voice_catalog import DEFAULT_GOOGLE_VOICE
-from nova_tts.voice_models import VoiceModelNotFound, delete_voice_model, list_voice_models
-from nova_tts.voice_preview import PreviewError, synthesize_preview
 from nova_core.utils.logging import logger
 
 SAMPLE_RATE = 16000
-# A voice-model preview gives up after this long (the console waits as long).
-PREVIEW_TIMEOUT_SECONDS = 60.0
 _PCM_CHUNK_BYTES = 32 * 1024
 
 EngineFactory = Callable[[str, Any, AudioSink], BaseTTS]
@@ -70,7 +60,7 @@ def _quota_exceeded_error(exc: GoogleTTSQuotaExceededError) -> TtsError:
 
 
 def _engine_config(voice: TtsVoice, settings: TtsEngineSettings) -> SimpleNamespace:
-    """The configuration object the engines read (``config.tts`` / ``audio`` / ``matcha``)."""
+    """The configuration object the engines read (``config.tts`` / ``audio``)."""
     return SimpleNamespace(
         tts=SimpleNamespace(
             type=voice.engine,
@@ -81,7 +71,6 @@ def _engine_config(voice: TtsVoice, settings: TtsEngineSettings) -> SimpleNamesp
             edge_connection_reuse=voice.edge_connection_reuse,
         ),
         audio=SimpleNamespace(fps=settings.frames_per_second),
-        matcha=SimpleNamespace(num_threads=settings.matcha_threads),
     )
 
 
@@ -98,8 +87,7 @@ class _EngineChannel:
         return self._voice
 
     def set_voice(self, voice: TtsVoice) -> None:
-        # Engines read their configuration per fragment; Matcha keeps the voice
-        # model it loaded when the channel opened, as before.
+        # Engines read their configuration per fragment.
         self._voice = voice
         self._engine.config = _engine_config(voice, self._settings())
 
@@ -162,7 +150,7 @@ class _CollectingSink:
         return (np.clip(samples, -1.0, 1.0) * 32767.0).round().astype("<i2").tobytes()
 
 
-class InProcessTtsService(InProcessVoiceTraining):
+class InProcessTtsService:
     """The TTS layer in the core's process: one instance per server."""
 
     def __init__(
@@ -170,11 +158,9 @@ class InProcessTtsService(InProcessVoiceTraining):
         settings: TtsEngineSettings,
         *,
         create_engine: EngineFactory = create_tts_engine,
-        **training: Any,
     ) -> None:
         self._settings = settings
         self._create_engine = create_engine
-        InProcessVoiceTraining.__init__(self, settings=lambda: self._settings, **training)
 
     # ------------------------------------------------------------ service
 
@@ -184,15 +170,6 @@ class InProcessTtsService(InProcessVoiceTraining):
     def apply_engine(self, settings: TtsEngineSettings) -> TtsEngineSettings:
         self._settings = settings
         return settings
-
-    def catalog(self) -> TtsCatalog:
-        return TtsCatalog(
-            voice_models=tuple(
-                VoiceModelInfo(id=model.id, name=model.name, usage=model.usage,
-                               languages=tuple(model.languages), source=model.source)
-                for model in list_voice_models()
-            ),
-        )
 
     def prepare_voice(self, request: VoicePreparation) -> TtsVoice:
         voice = request.voice
@@ -240,36 +217,15 @@ class InProcessTtsService(InProcessVoiceTraining):
         pcm = sink.pcm()
         return iter([pcm[start:start + _PCM_CHUNK_BYTES] for start in range(0, len(pcm), _PCM_CHUNK_BYTES)])
 
-    def delete_voice_model(self, ref: VoiceRef) -> None:
-        if self.writes_voice_model(ref.voice_id):
-            raise TtsError("這個聲線模型正在訓練中，請先取消訓練", status=409)
-        try:
-            delete_voice_model(ref.voice_id)
-        except VoiceModelNotFound:
-            raise TtsError("找不到這個聲線模型", status=404) from None
-
-    def preview_voice_model(self, request: VoiceModelPreview) -> bytes:
-        deadline = time.monotonic() + PREVIEW_TIMEOUT_SECONDS
-        try:
-            return synthesize_preview(request.voice_id, request.sentence,
-                                      num_threads=self._settings.matcha_threads,
-                                      keep_going=lambda: time.monotonic() < deadline)
-        except PreviewError as exc:
-            raise TtsError(exc.message, status=exc.status) from exc
-
     # ------------------------------------------------------------ runtime
 
     def open_channel(self, voice: TtsVoice, sink: AudioSink) -> SpeechChannel:
         engine = self._create_engine(voice.engine, _engine_config(voice, self._settings), sink)
         return _EngineChannel(engine, voice, lambda: self._settings)
 
-    def start(self) -> None:
-        self._start_training()
-
     def close(self, *, force: bool = False) -> None:
         if force:
             return
-        self._stop_training()
         try:
             edge.shutdown_edge_tts()
         except Exception:

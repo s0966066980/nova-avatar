@@ -1,7 +1,7 @@
 # Copyright (c) 2026 HongXian0903
 # SPDX-License-Identifier: Apache-2.0
 
-"""Only Matcha and Edge TTS remain; saved removed engines fall back to Edge TTS."""
+"""Only Edge TTS and Google Cloud TTS remain; saved removed engines fall back to Edge TTS."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ from tts_fakes import in_process_tts
 pytestmark = pytest.mark.speech
 
 # Every retired name takes the same "not a current engine" branch; three stand in for all of them.
-REMOVED = ("breezyvoice", "cosyvoice", "gpt-sovits")
+REMOVED = ("breezyvoice", "cosyvoice", "gpt-sovits", "matcha")
 LEGACY_FIELDS = {"mode": "zero_shot", "language": "zh", "speaker": "Vivian", "instruct": "", "device": "auto"}
 # What BreezyVoice settings carried besides the engine name; dropped on load.
 BREEZYVOICE_FIELDS = {"ref_text": "逐字稿", "tts_server": "http://127.0.0.1:50000", "model": "BreezyVoice"}
@@ -40,20 +40,19 @@ def clean_notice():
     voice_catalog.clear_removed_engine_notice()
 
 
-def test_only_edge_tts_and_matcha_are_offered():
-    assert set(TTS_ENGINE_META) == {"edgetts", "matcha", "googletts"}
+def test_only_edge_tts_and_google_tts_are_offered():
+    assert set(TTS_ENGINE_META) == {"edgetts", "googletts"}
     engines = {item["id"] for item in speech_snapshot(Config(), tts=in_process_tts())["tts"]["engines"]}
-    assert engines == {"edgetts", "matcha", "googletts"}
+    assert engines == {"edgetts", "googletts"}
     assert voice_catalog.TTS_ENGINES == frozenset(TTS_ENGINE_META)
 
 
 def test_every_engine_tells_the_console_what_its_voice_is_chosen_from():
-    from nova_tts.config_section import VOICE_SOURCE_EDGE, VOICE_SOURCE_GOOGLE, VOICE_SOURCE_MODEL
+    from nova_tts.config_section import VOICE_SOURCE_EDGE, VOICE_SOURCE_GOOGLE
 
     catalog = {item["id"]: item for item in speech_snapshot(Config(), tts=in_process_tts())["tts"]["engines"]}
     assert {key: item["voice_source"] for key, item in catalog.items()} == {
         "edgetts": VOICE_SOURCE_EDGE,
-        "matcha": VOICE_SOURCE_MODEL,
         "googletts": VOICE_SOURCE_GOOGLE,
     }
 
@@ -88,9 +87,9 @@ def test_saved_removed_engine_falls_back_to_edge_tts_with_a_log_and_console_noti
 
 
 def test_supported_engines_keep_their_settings_and_leave_no_notice():
-    values = {"type": "matcha", "ref_file": "my-voice"}
+    values = {"type": "googletts", "ref_file": "cmn-TW-Standard-A"}
     assert voice_catalog.migrate_tts_values(values, where="設定檔") is False
-    assert values["type"] == "matcha" and values["ref_file"] == "my-voice"
+    assert values["type"] == "googletts" and values["ref_file"] == "cmn-TW-Standard-A"
     assert speech_snapshot(Config(), tts=in_process_tts())["tts"]["notice"] == ""
 
 

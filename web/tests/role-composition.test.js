@@ -17,8 +17,8 @@ const stubs = {
 }
 const Composition = await loadComponent(url('RoleComposition.vue'), stubs)
 
-const profile = (id, name, tts = 'edgetts') => ({ id, name, engine: 'musetalk', avatar_id: 'avatar_1',
-  llm: { endpoint: 'local', model: 'gemma' }, tts: { type: tts, ref_file: 'zh-TW-HsiaoChenNeural' } })
+const profile = (id, name) => ({ id, name, engine: 'musetalk', avatar_id: 'avatar_1',
+  llm: { endpoint: 'local', model: 'gemma' }, tts: { type: 'edgetts', ref_file: 'zh-TW-HsiaoChenNeural' } })
 const member = (profile_id, extra = {}) => ({ profile_id, revision: 2, enabled: true, description: '', rules: '',
   announcement: `請${profile_id}回答。`, announcement_en: '', tools: { weather: { enabled: false, county: '', town: '' } }, ...extra })
 
@@ -28,7 +28,7 @@ function server(t, setup = () => {}) {
   const library = {
     version: 2, revision: 20, profiles_revision: 5,
     profiles: [profile('main', '接待員'), profile('weather', '氣象員'), profile('guide', '展覽導覽員'),
-      profile('transit', '交通導覽', 'matcha'), profile('shop', '客服小幫手')],
+      profile('transit', '交通導覽'), profile('shop', '客服小幫手')],
     composition: {
       revision: 4, enabled: true,
       main: { profile_id: 'main', revision: 3, description: '一般接待', rules: '', announcement: '請接待員回答。', announcement_en: '' },
@@ -104,24 +104,6 @@ test('名單列出主數位人、啟用／不相容成員與空位，不相容�
   await settle()
   assert.equal(enabled().props.disabled, true, '不相容者不能開啟')
   assert.match(textContent(view.root), /無法啟用/)
-})
-
-test('Matcha 設定檔的聲音顯示聲線模型名稱與使用限制標示', async t => {
-  const { speech } = useRuntimeSettings()
-  const previous = { voiceModels: speech.tts.voice_models, engines: speech.tts.engines }
-  speech.tts.voice_models = [{ id: 'zh-tw-hsiaochen-edge', name: '曉臻（Edge 蒸餾）', usage: 'Development only', languages: ['zh-TW', 'en-US'], source: '' }]
-  speech.tts.engines = [{ id: 'matcha', label: 'Matcha-TTS (Research / Non-commercial)', voice_source: 'voice_model' }]
-  t.after(() => { speech.tts.voice_models = previous.voiceModels; speech.tts.engines = previous.engines })
-  const { view } = server(t, library => {
-    for (const p of library.profiles.filter(p => ['main', 'guide'].includes(p.id))) p.tts = { type: 'matcha', ref_file: 'zh-tw-hsiaochen-edge' }
-    library.profiles.find(p => p.id === 'weather').tts = { type: 'matcha', ref_file: 'removed-voice' }
-  })
-  await settle()
-  assert.match(textContent(view.root), /Matcha-TTS \(Research \/ Non-commercial\) · 曉臻（Edge 蒸餾） · Development only/, '主數位人的預設聲音：引擎標示取自伺服器目錄')
-  await open(view.root, '展覽導覽員')
-  assert.match(textContent(view.root), /設定檔 guide · Matcha-TTS \(Research \/ Non-commercial\) · 曉臻（Edge 蒸餾） · Development only/)
-  await open(view.root, '氣象員')
-  assert.match(textContent(view.root), /Matcha-TTS \(Research \/ Non-commercial\) · removed-voice（未安裝的聲線模型）/)
 })
 
 test('每位成員各自儲存：只送自己的修訂，其他成員的草稿保留', async t => {

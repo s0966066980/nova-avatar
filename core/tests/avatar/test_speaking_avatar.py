@@ -275,12 +275,12 @@ def test_a_profile_switch_gives_the_renderer_the_config_and_tts_its_voice():
     bound = []
     renderer.bind_profile = lambda config, data: bound.append((config, data))
     config = Config()
-    config.tts.type, config.tts.ref_file = "matcha", "role-voice"
+    config.tts.type, config.tts.ref_file = "edgetts", "zh-TW-YunJheNeural"
 
     avatar.bind_profile(config, "assets")
 
     assert bound == [(config, "assets")]
-    assert avatar.tts.voice == TtsVoice(engine="matcha", voice="role-voice")
+    assert avatar.tts.voice == TtsVoice(engine="edgetts", voice="zh-TW-YunJheNeural")
     assert avatar.tts.flushes == 1  # The old role's queued text is not spoken.
 
 

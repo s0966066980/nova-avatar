@@ -5,58 +5,23 @@ import test from 'node:test'
 import { h, reactive } from 'vue'
 import { loadComponent, mount, all, button, textContent, settle } from './helpers/componentHarness.js'
 import {
-  switchTtsEngine, ttsVoiceProblem, voiceModelLabel, voiceSourceOf
+  switchTtsEngine, ttsVoiceProblem, voiceSourceOf
 } from '../src/voiceSelection.js'
 
 // The server's engine catalog says what each engine's voice is chosen from.
 const engines = [
-  { id: 'edgetts', voice_source: 'edge_voice' },
-  { id: 'matcha', voice_source: 'voice_model' },
-  { id: 'future-engine', voice_source: 'voice_model' }
+  { id: 'edgetts', voice_source: 'edge_voice' }
 ]
 
-test('切到 Matcha 不帶入 Edge 聲線，切回 Edge 也不留下聲線模型', () => {
-  const tts = { type: 'edgetts', ref_file: 'zh-TW-HsiaoChenNeural', voice_en_us: 'en-US-JennyNeural' }
-  switchTtsEngine(tts, 'matcha', engines)
-  assert.deepEqual(tts, { type: 'matcha', ref_file: '', voice_en_us: 'en-US-JennyNeural' })
-  tts.ref_file = 'zh-tw-hsiaochen-edge'
-  switchTtsEngine(tts, 'matcha', engines)
-  assert.equal(tts.ref_file, 'zh-tw-hsiaochen-edge', '同一個引擎不清掉選擇')
-  switchTtsEngine(tts, 'edgetts', engines)
-  assert.deepEqual(tts, { type: 'edgetts', ref_file: 'zh-TW-HsiaoChenNeural', voice_en_us: 'en-US-JennyNeural' })
-  switchTtsEngine(tts, 'edgetts', engines)
-  assert.equal(tts.ref_file, 'zh-TW-HsiaoChenNeural')
-})
-
-test('新引擎只要在目錄宣告聲音來源，就沿用同一套選擇與檢查，不需要改前端', () => {
-  assert.equal(voiceSourceOf(engines, 'future-engine'), 'voice_model')
+test('引擎目錄宣告聲音來源；未知引擎或沒有目錄時視為 Edge 聲線', () => {
+  assert.equal(voiceSourceOf([...engines, { id: 'googletts', voice_source: 'google_voice' }], 'googletts'), 'google_voice')
   assert.equal(voiceSourceOf(engines, 'unknown'), 'edge_voice', '未知引擎視為 Edge 聲線')
-  assert.equal(voiceSourceOf(undefined, 'matcha'), 'edge_voice', '沒有目錄時不猜引擎名稱')
-  const tts = { type: 'edgetts', ref_file: 'zh-TW-HsiaoChenNeural' }
-  switchTtsEngine(tts, 'future-engine', engines)
-  assert.equal(tts.ref_file, '')
-  assert.match(ttsVoiceProblem(tts, [], engines), /請選擇聲線模型/)
+  assert.equal(voiceSourceOf(undefined, 'googletts'), 'edge_voice', '沒有目錄時不猜引擎名稱')
 })
 
-const hsiaochen = { id: 'zh-tw-hsiaochen-edge', name: '曉臻（Edge 蒸餾）', usage: 'Development only', languages: ['zh-TW', 'en-US'], source: 'distilled' }
-
-test('Matcha 未選或選了未列出的聲線模型不能儲存', () => {
-  const models = [hsiaochen]
-  assert.match(ttsVoiceProblem({ type: 'matcha', ref_file: '' }, models, engines), /請選擇聲線模型/)
-  assert.match(ttsVoiceProblem({ type: 'matcha', ref_file: 'zh-TW-HsiaoChenNeural' }, models, engines), /不在已安裝的聲線模型中/)
-  assert.match(ttsVoiceProblem({ type: 'matcha', ref_file: 'matcha-icefall-zh-en' }, models, engines), /models\/tts/)
-  assert.equal(ttsVoiceProblem({ type: 'matcha', ref_file: hsiaochen.id }, models, engines), '')
-  assert.match(ttsVoiceProblem({ type: 'matcha', ref_file: hsiaochen.id }, [], engines), /不在已安裝的聲線模型中/, '沒有清單時不當作可儲存')
-})
-
-test('聲線模型名稱後面標示使用限制', () => {
-  assert.equal(voiceModelLabel(hsiaochen), '曉臻（Edge 蒸餾） · Development only')
-  assert.equal(voiceModelLabel({ id: 'mine', name: '自訓', usage: 'Research / Non-commercial' }), '自訓 · Research / Non-commercial')
-})
-
-function runtimeStub(voiceModels = []) {
+function runtimeStub() {
   const calls = []
-  const speech = reactive({ tts: { engines: engines.filter(item => item.id !== 'future-engine').map(item => ({ ...item, label: item.id })), edge_voices: [], voice_models: voiceModels } })
+  const speech = reactive({ tts: { engines: engines.map(item => ({ ...item, label: item.id })), edge_voices: [] } })
   return { calls, stub: { speech } }
 }
 
@@ -74,8 +39,8 @@ function editorProfile(tts) {
     tts: { voice_en_us: 'en-US-JennyNeural', ...tts } })
 }
 
-function previewStub(voiceModels = []) {
-  const { calls, stub } = runtimeStub(voiceModels)
+function previewStub() {
+  const { calls, stub } = runtimeStub()
   const pending = []
   stub.previewProfileVoice = tts => {
     calls.push(['preview', { ...tts }])
@@ -142,8 +107,6 @@ test('設定檔編輯器試聽：失敗時顯示伺服器原因', async t => {
   assert.equal(button(view.root, '試聽此設定檔的聲音').props.disabled, false)
 })
 
-const researchModel = { id: 'my-voice', name: '自訓聲線', usage: 'Research / Non-commercial', languages: ['zh-TW', 'en-US'], source: 'fine-tuned' }
-
 test('設定檔編輯器：英文聲音從 Edge 清單選擇，保留既有的清單外聲線', async t => {
   const { stub } = runtimeStub()
   stub.speech.tts.edge_english_voices = [
@@ -171,61 +134,6 @@ test('設定檔編輯器：英文聲音從 Edge 清單選擇，保留既有的�
   assert.deepEqual(options(), ['', 'en-US-JennyNeural', 'en-US-AriaNeural', 'en-US-GuyNeural'])
 })
 
-test('設定檔編輯器：切到 Matcha 不帶入 Edge 聲線，只列出已安裝的聲線模型並標示使用限制與實測品質', async t => {
-  const { calls, stub } = runtimeStub([hsiaochen, researchModel])
-  stub.previewProfileVoice = async tts => { calls.push(['preview', { ...tts }]); return 'data:audio/wav;base64,AAAA' }
-  const Editor = await loadEditor(stub)
-  const profile = editorProfile({ type: 'edgetts', ref_file: 'zh-TW-HsiaoChenNeural' })
-  const view = mount(Editor, { modelValue: profile, initialSection: 'voice' })
-  t.after(() => view.unmount())
-  await settle()
-  const labelled = text => all(view.root, n => n.type === 'label' && textContent(n).startsWith(text))[0]
-  const engineOptions = all(labelled('語音引擎'), n => n.type === 'option').map(n => n.props.value)
-  assert.deepEqual(engineOptions, ['edgetts', 'matcha'])
-  all(labelled('語音引擎'), n => n.type === 'select')[0].props.onChange({ target: { value: 'matcha' } })
-  await settle()
-  assert.equal(profile.tts.type, 'matcha')
-  assert.equal(profile.tts.ref_file, '', 'Edge 聲線不可殘留，也不自動選聲線模型')
-  const modelSelect = all(labelled('聲線模型'), n => n.type === 'select')[0]
-  const options = modelSelect.children.filter(n => n.type === 'option')
-  assert.deepEqual(options.map(n => n.props.value), ['', hsiaochen.id, researchModel.id])
-  assert.deepEqual(options.slice(1).map(textContent), ['曉臻（Edge 蒸餾） · Development only', '自訓聲線 · Research / Non-commercial'])
-  const alerts = () => all(view.root, n => n.props.role === 'alert').map(textContent).join('\n')
-  assert.match(alerts(), /請選擇聲線模型/)
-  const text = textContent(view.root)
-  assert.match(text, /CPU/)
-  assert.doesNotMatch(text, /英文聲音/, '同一個聲線模型負責英文')
-  assert.equal(button(view.root, '試聽此設定檔的聲音').props.disabled, true)
-
-  profile.tts.ref_file = hsiaochen.id
-  await settle()
-  assert.equal(alerts(), '')
-  assert.match(textContent(view.root), /CER 13\.2%/)
-  assert.match(textContent(view.root), /WER 5\.6%/)
-  button(view.root, '試聽此設定檔的聲音').props.onClick()
-  await settle()
-  assert.equal(calls.find(c => c[0] === 'preview')[1].ref_file, hsiaochen.id)
-
-  profile.tts.ref_file = researchModel.id
-  await settle()
-  assert.doesNotMatch(textContent(view.root), /CER 13\.2%/, '實測數字只屬於 hsiaochen-edge')
-})
-
-test('設定檔編輯器：已儲存但未安裝的聲線模型仍顯示為目前選擇，並阻擋儲存', async t => {
-  const { stub } = runtimeStub([hsiaochen])
-  const Editor = await loadEditor(stub)
-  const view = mount(Editor, { modelValue: editorProfile({ type: 'matcha', ref_file: 'removed-voice' }), initialSection: 'voice' })
-  t.after(() => view.unmount())
-  await settle()
-  const modelSelect = all(view.root, n => n.type === 'label' && textContent(n).startsWith('聲線模型'))
-    .flatMap(label => all(label, n => n.type === 'select'))[0]
-  const missing = modelSelect.children.filter(n => n.type === 'option').find(n => n.props.value === 'removed-voice')
-  assert.ok(missing, '選擇不會消失')
-  assert.equal(textContent(missing), 'removed-voice（未安裝的聲線模型）')
-  assert.ok('disabled' in missing.props && missing.props.disabled !== false, '不能再選回未安裝的聲線模型')
-  assert.match(all(view.root, n => n.props.role === 'alert').map(textContent).join('\n'), /不在已安裝的聲線模型中/)
-})
-
 test('切到 Google Cloud TTS 會帶入預設雙語 Google 聲線與 speaking_rate 1.0，切回 Edge 時重設英文聲線', () => {
   const catalog = [...engines, { id: 'googletts', voice_source: 'google_voice' }]
   const tts = { type: 'edgetts', ref_file: 'zh-TW-HsiaoChenNeural', voice_en_us: 'en-US-JennyNeural' }
@@ -236,9 +144,9 @@ test('切到 Google Cloud TTS 會帶入預設雙語 Google 聲線與 speaking_ra
     voice_en_us: 'en-US-Neural2-F',
     speaking_rate: 1.0
   })
-  assert.equal(ttsVoiceProblem(tts, [], catalog), '')
-  assert.match(ttsVoiceProblem({ ...tts, speaking_rate: 0.1 }, [], catalog), /0\.25.*4\.0/)
-  assert.match(ttsVoiceProblem({ ...tts, speaking_rate: 4.5 }, [], catalog), /0\.25.*4\.0/)
+  assert.equal(ttsVoiceProblem(tts, catalog), '')
+  assert.match(ttsVoiceProblem({ ...tts, speaking_rate: 0.1 }, catalog), /0\.25.*4\.0/)
+  assert.match(ttsVoiceProblem({ ...tts, speaking_rate: 4.5 }, catalog), /0\.25.*4\.0/)
 
   switchTtsEngine(tts, 'edgetts', catalog)
   assert.equal(tts.type, 'edgetts')
@@ -249,7 +157,7 @@ test('切到 Google Cloud TTS 會帶入預設雙語 Google 聲線與 speaking_ra
   switchTtsEngine(emptyEn, 'edgetts', catalog)
   assert.equal(emptyEn.voice_en_us, 'en-US-JennyNeural')
 
-  const validEdgeEn = { type: 'matcha', ref_file: 'zh-tw-hsiaochen-edge', voice_en_us: 'en-US-AriaNeural' }
+  const validEdgeEn = { type: 'googletts', ref_file: 'cmn-TW-Standard-A', voice_en_us: 'en-US-AriaNeural' }
   switchTtsEngine(validEdgeEn, 'edgetts', catalog)
   assert.equal(validEdgeEn.voice_en_us, 'en-US-AriaNeural')
 })

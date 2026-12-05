@@ -3,8 +3,8 @@
 
 """The ``fake`` TTS engine: silence of a known length, with no model or network.
 
-It exists so the rest of the system can be exercised on a machine without a GPU,
-voice models or Edge access (spec decision 15). Its PCM goes through the same
+It exists so the rest of the system can be exercised on a machine without a GPU
+or Edge access (spec decision 15). Its PCM goes through the same
 prefetch, ``TurnPCMEmitter`` and ``AudioSink`` path as a real engine, so the
 fragment events, the playback fence and cancellation behave identically; only
 the samples are zeros.

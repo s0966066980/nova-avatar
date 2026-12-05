@@ -65,8 +65,6 @@ export const speech = reactive({
     google_voices_source: 'fallback',
     google_tts_quota: null,
     google_tts_credentials: null,
-    // Matcha voice models with their usage labels, listed by the server.
-    voice_models: [],
     notice: ''
   }
 })
@@ -283,7 +281,7 @@ export async function applySttSettings() {
   }
 }
 
-// The voice fields a preview sends; the server resolves them as a voice-model ID or an Edge/Google voice name.
+// The voice fields a preview sends; the server resolves them as an Edge/Google voice name.
 export function previewVoiceFields(tts) {
   const fields = { type: tts.type, ref_file: tts.ref_file || '' }
   if (tts.speaking_rate !== undefined && tts.speaking_rate !== null) {

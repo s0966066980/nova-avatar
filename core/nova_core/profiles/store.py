@@ -113,9 +113,8 @@ def profile_config(base, profile: dict):
     return result
 
 
-def validate_profile(value: dict, endpoints=None, *, require_endpoint=False, require_voice=False) -> dict:
-    """Normalize a profile; ``require_endpoint`` also demands a listed endpoint name and
-    ``require_voice`` an installed voice model for Matcha."""
+def validate_profile(value: dict, endpoints=None, *, require_endpoint=False) -> dict:
+    """Normalize a profile; ``require_endpoint`` also demands a listed endpoint name."""
     allowed = {"id", "name", "engine", "avatar_id", "assistant_profile", "llm",
                "tts", "rag", "reply_rules", "greeting", "web_search", "venue_identity"}
     if isinstance(value, dict) and "tools" in value:
@@ -196,8 +195,6 @@ def validate_profile(value: dict, endpoints=None, *, require_endpoint=False, req
             raise ProfileError("聲音設定：請選擇可用的 Google Cloud TTS 台灣華語聲線（cmn-TW-*）")
         if not tts_section.is_google_en_us_voice(tts["voice_en_us"]):
             raise ProfileError("聲音設定：請選擇可用的 Google Cloud TTS 美式英語聲線（en-US-*）")
-    if require_voice and tts["type"] in tts_section.VOICE_MODEL_ENGINES:
-        _require_voice_model(tts, name)
     try:
         rag = validate_selection(value.get("rag"))
     except ValueError as exc:
@@ -220,17 +217,7 @@ def validate_profile(value: dict, endpoints=None, *, require_endpoint=False, req
             "venue_identity": venue}
 
 
-def _require_voice_model(tts: dict, name: str) -> None:
-    """Matcha speaks only with a chosen voice model that is installed now."""
-    if not tts["ref_file"]:
-        raise ProfileError(f"角色「{name}」使用 Matcha，請在「聲音」選擇聲線模型")
-    try:
-        tts_section.check_voice_model_installed(tts["ref_file"])
-    except ValueError as exc:
-        raise ProfileError(f"聲音設定：{exc}") from None
-
-
-def validate_library(value: dict, endpoints=None, *, require_endpoint=False, require_voice=False) -> dict:
+def validate_library(value: dict, endpoints=None, *, require_endpoint=False) -> dict:
     """Normalize a version 2 library; a version 1 library is migrated first."""
     value = canonical(value)
     _object(value, {"version", "revision", "profiles_revision", "profiles", "composition"}, "角色設定")
@@ -239,7 +226,7 @@ def validate_library(value: dict, endpoints=None, *, require_endpoint=False, req
     profiles = value.get("profiles")
     if not isinstance(profiles, list) or not 1 <= len(profiles) <= 30:
         raise ProfileError("請保存 1–30 份角色設定檔")
-    normalized = [validate_profile(p, endpoints, require_endpoint=require_endpoint, require_voice=require_voice)
+    normalized = [validate_profile(p, endpoints, require_endpoint=require_endpoint)
                   for p in profiles]
     names = {p["id"]: p["name"] for p in normalized}
     if len(names) != len(normalized):
@@ -408,7 +395,7 @@ class ProfileStore:
             candidate = dict(version=2, revision=current["revision"],
                              profiles_revision=current["profiles_revision"],
                              profiles=profiles, composition=composition)
-            library = validate_library(candidate, self._endpoints(), require_endpoint=True, require_voice=True)
+            library = validate_library(candidate, self._endpoints(), require_endpoint=True)
             return self._commit(current, library)
 
     def _update_composition(self, change, renamed: dict | None = None) -> dict:

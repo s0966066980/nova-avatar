@@ -4,7 +4,7 @@
 """List, and with --yes permanently delete, recycle-bin entries older than a retention period.
 
 Every ``.deleted`` folder under ``data/`` and ``models/`` is a recycle bin that the
-console moves removed avatars, backgrounds, voice models, corpora and knowledge
+console moves removed avatars, backgrounds and knowledge
 files into. Nothing empties them automatically; run this to reclaim the space.
 """
 import argparse

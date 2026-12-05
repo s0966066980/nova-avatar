@@ -9,7 +9,6 @@ from .audio import humanaudio, asr
 from .video import set_audiotype, record, download_record
 from .health import health_check
 from .voice_tests import list_voice_tests, run_voice_test, clear_voice_tests
-from .tts_corpus import register as register_tts_corpus_routes
 from .knowledge import (
     knowledge_status,
     get_knowledge_settings,
@@ -39,7 +38,6 @@ from .settings import (
     set_vad_settings,
     get_speech_settings,
     set_stt_settings,
-    delete_tts_voice_model,
     preview_voice,
     get_google_tts_quota,
     set_google_tts_quota,
@@ -86,7 +84,6 @@ __all__ = [
     'list_voice_tests',
     'run_voice_test',
     'clear_voice_tests',
-    'register_tts_corpus_routes',
     'knowledge_status',
     'get_knowledge_settings',
     'put_knowledge_settings',
@@ -113,7 +110,6 @@ __all__ = [
     'set_vad_settings',
     'get_speech_settings',
     'set_stt_settings',
-    'delete_tts_voice_model',
     'preview_voice',
     'get_google_tts_quota',
     'set_google_tts_quota',

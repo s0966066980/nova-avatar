@@ -107,7 +107,7 @@ GitHub GPU runner 尚未接上，現有 workflow 不能因為本機通過而宣�
 | --- | --- |
 | 驗證環境 | Python 3.11、lock frozen、PyTorch 2.5.0+cu124、CUDA 12.4 與實際 NVIDIA GPU；Node 22 |
 | 出廠預設 | MuseTalk、Whisper small、Silero、Edge TTS、llama.cpp／Gemma 4 E2B |
-| 現行可選能力 | `models/llm/` 內的其他 GGUF、Matcha 聲線模型、Ollama／已配置的 OpenAI-compatible 端點 |
+| 現行可選能力 | `models/llm/` 內的其他 GGUF、Google Cloud TTS、Ollama／已配置的 OpenAI-compatible 端點 |
 | 對話能力 | 目前的回覆規則、看板、串流、輪次隔離、角色交接、控制台與舞台隔離 |
 | 安全與維護 | 路由權限、來源與限制標示、資產回收、舊設定拒絕／安全遷移、依賴契約 |
 

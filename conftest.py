@@ -63,16 +63,6 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
 
 
 @pytest.fixture(autouse=True)
-def _training_data_in_tmp(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory) -> None:
-    """A server started by a test must never recover or stop the venue's real training jobs.
-
-    ``create_app`` builds the training manager on ``corpus.TRAINING_ROOT``, and the manager
-    recovers (and may signal) the jobs saved under it at startup.
-    """
-    monkeypatch.setattr("nova_tts.training.corpus.TRAINING_ROOT", tmp_path_factory.mktemp("training-root"))
-
-
-@pytest.fixture(autouse=True)
 def _voice_test_history_in_tmp(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory) -> None:
     """Keep tests from reading, moving or writing the venue's real voice-test history."""
     monkeypatch.setenv("NOVA_AVATAR_VOICE_TEST_HISTORY", str(tmp_path_factory.mktemp("voice-history") / "history.json"))

@@ -50,7 +50,6 @@ const Panel = await loadComponent(new URL('../src/components/SettingsPanel.vue',
   './KnowledgeWorkbench.vue': { default: { props: ['active'], emits: ['status-updated', 'notification'], setup: () => () => h('div', '知識庫工作台元件') } },
   './RoleComposition.vue': { default: { setup: (_, { expose }) => { expose({ dirtyCount: 2 }); return () => h('div', '角色組合與交接編輯器') } } },
   './IdleGreetingSettings.vue': { default: { setup: () => () => h('div', '閒置招呼獨立設定頁') } },
-  './VoiceModelCatalog.vue': { default: { setup: () => () => h('div', '聲線模型清單') } },
   './GoogleTtsQuotaCard.vue': { default: { setup: () => () => h('div', '雲端語音額度護欄') } },
   './settings/SettingsStagePreview.vue': { default: StagePreview },
   './settings/SettingsSystemStatus.vue': { default: SystemStatus },
@@ -61,8 +60,7 @@ const Panel = await loadComponent(new URL('../src/components/SettingsPanel.vue',
   './settings/SettingsStageTab.vue': { default: StageTab },
   './settings/SettingsExperienceTab.vue': { default: ExperienceTab },
   './settings/SettingsFooter.vue': { default: Footer },
-  './settings/SettingsVoiceAndQuota.vue': { default: { emits: ['notification'], setup: () => () => [h('div', '聲線模型清單'), h('div', { id: 'googleTtsQuotaCard' }, '雲端語音額度護欄')] } },
-  './voice-training/VoiceTrainingWorkbench.vue': { default: { setup: () => () => h('div', '聲線訓練工作台') } },
+  './settings/SettingsVoiceAndQuota.vue': { default: { emits: ['notification'], setup: () => () => [h('div', { id: 'googleTtsQuotaCard' }, '雲端語音額度護欄')] } },
   './settings/SettingsConfirmDialog.vue': { default: { props: ['open', 'title', 'message', 'danger'], emits: ['confirm', 'cancel'], setup: () => () => h('div') } },
   './settings/SettingsRecycleBin.vue': { default: { props: ['title', 'rows', 'labelKey', 'busy', 'purgeable'], emits: ['restore', 'purge'], setup: () => () => h('div') } },
   '../composables/useI18n': { useI18n: () => ({ t: key => key, setLocale() {} }) },
@@ -87,7 +85,7 @@ test('設定導覽直接提供閒置招呼；訪客互動是數位人設定的�
   assert.ok(button(view.root, '閒置招呼'), '側欄應有可直接找到的閒置招呼入口')
   const rail = all(view.root, node => node.props.class === 'rail-nav-list')[0]
   assert.deepEqual(all(rail, node => node.type === 'button').map(node => node.props.id), [
-    'railTab-conversation', 'railTab-roles', 'railTab-knowledge', 'railTab-greeting', 'railTab-avatar', 'railTab-voiceTraining', 'railTab-stage', 'railTab-experience'])
+    'railTab-conversation', 'railTab-roles', 'railTab-knowledge', 'railTab-greeting', 'railTab-avatar', 'railTab-stage', 'railTab-experience'])
   assert.ok(!button(rail, '訪客互動'), '訪客互動與語音辨識不在左側選單')
   // 知識庫與檢索 is its own category and opens its workbench on first visit without page-save footer.
   assert.doesNotMatch(textContent(all(view.root, node => node.props.id === 'catPanel-knowledge')[0]), /知識庫工作台元件/, '尚未造訪時不載入知識庫工作台')
@@ -109,14 +107,7 @@ test('設定導覽直接提供閒置招呼；訪客互動是數位人設定的�
   const interaction = all(view.root, node => node.props.id === 'catPanel-interaction')[0]
   assert.match(textContent(interaction), /訪客對話重置/)
   assert.match(textContent(interaction), /收音/)
-  assert.match(textContent(interaction), /聲線模型清單/, '設定頁列出聲線模型與使用限制標示')
   assert.match(textContent(interaction), /雲端語音額度護欄/, '設定頁掛載 Google Cloud TTS 額度護欄')
-  // 聲線訓練 is its own category and opens its workbench only when first visited; it has no page-save footer.
-  assert.doesNotMatch(textContent(all(view.root, node => node.props.id === 'catPanel-voiceTraining')[0]), /聲線訓練工作台/, '尚未造訪時不載入工作台')
-  await all(rail, node => node.props.id === 'railTab-voiceTraining')[0].props.onClick()
-  await settle()
-  assert.match(textContent(all(view.root, node => node.props.id === 'catPanel-voiceTraining')[0]), /聲線訓練工作台/)
-  assert.equal(all(view.root, node => node.type === 'footer')[0].style.display, 'none')
   await button(view.root, '閒置招呼').props.onClick()
   await settle()
   assert.equal(button(view.root, '閒置招呼').props['aria-selected'], true)

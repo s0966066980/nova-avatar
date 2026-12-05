@@ -1,9 +1,8 @@
 # Copyright (c) 2026 HongXian0903
 # SPDX-License-Identifier: Apache-2.0
 
-# TTS processing layer (ADR 0027): engines, audio library, voice models and
-# voice training. The root project installs it as a path dependency and shares
-# the root uv.lock (ADR 0028). The layer imports nova_core.utils (the shared
+# TTS processing layer (ADR 0027): engines and audio library.
+# The root project installs it as a path dependency and shares the root uv.lock (ADR 0028). The layer imports nova_core.utils (the shared
 # leaf) but does not declare nova-core: the core already depends on the layers'
 # adapters, so declaring it would be a cycle.
 [project]
@@ -20,14 +19,9 @@ dependencies = [
     "av",
     # The connection pool imports edge_tts.data_classes from this version.
     "edge-tts==7.2.8",
-    "faster-whisper>=1.1",
     "numpy<2",
-    "onnxruntime>=1.16,<1.24",
-    "opencc>=1.1.9",
     "requests",
     "resampy",
-    # CPU runtime for Matcha voice models (聲線模型); see nova_tts/voice_models.py.
-    "sherpa-onnx==2.0.1",
     "soundfile==0.12.1",
 ]
 

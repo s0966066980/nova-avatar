@@ -34,7 +34,7 @@ model:
 
 
 tts:
-  type: edgetts  # edgetts | matcha | googletts
+  type: edgetts  # edgetts | googletts
   ref_file: zh-TW-HsiaoChenNeural  # 臺灣女聲（曉臻）
 
 asr:

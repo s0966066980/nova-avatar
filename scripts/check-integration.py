@@ -32,16 +32,13 @@ REQUIRED_FILES = {
         "MuseTalk",
         "Wav2Lip",
         "Research / Non-commercial",
-        "sherpa-onnx",
-        "dengcunqin/matcha_tts_zh_en_20251010",
-        "zh-tw-hsiaochen-edge",
         "Development only",
         "Software stack",
         "Source attribution audit",
     ),
     "third_party/licenses/MuseTalk-LICENSE.txt": (),
     "third_party/licenses/Wav2Lip-NON-COMMERCIAL-NOTICE.txt": (),
-    "services/tts/README.md": ("voice.json", "SHA-256", "Development only"),
+    "services/tts/README.md": ("Development only",),
     "AGENTS.md": ("Workflow", "Clearing past work items"),
 }
 REQUIRED_MODULES = ("openai", "edge_tts", "yaml")

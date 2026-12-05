@@ -5,9 +5,7 @@
 
 Loopback shape (spec decision 7): ``POST /synthesize`` is one request per
 playable fragment; the PCM comes back chunked as 16 kHz s16le and the core
-cancels it by closing the connection. Voice models and voice
-training are the TTS layer's assets (ADR 0027): the console reaches them only
-through the core, which proxies them to the operations below.
+cancels it by closing the connection.
 
 In-process (spec decision 21) the real-time path does not go through
 ``synthesize``: the core opens one ``SpeechChannel`` per session from the
@@ -37,9 +35,7 @@ if TYPE_CHECKING:  # numpy is the caller's dependency, never this package's.
 
 # "fake" speaks silence of a known length (spec decision 15): a configuration may
 # name it for tests and rehearsals, but no console lists it.
-TtsEngine = Literal["edgetts", "matcha", "googletts", "fake"]
-# The three preset sentences of a voice-model preview; callers never send text.
-PreviewSentence = Literal["zh", "digits", "en"]
+TtsEngine = Literal["edgetts", "googletts", "fake"]
 
 PCM_MEDIA_TYPE = "audio/L16;rate=16000"
 
@@ -48,7 +44,7 @@ class TtsError(ServiceError):
     """A TTS refusal or failure: the operator-facing message and its HTTP status.
 
     ``extra`` holds JSON fields a console route adds next to the message (the
-    failed training checks, the unresolved digits ...).
+    credential status of a Google refusal ...).
     """
 
     def __init__(self, message: str, *, status: int = 400, extra: Optional[dict[str, Any]] = None) -> None:
@@ -127,8 +123,8 @@ class PlayableFragment(ContractModel):
 class TtsVoice(ContractModel):
     """The voice a role speaks with: its engine and what that engine needs.
 
-    ``voice`` is an Edge voice name, a Google Cloud voice name, or a voice-model
-    ID (Matcha), an ID the core validated (AGENTS.md Coding Standards rule 1), never a path.
+    ``voice`` is an Edge voice name or a Google Cloud voice name, one the core
+    validated (AGENTS.md Coding Standards rule 1), never a path.
     """
 
     engine: TtsEngine
@@ -144,12 +140,6 @@ class TtsEngineSettings(ContractModel):
 
     # The renderer's audio frame rate: one PCM frame is 1/frames_per_second s.
     frames_per_second: int = Field(default=50, ge=1, le=1000)
-    # sherpa-onnx CPU threads; also the key of the shared loaded voice model.
-    matcha_threads: int = Field(default=4, ge=1)
-    # Voice training: refuse to start below this much free VRAM.
-    training_min_free_vram_gb: float = Field(default=8.0, gt=0)
-    # faster-whisper size of the pre-training transcript check (CPU).
-    training_whisper_model: str = "small"
 
 
 class VoicePreparation(ContractModel):
@@ -169,500 +159,11 @@ class SynthesisRequest(ContractModel):
     max_seconds: Optional[float] = Field(default=None, gt=0)
 
 
-# ------------------------------------------------------------------ voice models
-
-
-class VoiceRef(ContractModel):
-    voice_id: str
-
-
-class VoiceModelInfo(ContractModel):
-    """A voice model (聲線模型) under ``models/tts`` with its usage label."""
-
-    id: str
-    name: str
-    usage: str
-    languages: tuple[str, ...] = ()
-    source: str
-
-
-class TtsCatalog(ContractModel):
-    """What a role's voice is chosen from."""
-
-    voice_models: tuple[VoiceModelInfo, ...] = ()
-
-
-class VoiceModelPreview(ContractModel):
-    """A preset sentence in a voice model's voice; no text of the caller's own."""
-
-    voice_id: str
-    sentence: PreviewSentence
-
-
-# ------------------------------------------------------------------ voice training
-# Corpora, transcription and training jobs. The
-# stage check and the administrator check of the training gate are the core's
-# (spec decision 14): the layer's pre-flight lists only its own checks, and the
-# core puts its two in front.
-
-ReviewState = Literal["pending", "confirmed", "excluded"]
-CheckStatus = Literal["pass", "fail", "warn"]
-TranscriptionDevice = Literal["cuda", "cpu"]
-
-# What the console routes enforce before a request reaches the layer.
-MAX_CORPUS_UPLOAD_BYTES = 20 * 1024 * 1024
-MAX_TRANSCRIPT_TEXT_CHARS = 500
-MAX_TRANSCRIPT_FILE_BYTES = 2 * 1024 * 1024
-DEFAULT_TRANSCRIPTION_MODEL = "medium"
-
-
-class CorpusRef(ContractModel):
-    slug: str
-
-
-class LineRef(ContractModel):
-    slug: str
-    line_id: str
-
-
-class CorpusCounts(ContractModel):
-    pending: int
-    confirmed: int
-    excluded: int
-    total: int
-
-
-class CorpusSummary(ContractModel):
-    """A training corpus (訓練語料) with its source, usage label and trainability."""
-
-    slug: str
-    source: Optional[str] = None
-    declared_at: Optional[str] = None
-    usage_label: str
-    counts: CorpusCounts
-    trainable: bool
-    reasons: tuple[str, ...] = ()
-
-
-class UnresolvedFragment(ContractModel):
-    """A token the digit normaliser would not guess; offsets index the original text."""
-
-    text: str
-    start: int
-    end: int
-    reason: str
-
-
-class CorpusLine(ContractModel):
-    """One recording of a corpus with its transcript and review state."""
-
-    id: str
-    original_name: str
-    text: str
-    normalized_text: str
-    unresolved: tuple[UnresolvedFragment, ...] = ()
-    review: ReviewState
-
-
-class CorpusDetail(CorpusSummary):
-    """The review table: the summary and every line."""
-
-    lines: tuple[CorpusLine, ...] = ()
-
-
-class CorpusList(ContractModel):
-    corpora: tuple[CorpusSummary, ...] = ()
-
-
-class CorpusCreation(ContractModel):
-    """A new corpus: uploaded recordings with a source declaration, or the Edge test teacher."""
-
-    slug: str
-    source: Optional[str] = None
-    # The administrator confirmed the recordings are theirs or authorised in writing.
-    consent: bool = False
-
-
-class LineUpload(ContractModel):
-    """The fields sent with one uploaded recording (the audio is the body)."""
-
-    slug: str
-    # The client's file name: display text and format hint only, never a path.
-    filename: str = Field(default="", max_length=1024)
-    text: str = ""
-
-
-class LineAdded(ContractModel):
-    line: CorpusLine
-    duration: float
-
-
-class LineEdit(ContractModel):
-    """A new transcript (the line goes back to pending) and/or a review state."""
-
-    slug: str
-    line_id: str
-    text: Optional[str] = None
-    review: Optional[ReviewState] = None
-
-
-class LineEdited(ContractModel):
-    line: CorpusLine
-    summary: CorpusSummary
-
-
-class TranscriptFile(ContractModel):
-    """An uploaded same-name ``.txt`` file or ``metadata.csv``; base64 in JSON."""
-
-    model_config = ConfigDict(ser_json_bytes="base64", val_json_bytes="base64")
-
-    name: str
-    content: bytes
-
-
-class TranscriptImport(ContractModel):
-    slug: str
-    files: tuple[TranscriptFile, ...]
-
-
-class TranscriptsApplied(ContractModel):
-    applied: int
-    without_transcript: tuple[str, ...] = ()
-
-
-class LineConfirmation(ContractModel):
-    """Confirm every pending line with a transcript, or only ``line_ids``."""
-
-    slug: str
-    line_ids: Optional[tuple[str, ...]] = None
-
-
-class LinesConfirmed(ContractModel):
-    confirmed: int
-    without_text: int
-    summary: CorpusSummary
-
-
-class ClauseAcknowledgement(ContractModel):
-    """The Microsoft clause text the console showed and the administrator confirmed."""
-
-    slug: str
-    shown_text: str
-
-
-class ClauseAcknowledged(ContractModel):
-    acknowledged_at: str
-    clause_reference: str
-    clause_effective: str
-
-
-class TranscriptionStart(ContractModel):
-    slug: str
-    line_ids: Optional[tuple[str, ...]] = None
-    model: str = DEFAULT_TRANSCRIPTION_MODEL
-    # Set by the core when its own state rules the GPU out (a connected stage);
-    # otherwise the layer decides by free VRAM.
-    cpu_reason: Optional[str] = None
-
-
-class FailedTranscription(ContractModel):
-    line_id: str
-    message: str
-
-
-class TranscriptionProgress(ContractModel):
-    """The automatic transcription job of a corpus; ``idle`` when it has none."""
-
-    state: Literal["idle", "running", "done", "cancelled", "failed"]
-    slug: Optional[str] = None
-    model: Optional[str] = None
-    total: int = 0
-    done: int = 0
-    skipped: int = 0
-    failed: tuple[FailedTranscription, ...] = ()
-    message: str = ""
-    cancel_requested: bool = False
-    device: Optional[TranscriptionDevice] = None
-    fallback_reason: Optional[str] = None
-
-
-class TrainingCheck(ContractModel):
-    """One named reason a training job may or may not start; ``detail`` has the numbers."""
-
-    id: str
-    label: str
-    status: CheckStatus
-    reason: str
-    detail: dict[str, Any] = Field(default_factory=dict)
-
-
-class TrainingPreflight(ContractModel):
-    can_start: bool
-    checks: tuple[TrainingCheck, ...] = ()
-
-
-class TrainingStage(ContractModel):
-    id: str
-    label: str
-    status: str
-    detail: str = ""
-    progress: float = 0.0
-    seconds: Optional[float] = None
-
-
-class TrainingJob(ContractModel):
-    """A training job (訓練工作): from a corpus to a voice model in the catalog."""
-
-    id: str
-    corpus: str
-    name: str
-    voice_id: str
-    usage: str
-    source: str
-    status: Literal["running", "cancelling", "done", "failed", "cancelled"]
-    stage: Optional[str] = None
-    stages: tuple[TrainingStage, ...] = ()
-    progress: int
-    message: str = ""
-    error: str = ""
-    started_at: float
-    finished_at: Optional[float] = None
-    metrics: dict[str, Any] = Field(default_factory=dict)
-    log_lines: int = 0
-
-
-class TrainingJobState(ContractModel):
-    """The running job, else the latest finished one; ``None`` when there is none."""
-
-    job: Optional[TrainingJob] = None
-
-
-class EdgeClause(ContractModel):
-    """The Microsoft clause the console shows and sends back verbatim."""
-
-    reference: str
-    effective: str
-    text: str
-
-
-class TrainingSettings(ContractModel):
-    min_free_vram_gb: float
-    whisper_model: str
-    edge_clause: EdgeClause
-
-
-class TrainingQuery(ContractModel):
-    corpus: Optional[str] = None
-    name: Optional[str] = None
-
-
-class TrainingStatus(ContractModel):
-    """The job, the layer's pre-flight checks and the settings the console shows."""
-
-    job: Optional[TrainingJob] = None
-    preflight: TrainingPreflight
-    settings: TrainingSettings
-
-
-class TrainingStart(ContractModel):
-    """Start a job; an Edge corpus also names a voice and a preset or its own text list."""
-
-    corpus: str
-    name: str
-    voice: Optional[str] = None
-    preset: Optional[str] = None
-    sentences: Optional[str] = None
-
-
-class TrainingLogQuery(ContractModel):
-    offset: int = Field(default=0, ge=0)
-
-
-class TrainingLog(ContractModel):
-    """Log lines from absolute line ``start``; ``next`` is where the following page starts."""
-
-    job_id: Optional[str] = None
-    start: int
-    lines: tuple[str, ...] = ()
-    next: int
-    total: int
-
-
-class TrainingActivity(ContractModel):
-    """Whether a training job holds the GPU; the core refuses new stages meanwhile."""
-
-    active: bool
-
-
-class TextListReview(ContractModel):
-    """An administrator's text list for an Edge corpus, one sentence per line."""
-
-    sentences: str
-
-
-class ReviewedSentence(ContractModel):
-    index: int
-    text: str
-    spoken: str
-    unresolved: tuple[UnresolvedFragment, ...] = ()
-
-
-class TextReview(ContractModel):
-    ok: bool
-    total: int
-    unresolved_count: int
-    estimated_seconds: float
-    sentences: tuple[ReviewedSentence, ...] = ()
-
-
-@runtime_checkable
-class VoiceTraining(Protocol):
-    """The voice-training operations of ``TtsService``.
-
-    Refusals raise ``TtsError`` with the HTTP status; ``extra`` carries
-    ``preflight`` (a refused start), ``unresolved`` (digits in a text list) or
-    ``problems`` (transcript files).
-    """
-
-    def list_corpora(self) -> CorpusList:
-        """``GET /training/corpora``."""
-        ...
-
-    def create_corpus(self, request: CorpusCreation) -> CorpusSummary:
-        """``POST /training/corpora``."""
-        ...
-
-    def get_corpus(self, ref: CorpusRef) -> CorpusDetail:
-        """``GET /training/corpus``: the review table."""
-        ...
-
-    def delete_corpus(self, ref: CorpusRef) -> None:
-        """``DELETE /training/corpus``: move the corpus to the recycle bin.
-
-        Refused (409) while a transcription or the training job still uses it.
-        """
-        ...
-
-    def add_line(self, audio: bytes, upload: LineUpload) -> LineAdded:
-        """``POST /training/lines``: convert, check and store one recording as a pending line."""
-        ...
-
-    def edit_line(self, request: LineEdit) -> LineEdited:
-        """``PUT /training/lines``."""
-        ...
-
-    def line_audio(self, ref: LineRef) -> bytes:
-        """``GET /training/lines/audio``: an uploaded line's stored WAV; never Edge output."""
-        ...
-
-    def import_transcripts(self, request: TranscriptImport) -> TranscriptsApplied:
-        """``POST /training/transcripts``: all or nothing, every problem reported."""
-        ...
-
-    def confirm_lines(self, request: LineConfirmation) -> LinesConfirmed:
-        """``POST /training/confirm``."""
-        ...
-
-    def acknowledge_clause(self, request: ClauseAcknowledgement) -> ClauseAcknowledged:
-        """``POST /training/acknowledgement``: record the Edge clause confirmation."""
-        ...
-
-    def start_transcription(self, request: TranscriptionStart) -> TranscriptionProgress:
-        """``POST /training/transcription``: runs on the layer's worker thread."""
-        ...
-
-    def transcription_status(self, ref: CorpusRef) -> TranscriptionProgress:
-        """``GET /training/transcription``."""
-        ...
-
-    def cancel_transcription(self, ref: CorpusRef) -> TranscriptionProgress:
-        """``DELETE /training/transcription``: stop after the current file."""
-        ...
-
-    def training_status(self, query: TrainingQuery) -> TrainingStatus:
-        """``GET /training/job``: blocking (``nvidia-smi``)."""
-        ...
-
-    def start_training(self, request: TrainingStart) -> TrainingJob:
-        """``POST /training/job``: the layer's checks, then the job's worker thread."""
-        ...
-
-    def cancel_training(self) -> TrainingJobState:
-        """``DELETE /training/job``: SIGTERM, then SIGKILL; the corpus is kept."""
-        ...
-
-    def training_log(self, query: TrainingLogQuery) -> TrainingLog:
-        """``GET /training/log``."""
-        ...
-
-    def training_activity(self) -> TrainingActivity:
-        """``GET /training/activity``: cheap; asked on every stage offer."""
-        ...
-
-    def review_text_list(self, request: TextListReview) -> TextReview:
-        """``POST /training/text-review``: pure; touches no disk, network or model."""
-        ...
-
-
-_LINE_AUDIO = ("audio/wav", "audio/mpeg", "audio/flac", "audio/ogg", "audio/mp4", "audio/webm")
-
-TRAINING_OPERATIONS: tuple[HttpOperation, ...] = (
-    HttpOperation("GET", "/training/corpora", "list_corpora", "Every corpus with its summary",
-                  response=JsonBody(CorpusList)),
-    HttpOperation("POST", "/training/corpora", "create_corpus", "Create a corpus with its source",
-                  request=JsonBody(CorpusCreation), response=JsonBody(CorpusSummary)),
-    HttpOperation("GET", "/training/corpus", "get_corpus", "A corpus's review table",
-                  query=CorpusRef, response=JsonBody(CorpusDetail)),
-    HttpOperation("DELETE", "/training/corpus", "delete_corpus",
-                  "Move a corpus to the recycle bin", query=CorpusRef),
-    HttpOperation("POST", "/training/lines", "add_line", "Add one recording as a pending line",
-                  query=LineUpload,
-                  request=BinaryBody(("application/octet-stream",),
-                                     f"WAV, MP3, FLAC, OGG, M4A or WebM; at most {MAX_CORPUS_UPLOAD_BYTES} bytes"),
-                  response=JsonBody(LineAdded)),
-    HttpOperation("PUT", "/training/lines", "edit_line", "Change a line's transcript or review state",
-                  request=JsonBody(LineEdit), response=JsonBody(LineEdited)),
-    HttpOperation("GET", "/training/lines/audio", "line_audio", "An uploaded line's stored audio",
-                  query=LineRef, response=BinaryBody(_LINE_AUDIO, "The stored recording")),
-    HttpOperation("POST", "/training/transcripts", "import_transcripts",
-                  "Import same-name .txt files and/or one metadata.csv",
-                  request=JsonBody(TranscriptImport), response=JsonBody(TranscriptsApplied)),
-    HttpOperation("POST", "/training/confirm", "confirm_lines", "Confirm pending lines with text",
-                  request=JsonBody(LineConfirmation), response=JsonBody(LinesConfirmed)),
-    HttpOperation("POST", "/training/acknowledgement", "acknowledge_clause",
-                  "Record the Edge clause confirmation",
-                  request=JsonBody(ClauseAcknowledgement), response=JsonBody(ClauseAcknowledged)),
-    HttpOperation("POST", "/training/transcription", "start_transcription",
-                  "Transcribe the lines without a transcript",
-                  request=JsonBody(TranscriptionStart), response=JsonBody(TranscriptionProgress)),
-    HttpOperation("GET", "/training/transcription", "transcription_status",
-                  "The corpus's transcription job", query=CorpusRef,
-                  response=JsonBody(TranscriptionProgress)),
-    HttpOperation("DELETE", "/training/transcription", "cancel_transcription",
-                  "Stop the transcription after the current file", query=CorpusRef,
-                  response=JsonBody(TranscriptionProgress)),
-    HttpOperation("GET", "/training/job", "training_status",
-                  "The job, the layer's pre-flight checks and settings", query=TrainingQuery,
-                  response=JsonBody(TrainingStatus)),
-    HttpOperation("POST", "/training/job", "start_training", "Check, then start a training job",
-                  request=JsonBody(TrainingStart), response=JsonBody(TrainingJob)),
-    HttpOperation("DELETE", "/training/job", "cancel_training", "Cancel the running job",
-                  response=JsonBody(TrainingJobState)),
-    HttpOperation("GET", "/training/log", "training_log", "Job log lines from an offset",
-                  query=TrainingLogQuery, response=JsonBody(TrainingLog)),
-    HttpOperation("GET", "/training/activity", "training_activity",
-                  "Whether a training job holds the GPU", response=JsonBody(TrainingActivity)),
-    HttpOperation("POST", "/training/text-review", "review_text_list",
-                  "How an Edge text list would be read, sentence by sentence",
-                  request=JsonBody(TextListReview), response=JsonBody(TextReview)),
-)
-
-
 # ------------------------------------------------------------------ the service
 
 
 @runtime_checkable
-class TtsService(VoiceTraining, Protocol):
+class TtsService(Protocol):
     """The TTS layer as the core sees it; each method is one HTTP operation."""
 
     def health(self) -> ServiceHealth:
@@ -671,10 +172,6 @@ class TtsService(VoiceTraining, Protocol):
 
     def apply_engine(self, settings: TtsEngineSettings) -> TtsEngineSettings:
         """``PUT /engine``: the settings every voice shares."""
-        ...
-
-    def catalog(self) -> TtsCatalog:
-        """``GET /catalog``: the installed voice models."""
         ...
 
     def prepare_voice(self, request: VoicePreparation) -> TtsVoice:
@@ -691,29 +188,15 @@ class TtsService(VoiceTraining, Protocol):
         """
         ...
 
-    def delete_voice_model(self, ref: VoiceRef) -> None:
-        """``DELETE /voice-models``: move an installed voice model to the recycle bin.
-
-        Refused (409) while the training job is writing it. Whether a role still
-        speaks with it is the core's question, asked first.
-        """
-        ...
-
-    def preview_voice_model(self, request: VoiceModelPreview) -> bytes:
-        """``POST /voice-models/preview``: a short WAV; times out on its own."""
-        ...
-
 
 HTTP_API = HttpApi(
     title="Nova Avatar TTS service",
-    description=("Loopback speech synthesis, voice models and voice training. "
+    description=("Loopback speech synthesis. "
                  "The core cancels a request by closing its connection."),
     service=TtsService,
     operations=(
         health_operation(),
         engine_operation(TtsEngineSettings),
-        HttpOperation("GET", "/catalog", "catalog", "What a role's voice is chosen from",
-                      response=JsonBody(TtsCatalog)),
         HttpOperation("POST", "/voices/prepare", "prepare_voice",
                       "Warm the voice's connection",
                       request=JsonBody(VoicePreparation), response=JsonBody(TtsVoice)),
@@ -721,13 +204,6 @@ HTTP_API = HttpApi(
                       request=JsonBody(SynthesisRequest),
                       response=BinaryBody((PCM_MEDIA_TYPE,),
                                           "Chunked 16 kHz mono s16le PCM of the fragment")),
-        HttpOperation("DELETE", "/voice-models", "delete_voice_model",
-                      "Move a voice model to the recycle bin", query=VoiceRef),
-        HttpOperation("POST", "/voice-models/preview", "preview_voice_model",
-                      "A preset sentence in a voice model's voice",
-                      request=JsonBody(VoiceModelPreview),
-                      response=BinaryBody(("audio/wav",), "Mono PCM16 WAV")),
-        *TRAINING_OPERATIONS,
     ),
 )
 
@@ -812,12 +288,8 @@ class TtsRuntime(Protocol):
         """A new channel speaking ``voice`` into ``sink``."""
         ...
 
-    def start(self) -> None:
-        """At server startup: recover what a previous process left behind."""
-        ...
-
     def close(self, *, force: bool = False) -> None:
-        """At server shutdown: stop jobs and shared connections.
+        """At server shutdown: stop shared connections.
 
         ``force``: the process exits right now; skip waiting for anything.
         """
@@ -825,72 +297,19 @@ class TtsRuntime(Protocol):
 
 
 __all__ = [
-    "DEFAULT_TRANSCRIPTION_MODEL",
     "HTTP_API",
-    "MAX_CORPUS_UPLOAD_BYTES",
-    "MAX_TRANSCRIPT_FILE_BYTES",
-    "MAX_TRANSCRIPT_TEXT_CHARS",
     "PCM_MEDIA_TYPE",
-    "TRAINING_OPERATIONS",
     "AudioSink",
-    "CheckStatus",
-    "ClauseAcknowledged",
-    "ClauseAcknowledgement",
-    "CorpusCounts",
-    "CorpusCreation",
-    "CorpusDetail",
-    "CorpusLine",
-    "CorpusList",
-    "CorpusRef",
-    "CorpusSummary",
-    "EdgeClause",
-    "FailedTranscription",
     "FragmentEnvelope",
-    "LineAdded",
-    "LineConfirmation",
-    "LineEdit",
-    "LineEdited",
-    "LineRef",
-    "LineUpload",
-    "LinesConfirmed",
     "PlayableFragment",
-    "PreviewSentence",
-    "ReviewState",
-    "ReviewedSentence",
     "SpeechChannel",
     "SynthesisRequest",
-    "TextListReview",
-    "TextReview",
-    "TrainingActivity",
-    "TrainingCheck",
-    "TrainingJob",
-    "TrainingJobState",
-    "TrainingLog",
-    "TrainingLogQuery",
-    "TrainingPreflight",
-    "TrainingQuery",
-    "TrainingSettings",
-    "TrainingStage",
-    "TrainingStart",
-    "TrainingStatus",
-    "TranscriptFile",
-    "TranscriptImport",
-    "TranscriptionDevice",
-    "TranscriptionProgress",
-    "TranscriptionStart",
-    "TranscriptsApplied",
-    "TtsCatalog",
     "TtsEngine",
     "TtsEngineSettings",
     "TtsError",
     "TtsRuntime",
     "TtsService",
     "TtsVoice",
-    "UnresolvedFragment",
-    "VoiceModelInfo",
-    "VoiceModelPreview",
     "VoicePreparation",
-    "VoiceRef",
-    "VoiceTraining",
     "strip_visual_markup",
 ]

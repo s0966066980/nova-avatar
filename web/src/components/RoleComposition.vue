@@ -223,7 +223,6 @@
 import { computed, h, nextTick, onMounted, ref, shallowRef, toRaw, watch } from 'vue'
 import { useRoles } from '../composables/useRoles.js'
 import { useRuntimeSettings } from '../composables/useRuntimeSettings.js'
-import { VOICE_SOURCE, missingVoiceModelLabel, voiceModelLabel, voiceSourceOf } from '../voiceSelection.js'
 import {
   MAX_ENABLED, MAX_MEMBERS, avatarColor, enabledCount, isDirty, liveMemberIds, newMemberScope, readFailure, rebase,
   reconcile, savePlan, scopesFrom, weatherHolder
@@ -289,13 +288,7 @@ const holder = computed(() => library.value ? weatherHolder(library.value) : '')
 const ttsLabel = p => speech.tts.engines.find(engine => engine.id === p?.tts?.type)?.label || p?.tts?.type || '—'
 const llmLabel = p => p ? `${p.llm?.endpoint || '未選端點'} · ${p.llm?.model || '未選模型'}` : '—'
 const engineLabel = p => ({ musetalk: 'MuseTalk' })[p?.engine] || p?.engine || '—'
-// A Matcha voice is a voice model: show its name and usage label, as the profile editor does.
-function voiceName(tts) {
-  if (!tts?.ref_file) return '未選聲音'
-  if (voiceSourceOf(speech.tts.engines, tts.type) !== VOICE_SOURCE.MODEL) return tts.ref_file
-  const model = (speech.tts.voice_models || []).find(item => item.id === tts.ref_file)
-  return model ? voiceModelLabel(model) : missingVoiceModelLabel(tts.ref_file)
-}
+const voiceName = tts => tts?.ref_file || '未選聲音'
 const voiceLabel = p => p ? `${ttsLabel(p)} · ${voiceName(p.tts)}` : '—'
 const dirty = isDirty
 const inUse = computed(() => new Set([mainId.value, ...memberIds.value, ...fresh.value.map(s => s.draft.profile_id)]))

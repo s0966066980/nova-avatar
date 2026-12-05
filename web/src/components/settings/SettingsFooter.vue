@@ -7,7 +7,7 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
 -->
 <template>
   <!-- 滿板固定底部動作條 -->
-  <footer v-show="!['roles', 'knowledge', 'greeting', 'conversation', 'voiceTraining'].includes(activePage)" class="settings-fixed-footer">
+  <footer v-show="!['roles', 'knowledge', 'greeting', 'conversation'].includes(activePage)" class="settings-fixed-footer">
     <button v-if="activeSettingsTab === 'experience'" type="button" class="btn-restore-gray" @click="emit('reset')">
       <i class="bi bi-arrow-counterclockwise"></i> 還原系統偏好預設
     </button>

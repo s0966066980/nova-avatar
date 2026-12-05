@@ -19,7 +19,6 @@ from nova_core.server.state import state
 from nova_core.server.utils import randN
 from nova_core.server.voice_session import VoiceTurnSession
 from nova_core.server.presentation import SessionPresentation
-from nova_core.server.stage_guard import stage_offer_refusal
 from nova_core.server.speaking_avatar import SpeakingAvatar
 
 
@@ -34,11 +33,6 @@ async def offer(request):
     client_role = str(params.get("client_role", "console")).strip().lower()
     if client_role not in {"console", "stage"}:
         client_role = "console"
-    # No new stage while a voice-training job holds the GPU (spec decision 14).
-    refusal = stage_offer_refusal(client_role, state.tts)
-    if refusal is not None:
-        logger.info("Stage offer refused: a voice-training job is running")
-        return refusal
     # The body can arrive while a resource update starts. Check availability
     # after reading it, without yielding again before reserving this session.
     if not getattr(state, "model_ready", False) or state.model is None or state.avatar is None:

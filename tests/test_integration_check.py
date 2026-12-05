@@ -30,12 +30,6 @@ class IntegrationCheckTests(unittest.TestCase):
         self.assertIn("Source attribution audit", notices)
         self.assertIn("Software stack", notices)
 
-    def test_notice_audit_requires_the_matcha_voice_model_entries(self):
-        notices = integration_check.REQUIRED_FILES["THIRD_PARTY_NOTICES.md"]
-        for text in ("sherpa-onnx", "dengcunqin/matcha_tts_zh_en_20251010", "zh-tw-hsiaochen-edge"):
-            self.assertIn(text, notices)
-        self.assertIn("SHA-256", integration_check.REQUIRED_FILES["services/tts/README.md"])
-
     def test_runtime_module_contract_covers_selected_optional_engines(self):
         self.assertEqual(integration_check.RUNTIME_MODULES["musetalk"], ("einops", "ffmpeg"))
 

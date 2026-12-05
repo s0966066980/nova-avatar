@@ -141,7 +141,7 @@ def test_a_pending_global_tts_change_from_the_removed_page_is_dropped(tmp_path, 
     monkeypatch.setattr(state, "settings_applying", False)
     monkeypatch.setattr(deferred_settings, "_stores", {})
     (tmp_path / "pending_settings.json").write_text(json.dumps({
-        "語音合成": {"type": "matcha", "ref_file": "my-voice"},
+        "語音合成": {"type": "googletts", "ref_file": "cmn-TW-Standard-A"},
         "語音辨識": {"type": "whisper", "model_size": "small"},
     }, ensure_ascii=False), "utf-8")
     apply_stt = Mock(return_value={})

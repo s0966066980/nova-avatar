@@ -8,7 +8,7 @@ from typing import Optional, List, Dict, Any
 
 # The speech layers own their configuration sections; the core only composes them.
 from nova_stt.config_section import ASRConfig
-from nova_tts.config_section import MatchaConfig, TTSConfig
+from nova_tts.config_section import TTSConfig
 
 
 @dataclass
@@ -291,7 +291,6 @@ class Config:
     app: AppConfig = field(default_factory=AppConfig)
     model: ModelConfig = field(default_factory=ModelConfig)
     tts: TTSConfig = field(default_factory=TTSConfig)
-    matcha: MatchaConfig = field(default_factory=MatchaConfig)
     asr: ASRConfig = field(default_factory=ASRConfig)
     vad: VADConfig = field(default_factory=VADConfig)
     llm: LLMConfig = field(default_factory=LLMConfig)

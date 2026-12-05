@@ -10,7 +10,7 @@ import { useRuntimeSettings } from '../src/composables/useRuntimeSettings.js'
 // What the server's engine catalog says about each engine's voice; the console reads it instead of engine names.
 const ENGINES = [
   { id: 'edgetts', voice_source: 'edge_voice' },
-  { id: 'matcha', voice_source: 'voice_model' }
+  { id: 'googletts', voice_source: 'google_voice' }
 ]
 function useEngineCatalog(t) {
   const { speech } = useRuntimeSettings()
@@ -105,7 +105,7 @@ test('數位人設定檔只選擇伺服器設定的 LLM 端點，不能填寫服
   assert.doesNotMatch(editor, /api[_-]?key|service[_-]?account/i)
 })
 
-test('Matcha 設定檔未選聲線模型時阻擋儲存並提示，不送出儲存或套用', async t => {
+test('Google Cloud TTS 設定檔未選聲線時阻擋儲存並提示，不送出儲存或套用', async t => {
   useEngineCatalog(t)
   const previousFetch = globalThis.fetch
   const makeProfile = (id, name, tts) => ({ id, name, avatar_id: 'shared_visual', engine: 'musetalk',
@@ -113,7 +113,7 @@ test('Matcha 設定檔未選聲線模型時阻擋儲存並提示，不送出儲�
     rag: { enabled: false, dataset_ids: [], document_scope: 'all', document_ids: [] } })
   const library = { version: 2, revision: 1, profiles_revision: 1, composition,
     profiles: [makeProfile('main', '接待員', { type: 'edgetts', ref_file: 'zh-TW-HsiaoChenNeural' }),
-      makeProfile('weather', '氣象員', { type: 'matcha', ref_file: '' })] }
+      makeProfile('weather', '氣象員', { type: 'googletts', ref_file: '' })] }
   const requests = []
   globalThis.fetch = async (url, options = {}) => {
     const result = data => ({ ok: true, json: async () => data })
@@ -130,44 +130,10 @@ test('Matcha 設定檔未選聲線模型時阻擋儲存並提示，不送出儲�
   button(view.root, '儲存並套用').props.onClick()
   await settle()
   assert.deepEqual(requests, [])
-  assert.match(textContent(view.root), /「氣象員」請選擇聲線模型/)
+  assert.match(textContent(view.root), /「氣象員」請選擇 Google Cloud TTS 聲線/)
   assert.equal(all(view.root, n => n.props.id === 'profile-name')[0].props.value, '氣象員', '切到需要修正的設定檔')
   assert.equal(openedSections.at(-1), 'voice')
   all(view.root, n => n.type === 'form')[0].props.onSubmit({ preventDefault() {} })
   await settle()
   assert.deepEqual(requests, [])
-})
-
-test('Matcha 設定檔的聲線模型不在伺服器清單時阻擋儲存，列出後才送出', async t => {
-  useEngineCatalog(t)
-  const previousFetch = globalThis.fetch
-  const { speech } = useRuntimeSettings()
-  const previousModels = speech.tts.voice_models
-  const hsiaochen = { id: 'zh-tw-hsiaochen-edge', name: '曉臻（Edge 蒸餾）', usage: 'Development only', languages: ['zh-TW', 'en-US'], source: '' }
-  speech.tts.voice_models = []
-  const library = { version: 2, revision: 1, profiles_revision: 1, composition,
-    profiles: [{ id: 'main', name: '接待員', avatar_id: 'shared_visual', engine: 'musetalk',
-      llm: { endpoint: 'local', model: 'local-model' }, tts: { type: 'matcha', ref_file: hsiaochen.id },
-      rag: { enabled: false, dataset_ids: [], document_scope: 'all', document_ids: [] } }] }
-  const requests = []
-  globalThis.fetch = async (url, options = {}) => {
-    const result = data => ({ ok: true, json: async () => data })
-    if (url === '/api/profiles' && (options.method || 'GET') === 'GET') return result({ code: 0, library: structuredClone(library), runtime: { profiles_applied: true, active_revision: 1 }, media: [] })
-    if (url === '/api/llm/models' || url === '/api/llm/rules') return result({ code: 0, data: {} })
-    requests.push(url)
-    return result({ code: 0, library: structuredClone(library), runtime: {} })
-  }
-  const view = mount(Component, {})
-  t.after(() => { view.unmount(); globalThis.fetch = previousFetch; speech.tts.voice_models = previousModels })
-  await settle()
-  const submit = () => all(view.root, n => n.type === 'form')[0].props.onSubmit({ preventDefault() {} })
-  submit()
-  await settle()
-  assert.deepEqual(requests, [])
-  assert.match(textContent(view.root), /「接待員」所選聲線模型不在已安裝的聲線模型中/)
-  assert.equal(openedSections.at(-1), 'voice')
-  speech.tts.voice_models = [hsiaochen]
-  submit()
-  await settle()
-  assert.deepEqual(requests, ['/api/profiles'])
 })

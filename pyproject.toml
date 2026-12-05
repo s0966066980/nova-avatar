@@ -301,10 +301,7 @@ protected_modules = [
     "nova_tts.google_quota",
     "nova_tts.pcm_emitter",
     "nova_tts.retry",
-    "nova_tts.training",
     "nova_tts.voice_catalog",
-    "nova_tts.voice_models",
-    "nova_tts.voice_preview",
 ]
 allowed_importers = ["nova_tts"]
 

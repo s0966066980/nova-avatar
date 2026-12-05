@@ -583,17 +583,6 @@ def test_checked_stream_preserves_spacing_and_does_not_repeat_public_identity(mo
     assert 'Another Provider' not in ' '.join(speech)
 
 
-def test_matcha_session_accepts_a_conversation_language_request(env):
-    # A Matcha role keeps its voice-model ID in `ref_file`; the stage offer's locale must pass validation.
-    config, create = env
-    config.tts.type, config.tts.ref_file = 'matcha', 'zh-tw-hsiaochen-edge'
-    session, _ = create(1)
-    assert session._conversation['voice_zh_tw'] == 'zh-tw-hsiaochen-edge'
-    values = conversations.validate({'locale': 'en-US'}, session._conversation, 'matcha')
-    assert values['locale'] == 'en-US'
-    assert values['voice_zh_tw'] == 'zh-tw-hsiaochen-edge'
-
-
 def test_googletts_bilingual_session_switch_updates_ref_file_and_isolates_sessions(env, monkeypatch):
     config, create = env
     config.tts.type = 'googletts'
@@ -632,14 +621,3 @@ def test_googletts_bilingual_session_switch_updates_ref_file_and_isolates_sessio
     asyncio.run(run())
 
 
-def test_matcha_still_rejects_voice_controls_require_edge_tts(env):
-    config, create = env
-    config.tts.type = 'matcha'
-
-    async def run():
-        session, _ = create(1)
-        with pytest.raises(ValueError, match='voice_controls_require_edge_tts'):
-            await session.apply_conversation({'voice_zh_tw': 'zh-TW-YunJheNeural'})
-        await session.close()
-
-    asyncio.run(run())

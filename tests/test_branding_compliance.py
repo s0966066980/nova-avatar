@@ -85,7 +85,6 @@ class BrandingComplianceTests(unittest.TestCase):
 
         expected = {
             "edgetts": ("Edge TTS (Development only)", "開發用"),
-            "matcha": ("Matcha-TTS (Research / Non-commercial)", "非商用"),
         }
         catalog = {item["id"]: item for item in _catalog(TTS_ENGINE_META)}
         for engine, (label, restriction) in expected.items():
@@ -113,29 +112,6 @@ class BrandingComplianceTests(unittest.TestCase):
 
         stack = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
         self.assertRegex(stack, r"\| TTS \| Edge TTS \| \*\*Development only\*\*")
-
-    def test_matcha_voice_models_are_labeled_in_notices_and_docs(self):
-        third_party = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
-        matcha = third_party[third_party.index("### Matcha voice models") :]
-        matcha = matcha[: matcha.index("\n## ")]
-
-        self.assertRegex(matcha, r"sherpa-onnx[^\n]*\n[\s\S]*?License: Apache-2\.0")
-        self.assertRegex(
-            matcha,
-            r"dengcunqin/matcha_tts_zh_en_20251010[\s\S]+?\*\*Research / Non-commercial\*\*",
-        )
-        self.assertRegex(matcha, r"vocos-16khz-univ\.onnx[\s\S]+?Charactr Inc\.")
-        self.assertRegex(
-            matcha,
-            r"zh-tw-hsiaochen-edge[\s\S]+?\*\*Development only\*\*[\s\S]+?§14\(s\)\(iv\)",
-        )
-        self.assertIn("No voice model is cleared for commercial use.", matcha)
-
-        stack = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
-        self.assertRegex(stack, r"\| TTS \| Matcha-TTS voice models[^\n]*Research / Non-commercial")
-        self.assertRegex(stack, r"\| TTS \| Matcha-TTS voice models[^\n]*Development only")
-        readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("services/tts/README.md", readme)
 
 
 if __name__ == "__main__":

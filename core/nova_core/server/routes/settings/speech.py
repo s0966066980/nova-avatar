@@ -1,7 +1,7 @@
 # Copyright (c) 2026 HongXian0903
 # SPDX-License-Identifier: Apache-2.0
 
-"""設定 API：語音辨識、語音活動偵測、語音合成聲音與聲線模型。"""
+"""設定 API：語音辨識、語音活動偵測、語音合成聲音。"""
 from __future__ import annotations
 
 import asyncio
@@ -16,7 +16,6 @@ from nova_core.server.runtime_settings import (
 )
 from nova_core.server.deferred_settings import defer_when_connected
 from nova_core.server.state import state
-from nova_contracts.tts import TtsError, VoiceRef
 from nova_core.utils.logging import logger
 from nova_core.server.routes.settings.shared import _json, _active_session_count
 from nova_tts import config_section as tts_section
@@ -96,38 +95,6 @@ async def preview_voice(request):
     except Exception:
         logger.exception("設定檔聲音試聽失敗")
         return _json({"code": -1, "msg": "聲音試聽失敗"}, status=500)
-
-
-def _voice_in_use(voice_id: str) -> bool:
-    if state.config is not None and getattr(state.config.tts, "ref_file", "") == voice_id:
-        return True
-    roles = getattr(state, "roles", None)
-    if roles is None:
-        return False
-    libraries = [getattr(roles, "library", None) or {}]
-    try:
-        libraries.append(roles.store.load())
-    except Exception:
-        logger.warning("讀取角色設定失敗，無法確認聲線模型是否仍被引用")
-        return True
-    return any(profile.get("tts", {}).get("ref_file") == voice_id
-               for library in libraries for profile in library.get("profiles", []))
-
-
-def _archive_unused_voice_model(voice_id: str) -> None:
-    if _voice_in_use(voice_id):
-        raise TtsError("這個聲線模型正在使用中，請先讓使用它的角色改用其他聲音", status=409)
-    state.tts.delete_voice_model(VoiceRef(voice_id=voice_id))
-
-
-async def delete_tts_voice_model(request):
-    """Move an unused voice model to the recycle bin under ``models/tts/.deleted``."""
-    voice_id = request.match_info.get("voice_id", "")
-    try:
-        await asyncio.to_thread(_archive_unused_voice_model, voice_id)
-        return _json({"code": 0, "msg": "ok", "data": {"id": voice_id}})
-    except TtsError as exc:
-        return _json({"code": -1, "msg": exc.message}, status=exc.status)
 
 
 async def get_google_tts_quota(request):

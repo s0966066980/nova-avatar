@@ -22,7 +22,7 @@
 # Answer-model layer (nova_llm): routing, handoff, weather, RAG, web search.
 /services/llm/ @s0966066980
 
-# Speech-synthesis layer (nova_tts): engines, voice library, voice training.
+# Speech-synthesis layer (nova_tts): engines, voice library.
 /services/tts/ @s0966066980
 
 # Console and stage frontend (consumes the core's HTTP API).

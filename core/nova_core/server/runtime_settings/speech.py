@@ -180,9 +180,6 @@ MIN_SPEAKING_RATE = 0.25
 MAX_SPEAKING_RATE = 4.0
 
 
-MATCHA_VOICE_MODEL_REQUIRED = "Matcha 需要選擇聲線模型（models/tts 中附使用限制標示的聲線模型）"
-
-
 def _engine_unavailable_reason(item: Dict[str, str]) -> str:
     return "" if _module_installed(item["module"]) else f"缺少依賴：{item['module']}"
 
@@ -256,7 +253,6 @@ def stt_snapshot(config) -> Dict[str, Any]:
 
 
 def speech_snapshot(config, *, tts: TtsService) -> Dict[str, Any]:
-    catalog = tts.catalog()
     cred_status = tts_section.google_credentials_status()
     quota_snap = tts_section.google_quota_snapshot()
     google_voices = tts_section.list_google_voices(refresh=False)
@@ -275,8 +271,6 @@ def speech_snapshot(config, *, tts: TtsService) -> Dict[str, Any]:
             "google_credentials_ready": bool(cred_status.get("ready", False)),
             "google_credentials_hint": _google_credentials_hint(cred_status),
             "google_tts_quota": quota_snap,
-            # Matcha voice models with their usage labels; profiles name one by ID.
-            "voice_models": [model.model_dump(mode="json") for model in catalog.voice_models],
             # Saved settings that named a removed engine and now use Edge TTS.
             "notice": tts_section.removed_engine_notice(),
         },
@@ -333,9 +327,8 @@ def apply_stt_settings(
 def validate_tts_sources(config, params: Dict[str, Any]) -> Dict[str, str]:
     """Check the TTS field that names a voice.
 
-    ``ref_file`` must be a voice-model ID (Matcha; apply and preview also
-    require it to be installed) or an Edge voice name. Runs before a request
-    is applied or saved for later.
+    ``ref_file`` must be a well-formed Edge or Google Cloud voice name. Runs
+    before a request is applied or saved for later.
     """
     if not isinstance(params, dict):
         raise SettingsError("設定格式不正確")
@@ -355,16 +348,6 @@ def validate_tts_sources(config, params: Dict[str, Any]) -> Dict[str, str]:
 def _voice_source(engine: str) -> str:
     """What the engine's voice is chosen from, as its entry in the engine catalog declares."""
     return TTS_ENGINE_META[engine]["voice_source"]
-
-
-def _require_matcha_voice_model(ref_file: str) -> None:
-    """Before a Matcha apply or preview: a voice model is chosen and installed now."""
-    if not ref_file:
-        raise SettingsError(MATCHA_VOICE_MODEL_REQUIRED)
-    try:
-        tts_section.check_voice_model_installed(ref_file)
-    except ValueError as exc:
-        raise SettingsError(str(exc)) from None
 
 
 def _voice(
@@ -600,8 +583,6 @@ def apply_tts_settings(
         voice_zh_tw = resolved.voice_zh_tw
         voice_en_us = resolved.voice_en_us
         speaking_rate = resolved.speaking_rate
-    else:
-        _require_matcha_voice_model(ref_file)
 
     is_english_preview = (
         (engine == "edgetts" and preview_ref_file in EDGE_TTS_EN_US_VOICE_IDS)
@@ -727,8 +708,6 @@ def preview_profile_voice(config, params: Dict[str, Any], *, tts: TtsService) ->
         )
         if locale == "en-US":
             preview_text = PROFILE_PREVIEW_TEXT_EN
-    else:
-        _require_matcha_voice_model(ref_file)
     return _preview_tts(
         config,
         engine=engine,

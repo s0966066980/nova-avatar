@@ -31,17 +31,16 @@ nova-avatar/
 ├── services/
 │   ├── stt/          nova_stt：語音轉文字（faster-whisper）
 │   ├── llm/          nova_llm：回答模型、交接路由、天氣工具、Haystack+Qdrant 知識庫、網頁搜尋
-│   └── tts/          nova_tts：語音合成、Matcha 聲線模型與訓練
+│   └── tts/          nova_tts：語音合成（Edge TTS、Google Cloud TTS）
 ├── avatar/           nova_render：MuseTalk 數位人渲染與綠幕演播場景合成
 ├── web/              控制台與數位人舞台前端（Vue 3 + Vite）
 ├── config/           執行設定檔（機密與本機設定檔不進 git）
 ├── scripts/          跨層安裝、啟動、憑證、管理者設定與驗證腳本
-├── integrations/     獨立環境部署檔（Matcha 訓練環境）
 ├── tests/            跨層整合、授權與依賴契約測試
 └── data/、models/    數位人素材、知識庫向量與模型權重（執行期產生，不進 git）
 ```
 
-各子模組文件：[contracts](contracts/README.md) · [core](core/README.md) · [stt](services/stt/README.md) · [llm](services/llm/README.md) · [tts](services/tts/README.md) · [avatar](avatar/README.md) · [web](web/README.md) · [config](config/README.md) · [scripts](scripts/README.md) · [integrations](integrations/README.md) · [tests](tests/README.md)
+各子模組文件：[contracts](contracts/README.md) · [core](core/README.md) · [stt](services/stt/README.md) · [llm](services/llm/README.md) · [tts](services/tts/README.md) · [avatar](avatar/README.md) · [web](web/README.md) · [config](config/README.md) · [scripts](scripts/README.md) · [tests](tests/README.md)
 
 ### 核心引擎組合
 
@@ -52,7 +51,7 @@ nova-avatar/
 | 語音辨識（STT） | faster-whisper `small` | 其他 Whisper 大小 | 中英文自動偵測 |
 | 回答模型（LLM） | llama.cpp（`models/llm/` GGUF，預設 Gemma 4 E2B） | Ollama、OpenAI 相容端點 | 核心受控啟停 `Owned llama-server` |
 | 知識庫檢索（RAG） | 內嵌 Haystack + Qdrant 本機磁碟儲存 | CPU `Owned llama-server --embedding`（預設 `bge-m3`） | 控制台內建工作台管理文件與模型權重 |
-| 語音合成（TTS） | Edge TTS（**僅供開發**） | CPU Matcha 聲線模型（sherpa-onnx）、Google Cloud TTS（付費 API，需伺服器端憑證） | 聲線模型安裝見 [services/tts/README.md](services/tts/README.md) |
+| 語音合成（TTS） | Edge TTS（**僅供開發**） | Google Cloud TTS（付費 API，需伺服器端憑證） | 憑證設定見 [services/tts/README.md](services/tts/README.md) |
 | 網頁搜尋（選用） | 關閉 | Brave Search API / DDGS | DDGS 僅限研究與非商用 |
 
 ## 運作流程
@@ -203,4 +202,4 @@ npm --prefix web run lint && npm --prefix web test && npm --prefix web run build
 
 ## 授權與來源
 
-Nova Avatar 自行撰寫的程式碼採 [Apache-2.0](LICENSE) 授權。MuseTalk 程式採 MIT 授權；第三方模型、權重、語音、套件（包含 Haystack、Qdrant、BGE-M3、faster-whisper、Matcha 等）及外部服務均受各自條款約束，不繼承根目錄 Apache-2.0 授權。詳細軟體清單、商業審查邊界與來源歸屬稽核見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 與 [NOTICE](NOTICE)。
+Nova Avatar 自行撰寫的程式碼採 [Apache-2.0](LICENSE) 授權。MuseTalk 程式採 MIT 授權；第三方模型、權重、語音、套件（包含 Haystack、Qdrant、BGE-M3、faster-whisper 等）及外部服務均受各自條款約束，不繼承根目錄 Apache-2.0 授權。詳細軟體清單、商業審查邊界與來源歸屬稽核見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 與 [NOTICE](NOTICE)。

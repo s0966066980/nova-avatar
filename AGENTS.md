@@ -95,7 +95,7 @@ but `contracts/` (its tests live in `core/tests/`) also has its own `tests/`.
 | `core/` | `nova_core` | Server, turn orchestration, VAD, profiles, config, greetings, shared `utils` |
 | `services/stt/` | `nova_stt` | Speech-to-text |
 | `services/llm/` | `nova_llm` | LLM, handoff, weather, AI greetings, `knowledge`, `web_search` |
-| `services/tts/` | `nova_tts` | TTS engines, voice models, voice training |
+| `services/tts/` | `nova_tts` | TTS engines |
 | `avatar/` | `nova_render` | Avatar rendering (MuseTalk) and stage `scene` |
 
 - Layer-specific setup and weight scripts live in `<layer>/scripts/`; `scripts/`
@@ -108,9 +108,6 @@ but `contracts/` (its tests live in `core/tests/`) also has its own `tests/`.
   `.scratch/`; never commit or link to it, and cite ADRs as plain text such as
   "ADR 0021". Operator and install documentation lives in the root `README.md`
   and each folder's `README.md`.
-- `integrations/` holds deployment files for external services and separate
-  environments (`matcha-train/` with its requirements and training
-  scripts).
 - `.scratch/` is local only and git-ignored; never commit or link to it.
 
 ## Rebranding and source attribution
@@ -170,8 +167,7 @@ an unclassified route.
 檔案與行號。可機械檢查的規則交給 `.github/workflows/ci.yml` 的 lint 與測試。
 
 1. **請求欄位只指名伺服器管理的項目。** 代表路徑、目錄或 URL 的欄位只接受
-   伺服器管理清單中的 ID（`models/tts` 的聲線模型掃描結果、設定檔定義的
-   LLM 端點），由伺服器把 ID 解析成實際位置。原因：使用者字串直接當路徑
+   伺服器管理清單中的 ID（設定檔定義的 LLM 端點、知識庫與頭像清單等），由伺服器把 ID 解析成實際位置。原因：使用者字串直接當路徑
    或 URL 會外洩任意檔案或打到任意主機（SSRF）。
 2. **跨執行緒回到 session 一律經 `loop.call_soon_threadsafe`。** TTS、渲染等
    其他執行緒要觸及 session 或 asyncio 物件時，排程到 session 的 event loop；
@@ -180,8 +176,8 @@ an unclassified route.
 3. **async handler 的重工作進 `asyncio.to_thread`。** 可能超過約 50 ms 的工作
    （解碼、模型載入、ffmpeg、檔案 IO）在 worker 執行緒執行。原因：卡住
    event loop 會凍結所有連線，包括舞台的收音與影音。
-4. **覆寫或刪除使用者資產前先查使用中狀態，並移入回收桶。** 頭像、背景、
-   聲線模型等資產若正被設定檔或進行中的對話使用則拒絕；可刪除者移到
+4. **覆寫或刪除使用者資產前先查使用中狀態，並移入回收桶。** 頭像、背景
+   等資產若正被設定檔或進行中的對話使用則拒絕；可刪除者移到
    `.deleted` 回收桶（用 `nova_core.utils.files.move_to_trash`；背景刪除見
    `avatar/nova_render/scene/service.py`），而非直接抹除。
    原因：誤刪會讓舞台在場域中斷且無法復原。

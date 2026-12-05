@@ -394,101 +394,17 @@ class WebRTCOfferCapacityTests(unittest.IsolatedAsyncioTestCase):
                 await offer(request)
 
 
-# --------------------------------------------------------------------------- voice training (spec decision 14)
-
-
-def training_app(manager):
-    """The TTS service whose training job the offer route asks about; no aiohttp app state."""
-    from nova_contracts.tts import TtsEngineSettings
-    from nova_tts.training.service import InProcessVoiceTraining
-
-    state.tts = InProcessVoiceTraining(settings=TtsEngineSettings, training_jobs=manager)
-    return {}
-
-
-def training_rig(tmp_path, **kwargs):
-    """A training job whose child keeps running until it is released or signalled."""
-    from training_fakes import rig
-    from nova_tts.training.jobs import StartRequest
-
-    r = rig(tmp_path, **kwargs)
-    r.manager.start(StartRequest(corpus='voice', name='我的聲音'))
-    deadline = time.monotonic() + 10
-    while not r.spawner.processes:
-        assert time.monotonic() < deadline, 'the training child never started'
-        time.sleep(0.01)
-    return r
-
-
-def test_a_stage_offer_is_refused_while_voice_training_runs(rtc, tmp_path, monkeypatch, caplog):
-    built = []
-    use_renderers(monkeypatch, lambda *a: built.append(a) or fake_renderer())
-    r = training_rig(tmp_path, train_code=None)
-    try:
-        response = asyncio.run(webrtc.offer(rtc.request('stage', app=training_app(r.manager))))
-        assert response.status == 409
-        body = json.loads(response.body)
-        assert body['reason'] == 'voice_training_active'
-        assert body['msg'] == '聲線訓練進行中，數位人暫停服務'
-        assert not state.session_roles and not state.avatar_streams and built == []
-        assert rtc.peers == [] and rtc.voices == []
-        assert "Stage offer refused: a voice-training job is running" in caplog.text
-    finally:
-        r.manager.cancel()
-        r.manager.join(20)
-
-
-def test_a_console_offer_still_connects_while_voice_training_runs(rtc, tmp_path):
-    r = training_rig(tmp_path, train_code=None)
-    try:
-        response = asyncio.run(webrtc.offer(rtc.request('console', app=training_app(r.manager))))
-        assert response.status == 200
-        assert list(state.session_roles.values()) == ['console']
-    finally:
-        r.manager.cancel()
-        r.manager.join(20)
-
-
-def end_by_finishing(r):
-    r.release.set()
-
-
-def end_by_cancelling(r):
-    r.manager.cancel()
-
-
-@pytest.mark.parametrize('kwargs, end, status', [
-    (dict(train_code=0), end_by_finishing, 'done'),
-    (dict(train_code=1), end_by_finishing, 'failed'),  # the training child exits abnormally
-    (dict(train_code=0, verify_error=RuntimeError('broken bundle')), end_by_finishing, 'failed'),  # the worker raises
-    (dict(train_code=None), end_by_cancelling, 'cancelled'),
-])
-def test_a_stage_connects_again_once_the_training_job_has_ended(rtc, tmp_path, kwargs, end, status):
-    import threading
-    release = threading.Event()
-    r = training_rig(tmp_path, train_release=release, **kwargs)
-    r.release = release
-    app = training_app(r.manager)
-    assert asyncio.run(webrtc.offer(rtc.request('stage', app=app))).status == 409
-    end(r)
-    r.manager.join(20)
-    assert r.manager.status()['status'] == status
-    response = asyncio.run(webrtc.offer(rtc.request('stage', app=app)))
-    assert response.status == 200
-    assert list(state.session_roles.values()) == ['stage']
-
-
 def test_unsupported_locale_is_refused_with_400_and_releases_capacity(rtc, monkeypatch):
     def voice(*args, **kwargs):
         value = MagicMock(_conversation={'locale': 'zh-TW', 'history_max_messages': 20,
                                          'voice_zh_tw': 'zh-TW-HsiaoChenNeural',
                                          'voice_en_us': 'en-US-JennyNeural'})
-        value.config.tts.type = 'matcha'
+        value.config.tts.type = 'fake'
         value.close = AsyncMock()
         rtc.voices.append(value)
         return value
     monkeypatch.setattr(webrtc, 'VoiceTurnSession', voice)
-    # Every engine offered today speaks English; pretend Matcha does not.
+    # Every engine offered today speaks English; pretend the fake engine does not.
     monkeypatch.setattr('nova_tts.config_section.ENGLISH_ENGINES', frozenset({'edgetts'}))
     async def run():
         request = rtc.request()

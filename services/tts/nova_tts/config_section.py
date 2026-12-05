@@ -6,16 +6,13 @@
 
 """The TTS layer's rules for its configuration sections, for the core.
 
-The layer owns the ``tts`` and ``matcha`` sections and the ``tts`` part of
+The layer owns the ``tts`` section and the ``tts`` part of
 every role profile. ``migrate_config`` cleans a saved ``tts`` section before it
-is built, ``validate_config`` checks the built ``matcha`` section, and
+is built, and
 ``migrate_voice_sources`` / ``migrate_profile_voice`` bring saved voices under the
 current engines (a removed engine becomes Edge TTS) once a configuration file or
 role library is loaded. ``voice`` and ``engine_settings`` turn the sections into the
-contract's DTOs.
-
-The checks here name voice-model IDs, so some of them read the layer's catalog
-on disk. Refusals are ``ValueError`` whose text is shown to the administrator.
+contract's DTOs. Refusals are ``ValueError`` whose text is shown to the administrator.
 """
 from __future__ import annotations
 
@@ -29,7 +26,6 @@ from nova_tts import google_auth, google_quota, voice_catalog
 from nova_tts.engines import google as google_engine
 from nova_tts.google_auth import GoogleAuthError
 from nova_tts.google_quota import GoogleTTSQuotaExceededError
-from nova_tts.training.asr import WHISPER_MODELS
 from nova_tts.voice_catalog import REMOVED_TTS_FIELDS, migrate_tts_config
 
 
@@ -37,8 +33,8 @@ from nova_tts.voice_catalog import REMOVED_TTS_FIELDS, migrate_tts_config
 class TTSConfig:
     voice_en_us: str = "en-US-JennyNeural"
     """TTS 配置"""
-    type: str = "edgetts"  # edgetts | matcha | googletts
-    # Edge 聲線名稱、Google Cloud 聲線名稱，或 Matcha 的聲線模型 ID（models/tts/<id>）
+    type: str = "edgetts"  # edgetts | googletts
+    # Edge 聲線名稱或 Google Cloud 聲線名稱
     ref_file: str = "zh-TW-HsiaoChenNeural"
     speaking_rate: float = 1.0
     edge_persistent_worker: bool = True
@@ -46,19 +42,10 @@ class TTSConfig:
     edge_connection_reuse: bool = True
 
 
-@dataclass
-class MatchaConfig:
-    """Matcha-TTS 的伺服器設定，所有數位人設定檔共用（不屬於任何設定檔）"""
-    num_threads: int = 4  # sherpa-onnx 在 CPU 上合成的執行緒數
-    training_min_free_vram_gb: float = 8.0  # 聲線訓練：剩餘顯存低於此值（GB）時拒絕開始
-    training_whisper_model: str = "small"  # 訓練前逐字稿比對用的 faster-whisper 大小（在 CPU 執行）
-
-
 # What each engine speaks with, which the console uses to show the right voice picker:
-# an Edge voice name, a Google Cloud voice name, or one of the installed voice models (Matcha).
+# an Edge voice name or a Google Cloud voice name.
 # A new engine declares its kind here.
 VOICE_SOURCE_EDGE = "edge_voice"
-VOICE_SOURCE_MODEL = "voice_model"
 VOICE_SOURCE_GOOGLE = "google_voice"
 
 # The engines the console offers, with their label (which carries the usage restriction),
@@ -74,16 +61,6 @@ ENGINE_META = {
         "setup": "",
         "voice_source": VOICE_SOURCE_EDGE,
     },
-    "matcha": {
-        "label": "Matcha-TTS (Research / Non-commercial)",
-        "module": "sherpa_onnx",
-        "description": (
-            "僅限非商用：本機 CPU 合成（sherpa-onnx），一個聲線模型同時說台灣華語與英文，"
-            "各聲線模型另有使用限制標示"
-        ),
-        "setup": "把聲線模型（含 voice.json 使用限制標示）手動複製到 models/tts/<聲線模型 ID>/",
-        "voice_source": VOICE_SOURCE_MODEL,
-    },
     "googletts": {
         "label": "Google Cloud TTS (Paid API)",
         "module": "requests",
@@ -98,14 +75,8 @@ ENGINE_META = {
 }
 
 
-# sherpa-onnx CPU threads for Matcha-TTS; more than the cores only adds contention.
-MAX_MATCHA_THREADS = 64
-MAX_TRAINING_VRAM_GB = 1024
-
 # Every engine a configuration may name; the console lists only voice_catalog.TTS_ENGINES.
 ENGINES = voice_catalog.CONFIGURABLE_TTS_ENGINES
-# Engines whose ``ref_file`` is a voice-model ID.
-VOICE_MODEL_ENGINES = voice_catalog.VOICE_MODEL_ENGINES
 # Engines that speak en-US as well as zh-TW.
 ENGLISH_ENGINES = voice_catalog.ENGLISH_TTS_ENGINES
 # The Edge voices a conversation may switch to, for zh-TW and for en-US.
@@ -123,21 +94,6 @@ def migrate_config(section: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in section.items() if key not in REMOVED_TTS_FIELDS}
 
 
-def validate_config(matcha: Any) -> None:
-    """Raise ValueError when the ``matcha`` section breaks a limit."""
-    threads = matcha.num_threads
-    if type(threads) is not int or not 1 <= threads <= MAX_MATCHA_THREADS:
-        raise ValueError(f"matcha.num_threads 必須是 1–{MAX_MATCHA_THREADS} 的整數：{threads!r}")
-    vram = matcha.training_min_free_vram_gb
-    if type(vram) not in (int, float) or not 0 < vram <= MAX_TRAINING_VRAM_GB:
-        raise ValueError(f"matcha.training_min_free_vram_gb 必須是 0–{MAX_TRAINING_VRAM_GB} GB 的數字：{vram!r}")
-    if matcha.training_whisper_model not in WHISPER_MODELS:
-        raise ValueError(
-            f"matcha.training_whisper_model 必須是 {', '.join(WHISPER_MODELS)} 之一："
-            f"{matcha.training_whisper_model!r}"
-        )
-
-
 def migrate_voice_sources(tts: Any, *, where: str) -> bool:
     """Apply the settings-request rules to a loaded ``tts`` section (see migrate_tts_config)."""
     return migrate_tts_config(tts, where=where)
@@ -149,14 +105,8 @@ def migrate_profile_voice(values: dict, *, where: str) -> bool:
 
 
 def check_voice(engine: str, ref_file: Any) -> str:
-    """``ref_file`` of a ``tts`` section, normalized: a voice-model ID (format only)
-    or an Edge voice name."""
+    """``ref_file`` of a ``tts`` section, normalized: a voice name (format only)."""
     return voice_catalog.check_reference(engine, ref_file)
-
-
-def check_voice_model_installed(voice_id: str) -> None:
-    """Refuse a voice-model ID that is not installed under ``models/tts`` now."""
-    voice_catalog.check_voice_model_installed(voice_id)
 
 
 def removed_engine_notice() -> str:
@@ -299,11 +249,5 @@ def check_google_voice_ready(voice_name: str, *, char_count: int = 0) -> dict[st
 
 
 def engine_settings(config: Any) -> TtsEngineSettings:
-    """What every voice of the process shares, from ``audio`` and ``matcha``."""
-    matcha = config.matcha
-    return TtsEngineSettings(
-        frames_per_second=int(config.audio.fps),
-        matcha_threads=int(matcha.num_threads),
-        training_min_free_vram_gb=float(matcha.training_min_free_vram_gb),
-        training_whisper_model=str(matcha.training_whisper_model),
-    )
+    """What every voice of the process shares, from ``audio``."""
+    return TtsEngineSettings(frames_per_second=int(config.audio.fps))

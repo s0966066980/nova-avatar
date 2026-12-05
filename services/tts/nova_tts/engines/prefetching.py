@@ -105,7 +105,7 @@ class PrefetchingTTS(BaseTTS):
 
     def process_tts(self, quit_event) -> None:
         synthesis = threading.Thread(
-            target=self._synthesis_loop, args=(quit_event,), name="matcha-synthesis", daemon=True
+            target=self._synthesis_loop, args=(quit_event,), name="tts-synthesis", daemon=True
         )
         synthesis.start()
         try:

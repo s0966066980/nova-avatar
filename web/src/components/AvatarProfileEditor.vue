@@ -71,8 +71,7 @@
       <p v-if="speech.tts.notice" class="profile-alert" role="status">{{ speech.tts.notice }}</p>
       <div class="profile-grid">
         <label>語音引擎<select :value="profile.tts.type" @change="switchTtsEngine(profile.tts, $event.target.value, speech.tts.engines)"><option v-for="engine in ttsEngines" :key="engine" :value="engine">{{ ttsEngineLabel(engine) }}</option></select></label>
-        <label v-if="usesVoiceModel">聲線模型<select v-model="profile.tts.ref_file" :aria-invalid="Boolean(voiceProblem)" :aria-describedby="voiceProblem ? 'profile-voice-problem' : undefined"><option value="" disabled>請選擇聲線模型</option><option v-for="model in voiceModelOptions" :key="model.id" :value="model.id">{{ voiceModelLabel(model) }}</option><option v-if="profile.tts.ref_file && !voiceModelOptions.some(model => model.id === profile.tts.ref_file)" :value="profile.tts.ref_file" disabled>{{ missingVoiceModelLabel(profile.tts.ref_file) }}</option></select></label>
-        <label v-else-if="usesGoogleVoice">聲線（Google Cloud）
+        <label v-if="usesGoogleVoice">聲線（Google Cloud）
           <select :value="profile.tts.ref_file || ''" @change="chooseVoice($event.target.value)">
             <option value="" disabled>請選擇聲線</option>
             <option v-for="voice in googleVoiceOptions" :key="voice.id" :value="voice.id" :disabled="Boolean(voice.blocked)">{{ formatGoogleVoiceOptionLabel(voice) }}</option>
@@ -98,11 +97,6 @@
         </div>
         <p v-if="googleCredentialsMissing" class="profile-alert" role="status">{{ googleCredentialsNotice }}</p>
         <p v-if="googleProfileAlert.visible" class="profile-alert" :role="googleProfileAlert.severity === 'danger' ? 'alert' : 'status'">{{ googleProfileAlert.headline }}<template v-if="googleProfileAlert.details.length">：{{ googleProfileAlert.details.join('；') }}</template></p>
-      </template>
-      <template v-if="usesVoiceModel">
-        <p v-if="!voiceModelOptions.length" role="status">{{ t('settings.voiceModels.empty') }}</p>
-        <p>{{ t('settings.voiceModels.cpu') }}</p>
-        <p v-if="voiceModelMeasurement(t, profile.tts.ref_file)">{{ voiceModelMeasurement(t, profile.tts.ref_file) }}</p>
       </template>
       <p v-if="voiceProblem" id="profile-voice-problem" class="profile-alert" role="alert">{{ voiceProblem }}</p>
       <div class="profile-preview">
@@ -136,7 +130,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import KnowledgeSettings from './KnowledgeSettings.vue'
-import { EDGE_VOICES, GOOGLE_ENGLISH_VOICES, GOOGLE_VOICES, VOICE_SOURCE, missingVoiceModelLabel, switchTtsEngine, ttsVoiceProblem, voiceModelLabel, voiceModelMeasurement, voiceSourceOf } from '../voiceSelection.js'
+import { EDGE_VOICES, GOOGLE_ENGLISH_VOICES, GOOGLE_VOICES, VOICE_SOURCE, switchTtsEngine, ttsVoiceProblem, voiceSourceOf } from '../voiceSelection.js'
 import { annotateGoogleVoicesWithQuota, classifyGoogleVoiceTier, evaluateGoogleQuotaAlert, formatGoogleVoiceOptionLabel, formatRemainingPct, googleCredentialsHint } from '../googleTtsQuota.js'
 import { useI18n } from '../composables/useI18n.js'
 import { useRuntimeSettings } from '../composables/useRuntimeSettings'
@@ -158,9 +152,9 @@ const sections = [
   { id: 'voice', icon: 'bi bi-soundwave', label: '聲音' }
 ]
 const ruleFields = [{ key: 'activation', label: '何時使用看板' }, { key: 'speech', label: '口語回覆規則' }, { key: 'board', label: '看板內容規則' }]
-// A voice is an Edge voice name or a voice-model ID; the server rejects file paths.
+// A voice is an Edge or Google voice name; the server rejects file paths.
 const { speech, previewProfileVoice } = useRuntimeSettings()
-const voiceProblem = computed(() => ttsVoiceProblem(profile.value.tts, voiceModelOptions.value, speech.tts.engines))
+const voiceProblem = computed(() => ttsVoiceProblem(profile.value.tts, speech.tts.engines))
 function chooseVoice(id) { profile.value.tts.ref_file = id }
 // Server catalog labels carry each engine's usage restriction (e.g. Edge TTS is development only).
 const ttsEngineLabel = id => speech.tts.engines.find(engine => engine.id === id)?.label || id
@@ -219,11 +213,8 @@ const unlistedEnglishVoice = computed(() => {
 })
 // What the engine's voice is chosen from comes from the server's engine catalog.
 const voiceSource = computed(() => voiceSourceOf(speech.tts.engines, profile.value.tts.type))
-// A voice-model engine (Matcha) speaks with one of the server's listed voice models, in both languages.
-const usesVoiceModel = computed(() => voiceSource.value === VOICE_SOURCE.MODEL)
 const usesEdgeVoice = computed(() => voiceSource.value === VOICE_SOURCE.EDGE)
 const usesGoogleVoice = computed(() => voiceSource.value === VOICE_SOURCE.GOOGLE)
-const voiceModelOptions = computed(() => (Array.isArray(speech.tts.voice_models) ? speech.tts.voice_models : []))
 const { t } = useI18n()
 // Preview the unsaved voice: '' idle or 'synthesizing'.
 const previewPhase = ref(''), previewAudio = ref(''), previewError = ref('')

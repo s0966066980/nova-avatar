@@ -544,7 +544,7 @@ def test_adapter_passes_speaking_rate_and_maps_google_auth_and_quota_errors(
         lambda **_kw: {"configured": False, "ready": False, "source": "none", "reason": "missing creds"},
     )
 
-    tts = InProcessTtsService(TtsEngineSettings(frames_per_second=50, matcha_threads=2))
+    tts = InProcessTtsService(TtsEngineSettings(frames_per_second=50))
     voice = TtsVoice(engine="googletts", voice="cmn-TW-Standard-A", speaking_rate=1.6)
 
     with pytest.raises(TtsError) as cred_err:

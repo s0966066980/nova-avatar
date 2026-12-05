@@ -5,8 +5,8 @@
 
 The fake speaks silence of a known length through the same fragment and
 ``AudioSink`` path as the real engines, so these tests run the layer's contract
-(fragment events, the playback fence, cancellation) on a machine with no GPU,
-no network and no voice models.
+(fragment events, the playback fence, cancellation) on a machine with no GPU and
+no network access.
 """
 from __future__ import annotations
 
@@ -176,8 +176,7 @@ def test_no_console_list_offers_the_fake_engine(tts):
 
     snapshot = speech_snapshot(config, tts=tts)["tts"]
 
-    assert {item["id"] for item in snapshot["engines"]} == {"edgetts", "matcha", "googletts"}
-    assert "fake" not in str(tts.catalog().model_dump(mode="json"))
+    assert {item["id"] for item in snapshot["engines"]} == {"edgetts", "googletts"}
     with pytest.raises(SettingsError):
         apply_tts_settings(config, {"type": "fake"}, session_count=0, tts=tts)
 

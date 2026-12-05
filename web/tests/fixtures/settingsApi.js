@@ -3,7 +3,7 @@
 
 // Stubbed backend answers for rendering the settings center without a server.
 // Values are long enough to exercise wrapping: several avatars, backgrounds,
-// voice models and profiles with full prompts.
+// and profiles with full prompts.
 
 const longText = (seed, repeat) => Array.from({ length: repeat }, (_, i) => `${seed}第 ${i + 1} 段說明。`).join('')
 
@@ -23,7 +23,7 @@ const characters = Array.from({ length: 7 }, (_, i) => ({
   green_screen: i % 2 === 0
 }))
 
-function profile(id, name, tts = 'matcha') {
+function profile(id, name) {
   return {
     id, name, avatar_id: 'avatar_1', engine: 'musetalk',
     assistant_profile: {
@@ -36,9 +36,7 @@ function profile(id, name, tts = 'matcha') {
       board_max_items: 8, semantic_wait_seconds: 0.5
     },
     reply_rules: { activation: longText('看板時機。', 3), speech: longText('口語規則。', 3), board: longText('看板內容。', 3) },
-    tts: tts === 'matcha'
-      ? { type: 'matcha', ref_file: 'zh-tw-hsiaochen-edge', voice_en_us: '' }
-      : { type: 'edgetts', ref_file: 'zh-TW-HsiaoYuNeural', voice_en_us: 'en-US-JennyNeural' },
+    tts: { type: 'edgetts', ref_file: 'zh-TW-HsiaoYuNeural', voice_en_us: 'en-US-JennyNeural' },
     rag: { enabled: false, dataset_ids: [], document_scope: 'all', document_ids: [] },
     greeting: {
       mode: 'scripts', prompt: '', min_chars: 20, max_chars: 60,
@@ -110,7 +108,6 @@ const responses = {
     tts: {
       engines: [
         { id: 'edgetts', label: 'Edge TTS（僅開發用）', description: '線上服務，僅供開發測試。', voice_source: 'edge_voice' },
-        { id: 'matcha', label: 'Matcha-TTS (Research / Non-commercial)', description: '本機 CPU 合成，使用聲線模型。', voice_source: 'voice_model' },
         { id: 'googletts', label: 'Google Cloud TTS (Paid API)', description: '雲端商用 API，含本機免費額度護欄。', voice_source: 'google_voice' }
       ],
       google_voices: [
@@ -133,7 +130,6 @@ const responses = {
           neural2: { tier: 'neural2', used: 0, free_limit: 1_000_000, remaining: 1_000_000, remaining_pct: 100, hard_stop_limit: 950_000, warning_active: false, hard_stop_active: false, manually_locked: false, blocked: false }
         }
       },
-      voice_models: [{ id: 'zh-tw-hsiaochen-edge', name: '曉臻（Edge 蒸餾）', usage: 'Development only', languages: ['zh-TW', 'en-US'], source: 'distilled' }],
       notice: ''
     }
   } },
@@ -206,21 +202,7 @@ const responses = {
         downloaded_bytes: 335544320, total_bytes: 335544320, error: '', repo_id: ''
       }
     ]
-  } },
-  '/api/tts/corpora': { code: 0, data: { corpora: [
-    { slug: 'upload-20261124-101500-a1b2', source: 'self-recorded', counts: { pending: 3, confirmed: 35, excluded: 0, total: 38 }, usage_label: 'Research / Non-commercial' },
-    { slug: 'edge-20261120-093000-c3d4', source: 'edge-test-teacher', counts: { pending: 0, confirmed: 220, excluded: 0, total: 220 }, usage_label: 'Development only' }
-  ] } },
-  '/api/tts/training': { code: 0, data: { job: null, settings: { min_free_vram_gb: 8, edge_clause: {
-    reference: 'Microsoft Services Agreement §14(s)(iv)', effective: '2026-09-30',
-    text: 'You may not use the AI services, or data from the AI services, to create, train, or improve (directly or indirectly) any AI technology'
-  } }, preflight: { can_start: false, checks: [
-    { id: 'admin', label: '管理者登入', status: 'pass', reason: '以管理者身分操作', detail: {} },
-    { id: 'stage_connections', label: '舞台連線', status: 'fail', reason: '有 1 個舞台正在連線，請先關閉再重新檢查', detail: { count: 1 } },
-    { id: 'free_vram', label: '剩餘顯存', status: 'fail', reason: '剩餘 6.1 GB，低於門檻 8 GB', detail: { free_gb: 6.1, threshold_gb: 8 } },
-    { id: 'environment', label: '訓練環境', status: 'pass', reason: '訓練環境與底模權重已就緒', detail: {} },
-    { id: 'corpus_size', label: '語料份量', status: 'warn', reason: '累計約 9 分鐘，少於快速測試的約 15 分鐘', detail: {} }
-  ] } } }
+  } }
 }
 
 // Paths the console sends to the backend; everything else is served by Vite.

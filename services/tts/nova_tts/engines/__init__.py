@@ -6,13 +6,12 @@
 
 對外只需要從這裡 import 對應的引擎類即可，例如：
 
-    from nova_tts.engines import EdgeTTS, MatchaTTS
+    from nova_tts.engines import EdgeTTS
 """
 
 from nova_tts.base import BaseTTS, State
 from .edge import EdgeTTS
 from .google import GoogleCloudTTS
-from .matcha import MatchaTTS
 from .fake import FakeTTS
 
 __all__ = [
@@ -20,6 +19,5 @@ __all__ = [
     "State",
     "EdgeTTS",
     "GoogleCloudTTS",
-    "MatchaTTS",
     "FakeTTS",
 ]

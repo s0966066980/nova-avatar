@@ -7,7 +7,7 @@
 // state: the data layer lives in src/settings/.
 import { computed, nextTick, ref } from 'vue'
 
-export function useSettingsNavigation({ initialTab, t, settingsContentRef }) {
+export function useSettingsNavigation({ initialTab, settingsContentRef }) {
   // 訪客互動與語音辨識 is the third segment of the roles page; 'interaction' still opens it.
   const activeSettingsTab = ref(['ai', 'rag', 'roles', 'interaction'].includes(initialTab) ? 'roles' : initialTab || 'roles')
   const roleSegment = ref(initialTab === 'interaction' ? 'interaction' : 'profiles')
@@ -21,7 +21,6 @@ export function useSettingsNavigation({ initialTab, t, settingsContentRef }) {
   const activePage = computed(() => activeSettingsTab.value === 'roles' && roleSegment.value === 'interaction' ? 'interaction' : activeSettingsTab.value)
   const knowledgeVisited = ref(initialTab === 'knowledge')
   const greetingVisited = ref(initialTab === 'greeting')
-  const trainingVisited = ref(initialTab === 'voiceTraining')
   const roleInitialSection = ref(initialTab === 'rag' ? 'rag' : initialTab === 'ai' ? 'model' : 'identity')
 
   const settingsTabs = computed(() => [
@@ -30,7 +29,6 @@ export function useSettingsNavigation({ initialTab, t, settingsContentRef }) {
     { id: 'knowledge', icon: 'bi bi-database-fill-gear', label: '知識庫與檢索' },
     { id: 'greeting', icon: 'bi bi-chat-heart', label: '閒置招呼' },
     { id: 'avatar', icon: 'bi bi-person-video3', label: '數位人與畫質' },
-    { id: 'voiceTraining', icon: 'bi bi-soundwave', label: t('settings.voiceTraining.tab') },
     { id: 'stage', icon: 'bi bi-badge-cc-fill', label: '舞台與看板排版' },
     { id: 'experience', icon: 'bi bi-palette-fill', label: '系統偏好與自訂' }
   ])
@@ -52,7 +50,6 @@ export function useSettingsNavigation({ initialTab, t, settingsContentRef }) {
   const selectSettingsTab = (tabId) => {
     if (tabId === 'knowledge') knowledgeVisited.value = true
     if (tabId === 'greeting') greetingVisited.value = true
-    if (tabId === 'voiceTraining') trainingVisited.value = true
     if (tabId === 'interaction') {
       selectRoleSegment('interaction')
       tabId = 'roles'
@@ -83,12 +80,6 @@ export function useSettingsNavigation({ initialTab, t, settingsContentRef }) {
     nextTick(() => globalThis.document?.getElementById(`railTab-${nextId}`)?.focus())
   }
 
-  // A trained voice model is chosen in a digital-human profile: open the profile list.
-  const openProfilesForVoice = () => {
-    selectSettingsTab('roles')
-    selectRoleSegment('profiles')
-  }
-
   const openGoogleQuotaSettings = () => {
     selectSettingsTab('interaction')
     nextTick(() => {
@@ -104,14 +95,12 @@ export function useSettingsNavigation({ initialTab, t, settingsContentRef }) {
     activePage,
     knowledgeVisited,
     greetingVisited,
-    trainingVisited,
     roleInitialSection,
     settingsTabs,
     selectRoleSegment,
     handleSegmentKeydown,
     selectSettingsTab,
     handleTabKeydown,
-    openProfilesForVoice,
     openGoogleQuotaSettings
   }
 }
