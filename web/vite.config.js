@@ -82,9 +82,15 @@ export default defineConfig(({ command }) => ({
     rollupOptions: {
       input: { console: path.resolve(__dirname, "index.html"), stage: path.resolve(__dirname, "stage.html") },
       output: {
-        manualChunks: {
-          'vendor': ['vue'],
-          'bootstrap': ['bootstrap']
+        // Split third-party JS out of the console entry so it stays under the
+        // 500 kB warning. Match by path: main.js imports Bootstrap's bundle
+        // file, not the package entry, so a package-name list leaves it out.
+        // CSS is left alone to keep the stylesheet cascade order unchanged.
+        manualChunks(id) {
+          if (!id.includes('/node_modules/') || !/\.[cm]?js$/.test(id)) return
+          if (/\/node_modules\/(@vue|vue)\//.test(id)) return 'vendor'
+          if (id.includes('/node_modules/bootstrap/')) return 'bootstrap'
+          if (/\/node_modules\/(dompurify|marked)\//.test(id)) return 'markdown'
         }
       }
     }
