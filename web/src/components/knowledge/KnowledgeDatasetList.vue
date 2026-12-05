@@ -106,7 +106,7 @@
               type="button"
               class="kw-btn small"
               :aria-label="`重新命名知識庫 ${ds.name}`"
-              :disabled="deletingDatasetId === ds.id || reindexingDatasetId === ds.id"
+              :disabled="isDeletingDataset(ds.id) || isReindexingDataset(ds.id)"
               @click="startRenameDataset(ds)"
             >
               <i class="bi bi-pencil" aria-hidden="true"></i>
@@ -116,12 +116,12 @@
               type="button"
               class="kw-btn danger small"
               :aria-label="`刪除知識庫 ${ds.name}`"
-              :disabled="deletingDatasetId === ds.id || reindexingDatasetId === ds.id"
-              :aria-busy="deletingDatasetId === ds.id"
+              :disabled="isDeletingDataset(ds.id) || isReindexingDataset(ds.id)"
+              :aria-busy="isDeletingDataset(ds.id)"
               @click="deleteDataset(ds)"
             >
               <i class="bi bi-trash3" aria-hidden="true"></i>
-              {{ deletingDatasetId === ds.id ? '刪除中…' : '刪除' }}
+              {{ isDeletingDataset(ds.id) ? '刪除中…' : '刪除' }}
             </button>
           </div>
 
@@ -131,12 +131,12 @@
               type="button"
               class="kw-btn small primary"
               :aria-label="`重建索引 ${ds.name}`"
-              :disabled="!status.ready || reindexingDatasetId === ds.id || reindexingAll"
-              :aria-busy="reindexingDatasetId === ds.id"
+              :disabled="!status.ready || isReindexingDataset(ds.id) || reindexingAll"
+              :aria-busy="isReindexingDataset(ds.id)"
               @click="reindexDataset(ds)"
             >
-              <i class="bi bi-arrow-repeat" :class="{ 'kw-spin': reindexingDatasetId === ds.id }" aria-hidden="true"></i>
-              {{ reindexingDatasetId === ds.id ? '重建中…' : '重建索引' }}
+              <i class="bi bi-arrow-repeat" :class="{ 'kw-spin': isReindexingDataset(ds.id) }" aria-hidden="true"></i>
+              {{ isReindexingDataset(ds.id) ? '重建中…' : '重建索引' }}
             </button>
           </div>
         </template>
@@ -157,7 +157,7 @@ const { feedback, data } = inject(KNOWLEDGE_WORKBENCH)
 const { setErrorSummary, clearErrorSummary, setNotice } = feedback
 const {
   status, loadingDatasets, datasets, selectedDatasetId, documentMap,
-  deletingDatasetId, reindexingDatasetId, reindexingAll,
+  isDeletingDataset, isReindexingDataset, reindexingAll,
   loadStatus, deleteDataset, reindexDataset
 } = data
 
