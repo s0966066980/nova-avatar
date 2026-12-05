@@ -1,7 +1,7 @@
 // Copyright (c) 2026 HongXian0903
 // SPDX-License-Identifier: Apache-2.0
 
-import { computed, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { knowledgeApi } from './api.js'
 
 export const emptyDocumentsEntry = () => ({ documents: [], total: 0, page: 1, has_more: false, loading: false, error: '' })
@@ -32,13 +32,17 @@ export function useKnowledgeData({ feedback, onStatusUpdated = () => {}, api = k
   const datasets = ref([])
   const selectedDatasetId = ref('')
   const documentMap = ref({})
-  const deletingDatasetId = ref('')
-  const reindexingDatasetId = ref('')
+  // Sets, not single ids: operations on different datasets can overlap, and the
+  // first to finish must not clear another dataset's busy state.
+  const deletingDatasetIds = reactive(new Set())
+  const reindexingDatasetIds = reactive(new Set())
   const reindexingAll = ref(false)
 
   const selectedDataset = computed(() => datasets.value.find(d => d.id === selectedDatasetId.value) || null)
   const needsReindexDatasets = computed(() => datasets.value.filter(d => d.needs_reindex))
   const currentDocumentsEntry = computed(() => documentMap.value[selectedDatasetId.value] || emptyDocumentsEntry())
+  const isDeletingDataset = id => deletingDatasetIds.has(id)
+  const isReindexingDataset = id => reindexingDatasetIds.has(id)
 
   async function loadStatus() {
     loadingStatus.value = true
@@ -112,7 +116,7 @@ export function useKnowledgeData({ feedback, onStatusUpdated = () => {}, api = k
   }
 
   async function deleteDataset(ds) {
-    deletingDatasetId.value = ds.id
+    deletingDatasetIds.add(ds.id)
     clearErrorSummary()
     try {
       await api.deleteDataset(ds.id)
@@ -129,12 +133,12 @@ export function useKnowledgeData({ feedback, onStatusUpdated = () => {}, api = k
     } catch (error) {
       setErrorSummary('無法刪除知識庫', error.message)
     } finally {
-      deletingDatasetId.value = ''
+      deletingDatasetIds.delete(ds.id)
     }
   }
 
   async function reindexDataset(ds) {
-    reindexingDatasetId.value = ds.id
+    reindexingDatasetIds.add(ds.id)
     clearErrorSummary()
     try {
       const result = await api.reindexDataset(ds.id)
@@ -149,7 +153,7 @@ export function useKnowledgeData({ feedback, onStatusUpdated = () => {}, api = k
     } catch (error) {
       setErrorSummary('重建索引失敗', error.message)
     } finally {
-      reindexingDatasetId.value = ''
+      reindexingDatasetIds.delete(ds.id)
     }
   }
 
@@ -183,12 +187,12 @@ export function useKnowledgeData({ feedback, onStatusUpdated = () => {}, api = k
     datasets,
     selectedDatasetId,
     documentMap,
-    deletingDatasetId,
-    reindexingDatasetId,
     reindexingAll,
     selectedDataset,
     needsReindexDatasets,
     currentDocumentsEntry,
+    isDeletingDataset,
+    isReindexingDataset,
     loadStatus,
     loadDatasets,
     loadDocuments,

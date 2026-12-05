@@ -36,6 +36,36 @@ test('data: loadDatasets selects the first dataset when the selection vanished a
   assert.equal(data.loadingDatasets.value, false)
 })
 
+test('data: overlapping dataset operations each stay busy until their own request settles', async () => {
+  const feedback = useWorkbenchFeedback()
+  const pending = {}
+  const later = key => new Promise(resolve => { pending[key] = resolve })
+  const api = {
+    reindexDataset: id => later(`reindex-${id}`),
+    deleteDataset: id => later(`delete-${id}`),
+    getStatus: async () => ({ ready: true })
+  }
+  const data = useKnowledgeData({ feedback, api })
+  data.datasets.value = [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }, { id: 'c', name: 'C' }]
+
+  const reindexA = data.reindexDataset({ id: 'a', name: 'A' })
+  const reindexB = data.reindexDataset({ id: 'b', name: 'B' })
+  const deleteC = data.deleteDataset({ id: 'c', name: 'C' })
+  assert.deepEqual(['a', 'b', 'c'].map(data.isReindexingDataset), [true, true, false])
+  assert.equal(data.isDeletingDataset('c'), true)
+
+  pending['reindex-a']({})
+  await reindexA
+  assert.deepEqual(['a', 'b'].map(data.isReindexingDataset), [false, true])
+  assert.equal(data.isDeletingDataset('c'), true)
+
+  pending['reindex-b']({})
+  pending['delete-c']()
+  await Promise.all([reindexB, deleteC])
+  assert.equal(data.isReindexingDataset('b'), false)
+  assert.equal(data.isDeletingDataset('c'), false)
+})
+
 test('data: nothing is written after the unmount guard trips', async () => {
   const feedback = useWorkbenchFeedback()
   const data = useKnowledgeData({ feedback, api: { getStatus: async () => ({ ready: true }) } })

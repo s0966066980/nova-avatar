@@ -15,12 +15,12 @@
             v-if="dataset.needs_reindex"
             type="button"
             class="kw-btn primary small"
-            :disabled="!status.ready || reindexingDatasetId === dataset.id || reindexingAll"
-            :aria-busy="reindexingDatasetId === dataset.id"
+            :disabled="!status.ready || isReindexingDataset(dataset.id) || reindexingAll"
+            :aria-busy="isReindexingDataset(dataset.id)"
             @click="reindexDataset(dataset)"
           >
-            <i class="bi bi-arrow-repeat" :class="{ 'kw-spin': reindexingDatasetId === dataset.id }" aria-hidden="true"></i>
-            {{ reindexingDatasetId === dataset.id ? '重建索引中…' : '重建此知識庫索引' }}
+            <i class="bi bi-arrow-repeat" :class="{ 'kw-spin': isReindexingDataset(dataset.id) }" aria-hidden="true"></i>
+            {{ isReindexingDataset(dataset.id) ? '重建索引中…' : '重建此知識庫索引' }}
           </button>
           <button
             type="button"
@@ -247,7 +247,7 @@ defineProps({
 const { feedback, data } = inject(KNOWLEDGE_WORKBENCH)
 const { setErrorSummary, clearErrorSummary, setNotice } = feedback
 const {
-  status, selectedDatasetId, documentMap, reindexingDatasetId, reindexingAll,
+  status, selectedDatasetId, documentMap, isReindexingDataset, reindexingAll,
   currentDocumentsEntry,
   loadStatus, loadDatasets, loadDocuments, reindexDataset
 } = data
