@@ -132,9 +132,7 @@ export default {
       unavailable: '尚未安裝',
       noCharacter: '未選擇角色',
       emptyCharacters: '這個引擎還沒有可用角色。可在下方匯入閉嘴正面短影片來製作。',
-      needDisconnect: '切換數位人會中斷目前連線，載入完成後請重新啟動連線。',
-      confirmTitle: '切換數位人',
-      confirmMessage: '切換數位人會中斷目前連線，並重新載入模型或角色素材，可能需要數十秒。確定繼續？'
+      needDisconnect: '切換數位人會中斷目前連線，載入完成後請重新啟動連線。'
     },
 
     stage: {

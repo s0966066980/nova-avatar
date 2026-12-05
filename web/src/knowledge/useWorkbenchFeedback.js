@@ -25,6 +25,10 @@ export function useWorkbenchFeedback(emit = () => {}) {
     notice.value = message
     emit('notification', message, 'success')
   }
+  // Hides the banner without announcing an empty notification.
+  function clearNotice() {
+    notice.value = ''
+  }
 
   return {
     notice,
@@ -34,6 +38,7 @@ export function useWorkbenchFeedback(emit = () => {}) {
     clearErrorSummary,
     focusField,
     setNotice,
+    clearNotice,
     isUnmounted: () => unmounted,
     markUnmounted: () => { unmounted = true }
   }

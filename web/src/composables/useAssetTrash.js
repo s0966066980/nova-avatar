@@ -95,7 +95,6 @@ export function useAssetTrash({
     if (confirmKind.value === 'delete-background') return '刪除背景'
     if (confirmKind.value === 'delete-avatar') return '刪除數字人'
     if (confirmKind.value === 'purge-avatar') return '永久刪除數字人'
-    if (confirmKind.value === 'avatar') return t('settings.avatar.confirmTitle')
     return t('settings.confirmTitle')
   })
 
@@ -103,7 +102,6 @@ export function useAssetTrash({
     if (confirmKind.value === 'delete-background') return `將 ${backgroundToDelete.value?.label || ''} 移至本機背景回收區？之後可以復原。`
     if (confirmKind.value === 'delete-avatar') return `將 ${avatarToDelete.value?.label || avatarToDelete.value?.id || ''} 從角色庫移出並封存於本機？`
     if (confirmKind.value === 'purge-avatar') return `永久刪除 ${archivedAvatarToDelete.value?.avatar_id || ''}？回收區中的原片和角色素材都會移除，且無法復原。`
-    if (confirmKind.value === 'avatar') return t('settings.avatar.confirmMessage')
     return t('settings.confirmMessage')
   })
 

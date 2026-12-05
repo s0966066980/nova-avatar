@@ -353,7 +353,7 @@ class PlaybackCommitTests(unittest.IsolatedAsyncioTestCase):
     async def test_registered_voice_test_receives_played_text_before_metric_event(self):
         persisted = []
         session, avatar, events = self.make_session()
-        session._test_result_sink = persisted.append
+        session.metrics.test_result_sink = persisted.append
         metadata = {
             "turn_id": "turn-1",
             "generation": 0,

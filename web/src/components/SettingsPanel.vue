@@ -450,7 +450,6 @@ const {
   permanentlyDeleteCharacter,
   confirmOther: (kind) => {
     if (kind === 'reset') experienceRef.value?.resetSettings()
-    else if (kind === 'avatar') applyAvatarChange()
   }
 })
 

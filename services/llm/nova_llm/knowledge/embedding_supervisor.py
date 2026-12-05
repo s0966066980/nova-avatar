@@ -25,6 +25,7 @@ from nova_core.utils.logging import logger
 from nova_core.utils.paths import get_config_dir, get_project_root
 from nova_llm import llamacpp
 from nova_llm.knowledge.config import (
+    DEFAULT_EMBEDDING_CONTEXT,
     DEFAULT_EMBEDDING_DIM,
     DEFAULT_EMBEDDING_HOST,
     DEFAULT_EMBEDDING_MODEL,
@@ -379,7 +380,7 @@ class EmbeddingSupervisor:
             spec = CURATED_MODELS.get(model_id)
             default_dim = spec.dim if spec is not None else DEFAULT_EMBEDDING_DIM
             default_pooling = spec.pooling if spec is not None else DEFAULT_EMBEDDING_POOLING
-            default_ctx = spec.context_size if spec is not None else 2048
+            default_ctx = spec.context_size if spec is not None else DEFAULT_EMBEDDING_CONTEXT
 
             local_saved: dict[str, Any] = {}
             local_models = section.get("local_models")
@@ -510,7 +511,7 @@ class EmbeddingSupervisor:
             ctx = (
                 int(saved["context_size"])
                 if isinstance(saved.get("context_size"), int) and saved["context_size"] >= 256
-                else 2048
+                else DEFAULT_EMBEDDING_CONTEXT
             )
             size_bytes = gguf.stat().st_size
             info = EmbeddingModelInfo(
