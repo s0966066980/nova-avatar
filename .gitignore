@@ -51,6 +51,7 @@ env/
 
 # Project specific
 models/
+!src/avatars/musetalk/models/
 llama/
 data/
 logs/

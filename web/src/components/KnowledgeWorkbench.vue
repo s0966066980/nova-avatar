@@ -236,7 +236,7 @@
                       type="button"
                       class="kw-btn small"
                       :aria-label="`重新命名知識庫 ${ds.name}`"
-                      :disabled="deletingDatasetId === ds.id || reindexingDatasetId === ds.id"
+                      :disabled="isDeletingDataset(ds.id) || isReindexingDataset(ds.id)"
                       @click="startRenameDataset(ds)"
                     >
                       <i class="bi bi-pencil" aria-hidden="true"></i>
@@ -246,12 +246,12 @@
                       type="button"
                       class="kw-btn danger small"
                       :aria-label="`刪除知識庫 ${ds.name}`"
-                      :disabled="deletingDatasetId === ds.id || reindexingDatasetId === ds.id"
-                      :aria-busy="deletingDatasetId === ds.id"
+                      :disabled="isDeletingDataset(ds.id) || isReindexingDataset(ds.id)"
+                      :aria-busy="isDeletingDataset(ds.id)"
                       @click="deleteDataset(ds)"
                     >
                       <i class="bi bi-trash3" aria-hidden="true"></i>
-                      {{ deletingDatasetId === ds.id ? '刪除中…' : '刪除' }}
+                      {{ isDeletingDataset(ds.id) ? '刪除中…' : '刪除' }}
                     </button>
                   </div>
 
@@ -261,12 +261,12 @@
                       type="button"
                       class="kw-btn small primary"
                       :aria-label="`重建索引 ${ds.name}`"
-                      :disabled="!status.ready || reindexingDatasetId === ds.id || reindexingAll"
-                      :aria-busy="reindexingDatasetId === ds.id"
+                      :disabled="!status.ready || isReindexingDataset(ds.id) || reindexingAll"
+                      :aria-busy="isReindexingDataset(ds.id)"
                       @click="reindexDataset(ds)"
                     >
-                      <i class="bi bi-arrow-repeat" :class="{ spin: reindexingDatasetId === ds.id }" aria-hidden="true"></i>
-                      {{ reindexingDatasetId === ds.id ? '重建中…' : '重建索引' }}
+                      <i class="bi bi-arrow-repeat" :class="{ spin: isReindexingDataset(ds.id) }" aria-hidden="true"></i>
+                      {{ isReindexingDataset(ds.id) ? '重建中…' : '重建索引' }}
                     </button>
                   </div>
                 </template>
@@ -299,12 +299,12 @@
                   v-if="selectedDataset.needs_reindex"
                   type="button"
                   class="kw-btn primary small"
-                  :disabled="!status.ready || reindexingDatasetId === selectedDataset.id || reindexingAll"
-                  :aria-busy="reindexingDatasetId === selectedDataset.id"
+                  :disabled="!status.ready || isReindexingDataset(selectedDataset.id) || reindexingAll"
+                  :aria-busy="isReindexingDataset(selectedDataset.id)"
                   @click="reindexDataset(selectedDataset)"
                 >
-                  <i class="bi bi-arrow-repeat" :class="{ spin: reindexingDatasetId === selectedDataset.id }" aria-hidden="true"></i>
-                  {{ reindexingDatasetId === selectedDataset.id ? '重建索引中…' : '重建此知識庫索引' }}
+                  <i class="bi bi-arrow-repeat" :class="{ spin: isReindexingDataset(selectedDataset.id) }" aria-hidden="true"></i>
+                  {{ isReindexingDataset(selectedDataset.id) ? '重建索引中…' : '重建此知識庫索引' }}
                 </button>
                 <button
                   type="button"
@@ -909,8 +909,12 @@ const renamingDatasetId = ref('')
 const renameDatasetDraft = ref('')
 const renameDatasetError = ref('')
 const savingRename = ref(false)
-const deletingDatasetId = ref('')
-const reindexingDatasetId = ref('')
+// Sets, not single ids: operations on different datasets can overlap, and the
+// first to finish must not clear another dataset's busy state.
+const deletingDatasetIds = reactive(new Set())
+const reindexingDatasetIds = reactive(new Set())
+const isDeletingDataset = id => deletingDatasetIds.has(id)
+const isReindexingDataset = id => reindexingDatasetIds.has(id)
 const reindexingAll = ref(false)
 
 // Document upload / note editor / replace / chunks / test state
@@ -1275,7 +1279,7 @@ async function saveRenameDataset(ds) {
 }
 
 async function deleteDataset(ds) {
-  deletingDatasetId.value = ds.id
+  deletingDatasetIds.add(ds.id)
   clearErrorSummary()
   try {
     await readJson(await fetch(`/api/knowledge/datasets/${encodeURIComponent(ds.id)}`, { method: 'DELETE' }))
@@ -1293,12 +1297,12 @@ async function deleteDataset(ds) {
   } catch (error) {
     setErrorSummary('無法刪除知識庫', error.message)
   } finally {
-    deletingDatasetId.value = ''
+    deletingDatasetIds.delete(ds.id)
   }
 }
 
 async function reindexDataset(ds) {
-  reindexingDatasetId.value = ds.id
+  reindexingDatasetIds.add(ds.id)
   clearErrorSummary()
   try {
     const result = await readJson(await fetch(`/api/knowledge/datasets/${encodeURIComponent(ds.id)}/reindex`, { method: 'POST' }))
@@ -1314,7 +1318,7 @@ async function reindexDataset(ds) {
   } catch (error) {
     setErrorSummary('重建索引失敗', error.message)
   } finally {
-    reindexingDatasetId.value = ''
+    reindexingDatasetIds.delete(ds.id)
   }
 }
 

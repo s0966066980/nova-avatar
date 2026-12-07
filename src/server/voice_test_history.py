@@ -13,12 +13,15 @@ from threading import RLock
 from typing import Any, Optional
 from uuid import uuid4
 
+from src.utils.files import atomic_write_text
+
 
 SCHEMA_VERSION = 2
 DEFAULT_HISTORY_LIMIT = 200
 DEFAULT_HISTORY_PATH = (
-    Path(__file__).resolve().parents[2] / "logs" / "voice-test-history.json"
+    Path(__file__).resolve().parents[2] / "data" / "voice-test-history.json"
 )
+_LEGACY_HISTORY_PATH = DEFAULT_HISTORY_PATH.parents[1] / "logs" / "voice-test-history.json"
 VOICE_TEST_THRESHOLDS = {
     "first_audio_seconds": 2.5,
     "max_abs_av_offset_seconds": 0.08,
@@ -158,11 +161,23 @@ class VoiceTestHistory:
     ) -> None:
         configured = os.environ.get("NOVA_AVATAR_VOICE_TEST_HISTORY")
         self.path = Path(path or configured or DEFAULT_HISTORY_PATH)
+        if self.path == DEFAULT_HISTORY_PATH:
+            self._adopt_legacy_history()
         self.limit = max(1, int(limit))
         self._lock = RLock()
         self._records: list[dict[str, Any]] = []
         self._pending: dict[str, str] = {}
         self._load()
+
+    def _adopt_legacy_history(self) -> None:
+        """Move the history that older versions kept under ``logs/``."""
+        if self.path.exists() or not _LEGACY_HISTORY_PATH.exists():
+            return
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(_LEGACY_HISTORY_PATH, self.path)
+        except OSError:
+            pass
 
     def _load(self) -> None:
         if not self.path.exists():
@@ -202,21 +217,15 @@ class VoiceTestHistory:
             self._write_locked()
 
     def _write_locked(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = self.path.with_suffix(f"{self.path.suffix}.{uuid4().hex}.tmp")
         payload = {
             "schema_version": SCHEMA_VERSION,
             "results": self._records[: self.limit],
         }
-        try:
-            temporary.write_text(
-                json.dumps(payload, ensure_ascii=False, indent=2),
-                encoding="utf-8",
-            )
-            os.replace(temporary, self.path)
-        finally:
-            if temporary.exists():
-                temporary.unlink()
+        atomic_write_text(
+            self.path,
+            json.dumps(payload, ensure_ascii=False, indent=2),
+            fsync=False,
+        )
 
     def begin(
         self,
