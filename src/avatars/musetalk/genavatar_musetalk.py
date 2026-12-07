@@ -16,11 +16,14 @@ import numpy as np
 import torch
 from tqdm import tqdm
 
-# Add current directory to path for imports
+# Add current directory and project root to path for imports
 current_dir = os.path.dirname(os.path.abspath(__file__))
-if current_dir not in sys.path:
-    sys.path.insert(0, current_dir)
+project_root = os.path.dirname(os.path.dirname(os.path.dirname(current_dir)))
+for _path in (current_dir, project_root):
+    if _path not in sys.path:
+        sys.path.insert(0, _path)
 
+from src.avatars.asset_io import save_coords
 from utils.preprocessing import get_landmark_and_bbox, read_imgs
 from utils.blending import get_image_prepare_material
 from utils.utils import load_all_model
@@ -51,11 +54,6 @@ def is_video_file(file_path):
 def create_dir(dir_path):
     if not os.path.exists(dir_path):
         os.makedirs(dir_path)
-
-
-# Get project root directory
-current_dir = os.path.dirname(os.path.abspath(__file__))
-project_root = os.path.dirname(os.path.dirname(os.path.dirname(current_dir)))
 
 
 def create_musetalk_human(file, avatar_id):
@@ -130,11 +128,8 @@ def create_musetalk_human(file, avatar_id):
         mask_list_cycle.append(mask)
 
     # Plain JSON: avatar loaders never unpickle face boxes.
-    with open(mask_coords_path, 'w') as f:
-        json.dump(mask_coords_list_cycle, f, default=lambda value: value.item())
-
-    with open(coords_path, 'w') as f:
-        json.dump(coord_list_cycle, f, default=lambda value: value.item())
+    save_coords(mask_coords_path, mask_coords_list_cycle)
+    save_coords(coords_path, coord_list_cycle)
     torch.save(input_latent_list_cycle, os.path.join(latents_out_path))
 
 

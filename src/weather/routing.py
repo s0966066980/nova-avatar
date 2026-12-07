@@ -232,6 +232,33 @@ def route_question(
     return result
 
 
+def _try_fast_weather_gate(
+    config,
+    text: str,
+    confirmed: Optional[Mapping] = None,
+    *,
+    weather_override=None,
+) -> tuple[dict, bool, bool, dict, datetime, Optional[dict]]:
+    """Run Stages 1 & 2 of the weather gate shared by fast-check and full routing."""
+    confirmed_dict = dict(confirmed or {})
+    weather_cfg = (
+        weather_override if weather_override is not None else getattr(config, "weather", None)
+    )
+    enabled = bool(getattr(weather_cfg, "enabled", True)) if weather_cfg is not None else True
+    site = {
+        "county": str(getattr(weather_cfg, "county", "") or "").replace("台", "臺").strip(),
+        "town": str(getattr(weather_cfg, "town", "") or "").replace("台", "臺").strip(),
+    }
+    now = datetime.now(TAIPEI)
+    has_cue = has_weather_cue(text, confirmed=confirmed_dict)
+    fast = (
+        fast_weather_route(text, now.date(), confirmed=confirmed_dict, site=site)
+        if enabled and has_cue
+        else None
+    )
+    return confirmed_dict, enabled, has_cue, site, now, fast
+
+
 def is_fast_pure_weather(
     config,
     text: str,
@@ -245,16 +272,12 @@ def is_fast_pure_weather(
     retrieval task for unambiguous pure-weather queries while still allowing
     Stage 3 (complex / mixed-topic) weather routing to overlap with retrieval.
     """
-    confirmed = dict(confirmed or {})
-    weather_cfg = weather_override if weather_override is not None else getattr(config, "weather", None)
-    enabled = bool(getattr(weather_cfg, "enabled", True)) if weather_cfg is not None else True
-    if not enabled or not has_weather_cue(text, confirmed=confirmed):
-        return False
-    site = {
-        "county": str(getattr(weather_cfg, "county", "") or "").replace("台", "臺").strip(),
-        "town": str(getattr(weather_cfg, "town", "") or "").replace("台", "臺").strip(),
-    }
-    fast = fast_weather_route(text, datetime.now(TAIPEI).date(), confirmed=confirmed, site=site)
+    _, _, _, _, _, fast = _try_fast_weather_gate(
+        config,
+        text,
+        confirmed,
+        weather_override=weather_override,
+    )
     return bool(fast and fast.get("pure_weather"))
 
 
@@ -275,26 +298,23 @@ def resolve_weather_plan(
     2. Clear single-county / default-site / follow-up weather queries resolve in <1 ms via rules.
     3. Complex weather sentences (explicit districts, relative dates, mixed topics) call structured LLM.
     """
-    confirmed = dict(confirmed or {})
-    weather_cfg = weather_override if weather_override is not None else getattr(config, "weather", None)
-    enabled = bool(getattr(weather_cfg, "enabled", True)) if weather_cfg is not None else True
-    site = {
-        "county": str(getattr(weather_cfg, "county", "") or "").replace("台", "臺").strip(),
-        "town": str(getattr(weather_cfg, "town", "") or "").replace("台", "臺").strip(),
-    }
+    confirmed_dict, enabled, has_cue, site, now, fast = _try_fast_weather_gate(
+        config,
+        text,
+        confirmed,
+        weather_override=weather_override,
+    )
     locale = locale_override or getattr(getattr(config, "conversation", None), "locale", "zh-TW")
 
     # Stage 1: Fast pass for non-weather turns (0 ms, no LLM call).
-    if not has_weather_cue(text, confirmed=confirmed):
+    if not has_cue:
         return {"route": "answer", "pure_weather": False, "context": ""}
 
     # When the weather tool is disabled in config, inject anti-hallucination guard.
     if not enabled:
         return {"route": "answer", "pure_weather": False, "context": ANSWER_CONTEXT}
 
-    now = datetime.now(TAIPEI)
     # Stage 2: Fast rule gate (<1 ms, no LLM call).
-    fast = fast_weather_route(text, now.date(), confirmed=confirmed, site=site)
     if fast is not None:
         fast = dict(fast)
         fast["accepted_at"] = now.isoformat()
@@ -310,7 +330,7 @@ def resolve_weather_plan(
         "main",
         text,
         history,
-        confirmed,
+        confirmed_dict,
         clients=clients or routing_clients,
         client_factory=client_factory,
     )

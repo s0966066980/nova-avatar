@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT))
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--models", action="store_true", help="Run MuseTalk, Whisper, FunASR and Silero on CUDA")
+    parser.add_argument("--models", action="store_true", help="Run MuseTalk, Whisper and Silero on CUDA")
     parser.add_argument("--output", type=Path, help="Save the verification report as JSON")
     args = parser.parse_args()
     import numpy as np
