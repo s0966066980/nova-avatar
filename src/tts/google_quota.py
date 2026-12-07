@@ -9,7 +9,6 @@ import fcntl
 import json
 import os
 import re
-import tempfile
 import threading
 from contextlib import contextmanager
 from datetime import datetime
@@ -17,6 +16,7 @@ from pathlib import Path
 from typing import Any, Iterator
 from zoneinfo import ZoneInfo
 
+from src.utils.files import atomic_write_text
 from src.utils.paths import get_data_dir
 
 SCHEMA_VERSION = 1
@@ -286,27 +286,7 @@ class GoogleTTSQuotaGuard:
         return state, changed
 
     def _write_state_atomic(self, state: dict[str, Any]) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        payload = json.dumps(state, ensure_ascii=False, indent=2)
-        temporary_path: str | None = None
-        try:
-            with tempfile.NamedTemporaryFile(
-                mode="w",
-                encoding="utf-8",
-                dir=self.path.parent,
-                prefix=f".{self.path.name}.",
-                suffix=".tmp",
-                delete=False,
-            ) as handle:
-                temporary_path = handle.name
-                handle.write(payload)
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.replace(temporary_path, self.path)
-        except Exception:
-            if temporary_path:
-                Path(temporary_path).unlink(missing_ok=True)
-            raise
+        atomic_write_text(self.path, json.dumps(state, ensure_ascii=False, indent=2))
 
     def _load_for_now(self, now: datetime | None) -> tuple[dict[str, Any], datetime]:
         pacific_now = _to_pacific(now)

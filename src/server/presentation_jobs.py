@@ -13,6 +13,7 @@ from pathlib import Path
 from fractions import Fraction
 
 from src.avatars import presentation as assets
+from src.utils.files import atomic_write_text
 
 _events = {}
 _lock = threading.RLock()
@@ -68,9 +69,7 @@ def recover_pending():
 
 def _save(value):
     path = root() / f"{value['id']}.json"
-    temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps(value, ensure_ascii=False))
-    os.replace(temporary, path)
+    atomic_write_text(path, json.dumps(value, ensure_ascii=False), fsync=False)
 
 
 def cancel(job_id):

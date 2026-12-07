@@ -5,9 +5,7 @@
 from __future__ import annotations
 
 import fcntl
-import os
 import re
-import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 from threading import RLock
@@ -16,6 +14,7 @@ from typing import Any, Iterator
 import yaml
 
 from src.avatars.catalog import is_safe_avatar_id
+from src.utils.files import atomic_write_text
 from src.utils.logging import logger
 from src.utils.paths import get_config_dir
 
@@ -51,31 +50,8 @@ def _settings_file_lock(settings_path: Path) -> Iterator[None]:
 
 
 def _atomic_write_yaml(settings_path: Path, payload: dict[str, Any], *, header: str = "") -> None:
-    settings_path.parent.mkdir(parents=True, exist_ok=True)
-    temporary_path: str | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=settings_path.parent,
-            prefix=f".{settings_path.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as handle:
-            temporary_path = handle.name
-            if header:
-                handle.write(header)
-            yaml.safe_dump(payload, handle, allow_unicode=True, sort_keys=False)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary_path, settings_path)
-    except Exception:
-        if temporary_path:
-            try:
-                os.unlink(temporary_path)
-            except OSError:
-                pass
-        raise
+    body = yaml.safe_dump(payload, allow_unicode=True, sort_keys=False)
+    atomic_write_text(settings_path, f"{header}{body}" if header else body)
 
 
 def _normalize_refusal_message(value: Any, *, strict: bool = False) -> str:
