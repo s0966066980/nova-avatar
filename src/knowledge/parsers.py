@@ -15,9 +15,12 @@ from pypdf import PdfReader
 
 SUPPORTED_EXTENSIONS = frozenset({".txt", ".md", ".pdf", ".docx"})
 
-# Strictly under llama-server's CONTEXT=2048 token limit even for dense CJK text.
+# Strictly under a 2048-token embedding context even for dense CJK text.
 MAX_SPLIT_CHARS = 1000
 SPLIT_OVERLAP_CHARS = 120
+# Tokens reserved for special tokens such as [CLS]/[SEP]; see max_chars_for_context.
+_CONTEXT_RESERVED_TOKENS = 48
+_MIN_SPLIT_CHARS = 64
 
 _BOUNDARY_CHARS = frozenset("。！？；.!?; \n\t")
 
@@ -91,6 +94,16 @@ def _parse_docx(data: bytes) -> str:
     return "\n\n".join(parts).strip()
 
 
+def max_chars_for_context(context_size: int) -> int:
+    """Largest chunk, in characters, that fits an embedding context of ``context_size`` tokens.
+
+    Budgets two tokens per character so dense CJK text fits any tokenizer; a
+    2048-token context gives ``MAX_SPLIT_CHARS``, and larger contexts keep it.
+    """
+    budget = (int(context_size) - _CONTEXT_RESERVED_TOKENS) // 2
+    return max(_MIN_SPLIT_CHARS, min(MAX_SPLIT_CHARS, budget))
+
+
 def split_text_bounded(
     text: str,
     *,
@@ -99,8 +112,8 @@ def split_text_bounded(
 ) -> list[str]:
     """Split text into chunks strictly <= ``max_chars`` with optional overlap.
 
-    Designed for mixed CJK and English text without relying on whitespace so
-    chunks never exceed the local embedding server's 2048-token context window.
+    Designed for mixed CJK and English text without relying on whitespace;
+    pick ``max_chars`` with ``max_chars_for_context`` for the embedding model.
     """
     normalized = re.sub(r"\r\n?", "\n", text).strip()
     if not normalized:
@@ -141,7 +154,7 @@ def build_document_splitter(
     max_chars: int = MAX_SPLIT_CHARS,
     overlap: int = SPLIT_OVERLAP_CHARS,
 ) -> DocumentSplitter:
-    """Create a Haystack ``DocumentSplitter`` bounded safely below 2048 tokens."""
+    """Create a Haystack ``DocumentSplitter`` whose chunks are at most ``max_chars``."""
     return DocumentSplitter(
         split_by="function",
         splitting_function=lambda content: split_text_bounded(
