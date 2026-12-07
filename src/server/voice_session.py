@@ -46,6 +46,7 @@ from src.vad.service import create_segmenter
 from src.weather import (
     WeatherQuery,
     fixed_text,
+    is_fast_pure_weather,
     resolve_weather_plan,
     weather_prompt,
     weather_service,
@@ -709,6 +710,99 @@ class VoiceTurnSession:
         except Exception as exc:
             self._handle_turn_error(exc, turn_id, generation)
 
+    async def _resolve_weather_plan_stage(self, raw_question: str) -> dict:
+        self.mark_stage_start("routing")
+        try:
+            return await asyncio.to_thread(
+                resolve_weather_plan,
+                self.config,
+                raw_question,
+                session_history(self.sessionid),
+                self._weather_confirmed,
+                weather_override=self._weather_snapshot,
+                locale_override=self._conversation.get("locale", "zh-TW"),
+            )
+        finally:
+            self.mark_stage_end("routing")
+
+    async def _prepare_attachments_stage(
+        self,
+        question: str,
+        resolved,
+        turn_id: str,
+        generation: int,
+        loop: asyncio.AbstractEventLoop,
+    ):
+        from src.server.attachments import vision_ready
+
+        if not await asyncio.to_thread(vision_ready, self.config):
+            raise ValueError("vision_unavailable")
+        if not self._is_current(turn_id, generation):
+            return None
+        self._emit(
+            "attachment_status",
+            turn_id=turn_id,
+            state="reading",
+            total=sum(len(p) for _, p in resolved),
+        )
+
+        def progress(index, total, source):
+            loop.call_soon_threadsafe(
+                lambda: self._emit(
+                    "attachment_status",
+                    turn_id=turn_id,
+                    state="analyzing",
+                    index=index,
+                    total=total,
+                    source=source,
+                )
+                if self._is_current(turn_id, generation)
+                else None
+            )
+
+        return await asyncio.to_thread(
+            self.attachments.prepare_question,
+            question,
+            resolved,
+            self.avatar.config if getattr(self.avatar, "config", None) else self.config,
+            progress,
+            lambda: self._is_current(turn_id, generation),
+        )
+
+    async def _retrieve_knowledge_stage(self, question: str, rag_selection: dict) -> dict:
+        self.mark_stage_start("retrieval")
+        budget = retrieval_budget_seconds()
+        try:
+            raw_result = await asyncio.wait_for(
+                get_knowledge_service().retrieve(
+                    RetrievalRequest(
+                        question=question,
+                        dataset_ids=tuple(rag_selection["dataset_ids"]),
+                        document_ids=tuple(rag_selection.get("document_ids") or ()),
+                    )
+                ),
+                timeout=budget,
+            )
+            return _normalize_retrieval_result(raw_result)
+        except asyncio.TimeoutError:
+            logger.warning("Knowledge retrieval timed out after %.2fs", budget)
+            return {"status": "unavailable", "sources": []}
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("Knowledge retrieval unavailable: %s", type(exc).__name__)
+            return {"status": "unavailable", "sources": []}
+        finally:
+            self.mark_stage_end("retrieval")
+
+    @staticmethod
+    async def _cancel_tasks(*tasks: Optional[asyncio.Task]) -> None:
+        pending = [task for task in tasks if task is not None and not task.done()]
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+
     async def _generate_turn(
         self,
         text: str,
@@ -728,144 +822,149 @@ class VoiceTurnSession:
             self._speak_fixed(text, CIRCUIT_OPEN_REPLY, turn_id, generation, input_source)
             return
         raw_question = text
-        weather_plan = await asyncio.to_thread(
-            resolve_weather_plan,
-            self.config,
-            raw_question,
-            session_history(self.sessionid),
-            self._weather_confirmed,
-            weather_override=self._weather_snapshot,
-            locale_override=self._conversation.get("locale", "zh-TW"),
-        )
-        if not self._is_current(turn_id, generation):
-            return
-        if weather_plan.get("route") == "clarify":
-            self._speak_fixed(
-                raw_question,
-                str(weather_plan.get("clarification") or ""),
-                turn_id,
-                generation,
-                input_source,
-            )
-            return
+        rag_selection = self._rag_snapshot
+        rag_enabled = bool(rag_selection["enabled"] and rag_selection["dataset_ids"])
+        strict_grounding = bool(rag_selection.get("strict_grounding", True))
+        resolved = self.attachments.validate_selection(self.attachments.selection)
 
+        self.mark_stage_start("pre_answer")
+        routing_task: Optional[asyncio.Task] = None
+        attachments_task: Optional[asyncio.Task] = None
+        retrieval_task: Optional[asyncio.Task] = None
         weather_task: Optional[asyncio.Task] = None
-        if weather_plan.get("route") == "specialist":
-            self._weather_confirmed = {
-                "county": str(weather_plan.get("county") or ""),
-                "town": str(weather_plan.get("town") or ""),
-                "kind": str(weather_plan.get("kind") or "forecast"),
-                "start_date": str(weather_plan.get("start_date") or ""),
-                "end_date": str(weather_plan.get("end_date") or ""),
-            }
-            weather_task = asyncio.create_task(
-                weather_service.query(
-                    WeatherQuery(
-                        county=self._weather_confirmed["county"],
-                        town=self._weather_confirmed["town"],
-                        kind=self._weather_confirmed["kind"],
-                        start_date=self._weather_confirmed["start_date"],
-                        end_date=self._weather_confirmed["end_date"],
+        rag_result = None
+        weather_result = None
+        try:
+            routing_task = asyncio.create_task(
+                self._resolve_weather_plan_stage(raw_question)
+            )
+            if resolved:
+                attachments_task = asyncio.create_task(
+                    self._prepare_attachments_stage(
+                        raw_question, resolved, turn_id, generation, loop
                     )
                 )
-            )
+            elif rag_enabled and not is_fast_pure_weather(
+                self.config,
+                raw_question,
+                self._weather_confirmed,
+                weather_override=self._weather_snapshot,
+            ):
+                self._emit("state", state="retrieving", turn_id=turn_id)
+                retrieval_task = asyncio.create_task(
+                    self._retrieve_knowledge_stage(raw_question, rag_selection)
+                )
 
-        resolved = self.attachments.validate_selection(self.attachments.selection)
-        if resolved:
-            from src.server.attachments import vision_ready
-            if not await asyncio.to_thread(vision_ready, self.config):
-                if weather_task is not None:
-                    weather_task.cancel()
-                raise ValueError('vision_unavailable')
-            self._emit('attachment_status', turn_id=turn_id, state='reading', total=sum(len(p) for _, p in resolved))
-            def progress(index, total, source):
-                loop.call_soon_threadsafe(lambda: self._emit('attachment_status', turn_id=turn_id,
-                    state='analyzing', index=index, total=total, source=source)
-                    if self._is_current(turn_id, generation) else None)
-            text = await asyncio.to_thread(self.attachments.prepare_question, text, resolved,
-                self.avatar.config if getattr(self.avatar, 'config', None) else self.config,
-                progress, lambda: self._is_current(turn_id, generation))
+            weather_plan = await routing_task
             if not self._is_current(turn_id, generation):
-                if weather_task is not None:
-                    weather_task.cancel()
                 return
-        rag_result = None
-        rag_selection = self._rag_snapshot
-        strict_grounding = bool(rag_selection.get("strict_grounding", True))
-        weather_active = (
-            bool(weather_plan.get("pure_weather"))
-            or weather_plan.get("route") in {"specialist", "clarify"}
-            or bool(weather_plan.get("context"))
-        )
-        skip_rag = bool(weather_plan.get("pure_weather")) and not resolved
-        if rag_selection["enabled"] and rag_selection["dataset_ids"] and not skip_rag:
-            self._emit("state", state="retrieving", turn_id=turn_id)
-            budget = retrieval_budget_seconds()
-            try:
-                raw_result = await asyncio.wait_for(
-                    get_knowledge_service().retrieve(
-                        RetrievalRequest(
-                            question=text,
-                            dataset_ids=tuple(rag_selection["dataset_ids"]),
-                            document_ids=tuple(rag_selection.get("document_ids") or ()),
-                        )
-                    ),
-                    timeout=budget,
-                )
-                rag_result = _normalize_retrieval_result(raw_result)
-            except asyncio.TimeoutError:
-                rag_result = {"status": "unavailable", "sources": []}
-                logger.warning("Knowledge retrieval timed out after %.2fs", budget)
-            except Exception as exc:
-                rag_result = {"status": "unavailable", "sources": []}
-                logger.warning("Knowledge retrieval unavailable: %s", type(exc).__name__)
-            if not self._is_current(turn_id, generation):
-                if weather_task is not None:
-                    weather_task.cancel()
-                return
-            strict_refusal = bool(
-                strict_grounding
-                and not resolved
-                and not weather_active
-                and rag_result["status"] in {"empty", "unavailable"}
-            )
-            self._emit(
-                "rag_retrieval",
-                turn_id=turn_id,
-                status=rag_result["status"],
-                sources=rag_result["sources"],
-                strict_refusal=strict_refusal,
-            )
-            if strict_refusal:
-                if weather_task is not None:
-                    weather_task.cancel()
-                refusal = resolve_refusal_message(
-                    rag_selection,
-                    self._conversation.get("locale", "zh-TW"),
-                )
+            if weather_plan.get("route") == "clarify":
+                await self._cancel_tasks(attachments_task, retrieval_task)
+                self.mark_stage_end("pre_answer")
                 self._speak_fixed(
                     raw_question,
-                    refusal,
+                    str(weather_plan.get("clarification") or ""),
                     turn_id,
                     generation,
                     input_source,
                 )
                 return
-        weather_result = None
-        if weather_task is not None:
-            weather_result = await weather_task
-            if not self._is_current(turn_id, generation):
-                return
-            self._emit(
-                "weather_lookup",
-                turn_id=turn_id,
-                status=weather_result["status"],
-                county=weather_result.get("county", ""),
-                town=weather_result.get("town", ""),
-                kind=weather_result.get("kind", ""),
-                cached=bool(weather_result.get("cached", False)),
-                query_seconds=float(weather_result.get("query_seconds", 0.0)),
+
+            if weather_plan.get("route") == "specialist":
+                self._weather_confirmed = {
+                    "county": str(weather_plan.get("county") or ""),
+                    "town": str(weather_plan.get("town") or ""),
+                    "kind": str(weather_plan.get("kind") or "forecast"),
+                    "start_date": str(weather_plan.get("start_date") or ""),
+                    "end_date": str(weather_plan.get("end_date") or ""),
+                }
+                weather_task = asyncio.create_task(
+                    weather_service.query(
+                        WeatherQuery(
+                            county=self._weather_confirmed["county"],
+                            town=self._weather_confirmed["town"],
+                            kind=self._weather_confirmed["kind"],
+                            start_date=self._weather_confirmed["start_date"],
+                            end_date=self._weather_confirmed["end_date"],
+                        )
+                    )
+                )
+
+            if attachments_task is not None:
+                prepared_text = await attachments_task
+                if prepared_text is None or not self._is_current(turn_id, generation):
+                    return
+                text = prepared_text
+                if rag_enabled:
+                    self._emit("state", state="retrieving", turn_id=turn_id)
+                    retrieval_task = asyncio.create_task(
+                        self._retrieve_knowledge_stage(text, rag_selection)
+                    )
+
+            weather_active = (
+                bool(weather_plan.get("pure_weather"))
+                or weather_plan.get("route") in {"specialist", "clarify"}
+                or bool(weather_plan.get("context"))
             )
+            skip_rag = bool(weather_plan.get("pure_weather")) and not resolved
+            if skip_rag:
+                await self._cancel_tasks(retrieval_task)
+                retrieval_task = None
+            elif rag_enabled:
+                if retrieval_task is None:
+                    self._emit("state", state="retrieving", turn_id=turn_id)
+                    retrieval_task = asyncio.create_task(
+                        self._retrieve_knowledge_stage(text, rag_selection)
+                    )
+                rag_result = await retrieval_task
+                if not self._is_current(turn_id, generation):
+                    return
+                strict_refusal = bool(
+                    strict_grounding
+                    and not resolved
+                    and not weather_active
+                    and rag_result["status"] in {"empty", "unavailable"}
+                )
+                self._emit(
+                    "rag_retrieval",
+                    turn_id=turn_id,
+                    status=rag_result["status"],
+                    sources=rag_result["sources"],
+                    strict_refusal=strict_refusal,
+                )
+                if strict_refusal:
+                    await self._cancel_tasks(weather_task)
+                    self.mark_stage_end("pre_answer")
+                    refusal = resolve_refusal_message(
+                        rag_selection,
+                        self._conversation.get("locale", "zh-TW"),
+                    )
+                    self._speak_fixed(
+                        raw_question,
+                        refusal,
+                        turn_id,
+                        generation,
+                        input_source,
+                    )
+                    return
+
+            if weather_task is not None:
+                weather_result = await weather_task
+                if not self._is_current(turn_id, generation):
+                    return
+                self._emit(
+                    "weather_lookup",
+                    turn_id=turn_id,
+                    status=weather_result["status"],
+                    county=weather_result.get("county", ""),
+                    town=weather_result.get("town", ""),
+                    kind=weather_result.get("kind", ""),
+                    cached=bool(weather_result.get("cached", False)),
+                    query_seconds=float(weather_result.get("query_seconds", 0.0)),
+                )
+        finally:
+            await self._cancel_tasks(routing_task, attachments_task, retrieval_task, weather_task)
+        self.mark_stage_end("pre_answer")
         self._emit("state", state="llm", turn_id=turn_id)
         self._emit("assistant_response_start", turn_id=turn_id, input_source=input_source)
         turn_context = self._turn_context

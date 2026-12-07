@@ -232,6 +232,32 @@ def route_question(
     return result
 
 
+def is_fast_pure_weather(
+    config,
+    text: str,
+    confirmed: Optional[Mapping] = None,
+    *,
+    weather_override=None,
+) -> bool:
+    """Return True when the synchronous rule gate already knows this is pure weather.
+
+    Used by ``VoiceTurnSession`` to avoid launching a speculative knowledge
+    retrieval task for unambiguous pure-weather queries while still allowing
+    Stage 3 (complex / mixed-topic) weather routing to overlap with retrieval.
+    """
+    confirmed = dict(confirmed or {})
+    weather_cfg = weather_override if weather_override is not None else getattr(config, "weather", None)
+    enabled = bool(getattr(weather_cfg, "enabled", True)) if weather_cfg is not None else True
+    if not enabled or not has_weather_cue(text, confirmed=confirmed):
+        return False
+    site = {
+        "county": str(getattr(weather_cfg, "county", "") or "").replace("台", "臺").strip(),
+        "town": str(getattr(weather_cfg, "town", "") or "").replace("台", "臺").strip(),
+    }
+    fast = fast_weather_route(text, datetime.now(TAIPEI).date(), confirmed=confirmed, site=site)
+    return bool(fast and fast.get("pure_weather"))
+
+
 def resolve_weather_plan(
     config,
     text: str,
