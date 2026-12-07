@@ -42,11 +42,6 @@ model:
     gap_grace_frames: 1
     tiny_vae_path: .local/jetson/taesd
     unet_engine_path: .local/jetson/musetalk-unet-fp16.engine
-  wav2lip:
-    pad_top: 0
-    pad_bottom: 10
-    pad_left: 0
-    pad_right: 0
 tts:
   type: edgetts
   mode: auto
@@ -65,7 +60,6 @@ asr:
   type: whisper
   model_size: base
   language: zh
-  output_script: traditional-tw
   device: cuda
   min_speech_ms: 450
   min_audio_rms: 0.003

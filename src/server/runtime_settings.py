@@ -62,7 +62,6 @@ from src.llm.llamacpp import (
 from src.llm.service import switch_llm_endpoint
 from src.llm.rules import default_rules, rules_from_config, snapshot_from_config, validate_rules
 from src.asr.factory import activate_asr_engine, create_asr_engine
-from src.asr.engines.funasr import local_funasr_model_ready
 from src.tts import google_auth, google_quota
 from src.tts.engines.google import (
     DEFAULT_VOICE_EN_US,
@@ -1530,14 +1529,7 @@ STT_ENGINE_META = {
         "install": 'uv pip install "faster-whisper>=1.1"',
         "description": "CTranslate2 Whisper，GPU FP16 / CPU INT8",
     },
-    "funasr": {
-        "label": "FunASR",
-        "module": "funasr",
-        "install": "uv sync --extra funasr",
-        "description": "paraformer-zh，中文優先",
-    },
 }
-STT_OUTPUT_SCRIPTS = ("traditional-tw", "simplified")
 
 TTS_ENGINE_META = {
     "edgetts": {
@@ -1557,7 +1549,6 @@ TTS_ENGINE_META = {
 STT_MODEL_SIZES = ("tiny", "base", "small", "medium", "large-v3", "turbo")
 STT_MODELS_BY_ENGINE = {
     "whisper": STT_MODEL_SIZES,
-    "funasr": ("paraformer-zh",),
 }
 STT_LANGUAGES = ("zh", "en", "auto")
 STT_DEVICES = ("auto", "cpu", "cuda")
@@ -1672,10 +1663,8 @@ def speech_snapshot(config) -> Dict[str, Any]:
             "type": asr.type,
             "model_size": asr.model_size,
             "language": asr.language,
-            "output_script": getattr(asr, "output_script", "traditional-tw"),
             "device": asr.device,
             "mode": "server",
-            "local_model_ready": local_funasr_model_ready(),
             "engines": _catalog(STT_ENGINE_META),
             "model_sizes": list(STT_MODEL_SIZES),
             "models_by_engine": {
@@ -1738,12 +1727,6 @@ def apply_stt_settings(config, params: Dict[str, Any], *, session_count: int) ->
     engine = str(params.get("type", config.asr.type)).strip().lower()
     model_size = str(params.get("model_size", config.asr.model_size)).strip()
     language = str(params.get("language", config.asr.language)).strip().lower()
-    output_script = str(
-        params.get(
-            "output_script",
-            getattr(config.asr, "output_script", "traditional-tw"),
-        )
-    ).strip().lower()
     device = str(params.get("device", config.asr.device)).strip().lower()
     if engine not in STT_ENGINE_META:
         raise SettingsError(f"不支援的 STT 引擎: {engine}")
@@ -1756,8 +1739,6 @@ def apply_stt_settings(config, params: Dict[str, Any], *, session_count: int) ->
         raise SettingsError(f"不支援的 faster-whisper 模型: {model_size}")
     if language not in STT_LANGUAGES:
         raise SettingsError(f"不支援的識別語言: {language}")
-    if output_script not in STT_OUTPUT_SCRIPTS:
-        raise SettingsError(f"不支援的 FunASR 輸出文字: {output_script}")
     if device not in STT_DEVICES:
         raise SettingsError(f"不支援的運算裝置: {device}")
 
@@ -1766,7 +1747,6 @@ def apply_stt_settings(config, params: Dict[str, Any], *, session_count: int) ->
     pending.asr.type = engine
     pending.asr.model_size = model_size
     pending.asr.language = language
-    pending.asr.output_script = output_script
     pending.asr.device = device
     candidate = create_asr_engine(engine, config=pending, model_size=model_size)
     candidate.set_language(language)
@@ -1779,7 +1759,6 @@ def apply_stt_settings(config, params: Dict[str, Any], *, session_count: int) ->
     config.asr.type = engine
     config.asr.model_size = model_size
     config.asr.language = language
-    config.asr.output_script = output_script
     config.asr.device = device
     candidate.config = config
     activate_asr_engine(

@@ -65,7 +65,6 @@ REQUIRED_FILES = {
 }
 REQUIRED_MODULES = ("openai", "edge_tts", "yaml")
 RUNTIME_MODULES = {
-    "funasr": ("funasr",),
     "musetalk": ("einops", "ffmpeg"),
 }
 
@@ -170,8 +169,6 @@ def check_selected_runtime_dependencies(cfg) -> None:
     missing = sorted(name for name in required if importlib.util.find_spec(name) is None)
     if missing:
         extras = []
-        if cfg.asr.type == "funasr":
-            extras.append("uv sync --extra funasr")
         if cfg.model.type == "musetalk":
             extras.append("uv sync --extra musetalk")
         _fail(

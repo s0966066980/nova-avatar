@@ -30,7 +30,6 @@ AREA_BY_FILE = {
     "test_editable_llm_rules.py": "llm",
     "test_embedding_supervisor.py": "llm",
     "test_file_utils.py": "runtime",
-    "test_funasr.py": "speech",
     "test_google_tts_auth.py": "speech",
     "test_google_tts_billing_sync.py": "runtime",
     "test_google_tts_engine.py": "speech",
@@ -44,6 +43,7 @@ AREA_BY_FILE = {
     "test_knowledge_scope.py": "llm",
     "test_knowledge_service.py": "llm",
     "test_knowledge_turn_integration.py": "conversation",
+    "test_legacy_engine_removal.py": "runtime",
     "test_live_llm_board_contract.py": "conversation",
     "test_llamacpp.py": "llm",
     "test_lfm_protocol.py": "llm",
@@ -88,7 +88,6 @@ SLOW_TESTS = frozenset(
         "tests/test_edge_tts_worker.py::EdgeTTSWorkerTests::test_all_queued_fragments_begin_synthesis_before_first_finishes",
         "tests/test_edge_tts_worker.py::EdgeTTSWorkerTests::test_first_fragment_pcm_does_not_wait_for_the_next_edge_request",
         "tests/test_edge_tts_worker.py::EdgeTTSWorkerTests::test_flush_talk_drops_prefetched_fragment_audio",
-        "tests/test_funasr.py::FunASRLocalModelTests::test_model_load_disables_network_update_check",
         "tests/test_media_fencing.py::MuseTalkEnvelopePropagationTests::test_batch_cancelled_during_gpu_inference_cannot_publish_results",
         "tests/test_reply_streaming.py::BaselineReplayHarnessTests::test_fake_replay_is_reproducible_content_free_and_judges_slos",
     }

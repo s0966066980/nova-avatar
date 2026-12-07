@@ -26,7 +26,7 @@ from src.avatars.asset_io import (
 from src.avatars.catalog import detect_avatar_type
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-SCANNED_ENGINES = ("musetalk", "ultralight", "wav2lip")
+SCANNED_ENGINES = ("musetalk",)
 TORCH_LOADERS = {"load_url", "load_state_dict_from_url"}
 # FaceParsing's bundled resnet18-5c106cde.pth uses PyTorch's legacy .tar format,
 # which PyTorch >= 2.6 rejects under weights_only=True. resnet.py tries
@@ -277,39 +277,6 @@ def test_musetalk_avatar_converts_legacy_coords(tmp_path, monkeypatch):
     assert (avatar / "mask_coords.json").is_file()
 
 
-def test_wav2lip_build_writes_json_coords(tmp_path, monkeypatch):
-    import cv2
-
-    from src.avatars import builder
-    from src.avatars.mouth_quality import normalize_quality
-
-    class FakeDetector:
-        def __init__(self, *_args, **_kwargs):
-            pass
-
-        def get_detections_for_batch(self, frames):
-            return [(8, 8, 40, 40) for _ in frames]
-
-    monkeypatch.setattr("src.avatars.wav2lip.face_detection.FaceAlignment", FakeDetector)
-    full_imgs = tmp_path / "full_imgs"
-    full_imgs.mkdir()
-    for index in range(2):
-        cv2.imwrite(str(full_imgs / f"{index:08d}.png"), np.zeros((64, 64, 3), np.uint8))
-
-    builder._build_wav2lip(tmp_path, lambda *_: None, normalize_quality(None))
-
-    assert not (tmp_path / "coords.pkl").exists()
-    assert load_coords(tmp_path, "coords") == [[8, 50, 8, 40], [8, 50, 8, 40]]
-
-
-def test_catalog_recognizes_wav2lip_avatars_with_json_coords(tmp_path):
-    avatar = tmp_path / "host"
-    (avatar / "face_imgs").mkdir(parents=True)
-    save_coords(avatar / "coords.json", [[1, 2, 3, 4]])
-
-    assert detect_avatar_type(avatar) == "wav2lip"
-
-
 def test_builder_accepts_usable_avatars_with_json_coords(tmp_path):
     from src.avatars import builder
 
@@ -320,13 +287,7 @@ def test_builder_accepts_usable_avatars_with_json_coords(tmp_path):
     save_coords(musetalk / "coords.json", [[1, 2, 3, 4]])
     save_coords(musetalk / "mask_coords.json", [[1, 2, 3, 4]])
 
-    wav2lip = tmp_path / "wav2lip_json"
-    (wav2lip / "full_imgs").mkdir(parents=True)
-    (wav2lip / "face_imgs").mkdir()
-    save_coords(wav2lip / "coords.json", [[1, 2, 3, 4]])
-
     assert builder._is_usable_avatar_dir(musetalk) is True
-    assert builder._is_usable_avatar_dir(wav2lip) is True
 
 
 # ------------------------------------------------------------ static guard

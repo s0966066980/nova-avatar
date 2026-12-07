@@ -36,8 +36,6 @@ For updates to installed skills, see [local skill maintenance](tools/skill-maint
 - Never remove or rebrand the root `LICENSE`.
 - Never remove applicable upstream copyright or LiveTalking attribution.
 - Keep MuseTalk's MIT license and Tencent Music Entertainment Group copyright.
-- Never classify the bundled Wav2Lip integration as commercially permitted;
-  label it `Research / Non-commercial` in user-visible surfaces.
 - Do not assume that model, weight, dataset, voice, or service licenses match
   the root Apache-2.0 license.
 - Consult `NOTICE` and `THIRD_PARTY_NOTICES.md` before changing third-party code.

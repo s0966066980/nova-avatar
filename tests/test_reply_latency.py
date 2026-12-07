@@ -174,12 +174,12 @@ def test_startup_preloads_the_selected_speech_recognizer():
 
     config = Config()
     config.vad.enabled = True
-    config.asr.type = "funasr"
-    config.asr.model_size = "paraformer-zh"
+    config.asr.type = "whisper"
+    config.asr.model_size = "small"
     engine = MagicMock()
     with patch("src.asr.factory.get_asr_engine", return_value=engine) as get_engine:
         assert _await_asr_prewarm(_start_asr_prewarm(config))
-    get_engine.assert_called_once_with("funasr", model_size="paraformer-zh", config=config)
+    get_engine.assert_called_once_with("whisper", model_size="small", config=config)
     engine.ensure_ready.assert_called_once()
 
 
