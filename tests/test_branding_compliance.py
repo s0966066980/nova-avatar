@@ -3,6 +3,7 @@
 
 import json
 import re
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -103,7 +104,19 @@ class BrandingComplianceTests(unittest.TestCase):
         for rel in removed_paths:
             with self.subTest(removed=rel):
                 target = ROOT / rel
-                if target.is_dir():
+                tracked = subprocess.run(
+                    ["git", "ls-files", "--", rel],
+                    cwd=ROOT,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if tracked.returncode == 0:
+                    tracked_files = [line for line in tracked.stdout.splitlines() if line.strip()]
+                    self.assertEqual(
+                        tracked_files, [], f"Legacy tracked files still exist in {rel}: {tracked_files}"
+                    )
+                elif target.is_dir():
                     non_cache = [
                         p
                         for p in target.rglob("*")
