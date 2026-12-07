@@ -13,7 +13,18 @@
 
 ## 安裝
 
-`uv sync --inexact --group dev --extra vad --extra musetalk`（見根目錄 [README](../README.md#安裝)）。測試只用 pytest 與各層已安裝的依賴；CI 以 `--group ci` 取代完整 MuseTalk。
+`uv sync --inexact --group dev --extra vad --extra musetalk`（見根目錄 [README](../README.md#安裝)）。CI 以 `--group ci` 取代完整 MuseTalk。
+
+在 Ubuntu 24.04 重現 Python CI 時，先準備轉場影片測試需要的系統工具。Ubuntu 的 `ffmpeg` 套件同時提供 `ffmpeg` 和 `ffprobe`。
+
+```bash
+sudo apt-get update
+sudo apt-get install -y --no-install-recommends ffmpeg
+ffmpeg -version
+ffprobe -version
+```
+
+GitHub 的 Python 3.10 與 3.11 工作會在建立 Python 虛擬環境前執行上述步驟。轉場測試用 `ffmpeg` 建立及轉碼影片，並用 `ffprobe` 讀取媒體資訊。
 
 ## 套件說明
 

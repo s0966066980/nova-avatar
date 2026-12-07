@@ -43,6 +43,12 @@ jobs:
             uv.lock
       - name: Check uv.lock matches pyproject.toml
         run: uv lock --check
+      - name: Install and verify FFmpeg test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          ffmpeg -version
+          ffprobe -version
       - name: Install development and offline-check dependencies
         # uv's pip backend selects CPU wheels only for PyTorch packages.
         # --no-sources skips path sources, so the contracts, the core and the
