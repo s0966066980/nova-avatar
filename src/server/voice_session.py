@@ -38,7 +38,7 @@ from src.knowledge.config import retrieval_budget_seconds
 from src.knowledge.schemas import RetrievalRequest
 from src.knowledge.service import get_knowledge_service, retrieval_prompt
 from src.knowledge.settings import DEFAULT_REFUSAL_MESSAGE, avatar_settings, resolve_refusal_message
-from src.server.reply_streaming.circuit_breaker import ReplyCircuitBreaker
+from src.server.reply_streaming.circuit_breaker import ReplyCircuitBreaker, circuit_open_reply
 from src.server.reply_streaming.metrics import TurnMetrics
 from src.server.reply_streaming.turn import TurnContext, TurnEnvelope, TurnState
 from src.utils.logging import logger
@@ -51,7 +51,6 @@ from src.weather import (
     weather_prompt,
     weather_service,
 )
-from src.weather.language import CIRCUIT_OPEN_REPLY
 
 
 EventSink = Callable[[str], None]
@@ -795,6 +794,18 @@ class VoiceTurnSession:
         finally:
             self.mark_stage_end("retrieval")
 
+    def _start_retrieval_stage(
+        self,
+        *,
+        turn_id: str,
+        question: str,
+        rag_selection: dict,
+    ) -> asyncio.Task:
+        self._emit("state", state="retrieving", turn_id=turn_id)
+        return asyncio.create_task(
+            self._retrieve_knowledge_stage(question, rag_selection)
+        )
+
     @staticmethod
     async def _cancel_tasks(*tasks: Optional[asyncio.Task]) -> None:
         pending = [task for task in tasks if task is not None and not task.done()]
@@ -819,7 +830,8 @@ class VoiceTurnSession:
         if self._circuit_refused:
             # The breaker is open: no weather, retrieval, or LLM call. The fixed
             # sentence takes the normal fragment path to playback and commit.
-            self._speak_fixed(text, CIRCUIT_OPEN_REPLY, turn_id, generation, input_source)
+            reply = circuit_open_reply(self._conversation.get("locale", "zh-TW"))
+            self._speak_fixed(text, reply, turn_id, generation, input_source)
             return
         raw_question = text
         rag_selection = self._rag_snapshot
@@ -850,9 +862,10 @@ class VoiceTurnSession:
                 self._weather_confirmed,
                 weather_override=self._weather_snapshot,
             ):
-                self._emit("state", state="retrieving", turn_id=turn_id)
-                retrieval_task = asyncio.create_task(
-                    self._retrieve_knowledge_stage(raw_question, rag_selection)
+                retrieval_task = self._start_retrieval_stage(
+                    turn_id=turn_id,
+                    question=raw_question,
+                    rag_selection=rag_selection,
                 )
 
             weather_plan = await routing_task
@@ -896,9 +909,10 @@ class VoiceTurnSession:
                     return
                 text = prepared_text
                 if rag_enabled:
-                    self._emit("state", state="retrieving", turn_id=turn_id)
-                    retrieval_task = asyncio.create_task(
-                        self._retrieve_knowledge_stage(text, rag_selection)
+                    retrieval_task = self._start_retrieval_stage(
+                        turn_id=turn_id,
+                        question=text,
+                        rag_selection=rag_selection,
                     )
 
             weather_active = (
@@ -912,9 +926,10 @@ class VoiceTurnSession:
                 retrieval_task = None
             elif rag_enabled:
                 if retrieval_task is None:
-                    self._emit("state", state="retrieving", turn_id=turn_id)
-                    retrieval_task = asyncio.create_task(
-                        self._retrieve_knowledge_stage(text, rag_selection)
+                    retrieval_task = self._start_retrieval_stage(
+                        turn_id=turn_id,
+                        question=text,
+                        rag_selection=rag_selection,
                     )
                 rag_result = await retrieval_task
                 if not self._is_current(turn_id, generation):

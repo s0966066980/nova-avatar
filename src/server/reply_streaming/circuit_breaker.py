@@ -8,6 +8,16 @@ import time
 from collections import deque
 from typing import Callable
 
+_CIRCUIT_OPEN_REPLIES = {
+    "zh-TW": "我現在暫時無法回答，請稍後再試。",
+    "en-US": "I cannot answer right now. Please try again in a moment.",
+}
+
+
+def circuit_open_reply(language: str = "zh-TW") -> str:
+    """Return the fixed spoken reply used while the circuit breaker is open."""
+    return _CIRCUIT_OPEN_REPLIES.get(language, _CIRCUIT_OPEN_REPLIES["zh-TW"])
+
 
 class ReplyCircuitBreaker:
     """Open after three recent failed turns and affect only later turns.

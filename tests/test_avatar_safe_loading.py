@@ -120,7 +120,7 @@ def test_legacy_coords_still_load_from_a_read_only_avatar_dir(tmp_path, monkeypa
     def refuse(*_args, **_kwargs):
         raise PermissionError("read-only")
 
-    monkeypatch.setattr("src.avatars.asset_io.os.replace", refuse)
+    monkeypatch.setattr("src.utils.files.os.replace", refuse)
 
     assert load_coords(tmp_path, "coords") == [[1, 2, 3, 4]]
     assert not (tmp_path / "coords.json").exists()

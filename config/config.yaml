@@ -136,7 +136,6 @@ audio:
   # 註：實測 100 對「聲音比嘴慢」無改善，已調回 0；該症狀另有原因。
   av_offset_ms: 0
 
-# Video配置資訊，運用於ERNeRF和TalkingGaussian
 video:
   width: 450
   height: 450
