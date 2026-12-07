@@ -24,6 +24,23 @@ _server_proc: Optional[subprocess.Popen] = None
 _loaded_model: str = ""
 _CUDA_LIB_NAMES = ("libcudart.so.12", "libcublas.so.12", "libcudart.so.13", "libcublas.so.13")
 
+_LOG_ROTATE_BYTES = 5 * 1024**2
+_LOG_KEEP = 3
+
+
+def _rotate_log(path: Path) -> None:
+    """Shift an oversized llama-server log to ``.1``..``.3`` before a new launch."""
+    try:
+        if not path.exists() or path.stat().st_size < _LOG_ROTATE_BYTES:
+            return
+        for index in range(_LOG_KEEP, 1, -1):
+            older = path.with_name(f"{path.name}.{index - 1}")
+            if older.exists():
+                os.replace(older, path.with_name(f"{path.name}.{index}"))
+        os.replace(path, path.with_name(f"{path.name}.1"))
+    except OSError as error:
+        logger.warning("llama-server 日誌輪替失敗：%s", error)
+
 
 def default_model_dirs(extra_dir: str = "") -> List[Path]:
     dirs: List[Path] = []
@@ -428,6 +445,7 @@ def ensure_server(
 
     log_path = get_project_root() / "logs" / "llama-server.log"
     log_path.parent.mkdir(parents=True, exist_ok=True)
+    _rotate_log(log_path)
     timeout = 180 if gguf.stat().st_size >= 8 * 1024**3 else 120
     last_error: Optional[Exception] = None
     seen_ngl = set()
