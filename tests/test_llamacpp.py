@@ -258,6 +258,27 @@ class LlamaServerLaunchEnvTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, combined[-500:])
 
 
+def test_rotate_log_shifts_oversized_files_and_keeps_three_generations(tmp_path, monkeypatch):
+    import src.llm.llamacpp as llamacpp
+
+    monkeypatch.setattr(llamacpp, "_LOG_ROTATE_BYTES", 10)
+    log = tmp_path / "llama-server.log"
+
+    log.write_bytes(b"small")
+    llamacpp._rotate_log(log)
+    assert log.exists() and not (tmp_path / "llama-server.log.1").exists()
+
+    for label in (b"first-00000", b"second-0000", b"third-00000", b"fourth-0000"):
+        log.write_bytes(label)
+        llamacpp._rotate_log(log)
+
+    assert not log.exists()
+    assert (tmp_path / "llama-server.log.1").read_bytes() == b"fourth-0000"
+    assert (tmp_path / "llama-server.log.2").read_bytes() == b"third-00000"
+    assert (tmp_path / "llama-server.log.3").read_bytes() == b"second-0000"
+    assert not (tmp_path / "llama-server.log.4").exists()
+
+
 if __name__ == "__main__":
     os.chdir(PROJECT_ROOT)
     unittest.main()

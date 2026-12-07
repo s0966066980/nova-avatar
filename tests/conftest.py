@@ -23,10 +23,12 @@ AREA_BY_FILE = {
     "test_branding_compliance.py": "governance",
     "test_cloud_llm.py": "llm",
     "test_cwa_weather.py": "conversation",
+    "test_daily_log.py": "runtime",
     "test_edge_connection.py": "speech",
     "test_edge_tts_worker.py": "speech",
     "test_editable_llm_rules.py": "llm",
     "test_embedding_supervisor.py": "llm",
+    "test_file_utils.py": "runtime",
     "test_funasr.py": "speech",
     "test_google_tts_auth.py": "speech",
     "test_google_tts_billing_sync.py": "runtime",
@@ -52,6 +54,7 @@ AREA_BY_FILE = {
     "test_optional_runtime_extras.py": "runtime",
     "test_playback_commit.py": "conversation",
     "test_prerecorded_avatar.py": "avatar",
+    "test_prune_trash.py": "governance",
     "test_realtime_avatar.py": "avatar",
     "test_reply_streaming.py": "conversation",
     "test_reply_latency.py": "conversation",
@@ -116,3 +119,15 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
         raise pytest.UsageError(
             f"Unclassified test modules: {names}. Add them to tests/conftest.py."
         )
+
+
+@pytest.fixture(autouse=True)
+def _voice_test_history_in_tmp(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path_factory: pytest.TempPathFactory,
+) -> None:
+    """Keep tests from reading, moving or writing the venue's real voice-test history."""
+    monkeypatch.setenv(
+        "NOVA_AVATAR_VOICE_TEST_HISTORY",
+        str(tmp_path_factory.mktemp("voice-history") / "history.json"),
+    )

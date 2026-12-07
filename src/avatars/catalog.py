@@ -10,6 +10,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from src.utils.files import TRASH_DIR, move_to_trash
 from src.utils.paths import get_data_dir, get_models_dir
 
 AVATAR_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_.-]*$"
@@ -139,11 +140,11 @@ def archive_avatar(avatar_id: str) -> Path:
     source = avatars_root() / avatar_id
     if source.is_symlink() or not source.is_dir() or detect_avatar_type(source) is None:
         raise ValueError("找不到數字人")
-    archive_root = avatars_root() / ".deleted"
-    archive_root.mkdir(parents=True, exist_ok=True)
-    destination = archive_root / f"{avatar_id}-{uuid.uuid4().hex[:12]}"
-    shutil.move(str(source), str(destination))
-    return destination
+    return move_to_trash(
+        source,
+        avatars_root() / TRASH_DIR,
+        name=f"{avatar_id}-{uuid.uuid4().hex[:12]}",
+    )
 
 
 def list_archived_avatars() -> List[Dict[str, str]]:

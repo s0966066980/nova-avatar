@@ -26,6 +26,7 @@ from haystack_integrations.components.retrievers.qdrant import QdrantEmbeddingRe
 from haystack_integrations.document_stores.qdrant import QdrantDocumentStore
 
 from src.knowledge.config import KnowledgeConfig, KnowledgeError, archive_to_deleted
+from src.utils.files import atomic_write_text
 from src.knowledge.embedding_supervisor import ActiveEmbeddingConfig, EmbeddingSupervisor
 from src.knowledge.parsers import (
     DocumentParseError,
@@ -407,12 +408,10 @@ class KnowledgeService:
 
     def _save_registry(self, registry: dict[str, Any]) -> None:
         self._ensure_storage_dirs()
-        tmp_path = self._registry_path.with_suffix(".json.tmp")
-        with tmp_path.open("w", encoding="utf-8") as handle:
-            json.dump(registry, handle, ensure_ascii=False, indent=2)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(tmp_path, self._registry_path)
+        atomic_write_text(
+            self._registry_path,
+            json.dumps(registry, ensure_ascii=False, indent=2),
+        )
 
     def _require_dataset_and_document(
         self, registry: dict[str, Any], dataset_id: str, document_id: str

@@ -135,8 +135,17 @@ NETWORK_FRONTEND_URL="${PROTOCOL}://${NETWORK_IP}:3000"
 mkdir -p "$PROJECT_ROOT/logs"
 BACKEND_LOG="$PROJECT_ROOT/logs/start-all-backend.log"
 
+# Keep the log of the previous run as <log>.<timestamp> and the newest five.
+rotate_log() {
+    local file="$1"
+    [ -s "$file" ] || return 0
+    mv -- "$file" "$file.$(date +%Y%m%d-%H%M%S)"
+    ls -1t -- "$file".* 2>/dev/null | tail -n +6 | while IFS= read -r old; do rm -f -- "$old"; done
+}
+
 echo -e "${BLUE}🔧 啟動後端...${NC}"
 cd "$PROJECT_ROOT"
+rotate_log "$BACKEND_LOG"
 uv run python src/server/app.py --config "$CONFIG_FILE" >>"$BACKEND_LOG" 2>&1 &
 BACKEND_PID=$!
 echo -e "${GREEN}✓${NC} 後端程式 PID $BACKEND_PID，日誌: $BACKEND_LOG"
