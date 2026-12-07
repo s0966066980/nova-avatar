@@ -97,7 +97,6 @@ llm:
     enabled: true
     max_items: 8
 reply_streaming:
-  enabled: false
   semantic_wait_seconds: 0.5
 stage:
   caption_max_chars: 120

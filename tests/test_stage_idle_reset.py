@@ -27,7 +27,7 @@ class StageIdleResetTests(unittest.IsolatedAsyncioTestCase):
         config = SimpleNamespace(
             asr=SimpleNamespace(type="whisper", model_size="base", language="zh"),
             vad=SimpleNamespace(),
-            reply_streaming=SimpleNamespace(enabled=False),
+            reply_streaming=SimpleNamespace(),
             stage=SimpleNamespace(idle_reset_seconds=seconds),
         )
         session = VoiceTurnSession(7, config, FakeAvatar(), presenter=presenter)
@@ -173,13 +173,12 @@ class StageIdleResetTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_normal_playback_and_tail_guard_finish_before_reset_in_jetson_modes(self):
         for presentation in ("musetalk", "prerecorded"):
-            for reply_mode in ("legacy", "streaming", "read_aloud"):
-                with self.subTest(presentation=presentation, reply_mode=reply_mode):
+            for turn_kind in ("streaming", "read_aloud"):
+                with self.subTest(presentation=presentation, turn_kind=turn_kind):
                     session, events = self.make_session()
                     session.config.model = SimpleNamespace(
                         avatar_id="avatar", presentation_modes={"avatar": presentation},
                     )
-                    session.config.reply_streaming.enabled = reply_mode == "streaming"
 
                     def reply(_text, avatar, **kwargs):
                         if kwargs["stream_to_avatar"]:
@@ -187,7 +186,7 @@ class StageIdleResetTests(unittest.IsolatedAsyncioTestCase):
                         return REPLY
 
                     with patch("src.server.voice_session.clear_session_history") as clear:
-                        if reply_mode == "read_aloud":
+                        if turn_kind == "read_aloud":
                             await session.start_read_aloud_turn(REPLY)
                         else:
                             with patch("src.server.voice_session.llm_response", side_effect=reply):

@@ -511,7 +511,7 @@ def test_stage_recommended_prompt_allowed_even_when_composer_disabled(monkeypatc
         stage_session = VoiceTurnSession(101, config, avatar, presenter="stage")
         stage_session.attach_event_sink(lambda _raw: None)
         stage_session.start_text_turn = AsyncMock(
-            return_value={"turn_id": "t-1", "reply_mode": "legacy", "delivery": "events"}
+            return_value={"turn_id": "t-1", "delivery": "events"}
         )
         state.add_session(101, avatar, role="stage")
         state.voice_sessions[101] = stage_session

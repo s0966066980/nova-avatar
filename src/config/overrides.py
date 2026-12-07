@@ -113,9 +113,6 @@ def persist_runtime_overrides(config) -> None:
             "max_height": int(getattr(getattr(config, "video", None), "max_height", 0)),
         },
         "reply_streaming": {
-            "enabled": bool(
-                getattr(getattr(config, "reply_streaming", None), "enabled", False)
-            ),
             "decoupled_audio_clock": bool(
                 getattr(
                     getattr(config, "reply_streaming", None),

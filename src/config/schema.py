@@ -365,7 +365,6 @@ class CustomVideoConfig:
 @dataclass
 class ReplyStreamingConfig:
     """回覆語音串流配置"""
-    enabled: bool = False
     # Phase 10 direct PCM fan-out has not passed the real-device A/V and
     # listening-quality gates. Keep the validated renderer-owned audio path
     # unless an isolated soak explicitly opts into the experiment.

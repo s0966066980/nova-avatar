@@ -221,26 +221,6 @@
               </div>
             </div>
 
-            <!-- 回覆模式 (串流 vs 舊模式) -->
-            <div class="setting-form-row">
-              <div class="field-label-group">
-                <label for="llm-reply-mode" class="field-main-label">{{ t('settings.llm.replyMode') }}</label>
-                <span id="llm-reply-mode-hint" class="field-sub-hint">邊生成邊合成音視訊，降低首字延遲 (約 550ms)</span>
-              </div>
-              <div class="field-control-area">
-                <select
-                  id="llm-reply-mode"
-                  class="std-select"
-                  v-model="selectedReplyMode"
-                  :disabled="applyingLlm || loadingSettings"
-                  aria-describedby="llm-reply-mode-hint"
-                >
-                  <option value="legacy">{{ t('settings.llm.legacyMode') }}</option>
-                  <option value="streaming">{{ t('settings.llm.streamingMode') }}</option>
-                </select>
-              </div>
-            </div>
-
             <!-- 模型選擇 -->
             <div class="setting-form-row">
               <div class="field-label-group">
@@ -1980,7 +1960,6 @@ const {
   selectedForbiddenSelfNames,
   selectedResponseMaxChars,
   selectedBoardMaxItems,
-  selectedReplyMode,
   selectedSemanticWaitSeconds,
   rulesDraft,
   rulesApplied,

@@ -176,11 +176,9 @@ test('套用 LLM 設定時會送出並同步回覆字數', () => {
   assert.match(settings, /value < 20 \|\| value > 2000/)
 })
 
-test('設定面板可選擇舊有或串流回覆模式並持久化', () => {
-  assert.match(panel, /for="llm-reply-mode"/)
-  assert.match(panel, /id="llm-reply-mode"[\s\S]*value="legacy"[\s\S]*value="streaming"/)
-  assert.match(settings, /reply_mode:\s*replyMode/)
-  assert.match(settings, /runtime\.llm\.reply_mode\s*=\s*data\.reply_mode/)
+test('設定面板不再提供舊有回覆模式選擇', () => {
+  assert.doesNotMatch(panel, /llm-reply-mode/)
+  assert.doesNotMatch(settings, /reply_mode/)
 })
 
 test('設定面板提供三區可編輯 Rule 並使用版本套用 API', () => {

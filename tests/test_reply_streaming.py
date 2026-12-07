@@ -105,47 +105,84 @@ class FakeClock:
 
 
 class ReplyStreamingConfigTests(unittest.TestCase):
-    def test_reply_streaming_is_disabled_by_default(self):
+    def test_decoupled_audio_clock_is_off_by_default(self):
         config = Config()
 
-        self.assertFalse(config.reply_streaming.enabled)
         self.assertFalse(config.reply_streaming.decoupled_audio_clock)
-
-    def test_reply_streaming_can_be_enabled_from_config_dict(self):
-        config = dict_to_config({"reply_streaming": {"enabled": True}})
-
-        self.assertTrue(config.reply_streaming.enabled)
-        self.assertFalse(config.reply_streaming.decoupled_audio_clock)
+        self.assertFalse(hasattr(config.reply_streaming, "enabled"))
 
     def test_decoupled_audio_clock_requires_an_explicit_opt_in(self):
         config = dict_to_config(
-            {
-                "reply_streaming": {
-                    "enabled": True,
-                    "decoupled_audio_clock": True,
-                }
-            }
+            {"reply_streaming": {"decoupled_audio_clock": True}}
         )
 
         self.assertTrue(config.reply_streaming.decoupled_audio_clock)
 
-    def test_main_yaml_explicitly_keeps_reply_streaming_disabled(self):
-        config_path = Path(__file__).resolve().parents[1] / "config" / "config.yaml"
-        config_dict = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    def test_old_enabled_switch_loads_silently_as_streaming(self):
+        for value in (False, True):
+            with self.subTest(enabled=value):
+                config = dict_to_config(
+                    {"reply_streaming": {"enabled": value, "decoupled_audio_clock": True}}
+                )
 
-        self.assertEqual(
-            config_dict["reply_streaming"],
-            {"enabled": False, "semantic_wait_seconds": 0.5},
-        )
+                self.assertFalse(hasattr(config.reply_streaming, "enabled"))
+                self.assertTrue(config.reply_streaming.decoupled_audio_clock)
 
-    def test_process_scoped_environment_can_enable_soak_without_changing_yaml(self):
+    def test_checked_in_configs_carry_no_reply_mode_switch(self):
+        config_dir = Path(__file__).resolve().parents[1] / "config"
+        for name in (
+            "config.yaml",
+            "config_commercial.yaml",
+            "config_jetson.yaml",
+            "config_jetson_read_aloud.yaml",
+            "config_jetson_realtime.yaml",
+        ):
+            with self.subTest(name=name):
+                config_dict = yaml.safe_load((config_dir / name).read_text(encoding="utf-8"))
+
+                self.assertNotIn("enabled", config_dict.get("reply_streaming") or {})
+
+    def test_old_files_and_environment_load_without_error(self):
+        import tempfile
+        from src.config import overrides
         from src.config.loader import load_config
 
         config_path = Path(__file__).resolve().parents[1] / "config" / "config.yaml"
-        with patch.dict(os.environ, {"NOVA_AVATAR_REPLY_STREAMING_ENABLED": "1"}):
-            config = load_config(str(config_path))
+        with tempfile.TemporaryDirectory() as directory:
+            old = Path(directory) / "config.yaml"
+            base = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+            base["reply_streaming"] = {"enabled": False, "semantic_wait_seconds": 0.7}
+            old.write_text(yaml.safe_dump(base, allow_unicode=True), encoding="utf-8")
+            with patch.dict(
+                os.environ,
+                {
+                    "NOVA_AVATAR_REPLY_STREAMING_ENABLED": "0",
+                    "NOVA_AVATAR_RUNTIME_OVERRIDES_ENABLED": "0",
+                },
+            ):
+                config = load_config(str(old))
 
-        self.assertTrue(config.reply_streaming.enabled)
+            self.assertEqual(config.reply_streaming.semantic_wait_seconds, 0.7)
+            self.assertFalse(hasattr(config.reply_streaming, "enabled"))
+
+            target = Path(directory) / "runtime_overrides.yaml"
+            target.write_text(
+                yaml.safe_dump(
+                    {"reply_streaming": {"enabled": False, "strong_min_chars": 9}},
+                    allow_unicode=True,
+                ),
+                encoding="utf-8",
+            )
+            with patch.object(overrides, "RUNTIME_OVERRIDES_FILE", target), patch.dict(
+                os.environ, {"NOVA_AVATAR_RUNTIME_OVERRIDES_ENABLED": "1"}
+            ):
+                config = load_config(str(config_path))
+                self.assertEqual(config.reply_streaming.strong_min_chars, 9)
+                overrides.persist_runtime_overrides(config)
+            saved = yaml.safe_load(target.read_text(encoding="utf-8"))
+
+        self.assertNotIn("enabled", saved["reply_streaming"])
+        self.assertEqual(saved["reply_streaming"]["strong_min_chars"], 9)
 
 
 class SoakHarnessEventBrokerTests(unittest.IsolatedAsyncioTestCase):
@@ -400,7 +437,7 @@ class BaselineReplayHarnessTests(unittest.TestCase):
         report = json.loads(first)
 
         self.assertEqual(first, second)
-        self.assertEqual(report["mode"], "deterministic_fake_legacy")
+        self.assertEqual(report["mode"], "deterministic_fake")
         self.assertEqual(report["turns"], 5)
         self.assertTrue(report["slo_pass"])
         self.assertNotIn("你好", first)

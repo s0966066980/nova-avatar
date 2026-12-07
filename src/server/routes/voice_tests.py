@@ -19,7 +19,7 @@ def _setting_value(container: Any, name: str, default: str = "") -> str:
     return str(getattr(container, name, default) or default)
 
 
-def _environment_snapshot(reply_mode: str) -> dict[str, str]:
+def _environment_snapshot() -> dict[str, str]:
     config = state.config
     model = getattr(config, "model", None)
     llm = getattr(config, "llm", None)
@@ -32,7 +32,6 @@ def _environment_snapshot(reply_mode: str) -> dict[str, str]:
         "avatar_id": _setting_value(model, "avatar_id"),
         "asr": _setting_value(asr, "type"),
         "tts": _setting_value(tts, "type"),
-        "reply_mode": str(reply_mode or ""),
     }
 
 
@@ -78,7 +77,7 @@ async def run_voice_test(request: web.Request) -> web.Response:
         turn_id=started["turn_id"],
         prompt=prompt,
         session_id=session_id,
-        environment=_environment_snapshot(started.get("reply_mode", "")),
+        environment=_environment_snapshot(),
         label=label,
     )
     return _json(
