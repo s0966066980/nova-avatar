@@ -225,6 +225,31 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(vad.threshold, 0.7)
         self.assertFalse(vad.enabled)
 
+    def test_jetson_end_of_speech_wait_keeps_conservative_default_and_remains_configurable(self):
+        from src.config.loader import load_yaml_config
+
+        jetson = dict_to_config(
+            load_yaml_config(PROJECT_ROOT / "config" / "config_jetson.yaml")
+        ).vad
+        self.assertGreaterEqual(jetson.min_silence_ms, 250)
+        self.assertLessEqual(jetson.min_silence_ms, 300)
+
+        # min_silence_ms stays configurable in whole Silero 32ms frames.
+        frame_ms = SileroVAD(sample_rate=SR).frame_ms
+        self.assertEqual(frame_ms, 32)
+        audio = np.concatenate([silence(320), tone(640), silence(640)])
+        for configured_ms, expected_wait_ms in ((192, 192), (jetson.min_silence_ms, 320)):
+            segmenter = VADSegmenter(
+                EnergyVAD(sample_rate=SR, frame_ms=frame_ms),
+                speech_start_ms=64,
+                min_speech_ms=200,
+                min_silence_ms=configured_ms,
+                speech_pad_ms=0,
+                max_speech_ms=0,
+            )
+            seg = list(segmenter.process(audio))[0]
+            self.assertEqual(seg.endpoint_wait_ms, expected_wait_ms)
+
 
 class AudioUtilTests(unittest.TestCase):
     def test_wav_roundtrip(self):

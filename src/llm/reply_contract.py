@@ -29,6 +29,29 @@ def guard_board_summary(text: str, *, locale: str = "zh-TW") -> str:
         return "具體內容已整理在看板，請參考各項說明與必要的注意事項。"
     return text
 
+
+# The first playable fragment waits for a complete sentence (ADR 0007), so a
+# short opening sentence is what lets speech start early. Board speech is
+# exempt: it follows the saved speech Rule, and BOARD-only prompts omit this.
+FIRST_SENTENCE_MAX_CHARS = 15
+FIRST_SENTENCE_PROMPT = f"""【口語第一句】
+[[SPEECH]] 必須以一句 {FIRST_SENTENCE_MAX_CHARS} 字以內、可單獨聽懂的完整短句開頭，直接說出結論，並以「。」「！」或「？」結束。
+第一句不要用逗號接成長句；補充說明放在後面的句子。看板模式的口語摘要不受這條限制，依口語回答規則。
+"""
+FIRST_SENTENCE_MAX_WORDS = 12
+FIRST_SENTENCE_PROMPT_EN = f"""[First spoken sentence]
+[[SPEECH]] must open with one complete short sentence of at most {FIRST_SENTENCE_MAX_WORDS} words that makes sense on its own, states the conclusion directly, and ends with ".", "!" or "?".
+Do not chain the first sentence into a long one with commas; put further detail in later sentences. The spoken summary in board mode is not bound by this rule; it follows the speech rules.
+"""
+
+
+def first_sentence_prompt(output_locale: str = "zh-TW") -> str:
+    """Return the first-sentence instruction in the unit of the session locale."""
+    if str(output_locale or "").lower().startswith("en"):
+        return FIRST_SENTENCE_PROMPT_EN
+    return FIRST_SENTENCE_PROMPT
+
+
 AUTO_BOARD_SCHEMA_PROMPT = """For BOARD, BOARD_JSON has this required schema in words:
 the top level has title (string) and items (array).
 Each object in items has title (string) and content (string).

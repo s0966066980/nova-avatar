@@ -43,6 +43,7 @@ def prewarm_local_llm(config, *, timeout_seconds: float = 25.0) -> bool:
             rules=snapshot_from_config(config),
             assistant_name=profile.assistant_name,
             restriction_prompt=profile.restriction_prompt,
+            output_locale=getattr(profile, "output_locale", "zh-TW"),
         )
         # This disposable client has no production history or side effects.
         engine._client = engine.client.with_options(
