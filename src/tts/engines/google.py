@@ -93,22 +93,17 @@ def _parse_remote_voices(payload: Any) -> dict[str, list[dict[str, str]]]:
         if not isinstance(item, dict):
             continue
         name = str(item.get("name") or "").strip()
-        if not name:
+        if not _is_usable_google_voice(name):
             continue
-        lang_codes = [
-            str(code).strip()
-            for code in (item.get("languageCodes") or [])
-            if str(code).strip()
-        ]
         gender = _normalize_gender(item.get("ssmlGender"))
 
-        if "cmn-TW" in lang_codes or name.startswith("cmn-TW-"):
+        if name.startswith("cmn-TW-"):
             grouped["zh-TW"][name] = {
                 "name": name,
                 "language_code": "cmn-TW",
                 "gender": gender,
             }
-        elif "en-US" in lang_codes or name.startswith("en-US-"):
+        elif name.startswith("en-US-"):
             grouped["en-US"][name] = {
                 "name": name,
                 "language_code": "en-US",
@@ -237,7 +232,7 @@ def _is_usable_google_voice(voice_name: str) -> bool:
     # Ignore Edge TTS defaults such as zh-TW-HsiaoChenNeural / en-US-JennyNeural.
     if name.endswith("Neural"):
         return False
-    return True
+    return classify_voice_tier(name) is not None
 
 
 def language_code_from_voice(voice_name: str, *, default: str = "cmn-TW") -> str:

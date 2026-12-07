@@ -79,8 +79,7 @@ SPDX-License-Identifier: Apache-2.0
 | 引擎／模型 | 位置與說明 | 授權依據 |
 | --- | --- | --- |
 | Edge TTS（出廠預設） | `tts.type: edgetts`，預設 `zh-TW-HsiaoChenNeural`／`en-US-JennyNeural` | `edge-tts` 7.2.8 標示 LGPLv3；線上服務與聲音條款未過商用審查，**僅限內部 POC 試用，對外商用 Blocking 必換** |
-| Matcha-TTS ONNX | `tts.type: matcha`，置於 `models/tts/<名稱>/`，純 CPU 推論（`sherpa-onnx`） | `sherpa-onnx` 為 Apache-2.0；自訂蒸餾模型依**教師聲線**分類，經 Edge-TTS 蒸餾之聲線皆標示 `Research / Non-commercial` |
-| Google Cloud TTS（opt-in） | `tts.type: googletts`，透過伺服器端 `config/google_tts.env` 載入 Service Account JSON，並以 `data/tts_quota/google_tts_usage.json` 實施每月免費額度護欄（剩餘 ≤ 20% 預警、≤ 5% 禁用） | 外部 GCP 服務，須由營運主體自備 GCP 專案與合法商業合約／帳單並遵守 Google Cloud 條款（見 [ADR-0021](adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md)） |
+| Google Cloud TTS（opt-in） | `tts.type: googletts`，透過伺服器端 `config/google_tts.env` 載入 Service Account JSON，並以 BigQuery Cloud Billing Export 即時同步每月免費額度護欄（剩餘 ≤ 20% 預警、≤ 5% 禁用） | 外部 GCP 服務，須由營運主體自備 GCP 專案與合法商業合約／帳單並遵守 Google Cloud 條款（見 [ADR-0021](adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md)） |
 
 ### 語言模型（llama.cpp，放在 `llama/`）
 

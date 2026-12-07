@@ -560,3 +560,21 @@ def test_flush_talk_cancels_in_flight_synthesis_and_401_retry_respects_quota(
             "google_tts_quota_exceeded",
         )
     ]
+
+
+def test_parse_remote_voices_excludes_unprefixed_model_required_and_neural_voices() -> None:
+    from src.tts.engines.google import _parse_remote_voices
+
+    payload = {
+        "voices": [
+            {"languageCodes": ["cmn-TW"], "name": "cmn-TW-Standard-A", "ssmlGender": "FEMALE"},
+            {"languageCodes": ["en-US"], "name": "Achernar", "ssmlGender": "FEMALE"},
+            {"languageCodes": ["en-US"], "name": "Puck", "ssmlGender": "MALE"},
+            {"languageCodes": ["en-US"], "name": "en-US-JennyNeural", "ssmlGender": "FEMALE"},
+            {"languageCodes": ["en-US"], "name": "en-US-Chirp3-HD-Aoede", "ssmlGender": "FEMALE"},
+            {"languageCodes": ["en-US"], "name": "en-US-Standard-C", "ssmlGender": "FEMALE"},
+        ]
+    }
+    parsed = _parse_remote_voices(payload)
+    assert [v["name"] for v in parsed["zh-TW"]] == ["cmn-TW-Standard-A"]
+    assert [v["name"] for v in parsed["en-US"]] == ["en-US-Chirp3-HD-Aoede", "en-US-Standard-C"]

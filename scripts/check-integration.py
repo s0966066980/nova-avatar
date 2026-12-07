@@ -61,12 +61,12 @@ REQUIRED_FILES = {
     ),
     "docs/source-attribution-audit.md": ("Source Attribution Audit",),
     "docs/current-project-workflow.md": ("Current Project Workflow", "清除過往工作項目"),
+    "config/llm.env.example": ("NOVA_GEMINI_API_KEY", "NOVA_GROQ_API_KEY", "NOVA_LLM_API_KEY"),
 }
 REQUIRED_MODULES = ("openai", "edge_tts", "yaml")
 RUNTIME_MODULES = {
     "funasr": ("funasr",),
     "musetalk": ("einops", "ffmpeg"),
-    "matcha": ("sherpa_onnx",),
 }
 
 
@@ -174,8 +174,6 @@ def check_selected_runtime_dependencies(cfg) -> None:
             extras.append("uv sync --extra funasr")
         if cfg.model.type == "musetalk":
             extras.append("uv sync --extra musetalk")
-        if cfg.tts.type == "matcha":
-            extras.append('uv pip install -e ".[matcha]"')
         _fail(
             "目前設定所選引擎缺少依賴: "
             f"{', '.join(missing)}。執行：{'；'.join(extras)}"
@@ -227,8 +225,9 @@ def check_commercial_profile() -> None:
 
 def check_llm_smoke(cfg) -> str:
     from openai import OpenAI
+    from src.llm.cloud_presets import resolve_llm_api_key
 
-    client = OpenAI(api_key=cfg.llm.api_key, base_url=cfg.llm.base_url)
+    client = OpenAI(api_key=resolve_llm_api_key(cfg), base_url=cfg.llm.base_url)
     t0 = time.perf_counter()
     stream = client.chat.completions.create(
         model=cfg.llm.model,
@@ -272,49 +271,13 @@ def check_edgetts_smoke(cfg, text: str, output: Path | None) -> None:
         print(f"    音檔已寫入: {output}")
 
 
-def check_matcha_smoke(cfg, text: str, output: Path | None) -> None:
-    import io
-    import wave
-    import numpy as np
-    from src.tts.factory import create_tts_engine
-
-    frames: list[np.ndarray] = []
-
-    class _SmokeParent:
-        def put_audio_frame(self, chunk, datainfo=None):
-            del datainfo
-            frames.append(np.asarray(chunk, dtype=np.float32))
-
-    engine = create_tts_engine("matcha", cfg, _SmokeParent())
-    engine.txt_to_audio((text or "語音設定完成，歡迎使用 Nova Avatar。", {"smoke": True}))
-    if not frames:
-        _fail("Matcha TTS 未產生音訊")
-    pcm = np.concatenate(frames)
-    duration = pcm.size / float(engine.sample_rate)
-    print(f"{OK} Matcha TTS 合成正常  {duration:.2f}s ({engine.model_paths.model_dir.name})")
-    if output is not None:
-        buf = io.BytesIO()
-        int16_pcm = (np.clip(pcm, -1.0, 1.0) * 32767.0).astype("<i2")
-        with wave.open(buf, "wb") as wf:
-            wf.setnchannels(1)
-            wf.setsampwidth(2)
-            wf.setframerate(engine.sample_rate)
-            wf.writeframes(int16_pcm.tobytes())
-        output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_bytes(buf.getvalue())
-        print(f"    音檔已寫入: {output}")
-
-
 def check_tts_smoke(cfg, text: str, output: Path | None) -> None:
     if cfg.tts.type == "edgetts":
         check_edgetts_smoke(cfg, text, output)
         return
-    if cfg.tts.type == "matcha":
-        check_matcha_smoke(cfg, text, output)
-        return
     _fail(
         f"整合 smoke 尚無 {cfg.tts.type!r} 的無副作用 adapter；"
-        "請使用該引擎的專用測試或切換到已支援的 edgetts / matcha 後重試"
+        "請使用該引擎的專用測試或切換到已支援的 edgetts 後重試"
     )
 
 

@@ -89,7 +89,7 @@
               </div>
             </div>
 
-            <div class="grid-options-row" role="listbox" :aria-label="t('settings.llm.provider')">
+            <div class="grid-options-row" style="grid-template-columns: repeat(3, 1fr);" role="listbox" :aria-label="t('settings.llm.provider')">
               <div
                 class="option-card-btn"
                 :class="{ selected: selectedProvider === 'ollama' }"
@@ -101,7 +101,7 @@
                   <span class="opt-title">Ollama</span>
                   <span class="opt-badge" v-if="runtime.llm.provider === 'ollama'">使用中</span>
                 </div>
-                <span class="opt-detail">連接本機 Ollama 服務 ({{ activeLlmBackend.base_url || 'http://127.0.0.1:11434' }})</span>
+                <span class="opt-detail">連接本機 Ollama 服務 ({{ ollama.base_url || 'http://127.0.0.1:11434' }})</span>
               </div>
               <div
                 class="option-card-btn"
@@ -112,9 +112,112 @@
               >
                 <div class="opt-header-line">
                   <span class="opt-title">llama.cpp</span>
-                  <span class="opt-badge" style="background: rgba(100,116,139,0.2); color: var(--text-tertiary);">支援 GGUF</span>
+                  <span class="opt-badge" v-if="runtime.llm.provider === 'llamacpp'">使用中</span>
+                  <span class="opt-badge" v-else style="background: rgba(100,116,139,0.2); color: var(--text-tertiary);">支援 GGUF</span>
                 </div>
                 <span class="opt-detail">使用 llama-server 獨立推論</span>
+              </div>
+              <div
+                class="option-card-btn"
+                :class="{ selected: selectedProvider === 'openai' }"
+                role="option"
+                :aria-selected="selectedProvider === 'openai'"
+                @click="selectProvider('openai')"
+              >
+                <div class="opt-header-line">
+                  <span class="opt-title">雲端 API</span>
+                  <span class="opt-badge" v-if="runtime.llm.provider === 'openai'">使用中</span>
+                  <span class="opt-badge" v-else style="background: rgba(56,189,248,0.16); color: #38bdf8;">OpenAI 相容</span>
+                </div>
+                <span class="opt-detail">
+                  {{ activeCloudPreset ? activeCloudPreset.label : 'Gemini / Groq / 自訂端點' }}
+                </span>
+              </div>
+            </div>
+
+            <div v-if="selectedProvider === 'openai'" style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; padding: 12px; border-radius: 10px; background: rgba(15, 23, 42, 0.38); border: 1px solid rgba(148, 163, 184, 0.16);">
+              <div class="setting-form-row" style="margin-bottom: 0;">
+                <div class="field-label-group">
+                  <label for="llm-cloud-preset" class="field-main-label">雲端供應商預設</label>
+                  <span class="field-sub-hint">提供免費額度與常用 OpenAI 相容端點，統一由伺服器憑證管理。</span>
+                </div>
+                <div class="field-control-area" style="display: flex; gap: 8px; align-items: center;">
+                  <select
+                    id="llm-cloud-preset"
+                    class="std-select"
+                    :value="selectedCloudPreset"
+                    :disabled="applyingLlm || loadingSettings"
+                    @change="selectCloudPreset($event.target.value)"
+                  >
+                    <option
+                      v-for="preset in cloud.presets"
+                      :key="preset.id"
+                      :value="preset.id"
+                    >
+                      {{ preset.label }}{{ preset.key_configured ? '（金鑰已就緒）' : (preset.requires_api_key ? '（未設金鑰）' : '') }}
+                    </option>
+                  </select>
+                  <button
+                    type="button"
+                    class="btn-restore-gray"
+                    style="white-space: nowrap; padding: 6px 10px; font-size: 12px;"
+                    :disabled="loadingModels || applyingLlm"
+                    @click="handleRefreshLlmModels"
+                  >
+                    <i class="bi bi-arrow-clockwise" :class="{ spin: loadingModels }"></i> 重新整理
+                  </button>
+                </div>
+              </div>
+
+              <div class="setting-form-row" style="margin-bottom: 0;">
+                <div class="field-label-group">
+                  <label for="llm-cloud-base-url" class="field-main-label">端點 Base URL</label>
+                  <span class="field-sub-hint">
+                    {{ selectedCloudPreset === 'custom' ? '請填入完整含路徑的 OpenAI 相容 Base URL（如 http://host:port/v1）' : '已由預設供應商鎖定，如需連線代理或自建端點請選「自訂」。' }}
+                  </span>
+                </div>
+                <div class="field-control-area">
+                  <input
+                    id="llm-cloud-base-url"
+                    type="url"
+                    class="std-input"
+                    v-model.trim="selectedCloudBaseUrl"
+                    :readonly="selectedCloudPreset !== 'custom'"
+                    :disabled="applyingLlm"
+                    placeholder="https://api.example.com/v1"
+                    autocomplete="off"
+                  >
+                </div>
+              </div>
+
+              <div class="setting-form-row" style="margin-bottom: 0;">
+                <div class="field-label-group">
+                  <span class="field-main-label">伺服器端金鑰狀態</span>
+                  <span class="field-sub-hint">為防憑證外洩，控制台不提供 API Key 輸入或回顯；金鑰僅讀取自 OS 環境變數或伺服器 <code>config/llm.env</code>。</span>
+                </div>
+                <div class="field-control-area">
+                  <span
+                    class="std-val-pill"
+                    :style="cloud.key_configured ? 'color: #34d399; border-color: rgba(52, 211, 153, 0.35);' : 'color: #fbbf24; border-color: rgba(251, 191, 36, 0.35);'"
+                  >
+                    {{
+                      cloud.key_configured
+                        ? `已就緒（${cloud.key_source || '伺服器憑證'}）`
+                        : (activeCloudPreset?.requires_api_key === false
+                          ? `選填（設定於 ${cloud.expected_env_var || 'NOVA_LLM_API_KEY'}）`
+                          : `未設定（請設 ${cloud.expected_env_var || 'NOVA_LLM_API_KEY'}）`)
+                    }}
+                  </span>
+                </div>
+              </div>
+
+              <div v-if="activeCloudPreset" style="font-size: 11.5px; line-height: 1.5; color: var(--text-secondary); padding: 8px 10px; border-radius: 8px; background: rgba(30, 41, 59, 0.55); border: 1px solid rgba(148, 163, 184, 0.14);">
+                <div style="color: var(--text-tertiary);">
+                  隱私與商業邊界：對外商業交付預設基線仍為本機 <code>llama.cpp</code> + <code>Gemma-4-E2B</code>；使用外部雲端模型前請確認對應供應商的資料隱私與合規條款。
+                </div>
+              </div>
+              <div v-if="modelsError" style="font-size: 11.5px; color: #fbbf24;">
+                <i class="bi bi-info-circle"></i> {{ modelsError }}
               </div>
             </div>
 
@@ -142,9 +245,11 @@
             <div class="setting-form-row">
               <div class="field-label-group">
                 <label for="llm-model" class="field-main-label">{{ t('settings.llm.model') }}</label>
-                <span class="field-sub-hint">已偵測到的本機權重規格清單</span>
+                <span class="field-sub-hint">
+                  {{ selectedProvider === 'openai' ? '可從推薦／遠端清單挑選，或於下方直接輸入任意模型 ID（例如 :free 免費模型）' : '已偵測到的本機權重規格清單' }}
+                </span>
               </div>
-              <div class="field-control-area">
+              <div class="field-control-area" style="display: flex; flex-direction: column; gap: 6px;">
                 <select
                   id="llm-model"
                   class="std-select"
@@ -161,12 +266,12 @@
                   </option>
                 </select>
                 <input
-                  v-else
-                  id="llm-model"
+                  v-if="!currentProviderModels.length || selectedProvider === 'openai'"
+                  :id="currentProviderModels.length ? 'llm-cloud-model-custom' : 'llm-model'"
                   type="text"
                   class="chat-text-entry"
-                  v-model="selectedLlm"
-                  :placeholder="selectedProvider === 'llamacpp' ? t('settings.llm.ggufPlaceholder') : t('settings.llm.manualPlaceholder')"
+                  v-model.trim="selectedLlm"
+                  :placeholder="selectedProvider === 'llamacpp' ? t('settings.llm.ggufPlaceholder') : (selectedProvider === 'openai' ? '手動輸入模型 ID（例如 gemini-2.5-flash 或 provider/model:free）' : t('settings.llm.manualPlaceholder'))"
                   :disabled="applyingLlm"
                   autocomplete="off"
                 >
@@ -1331,8 +1436,7 @@
               <div class="field-control-area">
                 <select class="std-select" v-model="ttsDraft.type">
                   <option value="edgetts">Edge-TTS (雲端免顯存 · 低延遲)</option>
-                  <option value="matcha">Matcha-TTS ONNX (本機 CPU · zh-TW/en-US 雙語)</option>
-                  <option value="googletts">Google Cloud TTS (雙語雲端 · 本機免費額度護欄)</option>
+                  <option value="googletts">Google Cloud TTS (雙語雲端 · 雲端額度護欄)</option>
                 </select>
               </div>
             </div>
@@ -1451,64 +1555,6 @@
 
               <p v-if="googleVoicesError" class="google-voices-error" role="alert">{{ googleVoicesError }}</p>
             </template>
-
-            <template v-else-if="ttsDraft.type === 'matcha'">
-              <div class="setting-form-row">
-                <div class="field-label-group">
-                  <label for="tts-matcha-model" class="field-main-label">Matcha ONNX 模型目錄</label>
-                  <span class="field-sub-hint">填入或選取本機匯出的模型目錄（含 model.onnx、vocos、lexicon.txt、tokens.txt）</span>
-                </div>
-                <div class="field-control-area">
-                  <input
-                    id="tts-matcha-model"
-                    type="text"
-                    class="std-input"
-                    list="tts-matcha-model-list"
-                    v-model.trim="ttsDraft.model"
-                    placeholder="models/tts/zh-tw-custom"
-                  />
-                  <datalist id="tts-matcha-model-list">
-                    <option v-for="m in (speech.tts.models || [])" :key="m" :value="m">{{ m }}</option>
-                  </datalist>
-                </div>
-              </div>
-
-              <div class="setting-form-row">
-                <div class="field-label-group">
-                  <label for="tts-matcha-threads" class="field-main-label">CPU 推論執行緒</label>
-                  <span class="field-sub-hint">Orin 建議設為 4，避免搶佔視訊或 ASR 執行緒</span>
-                </div>
-                <div class="field-control-area">
-                  <input
-                    id="tts-matcha-threads"
-                    type="number"
-                    min="1"
-                    max="12"
-                    step="1"
-                    class="std-input"
-                    v-model.number="ttsDraft.num_threads"
-                  />
-                </div>
-              </div>
-
-              <div class="setting-form-row">
-                <div class="field-label-group">
-                  <label for="tts-matcha-length-scale" class="field-main-label">語速倍率 (length_scale)</label>
-                  <span class="field-sub-hint">1.0 為標準語速，數值越小語速越快</span>
-                </div>
-                <div class="field-control-area">
-                  <input
-                    id="tts-matcha-length-scale"
-                    type="number"
-                    min="0.5"
-                    max="2.0"
-                    step="0.05"
-                    class="std-input"
-                    v-model.number="ttsDraft.length_scale"
-                  />
-                </div>
-              </div>
-            </template>
           </section>
 
           <GoogleTtsQuotaCard
@@ -1520,34 +1566,62 @@
             @refresh="handleRefreshGoogleQuota"
             @update-quota="handleUpdateGoogleQuota"
           />
-
-          <TtsTrainingPanel
-            :active="activeSettingsTab === 'voice'"
-            :is-connected="props.isConnected"
-            @request-disconnect="$emit('request-disconnect')"
-            @apply-model="handleApplyTrainedTtsModel"
-            @notification="(msg, kind) => $emit('notification', msg, kind)"
-          />
         </div>
 
         <!-- ── 分類 5：知識庫檢索與工作台 ── -->
         <div
           v-show="activeSettingsTab === 'knowledge'"
-          class="settings-category-panel unified-role-panel"
+          class="settings-category-panel unified-role-panel knowledge-hub-panel"
           id="catPanel-knowledge"
           role="tabpanel"
           aria-labelledby="railTab-knowledge"
         >
-          <KnowledgeSettings
-            :avatar-id="runtime.avatar.avatar_id"
-            :active="activeSettingsTab === 'knowledge'"
-            @open-workbench="openKnowledgeWorkbench"
-          />
-          <div ref="knowledgeWorkbenchSectionRef" class="knowledge-workbench-section">
+          <div class="knowledge-subtabs" role="tablist" aria-label="知識庫分頁">
+            <button
+              v-for="(tab, index) in knowledgeSubTabs"
+              :key="tab.id"
+              :id="`knowledgeSubTab-${tab.id}`"
+              type="button"
+              role="tab"
+              class="knowledge-subtab-btn"
+              :class="{ active: activeKnowledgeSubTab === tab.id }"
+              :aria-selected="activeKnowledgeSubTab === tab.id"
+              :aria-controls="`knowledgeSubPanel-${tab.id}`"
+              :tabindex="activeKnowledgeSubTab === tab.id ? 0 : -1"
+              @click="selectKnowledgeSubTab(tab.id)"
+              @keydown="handleKnowledgeSubTabKeydown($event, index)"
+            >
+              <i :class="tab.icon" aria-hidden="true"></i>
+              <span>{{ tab.label }}</span>
+            </button>
+          </div>
+
+          <div
+            v-show="activeKnowledgeSubTab === 'retrieval'"
+            id="knowledgeSubPanel-retrieval"
+            class="knowledge-subpanel"
+            role="tabpanel"
+            aria-labelledby="knowledgeSubTab-retrieval"
+          >
+            <KnowledgeSettings
+              ref="knowledgeSettingsRef"
+              :avatar-id="runtime.avatar.avatar_id"
+              :active="activeSettingsTab === 'knowledge' && activeKnowledgeSubTab === 'retrieval'"
+            />
+          </div>
+
+          <div
+            v-if="knowledgeWorkbenchVisited"
+            v-show="activeKnowledgeSubTab === 'workbench'"
+            id="knowledgeSubPanel-workbench"
+            class="knowledge-subpanel"
+            role="tabpanel"
+            aria-labelledby="knowledgeSubTab-workbench"
+          >
             <KnowledgeWorkbench
-              v-if="knowledgeVisited"
               ref="knowledgeWorkbenchRef"
-              :active="activeSettingsTab === 'knowledge'"
+              :active="activeSettingsTab === 'knowledge' && activeKnowledgeSubTab === 'workbench'"
+              @catalog-updated="refreshKnowledgeSettings"
               @notification="(msg, kind) => $emit('notification', msg, kind)"
             />
           </div>
@@ -1716,7 +1790,6 @@ import KnowledgeWorkbench from './KnowledgeWorkbench.vue'
 import WeatherSettings from './WeatherSettings.vue'
 import PrerecordedAvatarPanel from './PrerecordedAvatarPanel.vue'
 import SpeechPathField from './SpeechPathField.vue'
-import TtsTrainingPanel from './TtsTrainingPanel.vue'
 import GoogleTtsQuotaCard from './GoogleTtsQuotaCard.vue'
 import { formatGoogleVoiceOptionLabel } from '../googleTtsQuota.js'
 import {
@@ -1768,9 +1841,14 @@ const normalizeSettingsTab = (tabId) => {
 }
 
 const activeSettingsTab = ref(normalizeSettingsTab(props.initialTab))
-const knowledgeVisited = ref(normalizeSettingsTab(props.initialTab) === 'knowledge')
+const activeKnowledgeSubTab = ref('retrieval')
+const knowledgeWorkbenchVisited = ref(false)
+const knowledgeSubTabs = [
+  { id: 'retrieval', label: '知識庫檢索', icon: 'bi bi-journal-text' },
+  { id: 'workbench', label: '知識庫工作台', icon: 'bi bi-database-fill-gear' }
+]
+const knowledgeSettingsRef = ref(null)
 const knowledgeWorkbenchRef = ref(null)
-const knowledgeWorkbenchSectionRef = ref(null)
 const settingsContentRef = ref(null)
 const confirmKind = ref('')
 const stagePreviewRef = ref(null)
@@ -1853,7 +1931,12 @@ const {
   runtime,
   ollama,
   llamacpp,
+  cloud,
   selectedProvider,
+  selectedCloudPreset,
+  selectedCloudBaseUrl,
+  activeCloudPreset,
+  selectCloudPreset,
   currentProviderModels,
   loadingSettings,
   loadingModels,
@@ -2007,8 +2090,19 @@ const handleRefreshGoogleVoices = async () => {
 
 const handleRefreshGoogleQuota = async () => {
   try {
-    await loadGoogleTtsQuota()
-    emit('notification', '已更新 Google Cloud TTS 額度狀態', 'success')
+    const data = await loadGoogleTtsQuota({ sync: true })
+    const syncState = data?.quota?.cloud_sync
+    if (syncState?.status === 'error' && syncState.error) {
+      emit('notification', `本機額度已更新；BigQuery 雲端帳單同步失敗：${syncState.error}`, 'error')
+      return
+    }
+    emit(
+      'notification',
+      syncState?.status === 'synced'
+        ? '已同步 Google Cloud BigQuery 帳單與額度狀態'
+        : '已更新 Google Cloud TTS 額度狀態',
+      'success'
+    )
   } catch (error) {
     emit('notification', error.message, 'error')
   }
@@ -2021,13 +2115,6 @@ const handleUpdateGoogleQuota = async (payload) => {
   } catch (error) {
     emit('notification', error.message, 'error')
   }
-}
-
-const handleApplyTrainedTtsModel = async (modelPath) => {
-  await loadSpeechSettings().catch(() => {})
-  ttsDraft.type = 'matcha'
-  ttsDraft.model = modelPath
-  emit('notification', t('settings.ttsTraining.modelFilledNotice'), 'success')
 }
 
 const pathPickerState = computed(() => speechPathPickerState({
@@ -2065,7 +2152,9 @@ async function chooseSpeechPath(target, kind) {
 }
 
 const activeLlmBackend = computed(() => {
-  return selectedProvider.value === 'llamacpp' ? llamacpp : ollama
+  if (selectedProvider.value === 'llamacpp') return llamacpp
+  if (selectedProvider.value === 'openai') return cloud
+  return ollama
 })
 
 const currentBoardStyleLabel = computed(() => {
@@ -2257,20 +2346,29 @@ const selectedThemeValue = ref(normalizeThemeValue(props.currentTheme))
 
 const selectSettingsTab = (tabId) => {
   const normalized = normalizeSettingsTab(tabId)
-  if (normalized === 'knowledge') knowledgeVisited.value = true
+  if (normalized === 'knowledge' && activeKnowledgeSubTab.value === 'workbench') {
+    knowledgeWorkbenchVisited.value = true
+  }
   activeSettingsTab.value = normalized
   if (settingsContentRef.value) settingsContentRef.value.scrollTop = 0
 }
 
-const openKnowledgeWorkbench = () => {
-  const wasVisited = knowledgeVisited.value
-  selectSettingsTab('knowledge')
-  nextTick(() => {
-    knowledgeWorkbenchSectionRef.value?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
-    if (wasVisited) {
-      knowledgeWorkbenchRef.value?.refreshAll?.()
-    }
-  })
+const selectKnowledgeSubTab = (subTabId) => {
+  if (subTabId === 'workbench') knowledgeWorkbenchVisited.value = true
+  activeKnowledgeSubTab.value = subTabId
+}
+
+const handleKnowledgeSubTabKeydown = (event, currentIndex) => {
+  const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key]
+  if (!step) return
+  event.preventDefault()
+  const next = knowledgeSubTabs[(currentIndex + step + knowledgeSubTabs.length) % knowledgeSubTabs.length].id
+  selectKnowledgeSubTab(next)
+  nextTick(() => document.getElementById(`knowledgeSubTab-${next}`)?.focus?.())
+}
+
+const refreshKnowledgeSettings = () => {
+  knowledgeSettingsRef.value?.load?.()
 }
 
 const handleTabKeydown = (event, currentIndex) => {
@@ -2290,6 +2388,18 @@ const handleTabKeydown = (event, currentIndex) => {
 const formatOllamaOption = (model) => {
   const extras = [model.parameter_size, model.size_label].filter(Boolean)
   return extras.length ? `${model.name} · ${extras.join(' · ')}` : model.name
+}
+
+const handleRefreshLlmModels = async () => {
+  try {
+    await loadOllamaModels({
+      preserveSelection: true,
+      preset: selectedCloudPreset.value,
+      baseUrl: selectedCloudBaseUrl.value
+    })
+  } catch (error) {
+    emit('notification', error.message, 'error')
+  }
 }
 
 const handleApplyLlm = async () => {
@@ -2666,11 +2776,11 @@ const confirmAction = () => {
 const loadRuntimePanel = async () => {
   const [runtimeResult] = await Promise.allSettled([
     loadRuntimeSettings(),
-    loadOllamaModels()
+    loadOllamaModels(),
+    loadBackgrounds().catch((error) => console.error('Failed to load backgrounds:', error)),
+    loadArchivedCharacters().catch((error) => console.error('Failed to load archived avatars:', error))
   ])
   if (runtimeResult.status === 'fulfilled') {
-    await loadBackgrounds().catch((error) => console.error('Failed to load backgrounds:', error))
-    await loadArchivedCharacters().catch((error) => console.error('Failed to load archived avatars:', error))
     vadDraft.type = 'silero'
     if (vad.type !== 'silero' || (vad.enabled && vad.asr_mode !== 'server')) {
       await applyVadSettings().catch((error) => {
@@ -2706,6 +2816,9 @@ onUnmounted(() => {
 
 watch(activeSettingsTab, (tab) => {
   isStageConfiguring.value = (tab === 'stage')
+  if (tab === 'voice' && (ttsDraft.type === 'googletts' || speech.tts.type === 'googletts')) {
+    void loadGoogleTtsQuota({ sync: true }).catch(() => {})
+  }
 }, { immediate: true })
 
 watch(settings, () => {
@@ -2948,7 +3061,43 @@ defineExpose({
 
 <style scoped>
 .unified-role-panel { display: block; }
-.knowledge-workbench-section { margin-top: 20px; scroll-margin-top: 16px; }
+.knowledge-hub-panel { display: flex; flex-direction: column; gap: 16px; width: 100%; min-width: 0; }
+.knowledge-subtabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--bg-sunken, rgba(255, 255, 255, 0.04));
+  border: 1px solid var(--border-subtle);
+}
+.knowledge-subtab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.knowledge-subtab-btn:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover, rgba(255, 255, 255, 0.06));
+}
+.knowledge-subtab-btn.active {
+  background: var(--brand-ink, var(--brand, #4f7cff));
+  color: var(--on-brand, #ffffff);
+}
+.knowledge-subpanel {
+  width: 100%;
+  min-width: 0;
+}
 .experience-weather-section { grid-column: 1 / -1; }
 .experience-weather-section :deep(.weather-layout) { margin-top: 0; }
 .stage-layout-preview .standalone-stage-preview{width:100%;max-width:calc(min(82dvh,760px) * .5625);height:auto;min-height:0;aspect-ratio:9 / 16;margin-inline:auto;border:0;box-shadow:0 0 0 1px var(--border-subtle)}

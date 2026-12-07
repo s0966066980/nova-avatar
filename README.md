@@ -36,7 +36,8 @@ Nova Avatar 是即時對話數位人系統。瀏覽器透過 WebRTC 傳送麥克
 
 ## 最近更新紀錄
 
-- **2026-12-02**：重構控制台設定分頁佈局：將「**知識庫檢索**」（`KnowledgeSettings.vue`）與「**知識庫工作台**」（`KnowledgeWorkbench.vue`）整合於單一分頁「**知識庫與工作台**」同頁操作，並將「**即時氣象查詢**」（`WeatherSettings.vue`）移至「**系統偏好與自訂**」分頁。
+- **2026-12-02**：新增具備**伺服器端憑證隔離**的 opt-in **雲端 LLM API（OpenAI 相容）** 支援（見 [ADR-0023](docs/adr/0023-allow-credentialed-cloud-llm-via-openai-api.md)）：於 `src/llm/cloud_presets.py` 與控制台提供 8 組預設（Google Gemini AI Studio、Groq、OpenRouter、Cerebras、Mistral、DeepSeek、OpenAI 及自訂 Base URL），透過受保護的 `config/llm.env`（範本 [llm.env.example](config/llm.env.example)）或環境變數讀取金鑰而不暴露於瀏覽器與 `runtime_overrides.yaml`；強化切換探測驗證、Ollama 專用請求欄位淨化、`stream_options` 自動降級與對話輪次 `429/401/404` 錯誤隔離，並同步更新 [API 申請與匯入教學](docs/api-setup-guide.md)。
+- **2026-12-02**：重構控制台「**知識庫與工作台**」同頁分頁工作區（以分頁隔開 `KnowledgeSettings.vue`「知識庫檢索」與 `KnowledgeWorkbench.vue`「知識庫工作台」，保留 `@catalog-updated` 自動同步）並將「**即時氣象查詢**」移入「**系統偏好與自訂**」；完成 **Google Cloud TTS** 本機即時預扣搭配 BigQuery Cloud Billing Export 向上自動對齊（移除人工校正表單及未使用的 `Instant Custom Voice`／`其他未分類階級`），全面移除 **Matcha-TTS** 引擎與「語音蒸餾與微調工作台」，並新增 [API 申請與匯入教學](docs/api-setup-guide.md)。
 - **2026-12-01**：完成 Haystack + Qdrant 知識庫審查修復：解除 `KnowledgeService` 冷啟動鎖定競爭、於工作台開啟（`?ensure=1`）、啟用角色檢索與 `VoiceTurnSession.prepare()` 觸發非阻塞嵌入預熱、修復 `KnowledgeSettings.vue` 按需待命期間隱藏知識庫與封鎖測試的問題，並抽離共用設定／封存／驗證工具與同步文件。
 - **2026-12-01**：將知識庫檢索由獨立 Docker Compose 外部服務全面替換為後端內嵌 **Haystack + Qdrant** 本機磁碟向量儲存（`data/knowledge/`）搭配按需啟動的純 CPU `Owned llama-server --embedding`（`-ngl 0`、`models/knowledge/`），於控制台新增「**知識庫工作台**」（`KnowledgeWorkbench.vue`，支援 `.txt`/`.md`/`.pdf`/`.docx` 上傳、線上筆記編輯、Chunks 預覽、檢索測試與 GGUF 嵌入模型管理）並保留逐角色 `strict_grounding` 確定性拒答、`2.0 秒`檢索預算與舊版知識庫拒答設定一次遷移（見 [ADR-0022](docs/adr/0022-use-embedded-haystack-qdrant-knowledge.md) 與 [knowledge.md](docs/knowledge.md)）。
 - **2026-12-01**：新增 opt-in **Google Cloud TTS** 雲端雙語語音合成引擎（伺服器端 Service Account 憑證隔離、`cmn-TW`／`en-US` 動態聲線自選與語速調整，並內建本地每月免費額度護欄：剩餘 ≤ 20% 控制台預警、≤ 5% 依階級硬性停用、可選超額開關與 US Pacific 跨月自動重置，見 [ADR-0021](docs/adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md)）；同步補強 `.gitignore`（全面排除憑證與 `.scratch/`）、移除遠端追蹤的 `.scratch/` 暫存檔、強化 `scripts/check-integration.py` 防漏檢查，並重構 `README.md` 與架構／模型說明文件。
@@ -53,17 +54,16 @@ Nova Avatar 是即時對話數位人系統。瀏覽器透過 WebRTC 傳送麥克
 #### 核心對話與語音互動
 - **全鏈路即時對話**：支援**免按對話模式**、按住說話與**插話**；數位人發話期間會**收音暫停**（由伺服器推送的**發話狀態事件**控制），使用者按下麥克風即可打斷。
 - **伺服器端端點與輪次編排**：Silero VAD 判定發話邊界（說完靜音 300 ms 送出），由伺服器單獨擁有**輪次編排**，取消或斷線後以**輪次隔離**丟棄舊內容。
-- **回答分成口語與看板**：單一 LLM 依可編輯的**回覆規則**決定直接口述，或分流為「**口語摘要**＋**看板回覆**」條列，並以實際播放進度進行**輪次提交**。
+- **回答分成口語與看板**：單一 LLM（預設本機 `llama-server`／Ollama，亦支援透過 `config/llm.env` 憑證隔離切換至 Gemini、Groq、OpenRouter、Cerebras、Mistral、DeepSeek、OpenAI 等雲端 OpenAI 相容端點，見 [ADR-0023](docs/adr/0023-allow-credentialed-cloud-llm-via-openai-api.md)）依可編輯的**回覆規則**決定直接口述，或分流為「**口語摘要**＋**看板回覆**」條列，並以實際播放進度進行**輪次提交**。
 - **回覆語音串流**：支援於控制台開啟**回覆語音串流**，邊生成邊於**完整語意邊界**切分合成語音（出廠與商用基線預設關閉，可於控制台即時啟用與調整語意等待秒數）。
 
 #### 語音合成（TTS）與雲端額度護欄
-- **三引擎可選架構**：
+- **雙引擎可選架構**：
   1. **Edge TTS**（`edgetts`）：免憑證雲端語音（透過 `EdgeConnectionPool` 連線重用，支援 `zh-TW`／`en-US` 聲線，僅供內部 POC）。
-  2. **Matcha-TTS ONNX**（`matcha`）：零顯存佔用的本機純 CPU 推理（`sherpa-onnx`），搭配 `tools/tts-distill/` 與控制台 4 步驟語音蒸餾／微調工作台。
-  3. **Google Cloud TTS**（`googletts`，opt-in）：透過伺服器端 Service Account JSON（`NOVA_GOOGLE_TTS_CREDENTIALS`／`config/google_tts.env`）與零新增依賴 REST v1 呼叫 Google Cloud TTS，支援動態拉取 `/v1/voices` 雙語自選聲線（`cmn-TW-*`／`en-US-*`）與語速（`speakingRate`）。
-- **雲端語音額度護欄**：依模型階級（`Standard`／`WaveNet` 400 萬字/月；`Neural2`／`Polyglot`／`Chirp 3: HD`／`Studio` 100 萬字/月；`Instant Custom Voice` 0 字）於請求前原子性預扣字元至 `data/tts_quota/google_tts_usage.json`，以 **US Pacific（`America/Los_Angeles`）每月 1 日**重置：
+  2. **Google Cloud TTS**（`googletts`，opt-in）：透過伺服器端 Service Account JSON（`NOVA_GOOGLE_TTS_CREDENTIALS`／`config/google_tts.env`）與零新增依賴 REST v1 呼叫 Google Cloud TTS，支援動態拉取 `/v1/voices` 雙語自選聲線（`cmn-TW-*`／`en-US-*`）與語速（`speakingRate`）。
+- **雲端語音額度護欄**：依 6 種活躍模型階級（`Standard`／`WaveNet` 400 萬字/月；`Neural2`／`Polyglot`／`Chirp 3: HD`／`Studio` 100 萬字/月）於每次請求前原子性即時預扣字元至 `data/tts_quota/google_tts_usage.json`，並以 BigQuery Cloud Billing Export 自動向上對齊雲端帳單，以 **US Pacific（`America/Los_Angeles`）每月 1 日**重置：
   - **剩餘 ≤ 20%**：後端記警告並僅在控制台與設定頁顯示持續性黃色警戒橫幅（不暴露於訪客舞台）。
-  - **剩餘 ≤ 5%**：未開啟超額選項前依模型階級個別硬性停用；可於控制台手動開啟「允許超過免費額度」（跨月重置自動復歸關閉）或進行只增不減之用量向上校正。
+  - **剩餘 ≤ 5%**：未開啟超額選項前依模型階級個別硬性停用；可於控制台手動開啟「允許超過免費額度」（跨月重置自動復歸關閉）或手動鎖定特定階級。
 
 #### 數位人呈現、演播場景與多語系
 - **數位人呈現方式**：支援 **預錄呈現**（Phase A 商用基線預設以預錄的待機與說話影片呈現動作，對話語音即時合成）與 **MuseTalk 即時嘴型**（FP16 TensorRT UNet + TAESD，可隨時於控制台切換）。
@@ -85,8 +85,8 @@ flowchart LR
     Device["桌機 / 平板 / 手機<br/>(:8010 HTTPS 單一入口)"] -->|WebRTC 音訊 / 控制| VAD["Silero VAD"]
     VAD --> STT["STT<br/>faster-whisper / FunASR"]
     STT --> Gate{"天氣 / 本機知識庫 (Haystack + Qdrant)<br/>/ 附件上下文"}
-    Gate --> LLM["LLM<br/>Owned llama-server (CUDA)"]
-    LLM --> TTS["TTS<br/>Matcha-TTS / Edge TTS / Google Cloud TTS (額度護欄)"]
+    Gate --> LLM["LLM<br/>Owned llama-server (CUDA) / 雲端 API (opt-in)"]
+    LLM --> TTS["TTS<br/>Edge TTS / Google Cloud TTS (雲端額度護欄)"]
     TTS --> Avatar["數位人<br/>MuseTalk / 預錄呈現"]
     Avatar --> Scene["綠幕去背與舞台背景"]
     Scene -->|WebRTC 影音、字幕、看板、事件| Device
@@ -117,7 +117,7 @@ flowchart LR
 | 語言與視覺模型（LLM） | **Gemma-4-E2B QAT q4_0**（含 `mmproj`） | `llama/gemma-4-E2B_q4_0-it.gguf` + `llama/gemma-4-E2B-it-mmproj.gguf`（CUDA `llama-server`） | 官方模型卡標示 Apache-2.0（固定 revision `675cff42a74c774d6cb76f76d8eacb49b48c9b93`） |
 | 語音轉文字（STT） | **faster-whisper `small`**（CUDA） | `models/whisper-small/`（`language: auto` 或 `zh`，輸出繁體中文） | MIT（OpenAI Whisper + faster-whisper） |
 | 語音端點偵測（VAD） | **Silero VAD**（CUDA / CPU） | `silero-vad` 套件內附 JIT 模型（靜音 300 ms 判定發話結束） | 套件標示 MIT；隨附權重尚未獨立稽核 |
-| 語音合成（TTS） | **Matcha-TTS ONNX ／ Edge TTS ／ Google Cloud TTS（opt-in）** | 本機 `models/tts/<代號>/`（CPU ONNX）；Edge TTS 預設 `zh-TW-HsiaoChenNeural`；Google Cloud TTS 選用 `cmn-TW-*`／`en-US-*` 並由 `data/tts_quota/google_tts_usage.json` 控管額度 | `sherpa-onnx` Apache-2.0（Edge-TTS 蒸餾聲線標註 `Research / Non-commercial`）；`edge-tts` LGPLv3（僅限 POC）；Google Cloud TTS 須由營運主體自備 GCP 專案、憑證並遵守 Google Cloud 條款（[ADR-0021](docs/adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md)） |
+| 語音合成（TTS） | **Edge TTS ／ Google Cloud TTS（opt-in）** | Edge TTS 預設 `zh-TW-HsiaoChenNeural`；Google Cloud TTS 選用 `cmn-TW-*`／`en-US-*` 並由 BigQuery 帳單與額度護欄控管 | `edge-tts` LGPLv3（僅限 POC）；Google Cloud TTS 須由營運主體自備 GCP 專案、憑證並遵守 Google Cloud 條款（[ADR-0021](docs/adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md)） |
 | 數位人呈現 | **`prerecorded`（預錄呈現，Phase A 基線）**／MuseTalk v1.5 | 預錄待機／說話影片或 `models/musetalk/` + FP16 TensorRT UNet + TAESD | MuseTalk 程式碼 MIT（TME）；TAESD MIT；權重未逐項稽核（測試角色 `musetalk_1` 僅限 POC） |
 | 知識庫檢索與嵌入 | **Haystack + Qdrant** + CPU 嵌入 GGUF（選用） | `data/knowledge/` 本機磁碟索引；`models/knowledge/`（推薦 `bge-m3-f16.gguf`，由 `-ngl 0` `llama-server` 載入） | `haystack-ai`／`qdrant-haystack` Apache-2.0；`pypdf` BSD-3-Clause；`python-docx` MIT；嵌入模型權重未在本 repo 獨立稽核（[knowledge.md](docs/knowledge.md)） |
 
@@ -149,7 +149,7 @@ cd nova-avatar
 bash scripts/setup-jetson.sh
 ```
 
-亦可執行 `bash scripts/setup-env.sh musetalk`（偵測到 Jetson 後會自動轉交 `setup-jetson.sh`），依序完成 ARM64 CUDA 13.2 原生 CTranslate2 編譯、Python 3.11 `.venv` 與 PyTorch 2.11 cu130 安裝、cuSPARSELt metadata 修正、依賴同步、前端 `web/dist` 建置與 `scripts/check-cuda.py` 自檢。若要啟用 Matcha-TTS 本機推論，依需求執行 `uv pip install -e ".[matcha]"`。
+亦可執行 `bash scripts/setup-env.sh musetalk`（偵測到 Jetson 後會自動轉交 `setup-jetson.sh`），依序完成 ARM64 CUDA 13.2 原生 CTranslate2 編譯、Python 3.11 `.venv` 與 PyTorch 2.11 cu130 安裝、cuSPARSELt metadata 修正、依賴同步、前端 `web/dist` 建置與 `scripts/check-cuda.py` 自檢。
 
 ### 步驟 2：編譯 llama.cpp
 
@@ -168,12 +168,12 @@ bash scripts/build-jetson-llama.sh
 | LLM 與視覺投影（預設 Gemma-4-E2B） | `llama/` | 下載 `gemma-4-E2B_q4_0-it.gguf` 與 `gemma-4-E2B-it-mmproj.gguf`（見下方指令） |
 | 語音辨識（預設 `whisper-small`） | `models/whisper-small/` | 準備 CTranslate2 格式 Whisper `small`（`base` 可於首次執行自動下載） |
 | 數位人角色素材 | `data/avatars/musetalk_1/` | 預設角色（含 `prerecorded/` 待機與說話影片素材） |
-| Matcha-TTS 聲線（選用） | `models/tts/<模型名稱>/` | 放置 ONNX 聲學模型＋Vocos＋詞表，或透過控制台工作台蒸餾匯出 |
 | 知識庫嵌入 GGUF（選用） | `models/knowledge/` | 於控制台「設定 → 知識庫與工作台」一鍵下載建議模型（預設 `bge-m3`）或自行放入 `.gguf` |
 | MuseTalk 與即時嘴型權重（即時模式用） | `models/musetalk/`、`models/sd-vae/`、`models/face-parse-bisent/` | `bash scripts/download_musetalk_weights.sh` |
 | TAESD 與 TensorRT UNet（即時模式用） | `.local/jetson/taesd/`、`.local/jetson/musetalk-unet-fp16.engine` | 下載 TAESD（見下方指令），並依 [realtime-avatar.md](docs/realtime-avatar.md#本機檔案) 建置 engine |
-| CWA 天氣 API 金鑰（選用） | `config/cwa.env` | 複製 `config/cwa.env.example` 為 `config/cwa.env`，寫入 `NOVA_CWA_API_KEY=<氣象署授權碼>`（`chmod 600`） |
-| Google Cloud TTS 憑證（選用） | `config/google_tts.env` | 複製 `config/google_tts.env.example` 為 `config/google_tts.env`，將 `NOVA_GOOGLE_TTS_CREDENTIALS=` 設為 GCP **Service Account JSON** 實體路徑（非 `AIza...` API Key，禁止 symlink，`chmod 600`） |
+| CWA 天氣 API 金鑰（選用） | `config/cwa.env` | 複製 `config/cwa.env.example` 為 `config/cwa.env`，寫入 `NOVA_CWA_API_KEY=<氣象署授權碼>`（`chmod 600`），步驟見 [API 申請與匯入教學](docs/api-setup-guide.md#二中央氣象署-cwa-opendata-api-申請與匯入) |
+| Google Cloud TTS 憑證（選用） | `config/google_tts.env` | 複製 `config/google_tts.env.example` 為 `config/google_tts.env`，將 `NOVA_GOOGLE_TTS_CREDENTIALS=` 設為 GCP **Service Account JSON** 實體路徑（禁止 symlink，`chmod 600`）；另可選填 `NOVA_GOOGLE_TTS_BILLING_TABLE=` 啟用 BigQuery 雲端帳單額度對齊，完整教學見 [API 申請與匯入教學](docs/api-setup-guide.md#一google-cloud-tts-api-申請與匯入含-bigquery-帳單對齊) |
+| 雲端 LLM API 金鑰（選用） | `config/llm.env` | 複製 `config/llm.env.example` 為 `config/llm.env`（`chmod 600`），依供應商設定 `NOVA_GEMINI_API_KEY`、`NOVA_GROQ_API_KEY`、`NOVA_OPENROUTER_API_KEY`、`NOVA_CEREBRAS_API_KEY`、`NOVA_MISTRAL_API_KEY`、`NOVA_DEEPSEEK_API_KEY`、`NOVA_OPENAI_API_KEY` 或 `NOVA_LLM_API_KEY`，步驟見 [API 申請與匯入教學](docs/api-setup-guide.md#2-雲端-openai-相容-llmopt-in採伺服器端-configllmenv-憑證隔離) |
 
 ```bash
 # 1. 下載 Gemma-4-E2B QAT q4_0 GGUF 與多模態 mmproj（固定版本）
@@ -292,10 +292,9 @@ NOVA_ADMIN_PASSWORD=<管理者密碼> bash scripts/start-server.sh config/config
 
 ### 進階能力與日常操作
 
-- **控制台 Google Cloud TTS 額度管理**：進入「設定 → 語音設定」切換為 `Google Cloud TTS`，可載入／刷新 `/v1/voices` 雙語清單並各自選定 `zh-TW`（`cmn-TW-*`）與 `en-US`（`en-US-*`）聲線與語速；下方的**雲端語音額度護欄**卡片顯示各模型階級本月用量、95% 硬停用上限與下次重置時間，支援開啟該月超額開關或向上校正已用字元數。
-- **Matcha 語音蒸餾與微調工作台**：位於控制台「語音活動與辨識」，支援建立語料、選擇教師聲線試聽與合成、執行 CUDA 微調並匯出純 CPU ONNX 模型至 `models/tts/`（詳見 `tools/tts-distill/`）。
+- **控制台 Google Cloud TTS 額度管理**：進入「設定 → 語音設定」切換為 `Google Cloud TTS`，可載入／刷新 `/v1/voices` 雙語清單並各自選定 `zh-TW`（`cmn-TW-*`）與 `en-US`（`en-US-*`）聲線與語速；下方的**雲端語音額度護欄**卡片即時由 BigQuery 帳單同步各階級本月用量、95% 硬停用上限與下次重置時間，支援開啟該月超額開關或手動鎖定特定階級。
 - **本機知識庫與工作台（Haystack + Qdrant）**：
-  - 於控制台「**設定 → 知識庫與工作台**」同頁完成設定與內容管理：上方（`KnowledgeSettings.vue`）為數位人設定知識範圍、**嚴格依據拒答模式**（`strict_grounding`）與自訂拒答話術，保存於 `config/knowledge_settings.yaml`；下方（`KnowledgeWorkbench.vue`）管理知識庫、上傳 `.txt`／`.md`／`.pdf`／`.docx`（≤ 20 MB）、線上編輯 `.txt`／`.md` 筆記、預覽唯讀 Chunks、測試檢索與管理 `models/knowledge/` 中的 GGUF 嵌入模型（後端按需啟動純 CPU `Owned llama-server --embedding`，`-ngl 0`，詳見 [knowledge.md](docs/knowledge.md)）。
+  - 於控制台「**設定 → 知識庫與工作台**」同一版面內以分頁隔開操作：第一分頁「**知識庫檢索**」（`KnowledgeSettings.vue`）為數位人設定知識範圍、**嚴格依據拒答模式**（`strict_grounding`）與自訂拒答話術，保存於 `config/knowledge_settings.yaml`；第二分頁「**知識庫工作台**」（`KnowledgeWorkbench.vue`）管理知識庫、上傳 `.txt`／`.md`／`.pdf`／`.docx`（≤ 20 MB）、線上編輯 `.txt`／`.md` 筆記、預覽唯讀 Chunks、測試檢索與管理 `models/knowledge/` 中的 GGUF 嵌入模型（後端按需啟動純 CPU `Owned llama-server --embedding`，`-ngl 0`，詳見 [knowledge.md](docs/knowledge.md)）。
 - **即時氣象查詢（中央氣象署）**：於控制台「**設定 → 系統偏好與自訂**」（`WeatherSettings.vue`）啟用工具、設定展場預設縣市／鄉鎮市區並測試查詢結果。
 
 ### 驗證與防漏檢查流程
@@ -321,15 +320,16 @@ nova-avatar/
 ├── config/                         # 預設設定、商用基線與本機金鑰範本
 │   ├── config.yaml                 # 預設服務設定
 │   ├── config_commercial.yaml      # Phase A 商用審查設定檔基線
-│   ├── config_jetson*.yaml         # Jetson 對話、Matcha、朗讀與即時診斷設定檔
+│   ├── config_jetson*.yaml         # Jetson 對話、朗讀與即時診斷設定檔
 │   ├── cwa.env.example             # 中央氣象署 API Key 範本（實機複製為 cwa.env，不入 Git）
-│   └── google_tts.env.example      # Google Cloud TTS Service Account 路徑範本（實機複製為 google_tts.env）
+│   ├── google_tts.env.example      # Google Cloud TTS Service Account 路徑範本（實機複製為 google_tts.env）
+│   └── llm.env.example             # 雲端 OpenAI 相容 LLM API 金鑰範本（實機複製為 llm.env，不入 Git）
 ├── src/                            # 後端核心原始碼
 │   ├── server/                     # aiohttp / WebRTC 服務、admin_auth.py、對話會話、routes/ 與 reply_streaming/
 │   ├── vad/                        # Silero 串流語音端點偵測
 │   ├── asr/                        # 語音轉文字（faster-whisper、FunASR）
-│   ├── llm/                        # LLM 路由、Owned llama-server 管理、回覆規則與看板協定
-│   ├── tts/                        # TTS 引擎工廠、PCM 輸出、google_auth.py、google_quota.py 與 engines/（edge、matcha、google）
+│   ├── llm/                        # LLM 路由、雲端預設與憑證解析 (cloud_presets.py)、Owned llama-server、回覆規則與看板協定
+│   ├── tts/                        # TTS 引擎工廠、PCM 輸出、google_auth.py、google_billing.py、google_quota.py 與 engines/（edge、google）
 │   ├── avatars/                    # 數位人引擎（musetalk、prerecorded、wav2lip [非商用]、ernerf、talkinggaussian）
 │   ├── scene/                      # 綠幕色鍵去背與共用舞台背景合成
 │   ├── knowledge/                  # 內嵌 Haystack + Qdrant 知識庫服務、文件解析、EmbeddingSupervisor 與範圍設定
@@ -339,7 +339,7 @@ nova-avatar/
 ├── web/                            # Vue 3 + Vite 前端（控制台與獨立舞台）
 │   ├── index.html                  # Web 控制台入口（/）
 │   ├── stage.html                  # 訪客獨立舞台入口（/stage.html，純 DOM 看板）
-│   ├── src/                        # App.vue、components/（含 SettingsPanel、KnowledgeWorkbench、KnowledgeSettings、GoogleTtsQuotaCard、TtsTrainingPanel）、composables/、locales/
+│   ├── src/                        # App.vue、components/（含 SettingsPanel、KnowledgeWorkbench、KnowledgeSettings、GoogleTtsQuotaCard）、composables/、locales/
 │   ├── tests/                      # 前端 node:test 單元與契約測試
 │   └── dist/                       # npm run build 產出的靜態頁面（由 :8010 直接提供）
 ├── scripts/                        # 環境建置、憑證、啟動、維運與驗證腳本
@@ -353,17 +353,15 @@ nova-avatar/
 │   ├── check-integration.py        # 品牌、授權、秘密防漏與商用基線離線檢查
 │   └── run_voice_soak.py           # 多輪語音與異常恢復 soak 壓測
 ├── tools/                          # 開發與離線工具鏈
-│   ├── tts-distill/                # Matcha-TTS 語料建置、蒸餾、清洗、CUDA 微調、WiSE-FT ONNX 匯出與 40 句穩定度評測
 │   └── skill-maintenance/          # 本地 Agent 技能同步與維護工具
 ├── integrations/                   # 外部服務整合模板
 │   └── systemd/                    # nova-avatar.service systemd unit
-├── models/                         # Whisper／FunASR／Matcha／MuseTalk／知識庫嵌入 GGUF（models/knowledge/，不入 Git）
+├── models/                         # Whisper／FunASR／MuseTalk／知識庫嵌入 GGUF（models/knowledge/，不入 Git）
 ├── llama/                          # GGUF 語言與視覺模型（不入 Git）
 ├── data/                           # 本機執行期資產與用量帳本（不入 Git）
 │   ├── avatars/                    # 數位人與預錄待機／說話素材
 │   ├── backgrounds/                # 舞台背景圖／影片素材
 │   ├── knowledge/                  # 本機知識庫文件與 Qdrant 磁碟向量索引
-│   ├── tts/                        # 蒸餾訓練暫存語料
 │   └── tts_quota/                  # Google Cloud TTS 每月用量帳本（google_tts_usage.json）
 ├── docs/                           # 系統文件、架構決策紀錄（ADR）與合規稽核清單
 ├── tests/                          # Python pytest 測試套件
@@ -384,6 +382,7 @@ nova-avatar/
 | 主題 | 文件 |
 | --- | --- |
 | 系統架構與原始碼對照 | [architecture.md](docs/architecture.md) |
+| 各項 API 與 Google TTS 申請／匯入教學 | [api-setup-guide.md](docs/api-setup-guide.md) |
 | 使用的模型與授權清單 | [models.md](docs/models.md) |
 | 商用交付前合規檢查（Phase A） | [commercial-release-checklist.md](docs/commercial-release-checklist.md) |
 | 軟體組合與授權邊界 | [software-stack.md](docs/software-stack.md) |

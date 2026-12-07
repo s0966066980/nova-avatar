@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Callable, Optional
 from src.avatars.base import BaseAvatar
 from src.llm.engines import OpenAILLM
 from src.llm.base import load_system_prompt
+from src.llm.cloud_presets import resolve_llm_api_key
 from src.llm.rules import snapshot_from_config
 from src.llm.router import ReplyMode
 from src.utils.logging import logger
@@ -24,11 +25,13 @@ def _session_instance(avatar_stream, config, api_key=None, base_url=None, model=
     sessionid = getattr(avatar_stream, "sessionid", 0)
     if sessionid not in _session_llm_instances:
         logger.info(f"Creating new LLM instance for session {sessionid}")
+        resolved_base_url = (config.llm.base_url if config and getattr(config, "llm", None) else None) or base_url
+        resolved_key = resolve_llm_api_key(config, base_url=resolved_base_url or "", explicit_api_key=api_key or "")
         _session_llm_instances[sessionid] = OpenAILLM(
             config=config,
             parent=avatar_stream,
-            api_key=(config.llm.api_key if config and getattr(config, "llm", None) else None) or api_key or "nova-avatar-local",
-            base_url=(config.llm.base_url if config and getattr(config, "llm", None) else None) or base_url,
+            api_key=resolved_key,
+            base_url=resolved_base_url,
             model=(config.llm.model if config and getattr(config, "llm", None) else None) or model,
             max_history=10,
         )
@@ -51,7 +54,7 @@ def session_history(sessionid: int) -> list:
 def llm_response(
     message: str,
     avatar_stream: BaseAvatar,
-    api_key: str = os.getenv("DASHSCOPE_API_KEY"),
+    api_key: Optional[str] = None,
     base_url: str = "https://dashscope.aliyuncs.com/compatible-mode/v1",
     model: str = "qwen-plus",
     *,
@@ -84,7 +87,7 @@ def llm_response(
         if config is not None and getattr(config, "llm", None) is not None:
             base_url = config.llm.base_url or base_url
             model = config.llm.model or model
-            api_key = config.llm.api_key or api_key
+        resolved_key = resolve_llm_api_key(config, base_url=base_url, explicit_api_key=api_key or "")
         sessionid = getattr(avatar_stream, 'sessionid', 0)
         
         # 為每個 session 維護獨立的 LLM 例項(保留對話歷史)
@@ -93,7 +96,7 @@ def llm_response(
             _session_llm_instances[sessionid] = OpenAILLM(
                 config=config,
                 parent=avatar_stream,
-                api_key=api_key,
+                api_key=resolved_key,
                 base_url=base_url,
                 model=model,
                 max_history=10  # 保留最近10輪對話
@@ -102,10 +105,12 @@ def llm_response(
         llm = _session_llm_instances[sessionid]
         llm.config = config
         llm.system_prompt = load_system_prompt(config)
+        if llm.base_url != base_url or (resolved_key and llm.api_key != resolved_key):
+            llm._client = None
         llm.base_url = base_url
         llm.model = model
-        if api_key:
-            llm.api_key = api_key
+        if resolved_key:
+            llm.api_key = resolved_key
 
         generation_datainfo = dict(datainfo or {})
         rules_snapshot = getattr(avatar_stream, "_reply_rules_snapshot", None)

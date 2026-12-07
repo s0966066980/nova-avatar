@@ -108,7 +108,9 @@ async def set_llm_rules(request):
 async def list_llm_models(request):
     if not state.config:
         return _json({"code": -1, "msg": "服務尚未就緒"}, status=503)
-    result = await fetch_llm_catalog(state.config)
+    preset = request.rel_url.query.get("preset", "")
+    base_url = request.rel_url.query.get("base_url", "")
+    result = await fetch_llm_catalog(state.config, cloud_preset=preset, cloud_base_url=base_url)
     return _json({"code": 0, "data": result})
 
 
@@ -145,6 +147,8 @@ async def set_llm_model(request):
                 params.get("board_max_items"),
                 params.get("assistant_profile"),
                 params.get("semantic_wait_seconds"),
+                base_url=params.get("base_url"),
+                cloud_preset=params.get("cloud_preset"),
             ),
         )
         return _json({"code": 0, "msg": "ok", "data": result})
@@ -368,14 +372,19 @@ async def set_tts_settings(request):
 
 
 async def get_google_tts_quota(request):
-    del request
     if not state.config:
         return _json({"code": -1, "msg": "服務尚未就緒"}, status=503)
+    sync_flag = str(request.query.get("sync") or "").strip().lower() in {"1", "true", "yes"}
+    loop = asyncio.get_running_loop()
+    quota_snap = await loop.run_in_executor(
+        None,
+        lambda: google_quota.get_default_quota_guard().sync_from_cloud(force=sync_flag),
+    )
     return _json(
         {
             "code": 0,
             "data": {
-                "quota": google_quota.quota_snapshot(),
+                "quota": quota_snap,
                 "credentials": google_auth.credentials_status(),
             },
         }
@@ -392,7 +401,7 @@ async def set_google_tts_quota(request):
     if not isinstance(params, dict):
         return _json({"code": -1, "msg": "請求格式必須為物件"}, status=400)
 
-    allowed_keys = {"allow_overage", "tier", "used_offset", "locked"}
+    allowed_keys = {"allow_overage", "tier", "locked"}
     unknown_keys = set(params) - allowed_keys
     if unknown_keys:
         return _json({"code": -1, "msg": f"不支援的額度設定欄位：{', '.join(sorted(unknown_keys))}"}, status=400)
@@ -403,7 +412,6 @@ async def set_google_tts_quota(request):
         updated_quota = google_quota.update_quota_settings(
             allow_overage=params.get("allow_overage"),
             tier=params.get("tier"),
-            used_offset=params.get("used_offset"),
             locked=params.get("locked"),
         )
         return _json(
@@ -430,6 +438,10 @@ async def refresh_google_tts_voices(request):
     try:
         loop = asyncio.get_running_loop()
         voices = await loop.run_in_executor(None, lambda: list_google_voices(refresh=True))
+        quota_snap = await loop.run_in_executor(
+            None,
+            lambda: google_quota.get_default_quota_guard().sync_from_cloud(force=True),
+        )
         return _json(
             {
                 "code": 0,
@@ -441,7 +453,7 @@ async def refresh_google_tts_voices(request):
                     "source": voices["source"],
                     "cached": voices["cached"],
                     "credentials": google_auth.credentials_status(),
-                    "quota": google_quota.quota_snapshot(),
+                    "quota": quota_snap,
                 },
             }
         )

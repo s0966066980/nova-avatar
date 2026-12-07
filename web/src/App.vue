@@ -464,6 +464,7 @@ See LICENSE and NOTICE.
            ────────────────────────────────────────────────────────── -->
       <div class="page-view" :class="{ active: currentMainView === 'settings' }" id="viewSettings">
         <SettingsPanel
+          v-if="settingsOpened"
           ref="settingsPanelRef"
           :is-connected="isConnected || connectionStatus === 'connecting'"
           :current-theme="currentTheme"
@@ -506,9 +507,10 @@ See LICENSE and NOTICE.
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import { ref, reactive, computed, defineAsyncComponent, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import DebugPanel from './components/DebugPanel.vue'
-import SettingsPanel from './components/SettingsPanel.vue'
+const loadSettingsPanelChunk = () => import('./components/SettingsPanel.vue')
+const SettingsPanel = defineAsyncComponent(loadSettingsPanelChunk)
 import VoiceTestPanel from './components/VoiceTestPanel.vue'
 import ConversationComposer from './components/ConversationComposer.vue'
 import { useWebRTC } from './composables/useWebRTC'
@@ -529,12 +531,11 @@ const { t, setLocale, loadLocale } = useI18n()
 const {
   vad,
   vadDraft,
-  loadVadSettings,
+  loadRuntimeSettings,
   applyVadSettings,
   runtime,
   speech,
   googleQuotaAlert,
-  loadSpeechSettings,
   loadGoogleTtsQuota,
   isStageConfiguring,
   selectedBoardPreview
@@ -624,8 +625,18 @@ const lastRecordFile = ref(null)  // 最後一次錄製的檔案資訊
 
 // 設定中心與導航參照
 const settingsPanelRef = ref(null)
+const settingsOpened = ref(false)
+const pendingSettingsTab = ref(null)
 const currentMainView = ref('console')
 const currentTheme = ref('obsidian')
+
+watch(settingsPanelRef, (panel) => {
+  if (panel && pendingSettingsTab.value) {
+    const tab = pendingSettingsTab.value
+    pendingSettingsTab.value = null
+    panel.selectSettingsTab?.(tab)
+  }
+})
 
 const isSettingsCenterActive = computed(() => {
   return currentMainView.value === 'settings'
@@ -634,15 +645,29 @@ const openStudioView = () => {
   currentMainView.value = 'console'
 }
 const openSettingsCenter = (subTab = null) => {
+  settingsOpened.value = true
   currentMainView.value = 'settings'
-  if (subTab && settingsPanelRef.value?.selectSettingsTab) {
-    settingsPanelRef.value.selectSettingsTab(subTab)
+  if (subTab) {
+    if (settingsPanelRef.value?.selectSettingsTab) {
+      settingsPanelRef.value.selectSettingsTab(subTab)
+      pendingSettingsTab.value = null
+    } else {
+      pendingSettingsTab.value = subTab
+    }
   }
 }
 const switchMainView = (viewKey, subTabKey = null) => {
+  if (viewKey === 'settings') {
+    settingsOpened.value = true
+  }
   currentMainView.value = viewKey
-  if (viewKey === 'settings' && subTabKey && settingsPanelRef.value?.selectSettingsTab) {
-    settingsPanelRef.value.selectSettingsTab(subTabKey)
+  if (viewKey === 'settings' && subTabKey) {
+    if (settingsPanelRef.value?.selectSettingsTab) {
+      settingsPanelRef.value.selectSettingsTab(subTabKey)
+      pendingSettingsTab.value = null
+    } else {
+      pendingSettingsTab.value = subTabKey
+    }
   }
 }
 const openStageWindow = () => {
@@ -884,6 +909,9 @@ const handleVoiceEvent = (event) => {
         playback_error_after_commit: 'notifications.playbackErrorAfterCommit',
         pipeline_error: 'notifications.pipelineError',
         google_tts_quota_exceeded: 'notifications.googleTtsQuotaExceeded',
+        llm_rate_limit: 'notifications.llmRateLimit',
+        llm_auth_error: 'notifications.llmAuthError',
+        llm_model_not_found: 'notifications.llmModelNotFound',
       }[event.error]
       showNotification(errorKey ? t(errorKey) : (event.error_message || event.error), 'error')
     }
@@ -1568,39 +1596,61 @@ const stopBackendReadinessPolling = () => {
   }
 }
 
+let settingsPrefetchTimer = null
+
+const scheduleSettingsPrefetch = () => {
+  if (settingsOpened.value || settingsPrefetchTimer) return
+  const prefetch = () => {
+    settingsPrefetchTimer = null
+    void loadSettingsPanelChunk().catch(() => {})
+  }
+  if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(prefetch, { timeout: 2500 })
+  } else {
+    settingsPrefetchTimer = setTimeout(prefetch, 1500)
+  }
+}
+
 const startConsoleSession = () => {
   if (consoleSessionStarted || !canRenderConsole.value) return
   consoleSessionStarted = true
 
-  // 拉一次 VAD / 識別來源，決定錄音走瀏覽器識別還是後端（後端才過 VAD）
-  loadVadSettings().then(async () => {
+  // 立即檢查後端就緒，若尚未就緒再啟動輪詢（避免白等 2 秒首個 interval）
+  console.log('🔍 開始檢查後端狀態...')
+  stopBackendReadinessPolling()
+  void checkBackendReady().then((readyNow) => {
+    if (readyNow) {
+      showNotification(t('notifications.backendReady'), 'success')
+      return
+    }
+    if (!consoleSessionStarted) return
+    backendCheckInterval = setInterval(async () => {
+      const ready = await checkBackendReady()
+      if (ready) {
+        stopBackendReadinessPolling()
+        showNotification(t('notifications.backendReady'), 'success')
+      }
+    }, 2000)
+
+    // 最多檢查60秒
+    backendTimeoutTimer = setTimeout(() => {
+      if (!backendReady.value) {
+        stopBackendReadinessPolling()
+        showNotification(t('notifications.backendTimeout'), 'error')
+      }
+    }, 60000)
+  })
+
+  // 單次拉取整合執行時快照（含 VAD / 語音 / 額度 / 角色與舞台設定），並延後空閒預抓設定頁腳本
+  loadRuntimeSettings({ includeReplyRules: false }).then(async () => {
     vadDraft.type = 'silero'
     if (vad.type !== 'silero' || (vad.enabled && vad.asr_mode !== 'server')) {
       await applyVadSettings()
     }
   }).catch((error) => {
-    console.warn('讀取 VAD 設定失敗，按瀏覽器識別處理:', error.message)
+    console.warn('讀取執行時設定失敗，按瀏覽器識別處理:', error.message)
   })
-  void loadSpeechSettings().catch(() => {})
-
-  // 開始輪詢檢查後端是否就緒
-  console.log('🔍 開始檢查後端狀態...')
-  stopBackendReadinessPolling()
-  backendCheckInterval = setInterval(async () => {
-    const ready = await checkBackendReady()
-    if (ready) {
-      stopBackendReadinessPolling()
-      showNotification(t('notifications.backendReady'), 'success')
-    }
-  }, 2000)
-
-  // 最多檢查60秒
-  backendTimeoutTimer = setTimeout(() => {
-    if (!backendReady.value) {
-      stopBackendReadinessPolling()
-      showNotification(t('notifications.backendTimeout'), 'error')
-    }
-  }, 60000)
+  scheduleSettingsPrefetch()
 }
 
 const refreshAdminAuth = async () => {
@@ -1644,6 +1694,10 @@ const handleAdminLogout = async () => {
     await handleStopConnection()
   }
   stopBackendReadinessPolling()
+  if (settingsPrefetchTimer) {
+    clearTimeout(settingsPrefetchTimer)
+    settingsPrefetchTimer = null
+  }
   consoleSessionStarted = false
   const result = await logoutAdmin()
   adminAuthEnabled.value = result.auth_enabled
@@ -1686,6 +1740,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   if (authRetryTimer) clearTimeout(authRetryTimer)
+  if (settingsPrefetchTimer) clearTimeout(settingsPrefetchTimer)
   stopBackendReadinessPolling()
   videoResizeObserver?.disconnect()
 })

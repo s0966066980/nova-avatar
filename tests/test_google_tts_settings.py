@@ -28,8 +28,9 @@ from src.server.runtime_settings import SettingsError, apply_tts_settings, speec
 from src.server.server import create_app
 from src.server.state import state
 from src.server.voice_session import VoiceTurnSession
-from src.tts import google_auth, google_quota
+from src.tts import google_auth, google_billing, google_quota
 from src.tts.engines.google import clear_google_voices_cache
+from src.tts.google_billing import BillingExportConfig
 from src.tts.google_quota import GoogleTTSQuotaGuard
 
 pytestmark = pytest.mark.runtime
@@ -86,7 +87,7 @@ def test_speech_snapshot_includes_googletts_metadata_voices_and_quota(tmp_path: 
         snap = speech_snapshot(cfg)["tts"]
 
     engines = {item["id"]: item for item in snap["engines"]}
-    assert set(engines) == {"edgetts", "matcha", "googletts"}
+    assert set(engines) == {"edgetts", "googletts"}
     assert engines["googletts"]["available"] is False
     assert engines["googletts"]["credentials_ready"] is False
 
@@ -153,6 +154,8 @@ def test_apply_googletts_rejects_invalid_or_quota_locked_voice(tmp_path: Path) -
 
     with patch.object(google_quota, "get_default_quota_guard", return_value=guard), patch.object(
         google_auth, "credentials_status", return_value=_READY_CREDS
+    ), patch.object(
+        google_billing, "resolve_billing_config", return_value=BillingExportConfig(configured=False)
     ), patch(
         "src.tts.engines.google.requests.get",
         side_effect=RuntimeError("offline"),
@@ -197,6 +200,8 @@ def test_apply_googletts_previews_deducts_quota_and_persists_bilingual_settings(
 
     with patch.object(google_quota, "get_default_quota_guard", return_value=guard), patch.object(
         google_auth, "credentials_status", return_value=_READY_CREDS
+    ), patch.object(
+        google_billing, "resolve_billing_config", return_value=BillingExportConfig(configured=False)
     ), patch.object(google_auth, "get_access_token", return_value="tok-preview"), patch(
         "src.tts.engines.google.requests.get",
         side_effect=RuntimeError("offline"),
@@ -259,6 +264,11 @@ def test_google_quota_and_voices_endpoints_and_admin_auth(tmp_path: Path, monkey
     monkeypatch.setenv("NOVA_ADMIN_PASSWORD", "admin-secret")
     monkeypatch.setattr(google_quota, "get_default_quota_guard", lambda: guard)
     monkeypatch.setattr(google_auth, "credentials_status", lambda: _READY_CREDS)
+    monkeypatch.setattr(
+        google_billing,
+        "resolve_billing_config",
+        lambda **_kw: BillingExportConfig(configured=False),
+    )
     monkeypatch.setattr(google_auth, "get_access_token", lambda **_kw: "tok-voices")
 
     api_payload = {
@@ -301,37 +311,35 @@ def test_google_quota_and_voices_endpoints_and_admin_auth(tmp_path: Path, monkey
             assert body["quota"]["tiers"]["standard"]["used"] == 1000
             assert body["quota"]["allow_overage"] is False
 
-            # POST allow_overage, upward used_offset, and tier lock
+            # POST allow_overage and tier lock
             resp = await client.post(
                 "/api/tts/google/quota",
                 json={
                     "allow_overage": True,
                     "tier": "standard",
-                    "used_offset": 5000,
                     "locked": True,
                 },
             )
             assert resp.status == 200
             updated = (await resp.json())["data"]["quota"]
             assert updated["allow_overage"] is True
-            assert updated["tiers"]["standard"]["used"] == 5000
+            assert updated["tiers"]["standard"]["used"] == 1000
             assert updated["tiers"]["standard"]["manually_locked"] is True
 
-            # Reject downward or zero reset with HTTP 400 (and must not partially mutate allow_overage or locked)
-            for bad_used in (5000, 4000, 0, -10):
-                bad_resp = await client.post(
-                    "/api/tts/google/quota",
-                    json={
-                        "allow_overage": False,
-                        "tier": "standard",
-                        "used_offset": bad_used,
-                        "locked": False,
-                    },
-                )
-                assert bad_resp.status == 400
+            # Reject deprecated used_offset and nonexistent tier with HTTP 400
+            bad_offset_resp = await client.post(
+                "/api/tts/google/quota",
+                json={
+                    "allow_overage": False,
+                    "tier": "standard",
+                    "used_offset": 5000,
+                    "locked": False,
+                },
+            )
+            assert bad_offset_resp.status == 400
             still_snap = guard.quota_snapshot()
             assert still_snap["allow_overage"] is True
-            assert still_snap["tiers"]["standard"]["used"] == 5000
+            assert still_snap["tiers"]["standard"]["used"] == 1000
             assert still_snap["tiers"]["standard"]["manually_locked"] is True
             bad_tier = await client.post(
                 "/api/tts/google/quota",
@@ -368,6 +376,11 @@ def test_googletts_list_conversations_and_session_switch_enforces_credentials_an
     monkeypatch.setattr(state, "config", cfg)
     monkeypatch.setattr(state, "voice_sessions", {})
     monkeypatch.setattr(google_quota, "get_default_quota_guard", lambda: guard)
+    monkeypatch.setattr(
+        google_billing,
+        "resolve_billing_config",
+        lambda **_kw: BillingExportConfig(configured=False),
+    )
     monkeypatch.setattr(
         "src.tts.engines.google.requests.get",
         lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("offline")),

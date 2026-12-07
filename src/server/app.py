@@ -103,6 +103,51 @@ def _await_edge_tts_prewarm(worker: Thread | None) -> bool:
     return bool(getattr(worker, "prewarm_ready", False))
 
 
+def _start_google_voices_prewarm() -> Thread | None:
+    """Pre-warm the Google Cloud TTS voice catalog cache in the background."""
+    def warm():
+        try:
+            from src.tts import google_auth
+            from src.tts.engines.google import list_google_voices
+
+            if google_auth.credentials_status().get("ready"):
+                list_google_voices(refresh=False)
+        except Exception as exc:
+            logger.debug("Google TTS voice prewarm skipped: %s", exc)
+
+    worker = Thread(target=warm, name="google-voices-prewarm", daemon=True)
+    worker.start()
+    return worker
+
+
+def _start_llamacpp_server_boot(config) -> tuple[Thread, dict] | None:
+    """Start llama-server in parallel with avatar model preparation."""
+    if getattr(config.llm, "provider", "") != "llamacpp":
+        return None
+
+    outcome: dict = {}
+
+    def launch():
+        try:
+            from src.llm.llamacpp import ensure_server
+
+            logger.info("正在啟動 llama-server: %s", config.llm.model)
+            outcome["base_url"] = ensure_server(
+                config.llm.model,
+                extra_dir=getattr(config.llm, "llamacpp_dir", "") or "",
+                host=getattr(config.llm, "llamacpp_host", "127.0.0.1") or "127.0.0.1",
+                port=int(getattr(config.llm, "llamacpp_port", 8080) or 8080),
+                ctx=int(getattr(config.llm, "llamacpp_ctx", 8192) or 8192),
+                threads=int(getattr(config.llm, "llamacpp_threads", 0) or 0),
+            )
+        except Exception as exc:
+            outcome["error"] = exc
+
+    worker = Thread(target=launch, name="llamacpp-boot", daemon=True)
+    worker.start()
+    return worker, outcome
+
+
 def main():
     """主啟動函式"""
     # 設定 multiprocessing 啟動方式
@@ -145,6 +190,8 @@ def main():
     from src.llm.llamacpp import install_shutdown_handlers
 
     install_shutdown_handlers()
+    llamacpp_boot = _start_llamacpp_server_boot(state.config)
+    _start_google_voices_prewarm()
     
     # 載入自定義影片配置
     state.config.customopt = []
@@ -177,23 +224,18 @@ def main():
         logger.warning(f"啟動時不預載數字人：{reason}。請開啟設定選擇引擎與角色。")
         state.model_ready = False
     
-    # 若當前選的是 llama.cpp，先把 llama-server 拉起來，避免對話 Connection refused
-    if getattr(state.config.llm, "provider", "") == "llamacpp":
-        try:
-            from src.llm.llamacpp import ensure_server
-
-            logger.info("正在啟動 llama-server: %s", state.config.llm.model)
-            state.config.llm.base_url = ensure_server(
-                state.config.llm.model,
-                extra_dir=getattr(state.config.llm, "llamacpp_dir", "") or "",
-                host=getattr(state.config.llm, "llamacpp_host", "127.0.0.1") or "127.0.0.1",
-                port=int(getattr(state.config.llm, "llamacpp_port", 8080) or 8080),
-                ctx=int(getattr(state.config.llm, "llamacpp_ctx", 8192) or 8192),
-                threads=int(getattr(state.config.llm, "llamacpp_threads", 0) or 0),
-            )
+    # 等待背景啟動的 llama-server 就緒，避免對話 Connection refused
+    if llamacpp_boot is not None:
+        worker, outcome = llamacpp_boot
+        worker.join()
+        if "error" in outcome:
+            try:
+                raise outcome["error"]
+            except Exception:
+                logger.exception("啟動 llama-server 失敗，對話時會再試一次")
+        elif outcome.get("base_url"):
+            state.config.llm.base_url = outcome["base_url"]
             logger.info("llama-server 已就緒: %s", state.config.llm.base_url)
-        except Exception:
-            logger.exception("啟動 llama-server 失敗，對話時會再試一次")
 
     # Do not announce readiness while the first Edge connection is still cold.
     edge_ready = _await_edge_tts_prewarm(edge_tts_prewarm)

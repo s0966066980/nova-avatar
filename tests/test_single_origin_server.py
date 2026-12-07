@@ -41,6 +41,19 @@ class SingleOriginStaticTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn("text/html", stage_resp.content_type)
                     stage_body = await stage_resp.text()
                     self.assertIn("stage", stage_body.lower())
+
+                    assets_dir = Path(__file__).resolve().parent.parent / "web" / "dist" / "assets"
+                    if assets_dir.is_dir():
+                        js_assets = sorted(assets_dir.glob("console-*.js"))
+                        if js_assets:
+                            asset_resp = await client.get(
+                                f"/assets/{js_assets[0].name}",
+                                headers={"Accept-Encoding": "gzip"},
+                                auto_decompress=False,
+                            )
+                            self.assertEqual(asset_resp.status, 200)
+                            self.assertEqual(asset_resp.headers.get("Content-Encoding"), "gzip")
+                            self.assertIn("immutable", asset_resp.headers.get("Cache-Control", ""))
                 finally:
                     await client.close()
             finally:

@@ -1015,8 +1015,26 @@ class VoiceTurnSession:
     ) -> None:
         if not self._is_current(turn_id, generation):
             return
+        from src.llm.cloud_presets import CloudLLMError
         from src.llm.context_usage import ContextCapacityError
         from src.server.attachments import AttachmentError
+        if isinstance(exc, CloudLLMError):
+            if self._turn_context is not None:
+                self._turn_context.fail(exc.error_code)
+            self._commit_history(exc.error_code, turn_id=turn_id)
+            self._emit_turn_metrics(exc.error_code, turn_id=turn_id)
+            logger.error("Voice turn failed reason=%s", exc.error_code)
+            self._emit(
+                "state",
+                state="error",
+                error=exc.error_code,
+                error_message=exc.user_message,
+                turn_id=turn_id,
+            )
+            self._turn_id = None
+            self._turn_task = None
+            self._refresh_gate()
+            return
         if isinstance(exc, AttachmentError):
             if self._turn_context is not None:
                 self._turn_context.fail('attachment_error')

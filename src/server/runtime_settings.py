@@ -41,6 +41,17 @@ from src.llm.base import (
     response_token_budget,
     validate_response_max_chars,
 )
+from src.llm.cloud_presets import (
+    CLOUD_PRESETS,
+    PLACEHOLDER_API_KEYS,
+    classify_openai_error,
+    get_cloud_preset,
+    match_cloud_preset,
+    normalize_base_url,
+    resolve_cloud_key_status,
+    resolve_llm_api_key,
+    validate_openai_base_url,
+)
 from src.llm.llamacpp import (
     ensure_server,
     find_llama_server,
@@ -209,7 +220,7 @@ def format_bytes(size: Optional[int]) -> str:
 
 def resolve_provider(config) -> str:
     provider = (getattr(config.llm, "provider", "") or "").strip().lower()
-    if provider in {"ollama", "llamacpp"}:
+    if provider in {"ollama", "llamacpp", "openai"}:
         return provider
     if "11434" in (config.llm.base_url or ""):
         return "ollama"
@@ -218,16 +229,35 @@ def resolve_provider(config) -> str:
     return "ollama" if is_ollama_endpoint(config.llm.base_url) else "openai"
 
 
+def _cloud_llm_snapshot(config) -> Dict[str, Any]:
+    llm = config.llm
+    base_url = str(getattr(llm, "base_url", "") or "")
+    preset_id = match_cloud_preset(base_url)
+    status = resolve_cloud_key_status(
+        preset_id=preset_id,
+        base_url=base_url,
+        config_api_key=str(getattr(llm, "api_key", "") or ""),
+    )
+    return {
+        "cloud_preset": preset_id,
+        "key_configured": bool(status.get("configured", False)),
+        "expected_env_var": str(status.get("expected_env_var", "NOVA_LLM_API_KEY") or "NOVA_LLM_API_KEY"),
+        "key_source": str(status.get("source", "") or ""),
+    }
+
+
 def current_snapshot(config) -> Dict[str, Any]:
     characters = list_avatar_characters()
     engines = list_engines(characters)
     llm = config.llm
     model_cfg = config.model
+    cloud_meta = _cloud_llm_snapshot(config)
     return {
         "llm": {
             "model": llm.model,
             "base_url": llm.base_url,
             "provider": resolve_provider(config),
+            **cloud_meta,
             "system_prompt": load_system_prompt(config),
             "assistant_profile": assistant_profile_snapshot(config),
             "response_max_chars": int(
@@ -787,12 +817,52 @@ async def _fetch_ollama_tags(session, native_url: str):
     return items
 
 
-async def _fetch_openai_models(session, base_url: str):
-    url = (base_url or "").rstrip("/")
-    if not url.endswith("/v1"):
+def _build_cloud_model_entries(
+    recommended: tuple[str, ...] | list[str],
+    remote: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    seen: set[str] = set()
+    items: list[dict[str, Any]] = []
+    for name in recommended:
+        clean = str(name or "").strip()
+        if not clean or clean in seen:
+            continue
+        seen.add(clean)
+        items.append(
+            {
+                "name": clean,
+                "size": None,
+                "size_label": "推薦",
+                "family": "",
+                "parameter_size": "",
+                "recommended": True,
+            }
+        )
+    for item in remote or []:
+        clean = str(item.get("name") or "").strip()
+        if not clean or clean in seen:
+            continue
+        seen.add(clean)
+        items.append({**item, "recommended": False})
+    return items
+
+
+async def _fetch_openai_models(
+    session,
+    base_url: str,
+    *,
+    api_key: str = "",
+    append_v1: bool = True,
+    strip_models_prefix: bool = False,
+):
+    url = normalize_base_url(base_url)
+    if append_v1 and not url.endswith("/v1"):
         url = f"{url}/v1"
+    headers = {}
+    if api_key and api_key.strip().lower() not in PLACEHOLDER_API_KEYS:
+        headers["Authorization"] = f"Bearer {api_key.strip()}"
     try:
-        async with session.get(f"{url}/models") as resp:
+        async with session.get(f"{url}/models", headers=headers or None) as resp:
             if resp.status != 200:
                 return None
             payload = await resp.json()
@@ -802,6 +872,8 @@ async def _fetch_openai_models(session, base_url: str):
     items = []
     for item in payload.get("data") or []:
         name = item.get("id")
+        if strip_models_prefix and isinstance(name, str) and name.startswith("models/"):
+            name = name[len("models/"):]
         if name and not _is_embedding_model(name, ""):
             items.append(
                 {
@@ -816,6 +888,76 @@ async def _fetch_openai_models(session, base_url: str):
     return items
 
 
+async def _probe_openai_models_catalog(
+    base_url: str,
+    *,
+    api_key: str = "",
+    strip_models_prefix: bool = False,
+) -> tuple[list[dict[str, Any]] | None, str]:
+    import aiohttp
+
+    url = normalize_base_url(base_url)
+    if not url:
+        return None, "請先輸入端點的 Base URL"
+    headers = {}
+    if api_key and api_key.strip().lower() not in PLACEHOLDER_API_KEYS:
+        headers["Authorization"] = f"Bearer {api_key.strip()}"
+    timeout = aiohttp.ClientTimeout(total=10)
+    try:
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.get(f"{url}/models", headers=headers or None) as resp:
+                if resp.status in {401, 403}:
+                    return None, "API 金鑰無效或權限不足，請檢查伺服器端 config/llm.env"
+                if resp.status == 429:
+                    return None, "請求頻率或免費額度已達上限（429），暫改顯示推薦模型清單"
+                if resp.status == 404:
+                    return None, "端點未提供 /models 清單（可直接選擇推薦模型或手動輸入模型 ID 驗證）"
+                if resp.status != 200:
+                    return None, f"遠端模型清單查詢失敗（HTTP {resp.status}）"
+                payload = await resp.json()
+    except Exception:
+        return None, "無法連線取得遠端模型清單，請檢查網路或手動輸入模型 ID"
+
+    items = []
+    for item in payload.get("data") or []:
+        name = item.get("id")
+        if strip_models_prefix and isinstance(name, str) and name.startswith("models/"):
+            name = name[len("models/"):]
+        if name and not _is_embedding_model(name, ""):
+            items.append(
+                {
+                    "name": name,
+                    "size": None,
+                    "size_label": "",
+                    "family": "",
+                    "parameter_size": "",
+                }
+            )
+    items.sort(key=lambda m: m["name"].lower())
+    return items, ""
+
+
+def probe_openai_model(base_url: str, api_key: str, model: str, *, label: str = "雲端 LLM") -> None:
+    """Verify cloud/OpenAI-compatible credentials, endpoint, and model ID with a tiny request."""
+    from openai import OpenAI, OpenAIError
+
+    client = OpenAI(api_key=api_key, base_url=base_url, timeout=15.0, max_retries=0)
+    try:
+        client.chat.completions.create(
+            model=model,
+            messages=[{"role": "user", "content": "OK"}],
+            max_tokens=8,
+            stream=False,
+        )
+    except OpenAIError as exc:
+        _code, http_status, message = classify_openai_error(exc, label=label)
+        raise SettingsError(message, status=http_status) from exc
+    finally:
+        close = getattr(client, "close", None)
+        if callable(close):
+            close()
+
+
 def apply_llm_model(
     config,
     model: str,
@@ -826,13 +968,15 @@ def apply_llm_model(
     board_max_items: Optional[int] = None,
     assistant_profile: Optional[Dict[str, Any]] = None,
     semantic_wait_seconds: Optional[float] = None,
+    base_url: Optional[str] = None,
+    cloud_preset: Optional[str] = None,
 ) -> Dict[str, Any]:
     model = (model or "").strip()
     if not model:
-        raise SettingsError("請選擇一個對話模型")
+        raise SettingsError("請選擇或輸入一個對話模型")
     provider = (provider or resolve_provider(config)).strip().lower()
-    if provider not in {"ollama", "llamacpp"}:
-        raise SettingsError("不支援的對話後端，請選擇 Ollama 或 llama.cpp")
+    if provider not in {"ollama", "llamacpp", "openai"}:
+        raise SettingsError("不支援的對話後端，請選擇 Ollama、llama.cpp 或雲端 API")
     profile_requested = assistant_profile is not None or system_prompt is not None
     previous_profile = assistant_profile_snapshot(config)
     profile_values = assistant_profile
@@ -875,12 +1019,13 @@ def apply_llm_model(
         raise SettingsError("語意等待上限必須介於 0.5 至 30 秒")
 
     previous = f"{resolve_provider(config)}/{config.llm.model}"
+    cloud_meta: Dict[str, Any] = {}
     if provider == "llamacpp":
         host = getattr(config.llm, "llamacpp_host", "127.0.0.1") or "127.0.0.1"
         port = int(getattr(config.llm, "llamacpp_port", 8080) or 8080)
         extra_dir = getattr(config.llm, "llamacpp_dir", "") or ""
         try:
-            base_url = ensure_server(
+            resolved_base_url = ensure_server(
                 model,
                 extra_dir=extra_dir,
                 host=host,
@@ -891,11 +1036,59 @@ def apply_llm_model(
         except Exception as exc:
             raise SettingsError(f"無法啟動 llama.cpp：{exc}", status=500) from exc
         extra_body = {}
-        api_key = config.llm.api_key or "llamacpp"
+        config_api_key = config.llm.api_key or "llamacpp"
+        runtime_api_key = config_api_key
+    elif provider == "openai":
+        preset_id = (cloud_preset or "").strip().lower()
+        preset = get_cloud_preset(preset_id) if preset_id else None
+        if preset_id and preset is None:
+            raise SettingsError(f"不支援的雲端預設供應商：{cloud_preset}")
+        candidate_url = (base_url or "").strip()
+        if not candidate_url and preset is not None and preset.base_url:
+            candidate_url = preset.base_url
+        if not candidate_url and not preset_id:
+            candidate_url = str(getattr(config.llm, "base_url", "") or "").strip()
+        try:
+            resolved_base_url = validate_openai_base_url(candidate_url)
+        except ValueError as exc:
+            raise SettingsError(str(exc)) from exc
+        resolved_preset_id = preset.id if preset is not None else match_cloud_preset(resolved_base_url)
+        effective_preset = get_cloud_preset(resolved_preset_id) or get_cloud_preset("custom")
+        key_status = resolve_cloud_key_status(
+            preset_id=resolved_preset_id,
+            base_url=resolved_base_url,
+            config_api_key=str(getattr(config.llm, "api_key", "") or ""),
+        )
+        if key_status["error"]:
+            raise SettingsError(key_status["error"])
+        if effective_preset.requires_api_key and not key_status["configured"]:
+            env_var = key_status["expected_env_var"]
+            raise SettingsError(
+                f"尚未設定 {effective_preset.label} API 金鑰，請在伺服器端 config/llm.env 或環境變數設定 {env_var}",
+                extra={"missing_env_var": env_var},
+            )
+        runtime_api_key = key_status["api_key"] or resolve_llm_api_key(
+            config, preset_id=resolved_preset_id, base_url=resolved_base_url
+        )
+        probe_openai_model(
+            resolved_base_url,
+            runtime_api_key,
+            model,
+            label=effective_preset.label,
+        )
+        extra_body = {}
+        # Never retain cloud secrets on config or in runtime_overrides.yaml when backed by server env/file.
+        config_api_key = "" if key_status["source"] != "伺服器主設定" else str(getattr(config.llm, "api_key", "") or "")
+        cloud_meta = {
+            "cloud_preset": resolved_preset_id,
+            "key_configured": bool(key_status["configured"]),
+            "expected_env_var": key_status["expected_env_var"],
+            "key_source": key_status["source"],
+        }
     else:
-        base_url = config.llm.base_url
-        if "11434" not in (base_url or ""):
-            base_url = "http://localhost:11434/v1"
+        resolved_base_url = config.llm.base_url
+        if "11434" not in (resolved_base_url or ""):
+            resolved_base_url = "http://localhost:11434/v1"
         existing_extra = dict(getattr(config.llm, "extra_body", None) or {})
         options = dict(existing_extra.get("options") or {})
         options.update(
@@ -912,7 +1105,8 @@ def apply_llm_model(
             **existing_extra,
             "options": options,
         }
-        api_key = config.llm.api_key or "ollama"
+        config_api_key = config.llm.api_key or "ollama"
+        runtime_api_key = config_api_key
 
     with _RULES_LOCK:
         if not profile_requested:
@@ -920,8 +1114,8 @@ def apply_llm_model(
             next_system_prompt = next_profile["system_prompt"]
         config.llm.provider = provider
         config.llm.model = model
-        config.llm.base_url = base_url
-        config.llm.api_key = api_key
+        config.llm.base_url = resolved_base_url
+        config.llm.api_key = config_api_key
         config.llm.max_tokens = next_max_tokens
         config.llm.response_max_chars = next_response_max_chars
         config.llm.board.max_items = next_board_max_items
@@ -936,20 +1130,21 @@ def apply_llm_model(
         config.reply_streaming.semantic_wait_seconds = next_semantic_wait
         switch_llm_endpoint(
             model=model,
-            base_url=base_url,
+            base_url=resolved_base_url,
             extra_body=extra_body,
-            api_key=api_key,
+            api_key=runtime_api_key,
             max_tokens=next_max_tokens,
             response_max_chars=next_response_max_chars,
             system_prompt=next_system_prompt,
             reset_history=profile_changed,
         )
         persist_runtime_overrides(config)
-    logger.info(f"LLM 已切換: {previous} -> {provider}/{model} @ {base_url}")
+    logger.info(f"LLM 已切換: {previous} -> {provider}/{model} @ {resolved_base_url}")
     return {
         "model": model,
         "provider": provider,
-        "base_url": base_url,
+        "base_url": resolved_base_url,
+        **cloud_meta,
         "system_prompt": next_system_prompt,
         "assistant_profile": next_profile,
         "history_reset": profile_changed,
@@ -960,7 +1155,12 @@ def apply_llm_model(
     }
 
 
-async def fetch_llm_catalog(config) -> Dict[str, Any]:
+async def fetch_llm_catalog(
+    config,
+    *,
+    cloud_preset: str = "",
+    cloud_base_url: str = "",
+) -> Dict[str, Any]:
     extra_dir = getattr(config.llm, "llamacpp_dir", "") or ""
     host = getattr(config.llm, "llamacpp_host", "127.0.0.1") or "127.0.0.1"
     port = int(getattr(config.llm, "llamacpp_port", 8080) or 8080)
@@ -970,11 +1170,68 @@ async def fetch_llm_catalog(config) -> Dict[str, Any]:
     ollama = await fetch_ollama_models(
         config.llm.base_url if "11434" in (config.llm.base_url or "") else "http://localhost:11434/v1"
     )
+
+    current_provider = resolve_provider(config)
+    cfg_base_url = str(getattr(config.llm, "base_url", "") or "")
+    cfg_api_key = str(getattr(config.llm, "api_key", "") or "")
+    presets_payload = []
+    for preset in CLOUD_PRESETS:
+        preset_url = cloud_base_url.strip() if preset.id == "custom" and cloud_base_url.strip() else preset.base_url
+        key_status = resolve_cloud_key_status(
+            preset_id=preset.id,
+            base_url=preset_url,
+            config_api_key=cfg_api_key if current_provider == "openai" and match_cloud_preset(cfg_base_url) == preset.id else "",
+        )
+        presets_payload.append(preset.to_public_dict(key_status=key_status))
+
+    selected_preset_id = (cloud_preset or "").strip().lower()
+    if not selected_preset_id:
+        if current_provider == "openai":
+            selected_preset_id = match_cloud_preset(cfg_base_url)
+        else:
+            selected_preset_id = "gemini"
+    selected_preset = get_cloud_preset(selected_preset_id) or get_cloud_preset("custom")
+    effective_cloud_url = (cloud_base_url or "").strip()
+    if not effective_cloud_url:
+        if selected_preset.id == "custom":
+            effective_cloud_url = cfg_base_url if current_provider == "openai" and match_cloud_preset(cfg_base_url) == "custom" else ""
+        else:
+            effective_cloud_url = selected_preset.base_url
+    active_key_status = resolve_cloud_key_status(
+        preset_id=selected_preset.id,
+        base_url=effective_cloud_url,
+        config_api_key=cfg_api_key if current_provider == "openai" else "",
+    )
+
+    cloud_reachable = False
+    cloud_error = active_key_status["error"]
+    remote_models: list[dict[str, Any]] | None = None
+    if not cloud_error:
+        if selected_preset.requires_api_key and not active_key_status["configured"]:
+            cloud_error = (
+                f"尚未設定 {selected_preset.label} API 金鑰，請在伺服器端 config/llm.env 設定 {active_key_status['expected_env_var']}"
+            )
+        elif effective_cloud_url:
+            remote_models, probe_error = await _probe_openai_models_catalog(
+                effective_cloud_url,
+                api_key=active_key_status["api_key"],
+                strip_models_prefix=(selected_preset.id == "gemini"),
+            )
+            if remote_models is not None:
+                cloud_reachable = True
+            else:
+                cloud_error = probe_error
+        else:
+            cloud_error = "請先選擇雲端預設供應商或輸入自訂 Base URL"
+
+    cloud_models = _build_cloud_model_entries(selected_preset.recommended_models, remote_models)
+
     return {
         "current": {
-            "provider": resolve_provider(config),
+            "provider": current_provider,
             "model": config.llm.model,
             "base_url": config.llm.base_url,
+            "cloud_preset": match_cloud_preset(cfg_base_url) if current_provider == "openai" else selected_preset.id,
         },
         "providers": {
             "ollama": {
@@ -994,6 +1251,19 @@ async def fetch_llm_catalog(config) -> Dict[str, Any]:
                 "base_url": openai_base_url(host, port),
                 "server_running": llama_status["running"],
                 "binary": llama_status["binary"],
+            },
+            "openai": {
+                "id": "openai",
+                "label": "雲端 API (OpenAI 相容)",
+                "reachable": cloud_reachable,
+                "error": cloud_error,
+                "models": cloud_models,
+                "base_url": effective_cloud_url,
+                "preset": selected_preset.id,
+                "key_configured": bool(active_key_status["configured"]),
+                "expected_env_var": active_key_status["expected_env_var"],
+                "key_source": active_key_status["source"],
+                "presets": presets_payload,
             },
         },
     }
@@ -1289,17 +1559,10 @@ TTS_ENGINE_META = {
         "description": "免金鑰雲端語音；預設繁體中文女聲",
         "setup": "",
     },
-    "matcha": {
-        "label": "Matcha TTS (ONNX)",
-        "module": "sherpa_onnx",
-        "description": "本機 CPU ONNX 輕量合成；繁中與英語雙語低延遲、不搶佔 GPU",
-        "setup": "放置 ONNX 模型於 models/tts/<name>/（或執行 tools/tts-distill 蒸餾訓練）",
-        "install": 'uv pip install -e ".[matcha]"',
-    },
     "googletts": {
         "label": "Google Cloud TTS",
         "module": "cryptography",
-        "description": "Google Cloud 雙語雲端語音（cmn-TW / en-US）；含本機免費額度護欄",
+        "description": "Google Cloud 雙語雲端語音（cmn-TW / en-US）；含額度護欄",
         "setup": "在伺服器端設定 config/google_tts.env 或環境變數 NOVA_GOOGLE_TTS_CREDENTIALS",
     },
 }
@@ -1374,19 +1637,6 @@ def _catalog(meta: Dict[str, Dict[str, str]]) -> list:
     return items
 
 
-def _matcha_models_catalog() -> list[str]:
-    from src.tts.engines.matcha import discover_matcha_models
-
-    repo_root = Path(__file__).resolve().parents[2]
-    models: list[str] = []
-    for item in discover_matcha_models(repo_root):
-        try:
-            models.append(item.model_dir.relative_to(repo_root).as_posix())
-        except ValueError:
-            models.append(str(item.model_dir))
-    return models
-
-
 def _resolve_google_voice_default(raw_voice: object, ref_file: str, *, locale: str) -> str:
     prefix = "en-US-" if locale == "en-US" else "cmn-TW-"
     fallback = DEFAULT_VOICE_EN_US if locale == "en-US" else DEFAULT_VOICE_ZH_TW
@@ -1421,9 +1671,12 @@ def speech_snapshot(config) -> Dict[str, Any]:
         voice_en_us = getattr(conv, "voice_en_us", None) or (
             tts.ref_file if tts.ref_file in EDGE_TTS_EN_US_VOICE_IDS else "en-US-JennyNeural"
         )
-    matcha_models = _matcha_models_catalog()
     cred_status = google_auth.credentials_status()
-    quota_snap = google_quota.quota_snapshot()
+    quota_snap = (
+        google_quota.sync_from_cloud(force=True)
+        if cred_status.get("ready")
+        else google_quota.quota_snapshot()
+    )
     google_voices = list_google_voices(refresh=False)
     raw_speaking_rate = getattr(tts, "speaking_rate", 1.0)
     speaking_rate = float(1.0 if raw_speaking_rate is None else raw_speaking_rate)
@@ -1457,14 +1710,11 @@ def speech_snapshot(config) -> Dict[str, Any]:
             "speaker": tts.speaker,
             "instruct": tts.instruct,
             "device": tts.device,
-            "num_threads": int(getattr(tts, "num_threads", 4) or 4),
-            "length_scale": float(getattr(tts, "length_scale", 1.0) or 1.0),
             "speaking_rate": speaking_rate,
             "engines": _catalog(TTS_ENGINE_META),
-            "models": matcha_models,
+            "models": [],
             "models_by_engine": {
                 "edgetts": [],
-                "matcha": matcha_models,
                 "googletts": [],
             },
             "languages": [],
@@ -1584,7 +1834,9 @@ def _validate_google_voice_choice(
         raise SettingsError(f"請選擇可用的 Google Cloud TTS {locale_label}聲線（{prefix}*）")
     known_ids = {item["id"] for item in catalog.get(locale, ())}
     tier = classify_voice_tier(voice)
-    if voice not in known_ids and (catalog.get("source") == "api" or tier == "unknown"):
+    if voice not in known_ids and (
+        catalog.get("source") == "api" or tier not in google_quota.TIER_FREE_LIMITS
+    ):
         raise SettingsError(f"無法辨識的 Google Cloud TTS {locale_label}聲線：{voice}")
     tier_info = (quota_snap.get("tiers") or {}).get(tier) or {}
     if tier_info.get("blocked"):
@@ -1612,7 +1864,7 @@ def _resolve_google_tts_settings(
         params.get("speaking_rate", getattr(config.tts, "speaking_rate", 1.0))
     )
     catalog = list_google_voices(refresh=False)
-    quota_snap = google_quota.quota_snapshot()
+    quota_snap = google_quota.sync_from_cloud(force=True)
     conv = getattr(config, "conversation", None)
     locale = str(getattr(conv, "locale", "zh-TW") or "zh-TW").strip()
     prev_zh = _resolve_google_voice_default(getattr(conv, "voice_zh_tw", None), "", locale="zh-TW")
@@ -1699,20 +1951,8 @@ def apply_tts_settings(config, params: Dict[str, Any], *, session_count: int) ->
     speaker = str(params.get("speaker", config.tts.speaker) or "").strip()
     instruct = str(params.get("instruct", config.tts.instruct) or "").strip()
     device = str(params.get("device", config.tts.device) or "auto").strip().lower()
-    raw_threads = params.get("num_threads", getattr(config.tts, "num_threads", 4))
-    raw_length_scale = params.get("length_scale", getattr(config.tts, "length_scale", 1.0))
     raw_speaking_rate = getattr(config.tts, "speaking_rate", 1.0)
     speaking_rate = float(1.0 if raw_speaking_rate is None else raw_speaking_rate)
-    try:
-        num_threads = max(1, min(12, int(raw_threads)))
-    except (TypeError, ValueError) as exc:
-        raise SettingsError("Matcha TTS 執行緒數須為正整數") from exc
-    try:
-        length_scale = float(raw_length_scale)
-    except (TypeError, ValueError) as exc:
-        raise SettingsError("Matcha TTS 語速倍率須為數字") from exc
-    if not 0.5 <= length_scale <= 2.0:
-        raise SettingsError("Matcha TTS length_scale 須介於 0.5 與 2.0 之間")
     conv = getattr(config, "conversation", None)
     has_dual_voices = "voice_zh_tw" in params or "voice_en_us" in params
     voice_zh_tw = str(
@@ -1726,21 +1966,7 @@ def apply_tts_settings(config, params: Dict[str, Any], *, session_count: int) ->
         or "en-US-JennyNeural"
     ).strip()
     preview_ref_file = ref_file
-    if engine == "matcha":
-        from src.tts.engines.matcha import resolve_matcha_model_paths
-
-        device = "cpu"
-        try:
-            resolved = resolve_matcha_model_paths(model)
-        except FileNotFoundError as exc:
-            raise SettingsError(f"找不到可用的 Matcha ONNX 模型: {exc}") from exc
-        if not model:
-            repo_root = Path(__file__).resolve().parents[2]
-            try:
-                model = resolved.model_dir.relative_to(repo_root).as_posix()
-            except ValueError:
-                model = str(resolved.model_dir)
-    elif engine == "edgetts":
+    if engine == "edgetts":
         if has_dual_voices:
             if "voice_zh_tw" in params and voice_zh_tw not in EDGE_TTS_ZH_TW_VOICE_IDS:
                 raise SettingsError("請選擇可用的 Edge TTS 台灣華語聲線")
@@ -1784,8 +2010,6 @@ def apply_tts_settings(config, params: Dict[str, Any], *, session_count: int) ->
         speaker=speaker,
         instruct=instruct,
         device=device,
-        num_threads=num_threads,
-        length_scale=length_scale,
         speaking_rate=speaking_rate,
     )
 
@@ -1799,8 +2023,6 @@ def apply_tts_settings(config, params: Dict[str, Any], *, session_count: int) ->
     config.tts.speaker = speaker
     config.tts.instruct = instruct
     config.tts.device = device
-    config.tts.num_threads = num_threads
-    config.tts.length_scale = length_scale
     config.tts.speaking_rate = speaking_rate
     if engine in {"edgetts", "googletts"} and hasattr(config, "conversation"):
         config.conversation.voice_zh_tw = voice_zh_tw
@@ -1841,8 +2063,6 @@ def _preview_tts(
     speaker: str,
     instruct: str,
     device: str,
-    num_threads: int = 4,
-    length_scale: float = 1.0,
     speaking_rate: float = 1.0,
 ) -> str:
     """Run the real engine against a bounded phrase and return a WAV data URI."""
@@ -1857,8 +2077,6 @@ def _preview_tts(
     pending.tts.speaker = speaker
     pending.tts.instruct = instruct
     pending.tts.device = device
-    pending.tts.num_threads = num_threads
-    pending.tts.length_scale = length_scale
     pending.tts.speaking_rate = speaking_rate
 
     class PreviewSink:

@@ -166,7 +166,9 @@ def route_question(
         }
     owned = RoutingClients(client_factory) if clients is None else None
     try:
-        client = (clients or owned).get(config.llm.api_key or "nova-avatar-local", config.llm.base_url)
+        from src.llm.cloud_presets import resolve_llm_api_key
+        resolved_key = resolve_llm_api_key(config)
+        client = (clients or owned).get(resolved_key, config.llm.base_url)
         response = client.chat.completions.create(
             model=config.llm.model,
             stream=False,

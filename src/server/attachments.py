@@ -353,7 +353,10 @@ class AttachmentStore:
             if not current():
                 raise AttachmentError('cancelled')
             from openai import OpenAI
-            client = OpenAI(api_key=config.llm.api_key or 'local', base_url=config.llm.base_url, timeout=120)
+            from src.llm.cloud_presets import resolve_llm_api_key
+            resolved_key = resolve_llm_api_key(config)
+            client = OpenAI(api_key=resolved_key, base_url=config.llm.base_url, timeout=120)
+            is_llamacpp = str(getattr(getattr(config, 'llm', None), 'provider', '') or '').strip().lower() == 'llamacpp'
             resources.callback(client.close)
             aliases = []
             if text.strip() and count > 1:
@@ -417,7 +420,7 @@ class AttachmentStore:
                     max_tokens=1024, temperature=0, stream=True,
                     response_format={'type': 'json_schema', 'json_schema': {
                         'name': 'page_evidence', 'strict': True, 'schema': PAGE_EVIDENCE_SCHEMA}},
-                    extra_body={'chat_template_kwargs': {'enable_thinking': False}})
+                    **({'extra_body': {'chat_template_kwargs': {'enable_thinking': False}}} if is_llamacpp else {}))
                 pieces = []
                 try:
                     for chunk in result:

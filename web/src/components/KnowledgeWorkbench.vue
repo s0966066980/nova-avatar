@@ -1,11 +1,13 @@
 <!-- Copyright (c) 2026 HongXian0903; SPDX-License-Identifier: Apache-2.0 -->
 <template>
   <div class="kw-root">
+    <div class="kw-studio-shell">
     <!-- Top engine status banner and sub-tab switcher -->
     <header class="kw-hero">
       <div class="kw-hero-top">
         <div class="kw-hero-title">
           <div class="kw-title-line">
+            <span class="kw-step-pill">STEP 02</span>
             <h2><i class="bi bi-database-fill-gear" aria-hidden="true"></i> 知識庫工作台</h2>
             <span class="kw-engine-badge">
               <i class="bi bi-hdd-stack" aria-hidden="true"></i>
@@ -117,7 +119,7 @@
       </div>
     </div>
 
-    <!-- Tab 1: Datasets and documents (two-column master-detail layout) -->
+    <!-- Tab 1: Datasets and documents (16:9 three-pane widescreen studio) -->
     <div
       v-show="activeTab === 'datasets'"
       id="kw-panel-datasets"
@@ -125,16 +127,16 @@
       role="tabpanel"
       aria-labelledby="kw-tab-datasets"
     >
-      <div class="kw-master-detail">
-        <!-- Left column: dataset list and actions -->
-        <aside class="kw-card kw-side-card" aria-label="知識庫清單">
+      <div class="kw-studio-columns">
+        <!-- Left pane: dataset list & inline creator -->
+        <aside class="kw-card kw-datasets-pane" aria-label="知識庫清單">
           <div class="kw-card-head">
             <h3><i class="bi bi-collection" aria-hidden="true"></i> 知識庫清單</h3>
             <span class="kw-count-pill num">{{ datasets.length }}</span>
           </div>
 
           <form id="kw-create-dataset-form" class="kw-create-form" novalidate @submit.prevent="createDataset">
-            <label for="kw-new-dataset-name" class="kw-field-label">新增知識庫</label>
+            <label for="kw-new-dataset-name" class="kw-sr-only">新增知識庫</label>
             <div class="kw-inline-row">
               <input
                 id="kw-new-dataset-name"
@@ -142,7 +144,7 @@
                 type="text"
                 class="kw-input"
                 maxlength="128"
-                placeholder="輸入知識庫名稱"
+                placeholder="輸入新知識庫名稱…"
                 :aria-invalid="Boolean(newDatasetError)"
                 :aria-describedby="newDatasetError ? 'kw-new-dataset-error' : undefined"
                 :disabled="creatingDataset"
@@ -163,120 +165,122 @@
             </p>
           </form>
 
-          <p v-if="loadingDatasets && !datasets.length" class="kw-hint" role="status">正在載入知識庫清單…</p>
-          <div v-else-if="!datasets.length" class="kw-empty">
-            <i class="bi bi-folder-plus" aria-hidden="true"></i>
-            <strong>尚無知識庫</strong>
-            <p>請先於上方輸入名稱建立第一個知識庫，再上傳文件或撰寫筆記。</p>
-          </div>
+          <div class="kw-col-scroll">
+            <p v-if="loadingDatasets && !datasets.length" class="kw-hint" role="status">正在載入知識庫清單…</p>
+            <div v-else-if="!datasets.length" class="kw-empty">
+              <i class="bi bi-folder-plus" aria-hidden="true"></i>
+              <strong>尚無知識庫</strong>
+              <p>請先於上方輸入名稱建立第一個知識庫，再上傳文件或撰寫筆記。</p>
+            </div>
 
-          <ul v-else class="kw-dataset-list">
-            <li
-              v-for="ds in datasets"
-              :key="ds.id"
-              class="kw-dataset-item"
-              :class="{ selected: selectedDatasetId === ds.id }"
-            >
-              <!-- Inline dataset rename form -->
-              <div v-if="renamingDatasetId === ds.id" class="kw-rename-box">
-                <label class="kw-field-label" for="kw-rename-dataset-input">修改知識庫名稱</label>
-                <input
-                  id="kw-rename-dataset-input"
-                  v-model="renameDatasetDraft"
-                  type="text"
-                  class="kw-input"
-                  maxlength="128"
-                  :aria-invalid="Boolean(renameDatasetError)"
-                  :aria-describedby="renameDatasetError ? 'kw-rename-dataset-error' : undefined"
-                  :disabled="savingRename"
-                >
-                <p v-if="renameDatasetError" id="kw-rename-dataset-error" class="kw-field-error">
-                  {{ renameDatasetError }}
-                </p>
-                <div class="kw-btn-row">
-                  <button
-                    type="button"
-                    class="kw-btn primary small"
+            <ul v-else class="kw-dataset-list">
+              <li
+                v-for="ds in datasets"
+                :key="ds.id"
+                class="kw-dataset-item"
+                :class="{ selected: selectedDatasetId === ds.id }"
+              >
+                <!-- Inline dataset rename form -->
+                <div v-if="renamingDatasetId === ds.id" class="kw-rename-box">
+                  <label class="kw-field-label" for="kw-rename-dataset-input">修改知識庫名稱</label>
+                  <input
+                    id="kw-rename-dataset-input"
+                    v-model="renameDatasetDraft"
+                    type="text"
+                    class="kw-input"
+                    maxlength="128"
+                    :aria-invalid="Boolean(renameDatasetError)"
+                    :aria-describedby="renameDatasetError ? 'kw-rename-dataset-error' : undefined"
                     :disabled="savingRename"
-                    :aria-busy="savingRename"
-                    @click="saveRenameDataset(ds)"
                   >
-                    {{ savingRename ? '儲存中…' : '儲存名稱' }}
-                  </button>
-                  <button type="button" class="kw-btn small" :disabled="savingRename" @click="cancelRenameDataset">
-                    取消
-                  </button>
-                </div>
-              </div>
-
-              <!-- Dataset item view -->
-              <template v-else>
-                <button
-                  type="button"
-                  class="kw-dataset-select"
-                  :aria-pressed="selectedDatasetId === ds.id"
-                  @click="selectDataset(ds.id)"
-                >
-                  <span class="kw-dataset-name">
-                    <strong>{{ ds.name }}</strong>
-                    <span v-if="ds.needs_reindex" class="status-chip is-warn">需重建</span>
-                  </span>
-                  <span class="kw-dataset-meta">
-                    <span class="num">{{ ds.document_count ?? 0 }} 份文件</span>
-                    <span class="num">{{ ds.chunk_count ?? 0 }} 片段</span>
-                    <span class="mono">{{ ds.embedding_model || '未指定模型' }}</span>
-                  </span>
-                </button>
-
-                <div class="kw-dataset-actions">
-                  <button
-                    type="button"
-                    class="kw-btn small"
-                    :aria-label="`重新命名知識庫 ${ds.name}`"
-                    :disabled="deletingDatasetId === ds.id || reindexingDatasetId === ds.id"
-                    @click="startRenameDataset(ds)"
-                  >
-                    <i class="bi bi-pencil" aria-hidden="true"></i>
-                    重新命名
-                  </button>
-                  <button
-                    type="button"
-                    class="kw-btn danger small"
-                    :aria-label="`刪除知識庫 ${ds.name}`"
-                    :disabled="deletingDatasetId === ds.id || reindexingDatasetId === ds.id"
-                    :aria-busy="deletingDatasetId === ds.id"
-                    @click="deleteDataset(ds)"
-                  >
-                    <i class="bi bi-trash3" aria-hidden="true"></i>
-                    {{ deletingDatasetId === ds.id ? '刪除中…' : '刪除' }}
-                  </button>
+                  <p v-if="renameDatasetError" id="kw-rename-dataset-error" class="kw-field-error">
+                    {{ renameDatasetError }}
+                  </p>
+                  <div class="kw-btn-row">
+                    <button
+                      type="button"
+                      class="kw-btn primary small"
+                      :disabled="savingRename"
+                      :aria-busy="savingRename"
+                      @click="saveRenameDataset(ds)"
+                    >
+                      {{ savingRename ? '儲存中…' : '儲存名稱' }}
+                    </button>
+                    <button type="button" class="kw-btn small" :disabled="savingRename" @click="cancelRenameDataset">
+                      取消
+                    </button>
+                  </div>
                 </div>
 
-                <div v-if="ds.needs_reindex" class="kw-reindex-strip" role="status">
-                  <span>嵌入模型不符，需重建索引後才能檢索。</span>
+                <!-- Dataset item view -->
+                <template v-else>
                   <button
                     type="button"
-                    class="kw-btn small primary"
-                    :aria-label="`重建索引 ${ds.name}`"
-                    :disabled="!status.ready || reindexingDatasetId === ds.id || reindexingAll"
-                    :aria-busy="reindexingDatasetId === ds.id"
-                    @click="reindexDataset(ds)"
+                    class="kw-dataset-select"
+                    :aria-pressed="selectedDatasetId === ds.id"
+                    @click="selectDataset(ds.id)"
                   >
-                    <i class="bi bi-arrow-repeat" :class="{ spin: reindexingDatasetId === ds.id }" aria-hidden="true"></i>
-                    {{ reindexingDatasetId === ds.id ? '重建中…' : '重建索引' }}
+                    <span class="kw-dataset-name">
+                      <strong>{{ ds.name }}</strong>
+                      <span v-if="ds.needs_reindex" class="status-chip is-warn">需重建</span>
+                    </span>
+                    <span class="kw-dataset-meta">
+                      <span class="num">{{ ds.document_count ?? 0 }} 份文件</span>
+                      <span class="num">{{ ds.chunk_count ?? 0 }} 片段</span>
+                      <span class="mono">{{ ds.embedding_model || '未指定模型' }}</span>
+                    </span>
                   </button>
-                </div>
-              </template>
-            </li>
-          </ul>
+
+                  <div class="kw-dataset-actions">
+                    <button
+                      type="button"
+                      class="kw-btn small"
+                      :aria-label="`重新命名知識庫 ${ds.name}`"
+                      :disabled="deletingDatasetId === ds.id || reindexingDatasetId === ds.id"
+                      @click="startRenameDataset(ds)"
+                    >
+                      <i class="bi bi-pencil" aria-hidden="true"></i>
+                      重新命名
+                    </button>
+                    <button
+                      type="button"
+                      class="kw-btn danger small"
+                      :aria-label="`刪除知識庫 ${ds.name}`"
+                      :disabled="deletingDatasetId === ds.id || reindexingDatasetId === ds.id"
+                      :aria-busy="deletingDatasetId === ds.id"
+                      @click="deleteDataset(ds)"
+                    >
+                      <i class="bi bi-trash3" aria-hidden="true"></i>
+                      {{ deletingDatasetId === ds.id ? '刪除中…' : '刪除' }}
+                    </button>
+                  </div>
+
+                  <div v-if="ds.needs_reindex" class="kw-reindex-strip" role="status">
+                    <span>嵌入模型不符，需重建索引後才能檢索。</span>
+                    <button
+                      type="button"
+                      class="kw-btn small primary"
+                      :aria-label="`重建索引 ${ds.name}`"
+                      :disabled="!status.ready || reindexingDatasetId === ds.id || reindexingAll"
+                      :aria-busy="reindexingDatasetId === ds.id"
+                      @click="reindexDataset(ds)"
+                    >
+                      <i class="bi bi-arrow-repeat" :class="{ spin: reindexingDatasetId === ds.id }" aria-hidden="true"></i>
+                      {{ reindexingDatasetId === ds.id ? '重建中…' : '重建索引' }}
+                    </button>
+                  </div>
+                </template>
+              </li>
+            </ul>
+          </div>
         </aside>
 
-        <!-- Right column: document manager, editor, chunk preview, and retrieval test -->
-        <section class="kw-card kw-detail-card" aria-label="知識庫文件與試測">
+        <!-- Center pane: upload, note editor, and document manager -->
+        <section class="kw-card kw-docs-pane" aria-label="知識庫文件與編輯">
           <div v-if="!selectedDataset" class="kw-empty kw-empty-large">
             <i class="bi bi-journal-richtext" aria-hidden="true"></i>
             <strong>請先選擇或建立知識庫</strong>
-            <p>從左側選擇一個知識庫即可上傳文件、新增 Markdown 筆記、預覽唯讀片段與測試檢索效果。</p>
+            <p>從左側選擇一個知識庫即可上傳文件、新增 Markdown 筆記與預覽唯讀片段。</p>
           </div>
 
           <template v-else>
@@ -314,279 +318,294 @@
               </div>
             </div>
 
-            <!-- Upload zone with drag-and-drop and keyboard-accessible button -->
-            <div
-              class="kw-upload-zone"
-              :class="{ 'is-dragging': draggingOver }"
-              :aria-busy="uploadingFile"
-              @dragover.prevent="draggingOver = true"
-              @dragleave.prevent="draggingOver = false"
-              @drop.prevent="handleFileDrop"
-            >
-              <input
-                id="kw-upload-input"
-                ref="uploadInputRef"
-                type="file"
-                accept=".txt,.md,.pdf,.docx"
-                class="kw-sr-only"
-                :disabled="uploadingFile || !status.ready"
-                @change="handleFileInputChange"
+            <div class="kw-col-scroll">
+              <!-- Upload zone with drag-and-drop and keyboard-accessible button -->
+              <div
+                class="kw-upload-zone"
+                :class="{ 'is-dragging': draggingOver }"
+                :aria-busy="uploadingFile"
+                @dragover.prevent="draggingOver = true"
+                @dragleave.prevent="draggingOver = false"
+                @drop.prevent="handleFileDrop"
               >
-              <div class="kw-upload-copy">
-                <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i>
-                <div>
-                  <strong>上傳文件至「{{ selectedDataset.name }}」</strong>
-                  <p>支援 <code>.txt</code>、<code>.md</code>、<code>.pdf</code>、<code>.docx</code>（單檔上限 20 MB；PDF 僅抽取文字層，不做掃描 OCR）。可直接拖曳檔案或點擊右側按鈕選取。</p>
+                <input
+                  id="kw-upload-input"
+                  ref="uploadInputRef"
+                  type="file"
+                  accept=".txt,.md,.pdf,.docx"
+                  class="kw-sr-only"
+                  :disabled="uploadingFile || !status.ready"
+                  @change="handleFileInputChange"
+                >
+                <div class="kw-upload-copy">
+                  <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i>
+                  <div>
+                    <strong>上傳文件至「{{ selectedDataset.name }}」</strong>
+                    <p>支援 <code>.txt</code>、<code>.md</code>、<code>.pdf</code>、<code>.docx</code>（單檔上限 20 MB；PDF 僅抽取文字層，不做掃描 OCR）。</p>
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  class="kw-btn primary"
+                  :disabled="uploadingFile || !status.ready"
+                  :aria-busy="uploadingFile"
+                  @click="triggerUploadInput"
+                >
+                  <i class="bi bi-upload" aria-hidden="true"></i>
+                  {{ uploadingFile ? '上傳與解析中…' : '選擇檔案上傳' }}
+                </button>
               </div>
+
+              <!-- Create note / inline .txt and .md editor panel -->
+              <section v-if="editorMode" class="kw-editor-box" aria-label="純文字與 Markdown 編輯器">
+                <div class="kw-section-head">
+                  <h4>
+                    <i class="bi bi-pencil-square" aria-hidden="true"></i>
+                    {{ editorMode === 'create' ? '新增純文字／Markdown 筆記' : `編輯文件：${noteDraft.originalName}` }}
+                  </h4>
+                  <button type="button" class="kw-btn small" :disabled="savingNote" @click="closeNoteEditor">取消</button>
+                </div>
+                <div class="kw-field">
+                  <label for="kw-note-name" class="kw-field-label">文件名稱</label>
+                  <input
+                    id="kw-note-name"
+                    v-model="noteDraft.name"
+                    type="text"
+                    class="kw-input"
+                    maxlength="255"
+                    placeholder="例如：展場開放時間.md"
+                    :aria-invalid="Boolean(noteErrors.name)"
+                    :aria-describedby="noteErrors.name ? 'kw-note-name-error' : undefined"
+                    :disabled="savingNote"
+                  >
+                  <p v-if="noteErrors.name" id="kw-note-name-error" class="kw-field-error">{{ noteErrors.name }}</p>
+                </div>
+                <div class="kw-field">
+                  <label for="kw-note-content" class="kw-field-label">文件內容</label>
+                  <textarea
+                    id="kw-note-content"
+                    v-model="noteDraft.content"
+                    class="kw-textarea"
+                    rows="6"
+                    placeholder="輸入純文字或 Markdown 內容，儲存後將自動重新切分並建立向量索引…"
+                    :aria-invalid="Boolean(noteErrors.content)"
+                    :aria-describedby="noteErrors.content ? 'kw-note-content-error' : undefined"
+                    :disabled="savingNote"
+                  ></textarea>
+                  <p v-if="noteErrors.content" id="kw-note-content-error" class="kw-field-error">{{ noteErrors.content }}</p>
+                </div>
+                <div class="kw-btn-row">
+                  <button
+                    type="button"
+                    class="kw-btn primary"
+                    :disabled="savingNote"
+                    :aria-busy="savingNote"
+                    @click="saveNote"
+                  >
+                    <i class="bi bi-check2" aria-hidden="true"></i>
+                    {{ savingNote ? '儲存與索引中…' : (editorMode === 'create' ? '儲存筆記' : '儲存變更') }}
+                  </button>
+                  <button type="button" class="kw-btn" :disabled="savingNote" @click="closeNoteEditor">取消</button>
+                </div>
+              </section>
+
+              <!-- Document list -->
+              <section class="kw-section" aria-label="文件清單">
+                <div class="kw-section-head">
+                  <h4><i class="bi bi-files" aria-hidden="true"></i> 文件清單</h4>
+                  <span class="kw-hint num">共 {{ currentDocumentsEntry.total || currentDocumentsEntry.documents.length }} 份</span>
+                </div>
+
+                <p v-if="currentDocumentsEntry.loading && !currentDocumentsEntry.documents.length" class="kw-hint" role="status">正在讀取文件清單…</p>
+                <div v-else-if="currentDocumentsEntry.error" class="status-banner is-danger" role="alert">
+                  <i class="bi bi-exclamation-octagon-fill" aria-hidden="true"></i>
+                  <span>{{ currentDocumentsEntry.error }}</span>
+                  <button type="button" class="kw-btn small" @click="loadDocuments(selectedDataset.id)">重試</button>
+                </div>
+                <p v-else-if="!currentDocumentsEntry.documents.length" class="kw-hint">
+                  這個知識庫尚無文件，請於上方上傳檔案或新增純文字／Markdown 筆記。
+                </p>
+
+                <ul v-else class="kw-doc-list">
+                  <li v-for="doc in currentDocumentsEntry.documents" :key="doc.id" class="kw-doc-item">
+                    <div class="kw-doc-top-row">
+                      <div class="kw-doc-main">
+                        <div class="kw-doc-title-row">
+                          <i :class="docIcon(doc.name)" aria-hidden="true"></i>
+                          <strong class="kw-doc-name">{{ doc.name }}</strong>
+                          <span class="status-chip" :class="docStatusClass(doc.status)">
+                            <span class="status-dot" aria-hidden="true"></span>
+                            {{ docStatusLabel(doc.status) }}
+                          </span>
+                        </div>
+                        <div class="kw-doc-meta">
+                          <span class="num">{{ doc.chunk_count ?? 0 }} 個片段</span>
+                          <span class="num">{{ formatBytes(doc.size_bytes) }}</span>
+                          <span v-if="doc.error" class="kw-doc-err">{{ doc.error }}</span>
+                        </div>
+                      </div>
+
+                      <div class="kw-doc-actions">
+                        <button
+                          v-if="isTextDocument(doc.name)"
+                          type="button"
+                          class="kw-btn small"
+                          :aria-label="`編輯內容 ${doc.name}`"
+                          :disabled="loadingDocId === doc.id || deletingDocId === doc.id"
+                          :aria-busy="loadingDocId === doc.id"
+                          @click="openEditDocument(doc)"
+                        >
+                          <i class="bi bi-pencil-square" aria-hidden="true"></i>
+                          編輯內容
+                        </button>
+                        <button
+                          type="button"
+                          class="kw-btn small"
+                          :aria-label="`重新命名或覆蓋上傳 ${doc.name}`"
+                          :disabled="deletingDocId === doc.id"
+                          @click="openReplaceDocument(doc)"
+                        >
+                          <i class="bi bi-arrow-repeat" aria-hidden="true"></i>
+                          重新命名 / 覆蓋上傳
+                        </button>
+                        <button
+                          type="button"
+                          class="kw-btn small"
+                          :aria-label="`預覽片段 ${doc.name}`"
+                          :aria-expanded="expandedChunksDocId === doc.id"
+                          :disabled="loadingChunksDocId === doc.id"
+                          :aria-busy="loadingChunksDocId === doc.id"
+                          @click="toggleDocumentChunks(doc)"
+                        >
+                          <i class="bi bi-list-columns-reverse" aria-hidden="true"></i>
+                          {{ expandedChunksDocId === doc.id ? '收合片段' : '預覽片段' }}
+                        </button>
+                        <button
+                          type="button"
+                          class="kw-btn danger small"
+                          :aria-label="`刪除文件 ${doc.name}`"
+                          :disabled="deletingDocId === doc.id"
+                          :aria-busy="deletingDocId === doc.id"
+                          @click="deleteDocument(doc)"
+                        >
+                          <i class="bi bi-trash3" aria-hidden="true"></i>
+                          {{ deletingDocId === doc.id ? '刪除中…' : '刪除' }}
+                        </button>
+                      </div>
+                    </div>
+
+                    <!-- Inline rename and file replacement -->
+                    <div v-if="replacingDocId === doc.id" class="kw-doc-subpanel">
+                      <div class="kw-field">
+                        <label for="kw-replace-name" class="kw-field-label">文件名稱</label>
+                        <input
+                          id="kw-replace-name"
+                          v-model="replaceDraft.name"
+                          type="text"
+                          class="kw-input"
+                          maxlength="255"
+                          :disabled="savingReplace"
+                        >
+                      </div>
+                      <div class="kw-field">
+                        <label for="kw-replace-file" class="kw-field-label">覆蓋檔案（選填，留空則只更新名稱）</label>
+                        <input
+                          id="kw-replace-file"
+                          type="file"
+                          accept=".txt,.md,.pdf,.docx"
+                          class="kw-file-input"
+                          :disabled="savingReplace"
+                          @change="handleReplaceFileChange"
+                        >
+                      </div>
+                      <div class="kw-btn-row">
+                        <button
+                          type="button"
+                          class="kw-btn primary small"
+                          :disabled="savingReplace"
+                          :aria-busy="savingReplace"
+                          @click="submitReplaceDocument(doc)"
+                        >
+                          {{ savingReplace ? '更新中…' : '確認更新' }}
+                        </button>
+                        <button type="button" class="kw-btn small" :disabled="savingReplace" @click="cancelReplaceDocument">
+                          取消
+                        </button>
+                      </div>
+                    </div>
+
+                    <!-- Read-only chunk preview -->
+                    <div v-if="expandedChunksDocId === doc.id" class="kw-doc-subpanel kw-chunks-panel">
+                      <div class="kw-section-head">
+                        <strong>唯讀切分片段預覽（{{ chunksCache[doc.id]?.length ?? 0 }} 段）</strong>
+                        <span class="kw-hint">切分片段為唯讀預覽；如需修改內容請編輯原檔或覆蓋上傳。</span>
+                      </div>
+                      <p v-if="loadingChunksDocId === doc.id" class="kw-hint" role="status">正在載入片段…</p>
+                      <p v-else-if="!(chunksCache[doc.id] || []).length" class="kw-hint">此文件目前沒有切分片段。</p>
+                      <ol v-else class="kw-chunks-list">
+                        <li v-for="chunk in chunksCache[doc.id]" :key="chunk.index" class="kw-chunk-card">
+                          <div class="kw-chunk-head">
+                            <span class="mono">#{{ chunk.index + 1 }}</span>
+                            <span class="kw-hint num">{{ chunk.char_count }} 字元</span>
+                          </div>
+                          <p>{{ chunk.content }}</p>
+                        </li>
+                      </ol>
+                    </div>
+                  </li>
+                </ul>
+
+                <button
+                  v-if="currentDocumentsEntry.has_more"
+                  type="button"
+                  class="kw-btn small"
+                  :disabled="currentDocumentsEntry.loading"
+                  @click="loadDocuments(selectedDataset.id, currentDocumentsEntry.page + 1)"
+                >
+                  載入更多文件
+                </button>
+              </section>
+            </div>
+          </template>
+        </section>
+
+        <!-- Right pane: dedicated live retrieval test -->
+        <aside class="kw-card kw-probe-pane" aria-label="即時檢索試測">
+          <div class="kw-card-head">
+            <h3><i class="bi bi-search" aria-hidden="true"></i> 即時檢索試測</h3>
+          </div>
+          <div v-if="!selectedDataset" class="kw-empty">
+            <i class="bi bi-search" aria-hidden="true"></i>
+            <strong>尚未選擇知識庫</strong>
+            <p>請先從左側挑選知識庫後測試檢索排序。</p>
+          </div>
+          <template v-else>
+            <p class="kw-hint">針對「{{ selectedDataset.name }}」執行向量檢索，驗證切分與相似度排序。</p>
+            <div class="kw-field">
+              <label for="kw-test-question" class="kw-field-label">測試問題</label>
+              <textarea
+                id="kw-test-question"
+                v-model="testQuestion"
+                class="kw-textarea"
+                rows="3"
+                maxlength="2000"
+                placeholder="輸入訪客可能會問的問題，例如：請問開放時間與票價？"
+              ></textarea>
+            </div>
+            <div class="kw-btn-row">
               <button
                 type="button"
                 class="kw-btn primary"
-                :disabled="uploadingFile || !status.ready"
-                :aria-busy="uploadingFile"
-                @click="triggerUploadInput"
+                :disabled="testingRetrieval || !status.ready || !testQuestion.trim() || selectedDataset.needs_reindex"
+                :aria-busy="testingRetrieval"
+                @click="runRetrievalTest"
               >
-                <i class="bi bi-upload" aria-hidden="true"></i>
-                {{ uploadingFile ? '上傳與解析中…' : '選擇檔案上傳' }}
+                <i class="bi bi-play-fill" aria-hidden="true"></i>
+                {{ testingRetrieval ? '檢索中…' : '執行檢索試測' }}
               </button>
+              <span v-if="selectedDataset.needs_reindex" class="kw-hint">請先重建此知識庫索引後再執行試測。</span>
             </div>
-
-            <!-- Create note / inline .txt and .md editor panel -->
-            <section v-if="editorMode" class="kw-editor-box" aria-label="純文字與 Markdown 編輯器">
-              <div class="kw-section-head">
-                <h4>
-                  <i class="bi bi-pencil-square" aria-hidden="true"></i>
-                  {{ editorMode === 'create' ? '新增純文字／Markdown 筆記' : `編輯文件：${noteDraft.originalName}` }}
-                </h4>
-                <button type="button" class="kw-btn small" :disabled="savingNote" @click="closeNoteEditor">取消</button>
-              </div>
-              <div class="kw-field">
-                <label for="kw-note-name" class="kw-field-label">文件名稱</label>
-                <input
-                  id="kw-note-name"
-                  v-model="noteDraft.name"
-                  type="text"
-                  class="kw-input"
-                  maxlength="255"
-                  placeholder="例如：展場開放時間.md"
-                  :aria-invalid="Boolean(noteErrors.name)"
-                  :aria-describedby="noteErrors.name ? 'kw-note-name-error' : undefined"
-                  :disabled="savingNote"
-                >
-                <p v-if="noteErrors.name" id="kw-note-name-error" class="kw-field-error">{{ noteErrors.name }}</p>
-              </div>
-              <div class="kw-field">
-                <label for="kw-note-content" class="kw-field-label">文件內容</label>
-                <textarea
-                  id="kw-note-content"
-                  v-model="noteDraft.content"
-                  class="kw-textarea"
-                  rows="7"
-                  placeholder="輸入純文字或 Markdown 內容，儲存後將自動重新切分並建立向量索引…"
-                  :aria-invalid="Boolean(noteErrors.content)"
-                  :aria-describedby="noteErrors.content ? 'kw-note-content-error' : undefined"
-                  :disabled="savingNote"
-                ></textarea>
-                <p v-if="noteErrors.content" id="kw-note-content-error" class="kw-field-error">{{ noteErrors.content }}</p>
-              </div>
-              <div class="kw-btn-row">
-                <button
-                  type="button"
-                  class="kw-btn primary"
-                  :disabled="savingNote"
-                  :aria-busy="savingNote"
-                  @click="saveNote"
-                >
-                  <i class="bi bi-check2" aria-hidden="true"></i>
-                  {{ savingNote ? '儲存與索引中…' : (editorMode === 'create' ? '儲存筆記' : '儲存變更') }}
-                </button>
-                <button type="button" class="kw-btn" :disabled="savingNote" @click="closeNoteEditor">取消</button>
-              </div>
-            </section>
-
-            <!-- Document list -->
-            <section class="kw-section" aria-label="文件清單">
-              <div class="kw-section-head">
-                <h4><i class="bi bi-files" aria-hidden="true"></i> 文件清單</h4>
-                <span class="kw-hint num">共 {{ currentDocumentsEntry.total || currentDocumentsEntry.documents.length }} 份</span>
-              </div>
-
-              <p v-if="currentDocumentsEntry.loading && !currentDocumentsEntry.documents.length" class="kw-hint" role="status">正在讀取文件清單…</p>
-              <div v-else-if="currentDocumentsEntry.error" class="status-banner is-danger" role="alert">
-                <i class="bi bi-exclamation-octagon-fill" aria-hidden="true"></i>
-                <span>{{ currentDocumentsEntry.error }}</span>
-                <button type="button" class="kw-btn small" @click="loadDocuments(selectedDataset.id)">重試</button>
-              </div>
-              <p v-else-if="!currentDocumentsEntry.documents.length" class="kw-hint">
-                這個知識庫尚無文件，請於上方上傳檔案或新增純文字／Markdown 筆記。
-              </p>
-
-              <ul v-else class="kw-doc-list">
-                <li v-for="doc in currentDocumentsEntry.documents" :key="doc.id" class="kw-doc-item">
-                  <div class="kw-doc-main">
-                    <div class="kw-doc-title-row">
-                      <i :class="docIcon(doc.name)" aria-hidden="true"></i>
-                      <strong class="kw-doc-name">{{ doc.name }}</strong>
-                      <span class="status-chip" :class="docStatusClass(doc.status)">
-                        <span class="status-dot" aria-hidden="true"></span>
-                        {{ docStatusLabel(doc.status) }}
-                      </span>
-                    </div>
-                    <div class="kw-doc-meta">
-                      <span class="num">{{ doc.chunk_count ?? 0 }} 個片段</span>
-                      <span class="num">{{ formatBytes(doc.size_bytes) }}</span>
-                      <span v-if="doc.error" class="kw-doc-err">{{ doc.error }}</span>
-                    </div>
-                  </div>
-
-                  <div class="kw-doc-actions">
-                    <button
-                      v-if="isTextDocument(doc.name)"
-                      type="button"
-                      class="kw-btn small"
-                      :aria-label="`編輯內容 ${doc.name}`"
-                      :disabled="loadingDocId === doc.id || deletingDocId === doc.id"
-                      :aria-busy="loadingDocId === doc.id"
-                      @click="openEditDocument(doc)"
-                    >
-                      <i class="bi bi-pencil-square" aria-hidden="true"></i>
-                      編輯內容
-                    </button>
-                    <button
-                      type="button"
-                      class="kw-btn small"
-                      :aria-label="`重新命名或覆蓋上傳 ${doc.name}`"
-                      :disabled="deletingDocId === doc.id"
-                      @click="openReplaceDocument(doc)"
-                    >
-                      <i class="bi bi-arrow-repeat" aria-hidden="true"></i>
-                      重新命名 / 覆蓋上傳
-                    </button>
-                    <button
-                      type="button"
-                      class="kw-btn small"
-                      :aria-label="`預覽片段 ${doc.name}`"
-                      :aria-expanded="expandedChunksDocId === doc.id"
-                      :disabled="loadingChunksDocId === doc.id"
-                      :aria-busy="loadingChunksDocId === doc.id"
-                      @click="toggleDocumentChunks(doc)"
-                    >
-                      <i class="bi bi-list-columns-reverse" aria-hidden="true"></i>
-                      {{ expandedChunksDocId === doc.id ? '收合片段' : '預覽片段' }}
-                    </button>
-                    <button
-                      type="button"
-                      class="kw-btn danger small"
-                      :aria-label="`刪除文件 ${doc.name}`"
-                      :disabled="deletingDocId === doc.id"
-                      :aria-busy="deletingDocId === doc.id"
-                      @click="deleteDocument(doc)"
-                    >
-                      <i class="bi bi-trash3" aria-hidden="true"></i>
-                      {{ deletingDocId === doc.id ? '刪除中…' : '刪除' }}
-                    </button>
-                  </div>
-
-                  <!-- Inline rename and file replacement -->
-                  <div v-if="replacingDocId === doc.id" class="kw-doc-subpanel">
-                    <div class="kw-field">
-                      <label for="kw-replace-name" class="kw-field-label">文件名稱</label>
-                      <input
-                        id="kw-replace-name"
-                        v-model="replaceDraft.name"
-                        type="text"
-                        class="kw-input"
-                        maxlength="255"
-                        :disabled="savingReplace"
-                      >
-                    </div>
-                    <div class="kw-field">
-                      <label for="kw-replace-file" class="kw-field-label">覆蓋檔案（選填，留空則只更新名稱）</label>
-                      <input
-                        id="kw-replace-file"
-                        type="file"
-                        accept=".txt,.md,.pdf,.docx"
-                        class="kw-file-input"
-                        :disabled="savingReplace"
-                        @change="handleReplaceFileChange"
-                      >
-                    </div>
-                    <div class="kw-btn-row">
-                      <button
-                        type="button"
-                        class="kw-btn primary small"
-                        :disabled="savingReplace"
-                        :aria-busy="savingReplace"
-                        @click="submitReplaceDocument(doc)"
-                      >
-                        {{ savingReplace ? '更新中…' : '確認更新' }}
-                      </button>
-                      <button type="button" class="kw-btn small" :disabled="savingReplace" @click="cancelReplaceDocument">
-                        取消
-                      </button>
-                    </div>
-                  </div>
-
-                  <!-- Read-only chunk preview -->
-                  <div v-if="expandedChunksDocId === doc.id" class="kw-doc-subpanel kw-chunks-panel">
-                    <div class="kw-section-head">
-                      <strong>唯讀切分片段預覽（{{ chunksCache[doc.id]?.length ?? 0 }} 段）</strong>
-                      <span class="kw-hint">切分片段為唯讀預覽；如需修改內容請編輯原檔或覆蓋上傳。</span>
-                    </div>
-                    <p v-if="loadingChunksDocId === doc.id" class="kw-hint" role="status">正在載入片段…</p>
-                    <p v-else-if="!(chunksCache[doc.id] || []).length" class="kw-hint">此文件目前沒有切分片段。</p>
-                    <ol v-else class="kw-chunks-list">
-                      <li v-for="chunk in chunksCache[doc.id]" :key="chunk.index" class="kw-chunk-card">
-                        <div class="kw-chunk-head">
-                          <span class="mono">#{{ chunk.index + 1 }}</span>
-                          <span class="kw-hint num">{{ chunk.char_count }} 字元</span>
-                        </div>
-                        <p>{{ chunk.content }}</p>
-                      </li>
-                    </ol>
-                  </div>
-                </li>
-              </ul>
-
-              <button
-                v-if="currentDocumentsEntry.has_more"
-                type="button"
-                class="kw-btn small"
-                :disabled="currentDocumentsEntry.loading"
-                @click="loadDocuments(selectedDataset.id, currentDocumentsEntry.page + 1)"
-              >
-                載入更多文件
-              </button>
-            </section>
-
-            <!-- Built-in live retrieval test -->
-            <section class="kw-section kw-test-section" aria-label="即時檢索試測">
-              <h4><i class="bi bi-search" aria-hidden="true"></i> 即時檢索試測</h4>
-              <p class="kw-hint">針對「{{ selectedDataset.name }}」執行向量檢索，確認文件切分與相似度排序是否符合預期。</p>
-              <div class="kw-field">
-                <label for="kw-test-question" class="kw-field-label">測試問題</label>
-                <textarea
-                  id="kw-test-question"
-                  v-model="testQuestion"
-                  class="kw-textarea"
-                  rows="2"
-                  maxlength="2000"
-                  placeholder="輸入訪客可能會問的問題，例如：請問開放時間與票價？"
-                ></textarea>
-              </div>
-              <div class="kw-btn-row">
-                <button
-                  type="button"
-                  class="kw-btn primary"
-                  :disabled="testingRetrieval || !status.ready || !testQuestion.trim() || selectedDataset.needs_reindex"
-                  :aria-busy="testingRetrieval"
-                  @click="runRetrievalTest"
-                >
-                  <i class="bi bi-play-fill" aria-hidden="true"></i>
-                  {{ testingRetrieval ? '檢索中…' : '執行檢索試測' }}
-                </button>
-                <span v-if="selectedDataset.needs_reindex" class="kw-hint">請先重建此知識庫索引後再執行試測。</span>
-              </div>
+            <div class="kw-col-scroll">
               <div v-if="testResult" class="kw-test-results" role="status">
                 <p class="kw-result-summary">
                   {{ testResult.sources.length ? `找到 ${testResult.sources.length} 段檢索參考` : '此知識庫內沒有找到相關片段' }}
@@ -601,9 +620,14 @@
                   </li>
                 </ol>
               </div>
-            </section>
+              <div v-else class="kw-empty">
+                <i class="bi bi-chat-square-text" aria-hidden="true"></i>
+                <strong>等待檢索測試</strong>
+                <p>輸入問題並點擊執行，即可在右側欄位即時檢視命中片段與分數。</p>
+              </div>
+            </div>
           </template>
-        </section>
+        </aside>
       </div>
     </div>
 
@@ -830,17 +854,18 @@
         </section>
       </div>
     </div>
+    </div>
   </div>
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onUnmounted, reactive, ref, watch } from 'vue'
 import { formatScore, readJson } from '../ragScope.js'
 
 const props = defineProps({
   active: { type: Boolean, default: true }
 })
-const emit = defineEmits(['status-updated', 'notification'])
+const emit = defineEmits(['status-updated', 'notification', 'catalog-updated'])
 
 const subTabs = [
   { id: 'datasets', icon: 'bi bi-journal-text', label: '知識庫與文本' },
@@ -1200,6 +1225,7 @@ async function createDataset() {
     }
     setNotice(`已建立知識庫「${created.name}」。`)
     await loadStatus()
+    emit('catalog-updated')
   } catch (error) {
     newDatasetError.value = error.message
     setErrorSummary('建立知識庫失敗', error.message, { fieldId: 'kw-new-dataset-name' })
@@ -1239,6 +1265,7 @@ async function saveRenameDataset(ds) {
     datasets.value = datasets.value.map(item => item.id === ds.id ? updated : item)
     cancelRenameDataset()
     setNotice(`知識庫已重新命名為「${updated.name}」。`)
+    emit('catalog-updated')
   } catch (error) {
     renameDatasetError.value = error.message
     setErrorSummary('重新命名知識庫失敗', error.message, { fieldId: 'kw-rename-dataset-input' })
@@ -1262,6 +1289,7 @@ async function deleteDataset(ds) {
     }
     setNotice(`已刪除知識庫「${ds.name}」。`)
     await loadStatus()
+    emit('catalog-updated')
   } catch (error) {
     setErrorSummary('無法刪除知識庫', error.message)
   } finally {
@@ -1282,6 +1310,7 @@ async function reindexDataset(ds) {
     }
     setNotice(`已完成「${ds.name}」索引重建（${result.indexed_documents ?? 0} 份文件、${result.chunk_count ?? 0} 片段）。`)
     await loadStatus()
+    emit('catalog-updated')
   } catch (error) {
     setErrorSummary('重建索引失敗', error.message)
   } finally {
@@ -1305,6 +1334,7 @@ async function reindexAllDatasets() {
     }
     setNotice(`已完成 ${result.reindexed_datasets ?? 0} 個知識庫批次重建索引。`)
     await loadStatus()
+    emit('catalog-updated')
   } catch (error) {
     setErrorSummary('批次重建索引失敗', error.message)
   } finally {
@@ -1336,6 +1366,7 @@ async function uploadSingleFile(file) {
     }
     setNotice(`已上傳「${uploaded.name}」。`)
     await Promise.all([loadDatasets(), loadStatus()])
+    emit('catalog-updated')
   } catch (error) {
     setErrorSummary('上傳文件失敗', error.message)
   } finally {
@@ -1439,6 +1470,7 @@ async function saveNote() {
     closeNoteEditor()
     setNotice(`已儲存並更新索引「${savedDoc.name}」。`)
     await Promise.all([loadDatasets(), loadStatus()])
+    emit('catalog-updated')
   } catch (error) {
     setErrorSummary('儲存文件失敗', error.message)
   } finally {
@@ -1499,6 +1531,7 @@ async function submitReplaceDocument(doc) {
     cancelReplaceDocument()
     setNotice(`已更新文件「${updated.name}」。`)
     await loadStatus()
+    emit('catalog-updated')
   } catch (error) {
     setErrorSummary('更新文件失敗', error.message)
   } finally {
@@ -1543,6 +1576,7 @@ async function deleteDocument(doc) {
     if (replacingDocId.value === doc.id) cancelReplaceDocument()
     setNotice(`已刪除文件「${doc.name}」。`)
     await Promise.all([loadDatasets(), loadStatus()])
+    emit('catalog-updated')
   } catch (error) {
     setErrorSummary('無法刪除文件', error.message)
   } finally {
@@ -1616,6 +1650,7 @@ async function activateModel(model) {
     syncLocalOverrides(modelsCatalog.value.models)
     setNotice(`已啟用嵌入模型「${model.name}」。`)
     await Promise.all([loadStatus(), loadDatasets()])
+    emit('catalog-updated')
   } catch (error) {
     setErrorSummary('啟用嵌入模型失敗', error.message)
   } finally {
@@ -1637,18 +1672,21 @@ async function deleteModelWeight(model) {
   }
 }
 
+let hasLoadedOnce = false
+
 watch(() => props.active, isActive => {
   if (isActive) {
     ensureModelPolling()
-    if (!loadingStatus.value && !status.value.ready) loadStatus()
+    if (!hasLoadedOnce) {
+      hasLoadedOnce = true
+      void refreshAll()
+    } else if (!loadingStatus.value && !status.value.ready) {
+      loadStatus()
+    }
   } else {
     stopModelPolling()
   }
-})
-
-onMounted(() => {
-  refreshAll()
-})
+}, { immediate: true })
 
 onUnmounted(() => {
   unmounted = true
@@ -1662,12 +1700,26 @@ defineExpose({
 
 <style scoped>
 .kw-root {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-1);
+  min-width: 0;
+  color: var(--text);
+}
+.kw-studio-shell {
+  position: absolute;
+  inset: 0;
+  padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
   min-width: 0;
   min-height: 0;
-  color: var(--text);
 }
 .kw-sr-only {
   position: absolute;
@@ -1690,10 +1742,10 @@ defineExpose({
   flex: none;
   background: var(--bg-surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  padding: 16px 20px 12px;
+  border-radius: var(--radius-md);
+  padding: 12px 16px 10px;
   display: grid;
-  gap: 12px;
+  gap: 8px;
   box-shadow: var(--shadow-1);
 }
 .kw-hero-top {
@@ -1724,6 +1776,17 @@ defineExpose({
   gap: 8px;
 }
 .kw-title-line h2 i { color: var(--brand); }
+.kw-step-pill {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--brand-surface);
+  border: 1px solid var(--brand);
+  color: var(--brand-ink);
+}
 .kw-engine-badge {
   display: inline-flex;
   align-items: center;
@@ -1853,36 +1916,51 @@ defineExpose({
   display: flex;
   flex-direction: column;
 }
-.kw-master-detail {
+.kw-studio-columns {
   flex: 1 1 0;
   min-height: 0;
   min-width: 0;
   display: grid;
-  grid-template-columns: minmax(260px, 330px) minmax(0, 1fr);
-  gap: 16px;
+  grid-template-columns: minmax(215px, 0.72fr) minmax(0, 1.45fr) minmax(240px, 0.85fr);
+  gap: 12px;
   align-items: stretch;
 }
 .kw-card {
   background: var(--bg-surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  padding: 18px 20px;
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
   box-shadow: var(--shadow-1);
   min-width: 0;
   min-height: 0;
 }
-.kw-side-card,
-.kw-detail-card,
+.kw-datasets-pane,
+.kw-docs-pane,
+.kw-probe-pane {
+  overflow: hidden;
+}
+.kw-col-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-right: 2px;
+}
 .kw-models-card {
+  flex: 1 1 0;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.kw-models-card { flex: 1 1 0; }
 
 .kw-card-head {
+  flex: none;
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
@@ -1915,7 +1993,7 @@ defineExpose({
   font-weight: 700;
 }
 
-.kw-create-form { display: grid; gap: 6px; }
+.kw-create-form { flex: none; display: grid; gap: 6px; }
 .kw-inline-row { display: flex; gap: 8px; align-items: center; }
 .kw-inline-row .kw-input { flex: 1; min-width: 0; }
 .kw-field { display: grid; gap: 5px; min-width: 0; }
@@ -1990,7 +2068,14 @@ defineExpose({
 .kw-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .kw-btn-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 
-.kw-dataset-list,
+.kw-dataset-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
 .kw-doc-list {
   list-style: none;
   margin: 0;
@@ -2002,13 +2087,17 @@ defineExpose({
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--bg-raised);
-  padding: 10px 12px;
-  display: grid;
-  gap: 8px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  transition: border-color var(--anim-fast), background-color var(--anim-fast);
 }
 .kw-dataset-item.selected {
   border-color: var(--brand);
   background: var(--brand-surface);
+  box-shadow: inset 0 0 0 1px var(--brand);
 }
 .kw-dataset-select {
   width: 100%;
@@ -2114,9 +2203,22 @@ defineExpose({
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--bg-raised);
-  padding: 12px 14px;
+  padding: 13px 15px;
   display: grid;
-  gap: 8px;
+  gap: 10px;
+}
+.kw-doc-top-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+}
+.kw-doc-main {
+  flex: 1 1 220px;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
 }
 .kw-doc-title-row {
   display: flex;
@@ -2344,8 +2446,25 @@ defineExpose({
 .spin { display: inline-block; animation: kw-spin 1s linear infinite; }
 @keyframes kw-spin { to { transform: rotate(360deg); } }
 
-@media (max-width: 1020px) {
-  .kw-master-detail { grid-template-columns: 1fr; }
+@media (max-width: 959px) {
+  .kw-root {
+    aspect-ratio: auto;
+    overflow: visible;
+  }
+  .kw-studio-shell {
+    position: static;
+    inset: auto;
+  }
+  .kw-tabpanel,
+  .kw-studio-columns,
+  .kw-models-card,
+  .kw-col-scroll {
+    flex: none;
+    overflow: visible;
+  }
+  .kw-studio-columns {
+    grid-template-columns: 1fr;
+  }
 }
 @media (max-height: 820px) {
   .kw-hero { padding: 12px 16px 10px; gap: 8px; }

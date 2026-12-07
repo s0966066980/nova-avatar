@@ -139,26 +139,11 @@ Some TalkingGaussian submodules in this repository carry explicit
 non-commercial research/evaluation terms in their own license files. Those
 terms remain controlling for those files.
 
-## Matcha-TTS
-
-- Role: offline CPU text-to-speech architecture and adapted training forward pass
-  (`tools/tts-distill/train_matcha.py`, `forward_with_base_mas_guide`)
-- Code license: MIT
-- Copyright: Copyright (c) 2023 Shivam Mehta
-- Source: <https://github.com/shivammehta25/Matcha-TTS>
-
-Adapted training code in `tools/tts-distill/train_matcha.py` carries a
-`Modified by HongXian0903, 2026` notice. Pretrained base checkpoints, vocoder
-weights, and teacher-distilled checkpoints retain their own licenses and
-training-data terms (for example, checkpoints distilled from Microsoft Edge TTS
-are restricted to **Research / Non-commercial** use).
-
 ## Optional TTS backends
 
-Edge TTS is currently the only integrated TTS backend (all local TTS backends
-were removed pending selection of a low-latency commercially cleared
-replacement). Verify the exact code, service, voice, model, and checkpoint
-terms before redistribution or commercial packaging.
+Edge TTS and Google Cloud TTS are the integrated TTS backends. Verify the exact
+code, service, voice, model, and contract terms before redistribution or
+commercial packaging.
 
 - **Edge TTS (`edge-tts` 7.2.8)**: package metadata classifier declares
   **LGPLv3**. It connects to Microsoft's online Edge read-aloud endpoint; online

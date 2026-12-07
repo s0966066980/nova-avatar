@@ -49,6 +49,9 @@ const english = {
   'english_requires_edge_tts': 'English voice output is not ready yet. Please contact the administrator.',
   'google_tts_quota_exceeded': 'Voice service is temporarily unavailable. Please ask the administrator to check speech engine settings.',
   'google_credentials_not_ready': 'Voice service is not ready yet. Please ask the administrator to check speech engine settings.',
+  'llm_rate_limit': 'The cloud language service is temporarily busy. Please try again in a moment.',
+  'llm_auth_error': 'The language service is not properly configured. Please ask the administrator to check settings.',
+  'llm_model_not_found': 'The selected cloud model could not be reached. Please ask the administrator to check settings.',
   '請先在設定中選擇並套用數字人引擎與角色': 'The avatar is not ready yet. Please wait or contact the administrator.',
   '正在準備對話，請稍後再連線': 'Preparing conversation. Please try again shortly.',
   '正在製作或切換數位人，請稍候': 'The avatar is being prepared. Please wait.',
@@ -91,6 +94,9 @@ const chineseErrors = {
   english_requires_edge_tts: '英文語音輸出尚未就緒，請聯絡管理人員。',
   google_tts_quota_exceeded: '語音服務暫時無法使用，請管理員檢查語音引擎設定。',
   google_credentials_not_ready: '語音服務尚未就緒，請管理員檢查語音引擎設定。',
+  llm_rate_limit: '雲端對話服務目前請求過多或已達免費額度上限，請稍候再試。',
+  llm_auth_error: '雲端對話服務憑證無效或未設定，請管理員檢查伺服器設定。',
+  llm_model_not_found: '找不到指定的雲端對話模型，請管理員檢查模型設定。',
   speech_too_short: '說話時間太短，請靠近麥克風再試一次。',
   audio_too_quiet: '聲音較小未能辨識，請靠近麥克風再說一次。',
   empty_transcript: '剛剛沒有聽清楚，請再說一次或點選推薦提問。',
@@ -154,7 +160,7 @@ export function stageErrorGuidance(code, locale = 'zh-TW') {
       actionLabel: stageText('清空對話重試', locale)
     }
   }
-  if (['unsupported_file', 'page_limit', 'invalid_pages', 'file_size', 'reference_limit', 'encrypted_pdf', 'session_quota', 'pixel_limit', 'analysis_capacity', 'analysis_unreadable', 'vision_unavailable', 'google_tts_quota_exceeded', 'google_credentials_not_ready'].includes(key)) {
+  if (['unsupported_file', 'page_limit', 'invalid_pages', 'file_size', 'reference_limit', 'encrypted_pdf', 'session_quota', 'pixel_limit', 'analysis_capacity', 'analysis_unreadable', 'vision_unavailable', 'google_tts_quota_exceeded', 'google_credentials_not_ready', 'llm_rate_limit', 'llm_auth_error', 'llm_model_not_found'].includes(key)) {
     return {
       message: stageText(key, locale),
       actionKind: 'dismiss',

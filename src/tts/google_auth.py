@@ -57,16 +57,18 @@ class ServiceAccountCredentials:
         object.__setattr__(self, "_private_key", key)
 
 
-def _read_env_file_credential(env_path: Path) -> str:
+def read_env_values(env_path: Path) -> dict[str, str]:
+    """Read key=value settings from a non-symlink env file safely."""
     if env_path.is_symlink():
         raise GoogleAuthError("Google TTS credentials config file must not be a symlink")
     if not env_path.exists():
-        return ""
+        return {}
     try:
         lines = env_path.read_text(encoding="utf-8").splitlines()
     except OSError as exc:
         raise GoogleAuthError("Failed to read Google TTS credentials config file") from exc
 
+    values: dict[str, str] = {}
     for raw_line in lines:
         line = raw_line.strip()
         if not line or line.startswith("#"):
@@ -74,11 +76,47 @@ def _read_env_file_credential(env_path: Path) -> str:
         name, sep, content = line.partition("=")
         if not sep:
             continue
-        if name.strip() in ENV_CREDENTIALS_VARS:
-            value = content.strip().strip("\"'")
-            if value:
-                return value
+        key = name.strip()
+        value = content.strip().strip("\"'")
+        if key and value:
+            values[key] = value
+    return values
+
+
+def read_env_setting(var_name: str, *, project_root: Path | None = None) -> str:
+    """Read an optional setting from OS environment or server-side config/google_tts.env."""
+    env_value = os.getenv(var_name, "").strip()
+    if env_value:
+        return env_value
+    root = Path(project_root) if project_root is not None else get_project_root()
+    env_path = root / ENV_CONFIG_RELPATH
+    if not env_path.is_symlink() and not env_path.exists():
+        return ""
+    return read_env_values(env_path).get(var_name, "")
+
+
+def _read_env_file_credential(env_path: Path) -> str:
+    values = read_env_values(env_path)
+    for var_name in ENV_CREDENTIALS_VARS:
+        if var_name in values:
+            return values[var_name]
     return ""
+
+
+def read_service_account_project_id(*, project_root: Path | None = None) -> str | None:
+    """Return the optional ``project_id`` from the configured Service Account JSON."""
+    root = Path(project_root) if project_root is not None else get_project_root()
+    try:
+        resolved_path, _ = resolve_credentials_path(project_root=root)
+        if resolved_path is None or not resolved_path.is_file():
+            return None
+        payload = json.loads(resolved_path.read_text(encoding="utf-8"))
+    except (GoogleAuthError, OSError, ValueError, TypeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    project_id = str(payload.get("project_id") or "").strip()
+    return project_id or None
 
 
 def _resolve_non_symlink_path(raw_path: str, project_root: Path) -> Path:
@@ -127,6 +165,10 @@ def resolve_credentials_path(
     return _resolve_non_symlink_path(raw_value, root), source
 
 
+_SERVICE_ACCOUNT_CACHE_LOCK = threading.Lock()
+_SERVICE_ACCOUNT_CACHE: dict[str, tuple[int, int, ServiceAccountCredentials]] = {}
+
+
 def _require_non_empty_str(payload: dict, field_name: str) -> str:
     value = payload.get(field_name)
     if not isinstance(value, str) or not value.strip():
@@ -146,8 +188,20 @@ def load_service_account(
     else:
         resolved_path = _resolve_non_symlink_path(str(path), root)
 
+    try:
+        stat_result = resolved_path.stat()
+    except OSError as exc:
+        raise GoogleAuthError("Google TTS credentials file not found") from exc
+
     if not resolved_path.is_file():
         raise GoogleAuthError("Google TTS credentials file not found")
+
+    cache_key = str(resolved_path)
+    cache_stamp = (int(stat_result.st_mtime_ns), int(stat_result.st_size))
+    with _SERVICE_ACCOUNT_CACHE_LOCK:
+        cached_entry = _SERVICE_ACCOUNT_CACHE.get(cache_key)
+        if cached_entry is not None and (cached_entry[0], cached_entry[1]) == cache_stamp:
+            return cached_entry[2]
 
     try:
         raw_text = resolved_path.read_text(encoding="utf-8")
@@ -175,12 +229,15 @@ def load_service_account(
     raw_kid = payload.get("private_key_id")
     private_key_id = raw_kid.strip() if isinstance(raw_kid, str) and raw_kid.strip() else None
 
-    return ServiceAccountCredentials(
+    creds = ServiceAccountCredentials(
         client_email=client_email,
         private_key_pem=private_key_pem,
         token_uri=token_uri,
         private_key_id=private_key_id,
     )
+    with _SERVICE_ACCOUNT_CACHE_LOCK:
+        _SERVICE_ACCOUNT_CACHE[cache_key] = (cache_stamp[0], cache_stamp[1], creds)
+    return creds
 
 
 def _b64url_encode(data: bytes) -> str:
@@ -344,8 +401,10 @@ _DEFAULT_TOKEN_PROVIDER = GoogleTokenProvider()
 
 
 def clear_token_cache() -> None:
-    """Clear the module-level OAuth2 access token cache."""
+    """Clear the module-level OAuth2 access token and parsed credential caches."""
     _DEFAULT_TOKEN_PROVIDER.clear_cache()
+    with _SERVICE_ACCOUNT_CACHE_LOCK:
+        _SERVICE_ACCOUNT_CACHE.clear()
 
 
 def get_access_token(

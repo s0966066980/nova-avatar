@@ -10,8 +10,6 @@ export const GOOGLE_QUOTA_TIER_ORDER = [
   'polyglot',
   'chirp3-hd',
   'studio',
-  'instant-custom',
-  'unknown',
 ]
 
 export const TIER_DISPLAY_LABELS = {
@@ -21,32 +19,29 @@ export const TIER_DISPLAY_LABELS = {
   polyglot: 'Polyglot',
   'chirp3-hd': 'Chirp 3: HD',
   studio: 'Studio',
-  'instant-custom': 'Instant Custom Voice',
-  unknown: '其他未分類階級',
 }
 
 const TIER_PATTERNS = [
-  ['instant-custom', /(?:^|[-_\s:])(?:instant[-_\s]*)?custom(?:$|[-_\s:])/],
   ['chirp3-hd', /(?:^|[-_\s:])chirp(?:\s*3)?[-_\s:]*hd(?:$|[-_\s:])/],
   ['standard', /(?:^|[-_\s:])standard(?:$|[-_\s:])/],
   ['wavenet', /(?:^|[-_\s:])wavenet(?:$|[-_\s:])/],
-  ['neural2', /(?:^|[-_\s:])neural2(?:$|[-_\s:])/],
+  ['neural2', /(?:^|[-_\s:])(?:neural2|casual|news)(?:$|[-_\s:])/],
   ['polyglot', /(?:^|[-_\s:])polyglot(?:$|[-_\s:])/],
   ['studio', /(?:^|[-_\s:])studio(?:$|[-_\s:])/],
 ]
 
 export function classifyGoogleVoiceTier(voiceName) {
-  if (typeof voiceName !== 'string') return 'unknown'
+  if (typeof voiceName !== 'string') return null
   const normalized = voiceName.trim().toLowerCase()
-  if (!normalized) return 'unknown'
+  if (!normalized) return null
   for (const [tier, pattern] of TIER_PATTERNS) {
     if (pattern.test(normalized)) return tier
   }
-  return 'unknown'
+  return null
 }
 
 export function formatTierDisplayName(tier) {
-  return TIER_DISPLAY_LABELS[tier] || String(tier || 'unknown')
+  return TIER_DISPLAY_LABELS[tier] || String(tier || '')
 }
 
 export function formatRemainingPct(value) {
@@ -89,21 +84,6 @@ export function formatResetTimeLocal(nextResetAt, locale = 'zh-TW') {
   }
 }
 
-export function validateUpwardUsedOffset(rawValue, currentUsed = 0) {
-  const current = Math.max(0, Number(currentUsed) || 0)
-  if (typeof rawValue === 'boolean' || rawValue === '' || rawValue === null || rawValue === undefined) {
-    return { valid: false, value: null, error: '請輸入大於目前用量的正整數' }
-  }
-  const parsed = Number(rawValue)
-  if (!Number.isInteger(parsed) || parsed <= 0) {
-    return { valid: false, value: null, error: '已用字元校正值必須為正整數' }
-  }
-  if (parsed <= current) {
-    return { valid: false, value: null, error: `僅支援向上調整用量（須大於目前 ${current.toLocaleString()}）` }
-  }
-  return { valid: true, value: parsed, error: '' }
-}
-
 function resolveVoiceTier(voiceId, catalogs) {
   const id = String(voiceId || '').trim()
   if (!id) return null
@@ -120,7 +100,7 @@ export function annotateGoogleVoicesWithQuota(voices, quota) {
   const allowOverage = Boolean(quota?.allow_overage)
   return voices.map((voice) => {
     const tier = voice.tier || classifyGoogleVoiceTier(voice.id || voice.name)
-    const info = tiers[tier]
+    const info = tier ? tiers[tier] : null
     if (!info) return voice
     return {
       ...voice,

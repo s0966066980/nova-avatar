@@ -12,12 +12,10 @@
 from src.tts.base import BaseTTS, State
 from .edge import EdgeTTS
 from .google import GoogleCloudTTS
-from .matcha import MatchaTTS
 
 __all__ = [
     "BaseTTS",
     "State",
     "EdgeTTS",
     "GoogleCloudTTS",
-    "MatchaTTS",
 ]

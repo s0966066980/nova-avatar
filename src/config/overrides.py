@@ -56,7 +56,12 @@ def load_runtime_overrides() -> Dict[str, Any]:
         return {}
     try:
         data = yaml.safe_load(RUNTIME_OVERRIDES_FILE.read_text(encoding="utf-8")) or {}
-        return data if isinstance(data, dict) else {}
+        if not isinstance(data, dict):
+            return {}
+        llm_data = data.get("llm")
+        if isinstance(llm_data, dict) and str(llm_data.get("provider") or "").strip().lower() == "openai":
+            llm_data.pop("api_key", None)
+        return data
     except Exception as exc:
         logger.warning(f"讀取 runtime_overrides.yaml 失敗: {exc}")
         return {}
@@ -80,7 +85,6 @@ def persist_runtime_overrides(config) -> None:
             "model": config.llm.model,
             "provider": getattr(config.llm, "provider", "ollama"),
             "base_url": getattr(config.llm, "base_url", ""),
-            "api_key": getattr(config.llm, "api_key", ""),
             "max_tokens": getattr(config.llm, "max_tokens", 128),
             "response_max_chars": getattr(config.llm, "response_max_chars", 120),
             "assistant_profile": {

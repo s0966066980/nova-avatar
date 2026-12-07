@@ -8,6 +8,8 @@
 
 """伺服器啟動和配置"""
 import asyncio
+import gzip
+import mimetypes
 import signal
 from pathlib import Path
 from aiohttp import web
@@ -61,13 +63,91 @@ async def on_shutdown(app):
             logger.exception("關閉 %s 時發生錯誤", label)
 
 
+_COMPRESSIBLE_CONTENT_TYPES = frozenset({
+    "application/json",
+    "application/javascript",
+    "text/javascript",
+    "text/css",
+    "text/html",
+    "text/plain",
+    "image/svg+xml",
+})
+_COMPRESSIBLE_EXTENSIONS = frozenset({".js", ".mjs", ".css", ".html", ".svg", ".json"})
+
+
+@web.middleware
+async def _gzip_middleware(request: web.Request, handler):
+    response = await handler(request)
+    if (
+        type(response) is web.Response
+        and "gzip" in request.headers.get("Accept-Encoding", "").lower()
+        and "Content-Encoding" not in response.headers
+        and response.content_type in _COMPRESSIBLE_CONTENT_TYPES
+    ):
+        body = response.body
+        if body is not None and len(body) >= 1024:
+            response.enable_compression(web.ContentCoding.gzip)
+    return response
+
+
+def _build_asset_handler(assets_dir: Path):
+    root = assets_dir.resolve()
+    gzip_cache: dict[str, tuple[int, int, bytes, str]] = {}
+
+    async def serve_asset(request: web.Request) -> web.StreamResponse:
+        rel_name = request.match_info.get("filename", "")
+        if not rel_name or ".." in Path(rel_name).parts:
+            raise web.HTTPNotFound()
+        target = (root / rel_name).resolve()
+        if not target.is_relative_to(root) or not target.is_file():
+            raise web.HTTPNotFound()
+
+        content_type, _ = mimetypes.guess_type(target.name)
+        if target.suffix.lower() in {".js", ".mjs"}:
+            content_type = "application/javascript"
+        elif target.suffix.lower() == ".css":
+            content_type = "text/css"
+        elif not content_type:
+            content_type = "application/octet-stream"
+
+        headers = {
+            "Cache-Control": "public, max-age=31536000, immutable",
+        }
+        accept_encoding = request.headers.get("Accept-Encoding", "").lower()
+        if (
+            target.suffix.lower() in _COMPRESSIBLE_EXTENSIONS
+            and "gzip" in accept_encoding
+        ):
+            stat_result = target.stat()
+            if stat_result.st_size >= 1024:
+                stamp = (int(stat_result.st_mtime_ns), int(stat_result.st_size))
+                cached = gzip_cache.get(rel_name)
+                if cached is None or (cached[0], cached[1]) != stamp:
+                    compressed = gzip.compress(target.read_bytes(), compresslevel=6)
+                    cached = (stamp[0], stamp[1], compressed, content_type)
+                    gzip_cache[rel_name] = cached
+                return web.Response(
+                    body=cached[2],
+                    content_type=cached[3],
+                    headers={
+                        **headers,
+                        "Content-Encoding": "gzip",
+                        "Vary": "Accept-Encoding",
+                    },
+                )
+
+        return web.FileResponse(target, headers=headers)
+
+    return serve_asset
+
+
 def create_app():
     """建立並配置 aiohttp 應用"""
     # 單獨設定較大的請求體上限，方便上傳音影片
     # Leave space for multipart headers around the 100 MB background asset.
     app = web.Application(
         client_max_size=1024**2*513,
-        middlewares=[admin_auth_middleware],
+        middlewares=[_gzip_middleware, admin_auth_middleware],
     )
     register_admin_auth(app)
     from src.server.routes.presentation import register as register_presentation
@@ -148,10 +228,6 @@ def create_app():
     app.router.add_get("/api/tts/google/quota", routes.get_google_tts_quota)
     app.router.add_post("/api/tts/google/quota", routes.set_google_tts_quota)
     app.router.add_post("/api/tts/google/voices/refresh", routes.refresh_google_tts_voices)
-    app.router.add_get("/api/tts/training", routes.get_tts_training_status)
-    app.router.add_post("/api/tts/training/step", routes.run_tts_training_step)
-    app.router.add_post("/api/tts/training/cancel", routes.cancel_tts_training)
-    app.router.add_post("/api/tts/training/preview", routes.preview_tts_teacher_voice)
     app.router.add_post("/api/speech/path-picker", routes.pick_speech_path)
     app.router.add_get("/api/stage", routes.get_stage_settings)
     app.router.add_post("/api/stage", routes.set_stage_settings)
@@ -180,9 +256,12 @@ def create_app():
         index_file = frontend / "index.html"
         if not index_file.is_file():
             raise web.HTTPNotFound()
-        return web.FileResponse(index_file)
+        return web.FileResponse(index_file, headers={"Cache-Control": "no-cache"})
 
     app.router.add_get("/", serve_index)
+    assets_dir = frontend / "assets"
+    if frontend.name == "dist" and assets_dir.is_dir():
+        app.router.add_get("/assets/{filename:.+}", _build_asset_handler(assets_dir))
     app.router.add_static("/", path=frontend)
     
     # 寬鬆 CORS 方便本地除錯和跨域訪問

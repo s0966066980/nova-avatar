@@ -28,26 +28,41 @@ from src.tts.google_quota import (
         ("cmn-TW-Wavenet-A", "wavenet", 4_000_000),
         ("en-US-WaveNet-D", "wavenet", 4_000_000),
         ("en-US-Neural2-F", "neural2", 1_000_000),
+        ("en-US-Casual-K", "neural2", 1_000_000),
+        ("en-US-News-K", "neural2", 1_000_000),
         ("en-US-Polyglot-1", "polyglot", 1_000_000),
         ("en-US-Chirp3-HD-Aoede", "chirp3-hd", 1_000_000),
         ("en-US-Chirp-HD-D", "chirp3-hd", 1_000_000),
         ("en-US-Chirp 3: HD", "chirp3-hd", 1_000_000),
         ("en-US-Studio-O", "studio", 1_000_000),
-        ("en-US-Instant-Custom-1", "instant-custom", 0),
-        ("custom-voice-demo", "instant-custom", 0),
-        ("en-US-Journey-F", "unknown", 1_000_000),
-        ("", "unknown", 1_000_000),
-        (None, "unknown", 1_000_000),
     ],
 )
 def test_classify_voice_tier_and_free_limits(
-    voice_name: str | None,
+    voice_name: str,
     expected_tier: str,
     expected_limit: int,
 ) -> None:
     tier = classify_voice_tier(voice_name)
     assert tier == expected_tier
     assert TIER_FREE_LIMITS[tier] == expected_limit
+
+
+@pytest.mark.parametrize(
+    "voice_name",
+    [
+        "en-US-Instant-Custom-1",
+        "custom-voice-demo",
+        "en-US-Journey-F",
+        "",
+        None,
+    ],
+)
+def test_classify_voice_tier_returns_none_for_unused_or_unknown_voices(
+    voice_name: str | None,
+) -> None:
+    assert classify_voice_tier(voice_name) is None
+    assert "instant-custom" not in TIER_FREE_LIMITS
+    assert "unknown" not in TIER_FREE_LIMITS
 
 
 def test_billing_period_and_next_reset_follow_us_pacific_midnight() -> None:
@@ -130,14 +145,18 @@ def test_reserve_blocks_pre_deduction_overflow_without_mutating_used(
     assert after["used"] == 950_000
 
 
-def test_reserve_blocks_zero_free_tier_and_rejects_invalid_char_count(
+def test_reserve_blocks_unsupported_tier_and_rejects_invalid_char_count(
     tmp_path: Path,
 ) -> None:
     now = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
     guard = GoogleTTSQuotaGuard(ledger_path=tmp_path / "usage.json")
 
-    with pytest.raises(GoogleTTSQuotaExceededError):
+    with pytest.raises(GoogleTTSQuotaExceededError) as exc_info:
         guard.reserve("en-US-Instant-Custom-1", 1, now=now)
+    assert exc_info.value.reason == "unsupported_tier"
+
+    with pytest.raises(GoogleTTSQuotaExceededError):
+        guard.reserve("en-US-Journey-F", 1, now=now)
 
     with pytest.raises(ValueError):
         guard.reserve("cmn-TW-Standard-A", -1, now=now)
@@ -146,7 +165,7 @@ def test_reserve_blocks_zero_free_tier_and_rejects_invalid_char_count(
         guard.reserve("cmn-TW-Standard-A", True, now=now)
 
 
-def test_allow_overage_unlocks_5_pct_and_zero_tier_and_resets_on_pacific_rollover(
+def test_allow_overage_unlocks_5_pct_and_resets_on_pacific_rollover(
     tmp_path: Path,
 ) -> None:
     dec_now = datetime(2026, 12, 31, 23, 59, 0, tzinfo=timezone.utc)
@@ -166,9 +185,6 @@ def test_allow_overage_unlocks_5_pct_and_zero_tier_and_resets_on_pacific_rollove
     assert overage_res["remaining"] == 0
     assert overage_res["used_pct"] == pytest.approx(105.0)
 
-    custom_res = guard.reserve("en-US-Instant-Custom-1", 500, now=dec_now)
-    assert custom_res["used"] == 500
-
     guard.set_tier_locked("standard", True, now=dec_now)
 
     # Just before Pacific New Year (2027-01-01 07:59 UTC = 2026-12-31 23:59 PST): still 2026-12
@@ -182,34 +198,8 @@ def test_allow_overage_unlocks_5_pct_and_zero_tier_and_resets_on_pacific_rollove
     assert jan_snap["period"] == "2027-01"
     assert jan_snap["allow_overage"] is False
     assert jan_snap["tiers"]["chirp3-hd"]["used"] == 0
-    assert jan_snap["tiers"]["instant-custom"]["used"] == 0
     assert jan_snap["tiers"]["standard"]["manually_locked"] is False
-
-    # Overage reverted to False, so instant-custom is blocked again
-    with pytest.raises(GoogleTTSQuotaExceededError):
-        guard.reserve("en-US-Instant-Custom-1", 1, now=jan_pacific)
-
-
-def test_adjust_used_offset_only_allows_upward_updates(tmp_path: Path) -> None:
-    now = datetime(2026, 12, 15, 10, 0, tzinfo=timezone.utc)
-    guard = GoogleTTSQuotaGuard(ledger_path=tmp_path / "usage.json")
-    guard.reserve("en-US-Polyglot-1", 5_000, now=now)
-
-    with pytest.raises(ValueError):
-        guard.adjust_used_offset("polyglot", 5_000, now=now)
-    with pytest.raises(ValueError):
-        guard.adjust_used_offset("polyglot", 1_000, now=now)
-    with pytest.raises(ValueError):
-        guard.adjust_used_offset("polyglot", 0, now=now)
-    with pytest.raises(ValueError):
-        guard.adjust_used_offset("nonexistent-tier", 10_000, now=now)
-
-    updated = guard.adjust_used_offset("polyglot", 960_000, now=now)
-    assert updated["used"] == 960_000
-    assert updated["blocked"] is True
-
-    with pytest.raises(GoogleTTSQuotaExceededError):
-        guard.reserve("en-US-Polyglot-1", 1, now=now)
+    assert set(jan_snap["tiers"]) == {"standard", "wavenet", "neural2", "polyglot", "chirp3-hd", "studio"}
 
 
 def test_manual_tier_lock_blocks_even_with_overage_and_can_unlock(
@@ -280,7 +270,7 @@ def test_concurrent_reservations_preserve_exact_counts_and_hard_stop(
     assert snap["tiers"]["standard"]["used"] == 30_000
 
     # Concurrent race at the 5% hard stop boundary must never exceed 950,000
-    guard.adjust_used_offset("neural2", 949_000, now=now)
+    guard.reserve("en-US-Neural2-F", 949_000, now=now)
 
     def race_worker() -> int:
         succeeded = 0
@@ -317,12 +307,11 @@ def test_module_level_convenience_api_uses_data_dir(
     updated = google_quota.update_quota_settings(
         allow_overage=True,
         tier="standard",
-        used_offset=500,
         locked=True,
         now=now,
     )
     assert updated["allow_overage"] is True
-    assert updated["tiers"]["standard"]["used"] == 500
+    assert updated["tiers"]["standard"]["used"] == 250
     assert updated["tiers"]["standard"]["manually_locked"] is True
 
 
@@ -331,12 +320,11 @@ def test_update_quota_settings_is_atomic_on_validation_failure(tmp_path: Path) -
     guard = GoogleTTSQuotaGuard(ledger_path=tmp_path / "usage.json")
     guard.reserve("cmn-TW-Standard-A", 1_000, now=now)
 
-    # Combined invalid used_offset (<= current used) must reject before mutating allow_overage or locked
+    # Invalid tier/lock combination must reject before mutating allow_overage
     with pytest.raises(ValueError):
         guard.update_quota_settings(
             allow_overage=True,
-            tier="standard",
-            used_offset=500,
+            tier="nonexistent",
             locked=True,
             now=now,
         )
@@ -346,14 +334,55 @@ def test_update_quota_settings_is_atomic_on_validation_failure(tmp_path: Path) -
     assert snap["tiers"]["standard"]["used"] == 1_000
     assert snap["tiers"]["standard"]["manually_locked"] is False
 
-    # Valid combined update commits all three fields together
+    # Valid combined update commits both fields together
     committed = guard.update_quota_settings(
         allow_overage=True,
         tier="standard",
-        used_offset=2_000,
         locked=True,
         now=now,
     )
     assert committed["allow_overage"] is True
-    assert committed["tiers"]["standard"]["used"] == 2_000
+    assert committed["tiers"]["standard"]["used"] == 1_000
     assert committed["tiers"]["standard"]["manually_locked"] is True
+
+
+def test_normalize_prunes_removed_instant_custom_and_unknown_tiers(tmp_path: Path) -> None:
+    now = datetime(2026, 12, 15, 10, 0, tzinfo=timezone.utc)
+    ledger_path = tmp_path / "usage.json"
+    ledger_path.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "period": "2026-12",
+                "allow_overage": False,
+                "tiers": {
+                    "standard": {"used": 123, "manually_locked": False},
+                    "instant-custom": {"used": 0, "manually_locked": False},
+                    "unknown": {"used": 50, "manually_locked": False},
+                },
+                "cloud_sync": {
+                    "status": "synced",
+                    "period": "2026-12",
+                    "table": "proj.ds.tbl",
+                    "cloud_tiers": {
+                        "standard": 100,
+                        "instant-custom": 0,
+                        "unknown": 10,
+                    },
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    guard = GoogleTTSQuotaGuard(ledger_path=ledger_path)
+    snap = guard.quota_snapshot(now=now)
+    assert set(snap["tiers"]) == {"standard", "wavenet", "neural2", "polyglot", "chirp3-hd", "studio"}
+    assert set(snap["cloud_sync"]["cloud_tiers"]) == set(snap["tiers"])
+    assert snap["tiers"]["standard"]["used"] == 123
+
+    persisted = json.loads(ledger_path.read_text(encoding="utf-8"))
+    assert "instant-custom" not in persisted["tiers"]
+    assert "unknown" not in persisted["tiers"]
+    assert "instant-custom" not in persisted["cloud_sync"]["cloud_tiers"]
+    assert "unknown" not in persisted["cloud_sync"]["cloud_tiers"]

@@ -65,11 +65,11 @@ test('設定面板可調整嘴型銳化、貼回插值與 MuseTalk 製作參數'
   assert.match(settings, /form\.append\('quality'/)
 })
 
-test('設定面板保留 Edge-TTS 與離線 Matcha-TTS 引擎選項，不包含已移除的本機 TTS', () => {
+test('設定面板保留 Edge-TTS 與 Google Cloud TTS 引擎選項，不包含已移除的本機 TTS', () => {
   assert.match(panel, /<option value="edgetts">/)
-  assert.match(panel, /<option value="matcha">/)
-  assert.match(panel, /id="tts-matcha-model"/)
-  assert.doesNotMatch(panel, /<option value="(?:cosyvoice|fun-cosyvoice3|breezyvoice)">/)
+  assert.match(panel, /<option value="googletts">/)
+  assert.doesNotMatch(panel, /<option value="(?:matcha|cosyvoice|fun-cosyvoice3|breezyvoice)">/)
+  assert.doesNotMatch(panel, /TtsTrainingPanel|tts-matcha-model/)
   assert.doesNotMatch(settings, /breezyvoice|fun-cosyvoice3/)
 })
 

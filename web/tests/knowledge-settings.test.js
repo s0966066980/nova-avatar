@@ -128,7 +128,7 @@ test('KnowledgeSettings 載入數位人知識範圍、嚴格拒答設定與文�
   assert.match(textContent(view.root), /請先選擇至少一個知識庫/)
 })
 
-test('KnowledgeSettings 精簡範圍介面，提供前往工作台入口與需重建索引提醒', async t => {
+test('KnowledgeSettings 精簡範圍介面，改用同頁引導與需重建索引提醒且不放跳轉按鈕', async t => {
   const Component = await loadComponent(new URL('../src/components/KnowledgeSettings.vue', import.meta.url))
   const restoreFetch = installFetchMock([
     async (url) => {
@@ -156,23 +156,22 @@ test('KnowledgeSettings 精簡範圍介面，提供前往工作台入口與需�
     }
   ])
 
-  let workbenchOpened = 0
   const view = mount(Component, {
     avatarId: 'luna',
-    active: true,
-    onOpenWorkbench: () => { workbenchOpened++ }
+    active: true
   })
   t.after(() => { view.unmount(); restoreFetch() })
   await settle()
 
   assert.equal(all(view.root, n => n.type === 'input' && n.props.type === 'text').length, 0, '不應保留新增知識庫輸入框')
   assert.equal(all(view.root, n => n.type === 'input' && n.props.type === 'file').length, 0, '不應保留檔案上傳欄位')
-  assert.match(textContent(view.root), /old-embed-v1/)
-  assert.match(textContent(view.root), /需重建索引/)
-
-  button(view.root, '前往知識庫工作台管理內容與模型').props.onClick()
-  button(view.root, '前往工作台重建').props.onClick()
-  assert.equal(workbenchOpened, 2)
+  const rendered = textContent(view.root)
+  assert.match(rendered, /old-embed-v1/)
+  assert.match(rendered, /需重建索引/)
+  assert.match(rendered, /知識庫工作台/)
+  assert.match(rendered, /切換至「知識庫工作台」分頁/)
+  assert.equal(button(view.root, '前往知識庫工作台管理內容與模型'), undefined, '同頁整合後不應再顯示工作台跳轉按鈕')
+  assert.equal(button(view.root, '前往工作台重建'), undefined, '同頁整合後不應再顯示重建跳轉按鈕')
 })
 
 test('嵌入服務不可用時顯示清楚錯誤並停用測試按鈕', async t => {
@@ -377,7 +376,7 @@ test('範圍檢索試測使用目前草稿，顯示相似度並捨棄過時測�
   assert.ok(!textContent(view.root).includes('不應顯示的舊結果'))
 })
 
-test('SettingsPanel 知識庫同頁整合與跳轉契約、CSS token 完整性及 App.vue 檢索呈現無 RAGFlow 殘留', () => {
+test('SettingsPanel 知識庫同頁整合（無跳轉按鈕且不壓縮）、CSS token 完整性及 App.vue 檢索呈現無 RAGFlow 殘留', () => {
   const panel = readFileSync(new URL('../src/components/SettingsPanel.vue', import.meta.url), 'utf8')
   const knowledge = readFileSync(new URL('../src/components/KnowledgeSettings.vue', import.meta.url), 'utf8')
   const workbench = readFileSync(new URL('../src/components/KnowledgeWorkbench.vue', import.meta.url), 'utf8')
@@ -389,6 +388,8 @@ test('SettingsPanel 知識庫同頁整合與跳轉契約、CSS token 完整性�
   assert.match(panel, /KnowledgeWorkbench/)
   assert.doesNotMatch(panel, /id:\s*'rag'/)
   assert.doesNotMatch(panel, /id="catPanel-rag"/)
+  assert.doesNotMatch(panel, /@open-workbench/)
+  assert.doesNotMatch(panel, /openKnowledgeWorkbench/)
   assert.match(panel, /id:\s*'knowledge'[\s\S]*知識庫與工作台/)
   const knowledgeStart = panel.indexOf('id="catPanel-knowledge"')
   const experienceStart = panel.indexOf('id="catPanel-experience"')
@@ -396,11 +397,22 @@ test('SettingsPanel 知識庫同頁整合與跳轉契約、CSS token 完整性�
   const knowledgePanel = panel.slice(knowledgeStart, experienceStart)
   const experiencePanel = panel.slice(experienceStart)
 
-  assert.match(knowledgePanel, /<KnowledgeSettings[\s\S]*:active="activeSettingsTab === 'knowledge'"[\s\S]*@open-workbench=[\s\S]*<KnowledgeWorkbench[\s\S]*:active="activeSettingsTab === 'knowledge'"/)
+  assert.match(panel, /id:\s*'retrieval'[\s\S]*label:\s*'知識庫檢索'/)
+  assert.match(panel, /id:\s*'workbench'[\s\S]*label:\s*'知識庫工作台'/)
+  assert.match(knowledgePanel, /class="knowledge-subtabs"[\s\S]*role="tablist"/)
+  assert.match(knowledgePanel, /id="knowledgeSubPanel-retrieval"[\s\S]*<KnowledgeSettings[\s\S]*:active="activeSettingsTab === 'knowledge' && activeKnowledgeSubTab === 'retrieval'"/)
+  assert.match(knowledgePanel, /id="knowledgeSubPanel-workbench"[\s\S]*<KnowledgeWorkbench[\s\S]*:active="activeSettingsTab === 'knowledge' && activeKnowledgeSubTab === 'workbench'"[\s\S]*@catalog-updated=/)
   assert.doesNotMatch(knowledgePanel, /<WeatherSettings/)
   assert.match(experiencePanel, /<WeatherSettings[\s\S]*:active="activeSettingsTab === 'experience'"/)
   assert.doesNotMatch(panel, /ragflow/i)
 
+  assert.doesNotMatch(knowledge, /open-workbench/)
+  assert.doesNotMatch(knowledge, /前往知識庫工作台/)
+  assert.doesNotMatch(knowledge, /前往工作台重建/)
+  assert.match(workbench, /\.kw-root[\s\S]*aspect-ratio:\s*16\s*\/\s*9/)
+  assert.match(workbench, /\.kw-studio-shell[\s\S]*position:\s*absolute;[\s\S]*inset:\s*0;/)
+  assert.match(knowledge, /\.rag-studio[\s\S]*aspect-ratio:\s*16\s*\/\s*9/)
+  assert.match(knowledge, /\.rag-studio-shell[\s\S]*position:\s*absolute;[\s\S]*inset:\s*0;/)
   assert.match(knowledge, /strict_grounding:\s*draft\.strictGrounding/)
   assert.match(knowledge, /refusal_message:/)
   assert.match(knowledge, /\/api\/knowledge\/settings/)

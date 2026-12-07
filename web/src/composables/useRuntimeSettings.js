@@ -10,6 +10,10 @@ const runtime = reactive({
     model: '',
     base_url: '',
     provider: 'ollama',
+    cloud_preset: 'gemini',
+    key_configured: false,
+    expected_env_var: 'NOVA_GEMINI_API_KEY',
+    key_source: '',
     system_prompt: '',
     assistant_profile: { assistant_name: '', system_prompt: '', restriction_prompt: '', output_locale: 'zh-TW', enforce_output_locale: true, forbidden_self_names: [] },
     response_max_chars: 120,
@@ -99,6 +103,19 @@ const llamacpp = reactive({
   binary: ''
 })
 
+const cloud = reactive({
+  presets: [],
+  models: [],
+  reachable: false,
+  error: '',
+  base_url: '',
+  preset: 'gemini',
+  key_configured: false,
+  expected_env_var: 'NOVA_GEMINI_API_KEY',
+  key_source: '',
+  remote_models_by_preset: {}
+})
+
 const SILERO_ENGINE = {
   id: 'silero',
   label: 'Silero VAD',
@@ -161,8 +178,6 @@ const speech = reactive({
     speaker: 'Vivian',
     instruct: '',
     device: 'auto',
-    num_threads: 4,
-    length_scale: 1.0,
     speaking_rate: 1.0,
     engines: [],
     models: [],
@@ -202,8 +217,6 @@ const ttsDraft = reactive({
   speaker: 'Vivian',
   instruct: '',
   device: 'auto',
-  num_threads: 4,
-  length_scale: 1.0,
   speaking_rate: 1.0
 })
 const applyingStt = ref(false)
@@ -215,6 +228,8 @@ const googleQuotaError = ref('')
 const googleVoicesError = ref('')
 
 const selectedProvider = ref('ollama')
+const selectedCloudPreset = ref('gemini')
+const selectedCloudBaseUrl = ref('')
 
 const loadingSettings = ref(false)
 const loadingModels = ref(false)
@@ -340,8 +355,33 @@ const filteredCharacters = computed(() => {
   return runtime.characters.filter((item) => item.type === selectedEngine.value)
 })
 
+const activeCloudPreset = computed(() => (
+  cloud.presets.find((item) => item.id === selectedCloudPreset.value) || null
+))
+
+function buildPresetCloudModels(preset, remoteModels = []) {
+  const seen = new Set()
+  const items = []
+  const recommended = preset?.recommended_models || []
+  for (const name of recommended) {
+    const clean = String(name || '').trim()
+    if (!clean || seen.has(clean)) continue
+    seen.add(clean)
+    items.push({ name: clean, size: null, size_label: '推薦', family: '', parameter_size: '', recommended: true })
+  }
+  for (const item of remoteModels || []) {
+    const clean = String(item?.name || '').trim()
+    if (!clean || seen.has(clean)) continue
+    seen.add(clean)
+    items.push({ ...item, recommended: false })
+  }
+  return items
+}
+
 const currentProviderModels = computed(() => {
-  return selectedProvider.value === 'llamacpp' ? llamacpp.models : ollama.models
+  if (selectedProvider.value === 'llamacpp') return llamacpp.models
+  if (selectedProvider.value === 'openai') return cloud.models
+  return ollama.models
 })
 
 const promptDirty = computed(() => (
@@ -353,8 +393,18 @@ const promptDirty = computed(() => (
   selectedForbiddenSelfNames.value !== (runtime.llm.assistant_profile?.forbidden_self_names || []).join('\n')
 ))
 
+function normalizeBaseUrl(url) {
+  return String(url || '').trim().replace(/\/+$/, '')
+}
+
 const llmDirty = computed(() => {
   if (!selectedLlm.value || responseLengthError.value || boardItemsError.value) return false
+  if (selectedProvider.value === 'openai') {
+    if (!normalizeBaseUrl(selectedCloudBaseUrl.value)) return false
+    if (normalizeBaseUrl(selectedCloudBaseUrl.value) !== normalizeBaseUrl(runtime.llm.base_url)) {
+      return true
+    }
+  }
   return (
     selectedProvider.value !== runtime.llm.provider ||
     selectedLlm.value !== runtime.llm.model ||
@@ -528,10 +578,14 @@ const edgeEnVoiceOptions = computed(() => {
 })
 
 function buildGoogleVoiceOptions(rawList, fallbackList, selectedVoice, prefix) {
-  const source = Array.isArray(rawList) && rawList.length ? rawList : fallbackList
+  const usable = (Array.isArray(rawList) ? rawList : []).filter((voice) => {
+    const id = String(voice?.id || voice?.name || '').trim()
+    return id.startsWith(prefix) && !id.endsWith('Neural')
+  })
+  const source = usable.length ? usable : fallbackList
   const annotated = annotateGoogleVoicesWithQuota(source, speech.tts.google_quota)
   const selected = String(selectedVoice || '').trim()
-  if (!selected || !selected.startsWith(prefix) || annotated.some((voice) => voice.id === selected)) {
+  if (!selected || !selected.startsWith(prefix) || selected.endsWith('Neural') || annotated.some((voice) => voice.id === selected)) {
     return annotated
   }
   return annotateGoogleVoicesWithQuota(
@@ -757,8 +811,6 @@ function applySpeechSnapshot(data) {
       speaker: data.tts.speaker || 'Vivian',
       instruct: data.tts.instruct || '',
       device: data.tts.device || 'auto',
-      num_threads: Number(data.tts.num_threads || 4),
-      length_scale: Number(data.tts.length_scale || 1.0),
       speaking_rate: Number(data.tts.speaking_rate ?? 1.0)
     })
     if (isGoogle) {
@@ -790,15 +842,20 @@ function applyGoogleQuotaState(data) {
   }
 }
 
-async function loadGoogleTtsQuota() {
+async function loadGoogleTtsQuota(options = {}) {
+  const sync = Boolean(options?.sync)
+  if (sync) updatingGoogleQuota.value = true
   googleQuotaError.value = ''
   try {
-    const data = await parseJson(await fetch('/api/tts/google/quota', { cache: 'no-store' }))
+    const endpoint = sync ? '/api/tts/google/quota?sync=1' : '/api/tts/google/quota'
+    const data = await parseJson(await fetch(endpoint, { cache: 'no-store' }))
     applyGoogleQuotaState(data)
     return data
   } catch (error) {
     googleQuotaError.value = error.message
     throw error
+  } finally {
+    if (sync) updatingGoogleQuota.value = false
   }
 }
 
@@ -1107,6 +1164,17 @@ function applySnapshot(data) {
   selectedEngine.value = data.avatar?.type || ''
   selectedAvatarId.value = data.avatar?.avatar_id || ''
   selectedProvider.value = data.llm?.provider || selectedProvider.value || 'ollama'
+  if (data.llm?.cloud_preset) {
+    selectedCloudPreset.value = data.llm.cloud_preset
+  }
+  if (data.llm?.provider === 'openai' && data.llm?.base_url) {
+    selectedCloudBaseUrl.value = data.llm.base_url
+  }
+  if (data.llm) {
+    cloud.key_configured = Boolean(data.llm.key_configured)
+    cloud.expected_env_var = data.llm.expected_env_var || cloud.expected_env_var
+    cloud.key_source = data.llm.key_source || ''
+  }
   if (!selectedLlm.value || selectedLlm.value === runtime.llm.model) {
     selectedLlm.value = data.llm?.model || ''
   }
@@ -1143,13 +1211,16 @@ function applySnapshot(data) {
   selectedRecommendedPrompts.value = [...runtime.stage.recommended_prompts]
 }
 
-async function loadRuntimeSettings() {
+async function loadRuntimeSettings(options = {}) {
+  const includeReplyRules = options?.includeReplyRules !== false
   loadingSettings.value = true
   settingsError.value = ''
   try {
     const data = await parseJson(await fetch('/api/settings'))
     applySnapshot(data)
-    await Promise.all([loadReplyRules(), syncConversationVoiceDefaults()])
+    const followUps = [syncConversationVoiceDefaults()]
+    if (includeReplyRules) followUps.push(loadReplyRules())
+    await Promise.all(followUps)
     return data
   } catch (error) {
     settingsError.value = error.message
@@ -1257,11 +1328,17 @@ function applyProviderBlock(target, block) {
   target.base_url = block.base_url || ''
 }
 
-async function loadOllamaModels() {
+async function loadOllamaModels(options = {}) {
   loadingModels.value = true
   modelsError.value = ''
   try {
-    const data = await parseJson(await fetch('/api/llm/models'))
+    const query = new URLSearchParams()
+    const reqPreset = options?.preset || (selectedProvider.value === 'openai' ? selectedCloudPreset.value : '')
+    const reqBaseUrl = options?.baseUrl ?? (selectedProvider.value === 'openai' ? selectedCloudBaseUrl.value : '')
+    if (reqPreset) query.set('preset', reqPreset)
+    if (reqBaseUrl) query.set('base_url', reqBaseUrl)
+    const endpoint = query.toString() ? `/api/llm/models?${query.toString()}` : '/api/llm/models'
+    const data = await parseJson(await fetch(endpoint))
     const current = data.current || {}
     const providers = data.providers || {}
 
@@ -1278,14 +1355,35 @@ async function loadOllamaModels() {
       llamacpp.binary = providers.llamacpp.binary || ''
     }
 
-    if (current.provider) {
+    if (providers.openai) {
+      applyProviderBlock(cloud, providers.openai)
+      cloud.presets = Array.isArray(providers.openai.presets) ? providers.openai.presets : cloud.presets
+      cloud.preset = providers.openai.preset || cloud.preset
+      cloud.key_configured = Boolean(providers.openai.key_configured)
+      cloud.expected_env_var = providers.openai.expected_env_var || cloud.expected_env_var
+      cloud.key_source = providers.openai.key_source || ''
+      const remoteOnly = (providers.openai.models || []).filter((item) => !item.recommended)
+      cloud.remote_models_by_preset[cloud.preset] = remoteOnly
+      if (!selectedCloudPreset.value || (current.provider === 'openai' && !options?.preset)) {
+        selectedCloudPreset.value = cloud.preset
+      }
+      if (!selectedCloudBaseUrl.value && providers.openai.base_url) {
+        selectedCloudBaseUrl.value = providers.openai.base_url
+      }
+    }
+
+    if (current.provider && !options?.preserveSelection) {
       selectedProvider.value = current.provider
     }
-    if (current.model) {
+    if (current.model && !options?.preserveSelection) {
       selectedLlm.value = current.model
     }
 
-    const active = selectedProvider.value === 'llamacpp' ? llamacpp : ollama
+    const active = selectedProvider.value === 'llamacpp'
+      ? llamacpp
+      : selectedProvider.value === 'openai'
+        ? cloud
+        : ollama
     modelsError.value = active.reachable ? '' : (active.error || '')
     return data
   } catch (error) {
@@ -1307,22 +1405,30 @@ async function applyLlmModel(
 ) {
   applyingLlm.value = true
   try {
+    const payload = {
+      model,
+      provider,
+      response_max_chars: Number(responseMaxChars),
+      reply_mode: replyMode,
+      board_max_items: Number(boardMaxItems),
+      semantic_wait_seconds: Number(selectedSemanticWaitSeconds.value)
+    }
+    if (provider === 'openai') {
+      payload.cloud_preset = selectedCloudPreset.value
+      payload.base_url = selectedCloudBaseUrl.value
+    }
     const data = await parseJson(await fetch('/api/llm/model', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model,
-        provider,
-        response_max_chars: Number(responseMaxChars),
-        reply_mode: replyMode,
-        board_max_items: Number(boardMaxItems),
-        semantic_wait_seconds: Number(selectedSemanticWaitSeconds.value)
-
-      })
+      body: JSON.stringify(payload)
     }))
     runtime.llm.model = data.model
     runtime.llm.provider = data.provider || provider
     runtime.llm.base_url = data.base_url || runtime.llm.base_url
+    if (data.cloud_preset !== undefined) runtime.llm.cloud_preset = data.cloud_preset
+    if (data.key_configured !== undefined) runtime.llm.key_configured = Boolean(data.key_configured)
+    if (data.expected_env_var !== undefined) runtime.llm.expected_env_var = data.expected_env_var
+    if (data.key_source !== undefined) runtime.llm.key_source = data.key_source
     runtime.llm.system_prompt = data.system_prompt || runtime.llm.system_prompt
     runtime.llm.assistant_profile = data.assistant_profile || runtime.llm.assistant_profile
     runtime.llm.response_max_chars = Number(data.response_max_chars || responseMaxChars)
@@ -1332,10 +1438,13 @@ async function applyLlmModel(
     ollama.current = data.model
     selectedLlm.value = data.model
     selectedProvider.value = data.provider || provider
+    if (data.cloud_preset) selectedCloudPreset.value = data.cloud_preset
+    if (selectedProvider.value === 'openai' && data.base_url) selectedCloudBaseUrl.value = data.base_url
     selectedResponseMaxChars.value = runtime.llm.response_max_chars
     selectedBoardMaxItems.value = runtime.llm.board_max_items
     selectedReplyMode.value = runtime.llm.reply_mode
     selectedSemanticWaitSeconds.value = runtime.llm.semantic_wait_seconds
+    modelsError.value = ''
     return data
   } finally {
     applyingLlm.value = false
@@ -1648,8 +1757,62 @@ async function applyAvatar(engine = selectedEngine.value, avatarId = selectedAva
   }
 }
 
+function selectCloudPreset(presetId) {
+  const preset = cloud.presets.find((item) => item.id === presetId)
+  selectedCloudPreset.value = presetId
+  if (!preset) return
+  cloud.preset = preset.id
+  cloud.key_configured = Boolean(preset.key_configured)
+  cloud.expected_env_var = preset.env_var || 'NOVA_LLM_API_KEY'
+  cloud.key_source = preset.key_source || ''
+  if (preset.id !== 'custom') {
+    selectedCloudBaseUrl.value = preset.base_url || ''
+  } else if (cloud.presets.some((item) => item.id !== 'custom' && normalizeBaseUrl(item.base_url) === normalizeBaseUrl(selectedCloudBaseUrl.value))) {
+    selectedCloudBaseUrl.value = ''
+  }
+  const remote = cloud.remote_models_by_preset[preset.id] || []
+  cloud.models = buildPresetCloudModels(preset, remote)
+  if (
+    runtime.llm.provider === 'openai' &&
+    runtime.llm.cloud_preset === preset.id &&
+    runtime.llm.model
+  ) {
+    selectedLlm.value = runtime.llm.model
+  } else if (cloud.models.length) {
+    selectedLlm.value = cloud.models[0].name
+  } else {
+    selectedLlm.value = ''
+  }
+  if (preset.requires_api_key && !preset.key_configured) {
+    modelsError.value = `尚未設定 ${preset.label} API 金鑰，請在伺服器端 config/llm.env 設定 ${preset.env_var}`
+  } else {
+    modelsError.value = preset.error || ''
+  }
+}
+
 function selectProvider(id) {
   selectedProvider.value = id
+  if (id === 'openai') {
+    const preset = activeCloudPreset.value || cloud.presets[0] || null
+    if (preset) {
+      if (!selectedCloudBaseUrl.value && preset.id !== 'custom') {
+        selectedCloudBaseUrl.value = preset.base_url || ''
+      }
+      cloud.models = buildPresetCloudModels(preset, cloud.remote_models_by_preset[preset.id] || [])
+      cloud.key_configured = Boolean(preset.key_configured)
+      cloud.expected_env_var = preset.env_var || cloud.expected_env_var
+      cloud.key_source = preset.key_source || ''
+    }
+    if (runtime.llm.provider === 'openai' && runtime.llm.model) {
+      selectedLlm.value = runtime.llm.model
+    } else if (cloud.models.length) {
+      selectedLlm.value = cloud.models[0].name
+    } else {
+      selectedLlm.value = ''
+    }
+    modelsError.value = cloud.reachable ? '' : (cloud.error || '')
+    return
+  }
   const models = id === 'llamacpp' ? llamacpp.models : ollama.models
   if (runtime.llm.provider === id && runtime.llm.model) {
     selectedLlm.value = runtime.llm.model
@@ -1685,7 +1848,12 @@ export function useRuntimeSettings() {
     runtime,
     ollama,
     llamacpp,
+    cloud,
     selectedProvider,
+    selectedCloudPreset,
+    selectedCloudBaseUrl,
+    activeCloudPreset,
+    selectCloudPreset,
     currentProviderModels,
     loadingSettings,
     loadingModels,

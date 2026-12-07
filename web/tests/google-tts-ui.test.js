@@ -5,12 +5,12 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import {
+  GOOGLE_QUOTA_TIER_ORDER,
   classifyGoogleVoiceTier,
   evaluateGoogleQuotaAlert,
   formatGoogleVoiceOptionLabel,
   formatResetTimeLocal,
   shouldRefreshGoogleQuotaOnVoiceEvent,
-  validateUpwardUsedOffset,
 } from '../src/googleTtsQuota.js'
 import { useRuntimeSettings } from '../src/composables/useRuntimeSettings.js'
 import { stageErrorGuidance, stageText } from '../src/stageLocale.js'
@@ -62,25 +62,33 @@ function makeQuotaSnapshot({
       polyglot: mkTier('polyglot', 0, 1_000_000),
       'chirp3-hd': mkTier('chirp3-hd', 0, 1_000_000),
       studio: mkTier('studio', 0, 1_000_000),
-      'instant-custom': mkTier('instant-custom', 0, 0),
-      unknown: mkTier('unknown', 0, 1_000_000),
     },
   }
 }
 
-test('classifyGoogleVoiceTier 正確辨識模型階級', () => {
+test('classifyGoogleVoiceTier 正確辨識模型階級並排除未使用的 custom 與未知階級', () => {
+  assert.deepEqual(GOOGLE_QUOTA_TIER_ORDER, [
+    'standard',
+    'wavenet',
+    'neural2',
+    'polyglot',
+    'chirp3-hd',
+    'studio',
+  ])
   assert.equal(classifyGoogleVoiceTier('cmn-TW-Standard-A'), 'standard')
   assert.equal(classifyGoogleVoiceTier('cmn-TW-Wavenet-B'), 'wavenet')
   assert.equal(classifyGoogleVoiceTier('en-US-Neural2-C'), 'neural2')
+  assert.equal(classifyGoogleVoiceTier('en-US-Casual-K'), 'neural2')
+  assert.equal(classifyGoogleVoiceTier('en-US-News-K'), 'neural2')
   assert.equal(classifyGoogleVoiceTier('en-US-Chirp3-HD-Aoede'), 'chirp3-hd')
   assert.equal(classifyGoogleVoiceTier('en-US-Studio-O'), 'studio')
   assert.equal(classifyGoogleVoiceTier('en-US-Polyglot-1'), 'polyglot')
-  assert.equal(classifyGoogleVoiceTier('cmn-TW-Instant-Custom-1'), 'instant-custom')
-  assert.equal(classifyGoogleVoiceTier('custom-unknown'), 'instant-custom')
-  assert.equal(classifyGoogleVoiceTier('en-US-Experimental-1'), 'unknown')
+  assert.equal(classifyGoogleVoiceTier('cmn-TW-Instant-Custom-1'), null)
+  assert.equal(classifyGoogleVoiceTier('custom-unknown'), null)
+  assert.equal(classifyGoogleVoiceTier('en-US-Experimental-1'), null)
 })
 
-test('evaluateGoogleQuotaAlert 忽略未使用的 instant-custom 並正確偵測 20% 警戒、5% 停用與超過開關', () => {
+test('evaluateGoogleQuotaAlert 正確偵測 20% 警戒、5% 停用與超過開關', () => {
   const baseState = {
     type: 'googletts',
     ref_file: 'cmn-TW-Standard-A',
@@ -158,19 +166,6 @@ test('formatGoogleVoiceOptionLabel 標註模型階級、剩餘百分比與停用
   assert.match(blockedLabel, /neural2/i)
   assert.match(blockedLabel, /3\.2%/)
   assert.match(blockedLabel, /停用|鎖定/)
-})
-
-test('validateUpwardUsedOffset 僅允許大於目前用量的正整數', () => {
-  assert.equal(validateUpwardUsedOffset(100, 100).valid, false)
-  assert.equal(validateUpwardUsedOffset(99, 100).valid, false)
-  assert.equal(validateUpwardUsedOffset(0, 0).valid, false)
-  assert.equal(validateUpwardUsedOffset(-5, 0).valid, false)
-  assert.equal(validateUpwardUsedOffset(12.5, 0).valid, false)
-  assert.equal(validateUpwardUsedOffset('abc', 0).valid, false)
-
-  const ok = validateUpwardUsedOffset('250', 100)
-  assert.equal(ok.valid, true)
-  assert.equal(ok.value, 250)
 })
 
 test('formatResetTimeLocal 回傳有效的本地重置時間字串', () => {
@@ -304,7 +299,7 @@ async function withGoogleSpeechFetch(run) {
         }),
       }
     }
-    if (url === '/api/tts/google/quota' && method === 'GET') {
+    if (url.startsWith('/api/tts/google/quota') && method === 'GET') {
       return {
         ok: true,
         status: 200,
@@ -315,17 +310,10 @@ async function withGoogleSpeechFetch(run) {
       }
     }
     if (url === '/api/tts/google/quota' && method === 'POST') {
-      if (body.used_offset !== undefined && body.used_offset <= (quota.tiers[body.tier]?.used || 0)) {
-        return {
-          ok: false,
-          status: 400,
-          json: async () => ({ code: -1, msg: '僅支援向上調整用量' }),
-        }
-      }
       quota = makeQuotaSnapshot({
         allowOverage: body.allow_overage ?? quota.allow_overage,
-        standardUsed: body.tier === 'standard' && body.used_offset ? body.used_offset : quota.tiers.standard.used,
-        neural2Used: body.tier === 'neural2' && body.used_offset ? body.used_offset : quota.tiers.neural2.used,
+        standardUsed: quota.tiers.standard.used,
+        neural2Used: quota.tiers.neural2.used,
         wavenetLocked: body.tier === 'wavenet' && typeof body.locked === 'boolean' ? body.locked : quota.tiers.wavenet.manually_locked,
       })
       return {
@@ -393,7 +381,7 @@ test('useRuntimeSettings 載入與套用 Google Cloud TTS 雙語聲線、語速�
   })
 })
 
-test('useRuntimeSettings 支援額度查詢、更新 allow_overage／向上校正／手動鎖定與聲線重新載入', async () => {
+test('useRuntimeSettings 支援額度查詢、更新 allow_overage／手動鎖定與聲線重新載入', async () => {
   await withGoogleSpeechFetch(async ({ settings, requests }) => {
     await settings.loadSpeechSettings()
 
@@ -411,19 +399,14 @@ test('useRuntimeSettings 支援額度查詢、更新 allow_overage／向上校�
     assert.equal(settings.speech.tts.google_quota.allow_overage, true)
     assert.equal(settings.googleQuotaAlert.value.allowOverage, true)
 
-    await settings.updateGoogleTtsQuota({ tier: 'standard', used_offset: 3_300_000 })
-    assert.equal(settings.speech.tts.google_quota.tiers.standard.used, 3_300_000)
-
-    await assert.rejects(
-      settings.updateGoogleTtsQuota({ tier: 'standard', used_offset: 100 }),
-      /向上調整/
-    )
-
     await settings.refreshGoogleTtsVoices()
     assert.ok(requests.some((r) => r.url === '/api/tts/google/voices/refresh' && r.method === 'POST'))
 
     await settings.loadGoogleTtsQuota()
     assert.ok(requests.some((r) => r.url === '/api/tts/google/quota' && r.method === 'GET'))
+
+    await settings.loadGoogleTtsQuota({ sync: true })
+    assert.ok(requests.some((r) => r.url === '/api/tts/google/quota?sync=1' && r.method === 'GET'))
   })
 })
 
@@ -475,7 +458,7 @@ test('SettingsPanel 整合 Google Cloud TTS 引擎選項、伺服器端憑證狀
   assert.doesNotMatch(quotaCardTag, /@notification/)
 })
 
-test('GoogleTtsQuotaCard 顯示額度護欄進度、GCP 計費警語、向上校正與手動鎖定，且不提供清零按鈕', () => {
+test('GoogleTtsQuotaCard 顯示雲端額度進度、GCP 計費警語與手動鎖定，且不提供人工校正或清零按鈕', () => {
   const card = readFileSync(new URL('../src/components/GoogleTtsQuotaCard.vue', import.meta.url), 'utf8')
   assert.match(card, /role="progressbar"/)
   assert.match(card, /hard_stop_limit/)
@@ -485,12 +468,13 @@ test('GoogleTtsQuotaCard 顯示額度護欄進度、GCP 計費警語、向上校
   assert.match(card, /allow_overage/)
   assert.match(card, /GCP|計費/)
   assert.match(card, /每月\s*1\s*日.*Pacific|US Pacific/)
-  assert.match(card, /validateUpwardUsedOffset/)
-  assert.match(card, /used_offset/)
   assert.match(card, /manually_locked/)
+  assert.match(card, /cloud_sync/)
+  assert.match(card, /BigQuery/)
 
   assert.doesNotMatch(card, /defineEmits\(\[[^\]]*'notification'/)
-  assert.doesNotMatch(card, /一鍵清零|歸零額度|resetQuota|used_offset:\s*0/)
+  assert.doesNotMatch(card, /人工向上校正|used_offset|validateUpwardUsedOffset/)
+  assert.doesNotMatch(card, /一鍵清零|歸零額度|resetQuota/)
   assert.doesNotMatch(card, /type="password"|type="file"|api[_-]?key/i)
 })
 

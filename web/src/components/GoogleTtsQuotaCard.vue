@@ -10,7 +10,7 @@ SPDX-License-Identifier: Apache-2.0
           <i class="bi bi-shield-check"></i> Google Cloud TTS 雲端語音額度護欄
         </div>
         <div class="card-subtitle-desc">
-          本機持久化追蹤每月免費字元用量（剩餘 ≤ 20% 警戒提醒，剩餘 ≤ 5% 自動鎖定該階級防超額計費）。
+          結合本機即時預扣（每輪發話立即更新）與 Google Cloud Billing (BigQuery) 帳單向上對齊（剩餘 ≤ 20% 警戒提醒，剩餘 ≤ 5% 自動鎖定該階級防超額計費）。
         </div>
       </div>
       <button
@@ -45,6 +45,27 @@ SPDX-License-Identifier: Apache-2.0
     <div class="google-quota-meta">
       <span>帳務週期：<strong>{{ quota?.period || '—' }}</strong>（{{ quota?.timezone || 'America/Los_Angeles' }}）</span>
       <span>下次重置時間（本地）：<strong>{{ resetTimeLabel || '—' }}</strong></span>
+    </div>
+
+    <div class="google-cloud-sync-strip" :class="cloudSyncClass" role="status">
+      <div class="google-cloud-sync-head">
+        <i :class="cloudSyncIcon" aria-hidden="true"></i>
+        <strong>{{ cloudSyncLabel }}</strong>
+        <span v-if="cloudSync?.last_synced_at" class="google-cloud-sync-time">
+          （最後同步：{{ formatSyncTimeLocal(cloudSync.last_synced_at) }}）
+        </span>
+      </div>
+      <p class="google-cloud-sync-desc">
+        <template v-if="cloudSync?.status === 'synced'">
+          已向上對齊 BigQuery 帳單匯出表 <code>{{ cloudSync.table }}</code>（GCP 出帳約有數小時至 24 小時延遲，期間由本機即時預扣累計並於雲端出帳後自動向上對齊）。
+        </template>
+        <template v-else-if="cloudSync?.status === 'error'">
+          {{ cloudSync.error || '無法查詢 BigQuery 帳單匯出資料表' }}；目前以本機即時預扣累計進行護欄阻擋。
+        </template>
+        <template v-else>
+          尚未設定 <code>NOVA_GOOGLE_TTS_BILLING_TABLE</code>（於 <code>config/google_tts.env</code> 指定 BigQuery Billing Export 資料表後即可自動與 GCP 帳單向上對齊）。
+        </template>
+      </p>
     </div>
 
     <div class="setting-form-row google-overage-row">
@@ -108,64 +129,24 @@ SPDX-License-Identifier: Apache-2.0
         </div>
 
         <div class="google-tier-stats">
-          <span>本月已用：<strong>{{ formatCount(tier.used) }}</strong> 字元</span>
+          <span>本月已用（即時預扣／雲端對齊）：<strong>{{ formatCount(tier.used) }}</strong> 字元</span>
+          <span v-if="cloudSync?.status === 'synced'">BigQuery 雲端已出帳：<strong>{{ formatCount(tier.cloud_used) }}</strong> 字元</span>
           <span>95% 硬停用上限：<strong>{{ formatCount(tier.hard_stop_limit) }}</strong></span>
           <span>每月免費額度：<strong>{{ formatCount(tier.free_limit) }}</strong></span>
           <span>剩餘：<strong>{{ formatRemainingPct(tier.remaining_pct) }}</strong></span>
         </div>
       </div>
     </div>
-
-    <form v-if="tierRows.length" class="google-offset-form" @submit.prevent="submitUsedOffset">
-      <div class="google-offset-header">
-        <strong>人工向上校正已用字元</strong>
-        <span>僅支援將已用字元往上調高以對齊 GCP 主控台累計用量，不提供歸零或下修。</span>
-      </div>
-      <div class="google-offset-controls">
-        <select
-          id="google-quota-offset-tier"
-          v-model="selectedOffsetTier"
-          class="std-select"
-          :disabled="updating"
-          aria-label="選擇要向上校正的階級"
-        >
-          <option v-for="tier in tierRows" :key="tier.tier" :value="tier.tier">
-            {{ formatTierDisplayName(tier.tier) }}（目前 {{ formatCount(tier.used) }} 字元）
-          </option>
-        </select>
-        <input
-          id="google-quota-offset-value"
-          v-model="offsetInput"
-          type="number"
-          class="std-input"
-          :min="selectedTierCurrentUsed + 1"
-          step="1"
-          :disabled="updating"
-          :placeholder="`須大於 ${selectedTierCurrentUsed}`"
-          aria-label="校正後累計已用字元數"
-        >
-        <button
-          id="btn-google-quota-offset"
-          type="submit"
-          class="btn-apply-primary"
-          :disabled="updating"
-        >
-          向上校正已用字元
-        </button>
-      </div>
-      <p v-if="offsetError" class="google-quota-error" role="alert">{{ offsetError }}</p>
-    </form>
   </section>
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed } from 'vue'
 import {
   GOOGLE_QUOTA_TIER_ORDER,
   formatRemainingPct,
   formatResetTimeLocal,
   formatTierDisplayName,
-  validateUpwardUsedOffset,
 } from '../googleTtsQuota.js'
 
 const props = defineProps({
@@ -177,10 +158,6 @@ const props = defineProps({
 
 const emit = defineEmits(['refresh', 'update-quota'])
 
-const selectedOffsetTier = ref('standard')
-const offsetInput = ref('')
-const offsetError = ref('')
-
 const tierRows = computed(() => {
   const tiers = props.quota?.tiers
   if (!tiers || typeof tiers !== 'object') return []
@@ -190,17 +167,35 @@ const tierRows = computed(() => {
 })
 
 const resetTimeLabel = computed(() => formatResetTimeLocal(props.quota?.next_reset_at))
+const cloudSync = computed(() => props.quota?.cloud_sync || null)
 
-const selectedTierCurrentUsed = computed(() => {
-  const row = props.quota?.tiers?.[selectedOffsetTier.value]
-  return Number(row?.used || 0)
+const cloudSyncClass = computed(() => {
+  const status = cloudSync.value?.status
+  if (status === 'synced') return 'synced'
+  if (status === 'error') return 'error'
+  return 'unconfigured'
 })
 
-watch(tierRows, (rows) => {
-  if (rows.length && !rows.some((row) => row.tier === selectedOffsetTier.value)) {
-    selectedOffsetTier.value = rows[0].tier
-  }
+const cloudSyncIcon = computed(() => {
+  const status = cloudSync.value?.status
+  if (status === 'synced') return 'bi bi-cloud-check-fill'
+  if (status === 'error') return 'bi bi-cloud-slash-fill'
+  return 'bi bi-cloud-minus'
 })
+
+const cloudSyncLabel = computed(() => {
+  const status = cloudSync.value?.status
+  if (status === 'synced') return '已同步雲端即時帳單（BigQuery）'
+  if (status === 'error') return '雲端帳單同步異常（BigQuery）'
+  return '雲端帳單同步未啟用'
+})
+
+function formatSyncTimeLocal(isoString) {
+  if (!isoString) return '—'
+  const d = new Date(isoString)
+  if (Number.isNaN(d.getTime())) return String(isoString)
+  return d.toLocaleString()
+}
 
 function formatCount(value) {
   const num = Number(value || 0)
@@ -241,17 +236,6 @@ function onToggleAllowOverage(event) {
 
 function onToggleTierLock(tier) {
   emit('update-quota', { tier: tier.tier, locked: !tier.manually_locked })
-}
-
-function submitUsedOffset() {
-  offsetError.value = ''
-  const check = validateUpwardUsedOffset(offsetInput.value, selectedTierCurrentUsed.value)
-  if (!check.valid) {
-    offsetError.value = check.error
-    return
-  }
-  emit('update-quota', { tier: selectedOffsetTier.value, used_offset: check.value })
-  offsetInput.value = ''
 }
 </script>
 
@@ -302,6 +286,50 @@ function submitUsedOffset() {
   gap: 16px;
   font-size: 12.5px;
   color: var(--text-secondary);
+}
+
+.google-cloud-sync-strip {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-elevated);
+  font-size: 12.5px;
+}
+
+.google-cloud-sync-strip.synced {
+  border-color: rgba(34, 197, 94, 0.35);
+}
+
+.google-cloud-sync-strip.error {
+  border-color: rgba(239, 68, 68, 0.45);
+}
+
+.google-cloud-sync-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.google-cloud-sync-strip.synced .google-cloud-sync-head i {
+  color: var(--success, #22c55e);
+}
+
+.google-cloud-sync-strip.error .google-cloud-sync-head i {
+  color: var(--danger, #f87171);
+}
+
+.google-cloud-sync-time {
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+
+.google-cloud-sync-desc {
+  margin: 0;
+  color: var(--text-secondary);
+  line-height: 1.5;
 }
 
 .google-toggle-label {
@@ -417,41 +445,5 @@ function submitUsedOffset() {
   gap: 10px 14px;
   font-size: 12px;
   color: var(--text-secondary);
-}
-
-.google-offset-form {
-  padding: 12px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface-elevated);
-  border: 1px solid var(--border-subtle);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.google-offset-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 8px;
-  font-size: 12.5px;
-  color: var(--text-secondary);
-}
-
-.google-offset-header strong {
-  color: var(--text-primary);
-}
-
-.google-offset-controls {
-  display: grid;
-  grid-template-columns: minmax(180px, 1.2fr) minmax(140px, 1fr) auto;
-  gap: 8px;
-  align-items: center;
-}
-
-@media (max-width: 720px) {
-  .google-offset-controls {
-    grid-template-columns: 1fr;
-  }
 }
 </style>

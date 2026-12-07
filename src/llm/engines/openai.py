@@ -19,10 +19,26 @@ from src.llm.base import (
     with_response_length_instruction,
 )
 from src.utils.logging import logger
+from src.llm.cloud_presets import (
+    CloudLLMError,
+    classify_openai_error,
+    match_cloud_preset,
+    get_cloud_preset,
+    resolve_llm_api_key,
+    strip_ollama_extra_body,
+)
 from src.llm.history import HistoryTransaction, TransactionalHistory
 from src.llm.llamacpp_protocol import is_lfm25_reasoning
 from src.llm.reply_contract import auto_reply_grammar
 from src.llm.context_usage import ContextCapacityError, measure_request
+
+
+def _should_retry_without_stream_options(exc: OpenAIError) -> bool:
+    status = getattr(exc, "status_code", None)
+    if status not in {400, 422}:
+        return False
+    detail = str(exc).lower()
+    return "stream_options" in detail or "include_usage" in detail
 
 
 class OpenAILLM(BaseLLM):
@@ -39,10 +55,13 @@ class OpenAILLM(BaseLLM):
     ):
         super().__init__(config, parent)
         
-        if not api_key:
+        resolved_key = (api_key or "").strip()
+        if not resolved_key and config is not None:
+            resolved_key = resolve_llm_api_key(config, base_url=base_url)
+        if not resolved_key:
             raise ValueError("api_key is required")
         
-        self.api_key = api_key
+        self.api_key = resolved_key
         self.base_url = base_url
         self.model = model
         self.max_history = max_history
@@ -55,11 +74,9 @@ class OpenAILLM(BaseLLM):
         # 從配置讀取額外請求體引數（如 Ollama 的 reasoning_effort）
         llm_cfg = getattr(config, "llm", None) if config is not None else None
         extra = dict(getattr(llm_cfg, "extra_body", None) or {})
-        if getattr(llm_cfg, "provider", "") == "llamacpp":
-            extra.pop("reasoning_effort", None)
-            extra.pop("think", None)
-            extra.pop("keep_alive", None)
-            extra.pop("options", None)
+        provider = str(getattr(llm_cfg, "provider", "") or "").strip().lower()
+        if provider in {"llamacpp", "openai"}:
+            extra = strip_ollama_extra_body(extra)
         self.extra_body = extra
         self.response_max_chars = validate_response_max_chars(
             getattr(llm_cfg, "response_max_chars", DEFAULT_RESPONSE_MAX_CHARS)
@@ -145,7 +162,10 @@ class OpenAILLM(BaseLLM):
             extra_body = dict(self.extra_body)
             temperature = 0.6
             llm_cfg = getattr(self.config, "llm", None)
-            if getattr(llm_cfg, "provider", "") == "llamacpp":
+            provider = str(getattr(llm_cfg, "provider", "") or "").strip().lower()
+            if provider in {"llamacpp", "openai"}:
+                extra_body = strip_ollama_extra_body(extra_body)
+            if provider == "llamacpp":
                 thinking = is_lfm25_reasoning(self.model)
                 board_cfg = getattr(llm_cfg, "board", None)
                 grammar = auto_reply_grammar(
@@ -183,7 +203,7 @@ class OpenAILLM(BaseLLM):
             if self.observe_context:
                 self.context_usage = measure_request(
                     self.base_url, messages, self.max_tokens,
-                    local=getattr(llm_cfg, 'provider', '') == 'llamacpp', model=self.model,
+                    local=provider == 'llamacpp', model=self.model,
                     template_options=extra_body,
                 )
                 if self.context_usage['over_capacity'] and not self.context_usage['estimated']:
@@ -192,48 +212,69 @@ class OpenAILLM(BaseLLM):
                     raise ContextCapacityError('context_capacity')
             
             # 採用 OpenAI 相容流式介面，逐塊返回內容
-            completion = self.client.chat.completions.create(
+            request_kwargs = dict(
                 model=self.model,
                 messages=messages,
                 stream=True,
                 max_tokens=self.max_tokens,
                 temperature=temperature,
                 extra_body=extra_body or None,
-                **({'stream_options': {'include_usage': True}}
-                   if getattr(llm_cfg, 'provider', '') == 'llamacpp' else {}),
             )
-            
-            init_time = time.perf_counter()
-            logger.info(f"LLM initialization time: {init_time - start_time:.3f}s")
-            
-            for chunk in completion:
-                usage = getattr(chunk, 'usage', None)
-                if self.context_usage is not None and usage is not None and isinstance(getattr(usage, 'prompt_tokens', None), int):
-                    self.context_usage.update(input_tokens=usage.prompt_tokens, estimated=False,
-                                              source='provider usage', visual_tokens_unknown=False)
-                    capacity = self.context_usage.get('capacity')
-                    used = usage.prompt_tokens + self.max_tokens
-                    self.context_usage.update(
-                        other_input_tokens=max(0, usage.prompt_tokens - self.context_usage['history_tokens']),
-                        remaining_tokens=max(0, capacity - used) if capacity else None,
-                        usage_percent=round(used / capacity * 100, 1) if capacity else None,
-                        over_capacity=bool(capacity and used > capacity),
-                    )
-                if not chunk.choices:
-                    continue
-                choice = chunk.choices[0]
-                delta = getattr(choice, "delta", None)
-                content = getattr(delta, "content", None) if delta is not None else None
-                if content:
-                    yield content
-                finish_reason = getattr(choice, "finish_reason", None)
-                if finish_reason:
-                    logger.info(
-                        "LLM finish_reason=%s max_tokens=%s target_chars=%s",
-                        finish_reason,
-                        self.max_tokens,
-                        self.response_max_chars,
-                    )
+            use_stream_usage = provider in {"llamacpp", "openai"}
+            if use_stream_usage:
+                request_kwargs["stream_options"] = {"include_usage": True}
+
+            def _open_stream(kwargs: dict):
+                return self.client.chat.completions.create(**kwargs)
+
+            def _iter_chunks(stream_obj):
+                init_time = time.perf_counter()
+                logger.info(f"LLM initialization time: {init_time - start_time:.3f}s")
+                for chunk in stream_obj:
+                    usage = getattr(chunk, 'usage', None)
+                    if self.context_usage is not None and usage is not None and isinstance(getattr(usage, 'prompt_tokens', None), int):
+                        self.context_usage.update(input_tokens=usage.prompt_tokens, estimated=False,
+                                                  source='provider usage', visual_tokens_unknown=False)
+                        capacity = self.context_usage.get('capacity')
+                        used = usage.prompt_tokens + self.max_tokens
+                        self.context_usage.update(
+                            other_input_tokens=max(0, usage.prompt_tokens - self.context_usage['history_tokens']),
+                            remaining_tokens=max(0, capacity - used) if capacity else None,
+                            usage_percent=round(used / capacity * 100, 1) if capacity else None,
+                            over_capacity=bool(capacity and used > capacity),
+                        )
+                    if not chunk.choices:
+                        continue
+                    choice = chunk.choices[0]
+                    delta = getattr(choice, "delta", None)
+                    content = getattr(delta, "content", None) if delta is not None else None
+                    if content:
+                        yield content
+                    finish_reason = getattr(choice, "finish_reason", None)
+                    if finish_reason:
+                        logger.info(
+                            "LLM finish_reason=%s max_tokens=%s target_chars=%s",
+                            finish_reason,
+                            self.max_tokens,
+                            self.response_max_chars,
+                        )
+
+            try:
+                completion = _open_stream(request_kwargs)
+                yield from _iter_chunks(completion)
+            except OpenAIError as exc:
+                if use_stream_usage and _should_retry_without_stream_options(exc):
+                    close_prev = getattr(completion, "close", None)
+                    if callable(close_prev):
+                        close_prev()
+                    completion = None
+                    fallback_kwargs = dict(request_kwargs)
+                    fallback_kwargs.pop("stream_options", None)
+                    logger.info("LLM endpoint rejected stream_options; retrying without include_usage")
+                    completion = _open_stream(fallback_kwargs)
+                    yield from _iter_chunks(completion)
+                else:
+                    raise
             
         except OpenAIError as e:
             code = str(getattr(e, 'code', '') or '')
@@ -241,6 +282,16 @@ class OpenAILLM(BaseLLM):
                 if history_transaction is not None:
                     self._history.abort(history_transaction)
                 raise ContextCapacityError('context_capacity') from e
+            provider = str(getattr(getattr(self.config, "llm", None), "provider", "") or "").strip().lower()
+            status = getattr(e, "status_code", None)
+            if provider == "openai" or status in {401, 403, 404, 429}:
+                if history_transaction is not None:
+                    self._history.abort(history_transaction)
+                preset = get_cloud_preset(match_cloud_preset(self.base_url))
+                label = preset.label if preset is not None and preset.id != "custom" else "雲端 LLM"
+                error_code, _http_status, user_message = classify_openai_error(e, label=label)
+                logger.error("Cloud LLM API failed: code=%s status=%s type=%s", error_code, status, type(e).__name__)
+                raise CloudLLMError(error_code, user_message) from e
             logger.error("LLM API failed: %s", type(e).__name__)
             raise
         except Exception as e:

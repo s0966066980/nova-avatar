@@ -195,7 +195,8 @@ test('知識庫建立（含內聯驗證）、重新命名、刪除 409 提示與
     if (url === '/api/knowledge/models') return ok(baseModels())
     throw Error(`Unexpected endpoint: ${method} ${url}`)
   }
-  const view = mount(Component, {})
+  let catalogUpdates = 0
+  const view = mount(Component, { onCatalogUpdated: () => { catalogUpdates++ } })
   t.after(() => { view.unmount(); globalThis.fetch = previousFetch })
   await settle()
 
@@ -241,6 +242,7 @@ test('知識庫建立（含內聯驗證）、重新命名、刪除 409 提示與
   await settle()
   assert.ok(calls.some(c => c.method === 'POST' && c.url === '/api/knowledge/datasets/ds-legacy/reindex'))
   assert.equal(all(view.root, n => n.type === 'button' && n.props['aria-label'] === '重建索引 舊版常見問題').length, 0)
+  assert.equal(catalogUpdates, 3)
 })
 
 test('文件上傳、新增筆記、線上編輯 .md、覆蓋上傳 .pdf、唯讀片段預覽、刪除與即時檢索試測', async t => {
@@ -314,7 +316,8 @@ test('文件上傳、新增筆記、線上編輯 .md、覆蓋上傳 .pdf、唯�
     if (url === '/api/knowledge/models') return ok(baseModels())
     throw Error(`Unexpected endpoint: ${method} ${url}`)
   }
-  const view = mount(Component, {})
+  let catalogUpdates = 0
+  const view = mount(Component, { onCatalogUpdated: () => { catalogUpdates++ } })
   t.after(() => { view.unmount(); globalThis.fetch = previousFetch })
   await settle()
 
@@ -384,6 +387,7 @@ test('文件上傳、新增筆記、線上編輯 .md、覆蓋上傳 .pdf、唯�
   const rendered = textContent(view.root)
   assert.match(rendered, /開放時間為 09:00 至 18:00/)
   assert.match(rendered, /0\.912|91\.2%/)
+  assert.equal(catalogUpdates, 5)
 })
 
 test('嵌入模型分頁：下載進度輪詢與卸載停止、本機自訂模型維度啟用、刪除保護與一鍵全部重建索引', async t => {
@@ -467,7 +471,8 @@ test('嵌入模型分頁：下載進度輪詢與卸載停止、本機自訂模�
     throw Error(`Unexpected endpoint: ${method} ${url}`)
   }
 
-  const view = mount(Component, {})
+  let catalogUpdates = 0
+  const view = mount(Component, { onCatalogUpdated: () => { catalogUpdates++ } })
   t.after(() => {
     view.unmount()
     globalThis.fetch = previousFetch
@@ -535,6 +540,7 @@ test('嵌入模型分頁：下載進度輪詢與卸載停止、本機自訂模�
   await settle()
   assert.ok(calls.some(c => c.method === 'POST' && c.url === '/api/knowledge/reindex-all'))
   assert.ok(!button(view.root, '一鍵重建所有待更新知識庫'), '全部重建後不再顯示待更新 CTA')
+  assert.equal(catalogUpdates, 2)
 })
 
 test('嵌入服務狀態卡區分三種狀態：Owned 執行中、本機未啟動、外部已連線，且不使用「後端」用語', async t => {

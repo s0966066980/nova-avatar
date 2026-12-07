@@ -536,9 +536,9 @@ def test_googletts_bilingual_session_switch_updates_ref_file_and_isolates_sessio
     asyncio.run(run())
 
 
-def test_matcha_still_rejects_voice_controls_require_edge_tts(env):
+def test_non_edge_tts_rejects_voice_controls_require_edge_tts(env):
     config, create = env
-    config.tts.type = 'matcha'
+    config.tts.type = 'custom'
 
     async def run():
         session, _ = create(1)

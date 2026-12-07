@@ -208,7 +208,7 @@ class ModelConfig:
 @dataclass
 class TTSConfig:
     """TTS 配置"""
-    type: str = "edgetts"  # edgetts | matcha | googletts
+    type: str = "edgetts"  # edgetts | googletts
     mode: str = "auto"
     ref_file: str = "zh-TW-HsiaoChenNeural"
     ref_text: Optional[str] = None
@@ -306,7 +306,7 @@ class LLMConfig:
     api_key: str = ""
     base_url: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"
     model: str = "qwen-plus"
-    # ollama | llamacpp
+    # ollama | llamacpp | openai
     provider: str = "ollama"
     llamacpp_dir: str = ""
     llamacpp_host: str = "127.0.0.1"

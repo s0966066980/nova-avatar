@@ -619,12 +619,13 @@ class BaseLLM(ABC):
             return clean_spoken or clean_full
             
         except Exception as e:
+            from src.llm.cloud_presets import CloudLLMError
             from src.llm.context_usage import ContextCapacityError
             if (
                 history_transaction is not None
                 and not history_committed
                 and not defer_history_commit
-                and not isinstance(e, ContextCapacityError)
+                and not isinstance(e, (ContextCapacityError, CloudLLMError))
             ):
                 try:
                     self.commit_history_turn(

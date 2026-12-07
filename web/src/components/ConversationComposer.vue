@@ -92,6 +92,9 @@ const messages = {
   analysis_capacity: ['分析內容超過模型容量，請縮小頁碼範圍。', 'Analysis exceeds model capacity. Choose fewer pages.'],
   analysis_unreadable: ['未能取得可靠的頁面分析，請指定較小頁碼範圍或重試。', 'Unable to read the page reliably. Choose a smaller page range or retry.'],
   context_capacity: ['對話內容超過模型容量，請減少參考頁面、縮短問題或清空對話。', 'Context is full. Select fewer pages, shorten the question or clear the conversation.'],
+  llm_rate_limit: ['雲端 LLM 免費額度或請求頻率已達上限（429），請稍候再試。', 'Cloud LLM rate limit or free-tier quota reached (429). Please retry shortly.'],
+  llm_auth_error: ['雲端 LLM API 金鑰無效或未就緒（401/403），請聯絡管理員檢查 config/llm.env。', 'Cloud LLM authentication failed (401/403). Check server config/llm.env.'],
+  llm_model_not_found: ['找不到指定的雲端 LLM 模型（404），請聯絡管理員檢查模型設定。', 'Cloud LLM model or endpoint not found (404). Check model settings.'],
   pipeline_error: ['分析或回覆失敗，已保留問題與附件，可修改後重試。', 'Analysis or reply failed. Your question and attachments are available for retry.']
 }
 function fail(value) { error.value = messages[value]?.[props.locale === 'en-US' ? 1 : 0] || value }

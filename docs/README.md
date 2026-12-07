@@ -15,6 +15,7 @@ SPDX-License-Identifier: Apache-2.0
 | [models.md](models.md) | 使用的模型、本機可切換的模型與各自的授權依據 |
 | [jetson-orin.md](jetson-orin.md) | Orin 的建置、CUDA 驗證、移植修正與驗證結果 |
 | [https-device-trust.md](https-device-trust.md) | 跨裝置多 SAN HTTPS 憑證產生與 Windows／macOS／iOS／Android 信任匯入 |
+| [api-setup-guide.md](api-setup-guide.md) | 各項 API（Google Cloud TTS、BigQuery 帳單同步、CWA 氣象、LLM／嵌入、管理者密碼）申請與匯入教學 |
 | [../CONTEXT.md](../CONTEXT.md) | 專案詞彙表，文件與程式碼使用的共通語言 |
 
 ## 功能與操作
@@ -75,3 +76,4 @@ SPDX-License-Identifier: Apache-2.0
 | [0020](adr/0020-single-active-stage-takeover-and-session-guard.md) | `:8010` 單一入口、單一活躍舞台、跨裝置接管與會話識別保護 |
 | [0021](adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md) | 允許具備伺服器端憑證隔離與免費額度護欄之 opt-in 雲端 TTS 引擎 |
 | [0022](adr/0022-use-embedded-haystack-qdrant-knowledge.md) | 改採內嵌 Haystack + Qdrant 與 CPU llama-server 提供本機知識庫檢索 |
+| [0023](adr/0023-allow-credentialed-cloud-llm-via-openai-api.md) | 允許具備伺服器端憑證隔離之 opt-in 雲端 OpenAI 相容對話模型 |
