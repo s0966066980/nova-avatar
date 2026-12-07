@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import io
+import re
 import threading
 import time
 import wave
@@ -16,11 +17,32 @@ import numpy as np
 import requests
 
 from src.server.reply_streaming.channel import PlayableFragment
-from src.tts import google_auth, google_quota
+from src.tts import google_auth
 from src.tts.base import BaseTTS, State, sanitize_speech_text
-from src.tts.google_quota import GoogleTTSQuotaExceededError, classify_voice_tier
 from src.tts.pcm_emitter import TurnPCMEmitter
 from src.utils.logging import logger
+
+_VOICE_TIER_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("chirp3-hd", re.compile(r"(?:^|[-_\s:])chirp(?:\s*3)?[-_\s:]*hd(?:$|[-_\s:])")),
+    ("standard", re.compile(r"(?:^|[-_\s:])standard(?:$|[-_\s:])")),
+    ("wavenet", re.compile(r"(?:^|[-_\s:])wavenet(?:$|[-_\s:])")),
+    ("neural2", re.compile(r"(?:^|[-_\s:])(?:neural2|casual|news)(?:$|[-_\s:])")),
+    ("polyglot", re.compile(r"(?:^|[-_\s:])polyglot(?:$|[-_\s:])")),
+    ("studio", re.compile(r"(?:^|[-_\s:])studio(?:$|[-_\s:])")),
+)
+
+
+def classify_voice_tier(voice_name: str | None) -> str | None:
+    """Classify a Google Cloud TTS voice name into its voice family tier."""
+    if not isinstance(voice_name, str):
+        return None
+    normalized = voice_name.strip().lower()
+    if not normalized:
+        return None
+    for tier, pattern in _VOICE_TIER_PATTERNS:
+        if pattern.search(normalized):
+            return tier
+    return None
 
 GOOGLE_TTS_SYNTHESIZE_URL = "https://texttospeech.googleapis.com/v1/text:synthesize"
 GOOGLE_TTS_VOICES_URL = "https://texttospeech.googleapis.com/v1/voices"
@@ -135,21 +157,17 @@ def _fetch_remote_voices(timeout_seconds: float = DEFAULT_HTTP_TIMEOUT_SECONDS) 
     raise RuntimeError("Google Cloud TTS voices fetch failed after token refresh")
 
 
-def _annotate_voices_with_quota(
+def _format_voices(
     raw_voices: dict[str, Any],
-    snapshot: dict[str, Any],
 ) -> dict[str, list[dict[str, Any]]]:
-    tiers = snapshot.get("tiers") or {}
-    allow_overage = bool(snapshot.get("allow_overage", False))
-    annotated: dict[str, list[dict[str, Any]]] = {"zh-TW": [], "en-US": []}
+    formatted: dict[str, list[dict[str, Any]]] = {"zh-TW": [], "en-US": []}
 
     for locale in ("zh-TW", "en-US"):
         for entry in raw_voices.get(locale, ()):
             name = str(entry["name"])
             gender = _normalize_gender(entry.get("gender"))
-            tier = classify_voice_tier(name)
-            tier_info = tiers.get(tier) or {}
-            annotated[locale].append(
+            tier = classify_voice_tier(name) or "standard"
+            formatted[locale].append(
                 {
                     "id": name,
                     "name": name,
@@ -158,18 +176,9 @@ def _annotate_voices_with_quota(
                     "language_code": str(entry.get("language_code") or language_code_from_voice(name)),
                     "gender": gender,
                     "tier": tier,
-                    "free_limit": int(tier_info.get("free_limit", 0)),
-                    "used": int(tier_info.get("used", 0)),
-                    "remaining": int(tier_info.get("remaining", 0)),
-                    "remaining_pct": float(tier_info.get("remaining_pct", 0.0)),
-                    "warning_active": bool(tier_info.get("warning_active", False)),
-                    "hard_stop_active": bool(tier_info.get("hard_stop_active", False)),
-                    "manually_locked": bool(tier_info.get("manually_locked", False)),
-                    "blocked": bool(tier_info.get("blocked", False)),
-                    "allow_overage": allow_overage,
                 }
             )
-    return annotated
+    return formatted
 
 
 def list_google_voices(
@@ -178,7 +187,7 @@ def list_google_voices(
     ttl_seconds: float = VOICE_CACHE_TTL_SECONDS,
     timeout_seconds: float = DEFAULT_HTTP_TIMEOUT_SECONDS,
 ) -> dict[str, Any]:
-    """Return bilingual Google Cloud TTS voices with tier and live quota guard state."""
+    """Return bilingual Google Cloud TTS voices."""
     cred_state = google_auth.credentials_status()
     raw_voices: dict[str, Any] | None = None
     source = "fallback"
@@ -215,11 +224,10 @@ def list_google_voices(
         source = "fallback"
         cached = False
 
-    quota = google_quota.quota_snapshot()
-    annotated = _annotate_voices_with_quota(raw_voices, quota)
+    formatted = _format_voices(raw_voices)
     return {
-        "zh-TW": annotated["zh-TW"],
-        "en-US": annotated["en-US"],
+        "zh-TW": formatted["zh-TW"],
+        "en-US": formatted["en-US"],
         "source": source,
         "cached": cached,
     }
@@ -300,7 +308,7 @@ def decode_linear16_audio(audio_b64: str, target_sample_rate: int = 16000) -> np
 
 
 class GoogleCloudTTS(BaseTTS):
-    """Runtime Google Cloud Text-to-Speech engine using REST v1 and quota guard."""
+    """Runtime Google Cloud Text-to-Speech engine using REST v1."""
 
     def __init__(
         self,
@@ -351,16 +359,6 @@ class GoogleCloudTTS(BaseTTS):
         for attempt in range(2):
             if self.state != State.RUNNING:
                 return np.empty(0, dtype=np.float32)
-
-            status = google_quota.reserve(voice_name, len(text))
-            if status.get("warning_active"):
-                logger.warning(
-                    "Google Cloud TTS quota warning: tier=%s used=%s/%s (remaining=%.1f%%)",
-                    status.get("tier"),
-                    status.get("used"),
-                    status.get("free_limit"),
-                    float(status.get("remaining_pct", 0.0)),
-                )
 
             if attempt > 0:
                 google_auth.clear_token_cache()
@@ -456,21 +454,6 @@ class GoogleCloudTTS(BaseTTS):
                 textevent,
                 chunk_guard=chunk_guard,
                 discard_uncommitted=discard_uncommitted,
-            )
-        except GoogleTTSQuotaExceededError as exc:
-            logger.warning(
-                "Google Cloud TTS quota exceeded: tier=%s voice=%s reason=%s used=%s/%s",
-                exc.tier,
-                exc.voice_name,
-                exc.reason,
-                exc.used,
-                exc.hard_stop_limit,
-            )
-            if is_preview:
-                raise
-            self.notify_fragment_synthesis_failed(
-                textevent,
-                "google_tts_quota_exceeded",
             )
         except Exception:
             logger.exception("Google Cloud TTS synthesis failed")

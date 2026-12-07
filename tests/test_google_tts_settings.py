@@ -1,7 +1,7 @@
 # Copyright (c) 2026 HongXian0903
 # SPDX-License-Identifier: Apache-2.0
 
-"""Tests for Google Cloud TTS server settings, quota endpoints, and bilingual sessions."""
+"""Tests for Google Cloud TTS server settings, voice refresh, and bilingual sessions."""
 
 from __future__ import annotations
 
@@ -28,10 +28,8 @@ from src.server.runtime_settings import SettingsError, apply_tts_settings, speec
 from src.server.server import create_app
 from src.server.state import state
 from src.server.voice_session import VoiceTurnSession
-from src.tts import google_auth, google_billing, google_quota
+from src.tts import google_auth
 from src.tts.engines.google import clear_google_voices_cache
-from src.tts.google_billing import BillingExportConfig
-from src.tts.google_quota import GoogleTTSQuotaGuard
 
 pytestmark = pytest.mark.runtime
 
@@ -67,13 +65,12 @@ _READY_CREDS = {
 }
 
 
-def test_speech_snapshot_includes_googletts_metadata_voices_and_quota(tmp_path: Path) -> None:
+def test_speech_snapshot_includes_googletts_metadata_and_voices() -> None:
     clear_google_voices_cache()
-    guard = GoogleTTSQuotaGuard(ledger_path=tmp_path / "quota.json")
     cfg = Config()
     cfg.tts.speaking_rate = 1.2
 
-    with patch.object(google_quota, "get_default_quota_guard", return_value=guard), patch.object(
+    with patch.object(
         google_auth,
         "credentials_status",
         return_value={
@@ -96,16 +93,14 @@ def test_speech_snapshot_includes_googletts_metadata_voices_and_quota(tmp_path: 
     assert snap["speaking_rate"] == pytest.approx(1.2)
     assert any(v["id"] == "cmn-TW-Standard-A" for v in snap["google_voices_zh_tw"])
     assert any(v["id"] == "en-US-Standard-C" for v in snap["google_voices_en_us"])
-    assert snap["google_quota"]["allow_overage"] is False
-    assert snap["google_quota"]["tiers"]["standard"]["free_limit"] == 4_000_000
+    assert "google_quota" not in snap
 
 
-def test_apply_googletts_rejects_missing_credentials(tmp_path: Path) -> None:
+def test_apply_googletts_rejects_missing_credentials() -> None:
     clear_google_voices_cache()
-    guard = GoogleTTSQuotaGuard(ledger_path=tmp_path / "quota.json")
     cfg = Config()
 
-    with patch.object(google_quota, "get_default_quota_guard", return_value=guard), patch.object(
+    with patch.object(
         google_auth,
         "credentials_status",
         return_value={
@@ -128,14 +123,11 @@ def test_apply_googletts_rejects_missing_credentials(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("bad_rate", [0.1, 4.5, "fast"])
-def test_apply_googletts_rejects_invalid_speaking_rate(tmp_path: Path, bad_rate) -> None:
+def test_apply_googletts_rejects_invalid_speaking_rate(bad_rate) -> None:
     clear_google_voices_cache()
-    guard = GoogleTTSQuotaGuard(ledger_path=tmp_path / "quota.json")
     cfg = Config()
 
-    with patch.object(google_quota, "get_default_quota_guard", return_value=guard), patch.object(
-        google_auth, "credentials_status", return_value=_READY_CREDS
-    ):
+    with patch.object(google_auth, "credentials_status", return_value=_READY_CREDS):
         with pytest.raises(SettingsError) as exc_info:
             apply_tts_settings(
                 cfg,
@@ -146,17 +138,11 @@ def test_apply_googletts_rejects_invalid_speaking_rate(tmp_path: Path, bad_rate)
     assert exc_info.value.status == 400
 
 
-def test_apply_googletts_rejects_invalid_or_quota_locked_voice(tmp_path: Path) -> None:
+def test_apply_googletts_rejects_invalid_voice() -> None:
     clear_google_voices_cache()
-    guard = GoogleTTSQuotaGuard(ledger_path=tmp_path / "quota.json")
-    guard.set_tier_locked("wavenet", True)
     cfg = Config()
 
-    with patch.object(google_quota, "get_default_quota_guard", return_value=guard), patch.object(
-        google_auth, "credentials_status", return_value=_READY_CREDS
-    ), patch.object(
-        google_billing, "resolve_billing_config", return_value=BillingExportConfig(configured=False)
-    ), patch(
+    with patch.object(google_auth, "credentials_status", return_value=_READY_CREDS), patch(
         "src.tts.engines.google.requests.get",
         side_effect=RuntimeError("offline"),
     ):
@@ -168,26 +154,9 @@ def test_apply_googletts_rejects_invalid_or_quota_locked_voice(tmp_path: Path) -
             )
         assert invalid_exc.value.status == 400
 
-        with pytest.raises(SettingsError) as locked_exc:
-            apply_tts_settings(
-                cfg,
-                {
-                    "type": "googletts",
-                    "voice_zh_tw": "cmn-TW-Wavenet-A",
-                    "voice_en_us": "en-US-Standard-C",
-                },
-                session_count=0,
-            )
-        assert locked_exc.value.status == 429
-        assert locked_exc.value.extra.get("reason") == "google_tts_quota_exceeded"
-        assert locked_exc.value.extra.get("tier") == "wavenet"
 
-
-def test_apply_googletts_previews_deducts_quota_and_persists_bilingual_settings(
-    tmp_path: Path,
-) -> None:
+def test_apply_googletts_previews_and_persists_bilingual_settings(tmp_path: Path) -> None:
     clear_google_voices_cache()
-    guard = GoogleTTSQuotaGuard(ledger_path=tmp_path / "quota.json")
     override_path = tmp_path / "runtime_overrides.yaml"
     cfg = Config()
     cfg.conversation.locale = "en-US"
@@ -198,11 +167,9 @@ def test_apply_googletts_previews_deducts_quota_and_persists_bilingual_settings(
         synthesized_requests.append(json)
         return _FakeResponse(200, {"audioContent": audio_b64})
 
-    with patch.object(google_quota, "get_default_quota_guard", return_value=guard), patch.object(
-        google_auth, "credentials_status", return_value=_READY_CREDS
-    ), patch.object(
-        google_billing, "resolve_billing_config", return_value=BillingExportConfig(configured=False)
-    ), patch.object(google_auth, "get_access_token", return_value="tok-preview"), patch(
+    with patch.object(google_auth, "credentials_status", return_value=_READY_CREDS), patch.object(
+        google_auth, "get_access_token", return_value="tok-preview"
+    ), patch(
         "src.tts.engines.google.requests.get",
         side_effect=RuntimeError("offline"),
     ), patch(
@@ -223,17 +190,12 @@ def test_apply_googletts_previews_deducts_quota_and_persists_bilingual_settings(
         restored = dict_to_config(overrides.load_runtime_overrides())
 
     assert len(synthesized_requests) == 1
-    # en-US changed from default while zh-TW also changed -> preview uses zh-TW or en-US
-    # Because locale is en-US and voice_en_us changed, check preview text & quota deduction
     preview_voice = synthesized_requests[0]["voice"]["name"]
     preview_text = synthesized_requests[0]["input"]["text"]
     assert preview_voice in {"cmn-TW-Wavenet-B", "en-US-Neural2-C"}
-    if preview_voice.startswith("en-US-"):
-        assert preview_text == "Voice configuration complete"
-        assert guard.quota_snapshot()["tiers"]["neural2"]["used"] == len(preview_text)
-    else:
-        assert preview_text == "語音設定完成"
-        assert guard.quota_snapshot()["tiers"]["wavenet"]["used"] == len(preview_text)
+    assert preview_text == (
+        "Voice configuration complete" if preview_voice.startswith("en-US-") else "語音設定完成"
+    )
     assert synthesized_requests[0]["audioConfig"]["speakingRate"] == pytest.approx(1.25)
 
     assert result["preview_audio"].startswith("data:audio/wav;base64,")
@@ -250,10 +212,8 @@ def test_apply_googletts_previews_deducts_quota_and_persists_bilingual_settings(
     assert restored.conversation.voice_en_us == "en-US-Neural2-C"
 
 
-def test_google_quota_and_voices_endpoints_and_admin_auth(tmp_path: Path, monkeypatch) -> None:
+def test_google_voices_refresh_endpoint_and_quota_route_removed(monkeypatch) -> None:
     clear_google_voices_cache()
-    guard = GoogleTTSQuotaGuard(ledger_path=tmp_path / "quota.json")
-    guard.reserve("cmn-TW-Standard-A", 1000)
 
     cfg = Config()
     monkeypatch.setattr(state, "config", cfg)
@@ -262,13 +222,7 @@ def test_google_quota_and_voices_endpoints_and_admin_auth(tmp_path: Path, monkey
     monkeypatch.setattr(state, "session_roles", {}, raising=False)
     monkeypatch.setattr(state, "session_clients", {}, raising=False)
     monkeypatch.setenv("NOVA_ADMIN_PASSWORD", "admin-secret")
-    monkeypatch.setattr(google_quota, "get_default_quota_guard", lambda: guard)
     monkeypatch.setattr(google_auth, "credentials_status", lambda: _READY_CREDS)
-    monkeypatch.setattr(
-        google_billing,
-        "resolve_billing_config",
-        lambda **_kw: BillingExportConfig(configured=False),
-    )
     monkeypatch.setattr(google_auth, "get_access_token", lambda **_kw: "tok-voices")
 
     api_payload = {
@@ -293,79 +247,27 @@ def test_google_quota_and_voices_endpoints_and_admin_auth(tmp_path: Path, monkey
     async def run() -> None:
         app = create_app()
         async with TestClient(TestServer(app)) as client:
-            # Unauthenticated callers must get 401
-            assert (await client.get("/api/tts/google/quota")).status == 401
-            assert (
-                await client.post("/api/tts/google/quota", json={"allow_overage": True})
-            ).status == 401
             assert (await client.post("/api/tts/google/voices/refresh")).status == 401
 
             login_resp = await client.post("/api/admin/login", json={"password": "admin-secret"})
             assert login_resp.status == 200
 
-            # GET quota
-            resp = await client.get("/api/tts/google/quota")
-            assert resp.status == 200
-            body = (await resp.json())["data"]
-            assert body["credentials"]["ready"] is True
-            assert body["quota"]["tiers"]["standard"]["used"] == 1000
-            assert body["quota"]["allow_overage"] is False
+            assert (await client.get("/api/tts/google/quota")).status == 404
 
-            # POST allow_overage and tier lock
-            resp = await client.post(
-                "/api/tts/google/quota",
-                json={
-                    "allow_overage": True,
-                    "tier": "standard",
-                    "locked": True,
-                },
-            )
-            assert resp.status == 200
-            updated = (await resp.json())["data"]["quota"]
-            assert updated["allow_overage"] is True
-            assert updated["tiers"]["standard"]["used"] == 1000
-            assert updated["tiers"]["standard"]["manually_locked"] is True
-
-            # Reject deprecated used_offset and nonexistent tier with HTTP 400
-            bad_offset_resp = await client.post(
-                "/api/tts/google/quota",
-                json={
-                    "allow_overage": False,
-                    "tier": "standard",
-                    "used_offset": 5000,
-                    "locked": False,
-                },
-            )
-            assert bad_offset_resp.status == 400
-            still_snap = guard.quota_snapshot()
-            assert still_snap["allow_overage"] is True
-            assert still_snap["tiers"]["standard"]["used"] == 1000
-            assert still_snap["tiers"]["standard"]["manually_locked"] is True
-            bad_tier = await client.post(
-                "/api/tts/google/quota",
-                json={"tier": "nonexistent", "locked": True},
-            )
-            assert bad_tier.status == 400
-
-            # Force refresh voices
             refresh_resp = await client.post("/api/tts/google/voices/refresh")
             assert refresh_resp.status == 200
             refresh_data = (await refresh_resp.json())["data"]
             assert refresh_data["source"] == "api"
             assert refresh_data["cached"] is False
+            assert "quota" not in refresh_data
             assert [v["id"] for v in refresh_data["zh_tw"]] == ["cmn-TW-Wavenet-A"]
             assert [v["id"] for v in refresh_data["en_us"]] == ["en-US-Chirp3-HD-Aoede"]
 
     asyncio.run(run())
 
 
-def test_googletts_list_conversations_and_session_switch_enforces_credentials_and_quota(
-    tmp_path: Path, monkeypatch
-) -> None:
+def test_googletts_list_conversations_and_session_switch_enforces_credentials(monkeypatch) -> None:
     clear_google_voices_cache()
-    guard = GoogleTTSQuotaGuard(ledger_path=tmp_path / "quota.json")
-    # Lock standard tier; leave wavenet & neural2 available
-    guard.set_tier_locked("standard", True)
 
     cfg = Config()
     cfg.tts.type = "googletts"
@@ -375,12 +277,6 @@ def test_googletts_list_conversations_and_session_switch_enforces_credentials_an
 
     monkeypatch.setattr(state, "config", cfg)
     monkeypatch.setattr(state, "voice_sessions", {})
-    monkeypatch.setattr(google_quota, "get_default_quota_guard", lambda: guard)
-    monkeypatch.setattr(
-        google_billing,
-        "resolve_billing_config",
-        lambda **_kw: BillingExportConfig(configured=False),
-    )
     monkeypatch.setattr(
         "src.tts.engines.google.requests.get",
         lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("offline")),
@@ -406,19 +302,6 @@ def test_googletts_list_conversations_and_session_switch_enforces_credentials_an
         events: list[dict] = []
         session.attach_event_sink(lambda raw: events.append(json.loads(raw)))
 
-        # Blocked standard voice must fail and keep original settings
-        with pytest.raises(RuntimeError, match="google_tts_quota_exceeded"):
-            await session.apply_conversation({"voice_zh_tw": "cmn-TW-Standard-A"})
-        assert session._conversation["voice_zh_tw"] == "cmn-TW-Wavenet-A"
-        assert session.avatar.config.tts.ref_file == "cmn-TW-Wavenet-A"
-        assert any(
-            ev.get("type") == "conversation_settings_error"
-            and ev.get("error") == "google_tts_quota_exceeded"
-            for ev in events
-        )
-
-        # Missing credentials must fail clearly
-        events.clear()
         cred_state["value"] = {
             "configured": False,
             "ready": False,
@@ -435,7 +318,6 @@ def test_googletts_list_conversations_and_session_switch_enforces_credentials_an
             for ev in events
         )
 
-        # Valid switch when credentials ready & target tier unblocked
         cred_state["value"] = _READY_CREDS
         await session.apply_conversation({"locale": "en-US", "voice_en_us": "en-US-Neural2-D"})
         assert session._conversation["locale"] == "en-US"
@@ -444,78 +326,3 @@ def test_googletts_list_conversations_and_session_switch_enforces_credentials_an
         await session.close()
 
     asyncio.run(run())
-
-
-@pytest.mark.parametrize("after_commit", [False, True])
-def test_google_tts_quota_exceeded_terminates_turn_preserving_played_commit_and_notifying(
-    after_commit: bool,
-) -> None:
-    class _FakeAvatar:
-        def __init__(self, cfg: Config) -> None:
-            self.config = deepcopy(cfg)
-            self.on_fragment_queued = None
-            self.on_fragment_failed = None
-            self.flush_count = 0
-
-        def configure_media_fence(
-            self,
-            *,
-            on_fragment_queued=None,
-            on_fragment_failed=None,
-            **_unused,
-        ) -> None:
-            self.on_fragment_queued = on_fragment_queued
-            self.on_fragment_failed = on_fragment_failed
-
-        def flush_talk(self) -> None:
-            self.flush_count += 1
-
-        def is_speaking(self) -> bool:
-            return False
-
-    cfg = Config()
-    cfg.tts.type = "googletts"
-    avatar = _FakeAvatar(cfg)
-    session = VoiceTurnSession(12, cfg, avatar, presenter="stage")
-    events: list[dict] = []
-    session.attach_event_sink(lambda raw: events.append(json.loads(raw)))
-    session._turn_id = "turn-gq"
-    session._start_turn_context("turn-gq")
-
-    first = {"turn_id": "turn-gq", "generation": 0, "fragment_sequence": 0}
-    second = {"turn_id": "turn-gq", "generation": 0, "fragment_sequence": 1}
-    avatar.on_fragment_queued("已播放片段。", first)
-    if after_commit:
-        session.on_output_audio_frame(first, True)
-        avatar.on_fragment_queued("超額片段。", second)
-        failed_meta = second
-        expected_played = "已播放片段。"
-        expected_commit_reason = "tts_error_after_commit"
-    else:
-        failed_meta = first
-        expected_played = ""
-        expected_commit_reason = "tts_error_before_commit"
-
-    with patch("src.server.voice_session.commit_session_history", return_value=True) as commit:
-        avatar.on_fragment_failed(failed_meta, "google_tts_quota_exceeded")
-
-    commit.assert_called_once_with(
-        12,
-        "turn-gq",
-        assistant_text=expected_played,
-        terminal_reason=expected_commit_reason,
-    )
-    assert avatar.flush_count == 1
-    assert session._turn_id is None
-
-    committed = next(ev for ev in events if ev.get("type") == "turn_committed")
-    assert committed["played_text"] == expected_played
-    assert committed["reason"] == expected_commit_reason
-
-    error_event = next(ev for ev in events if ev.get("state") == "error")
-    assert error_event["error"] == "google_tts_quota_exceeded"
-    assert "error_message" not in error_event
-    serialized_events = json.dumps(events, ensure_ascii=False)
-    for forbidden in ("額度", "計費", "GCP", "Google"):
-        assert forbidden not in serialized_events
-    asyncio.run(session.close())

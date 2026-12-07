@@ -62,16 +62,16 @@ from src.llm.llamacpp import (
 from src.llm.service import switch_llm_endpoint
 from src.llm.rules import default_rules, rules_from_config, snapshot_from_config, validate_rules
 from src.asr.factory import activate_asr_engine, create_asr_engine
-from src.tts import google_auth, google_quota
+from src.tts import google_auth
 from src.tts.engines.google import (
     DEFAULT_VOICE_EN_US,
     DEFAULT_VOICE_ZH_TW,
     MAX_SPEAKING_RATE,
     MIN_SPEAKING_RATE,
     _is_usable_google_voice,
+    classify_voice_tier,
     list_google_voices,
 )
-from src.tts.google_quota import GoogleTTSQuotaExceededError, classify_voice_tier
 from src.utils.logging import logger
 from src.avatars.presentation import mode as presentation_mode
 
@@ -1650,11 +1650,6 @@ def speech_snapshot(config) -> Dict[str, Any]:
             tts.ref_file if tts.ref_file in EDGE_TTS_EN_US_VOICE_IDS else "en-US-JennyNeural"
         )
     cred_status = google_auth.credentials_status()
-    quota_snap = (
-        google_quota.sync_from_cloud(force=True)
-        if cred_status.get("ready")
-        else google_quota.quota_snapshot()
-    )
     google_voices = list_google_voices(refresh=False)
     raw_speaking_rate = getattr(tts, "speaking_rate", 1.0)
     speaking_rate = float(1.0 if raw_speaking_rate is None else raw_speaking_rate)
@@ -1704,7 +1699,6 @@ def speech_snapshot(config) -> Dict[str, Any]:
             "google_voices_zh_tw": google_voices["zh-TW"],
             "google_voices_en_us": google_voices["en-US"],
             "google_voices_source": google_voices["source"],
-            "google_quota": quota_snap,
             "devices": list(STT_DEVICES),
         },
     }
@@ -1792,7 +1786,6 @@ def _validate_google_voice_choice(
     *,
     locale: str,
     catalog: Dict[str, Any],
-    quota_snap: Dict[str, Any],
 ) -> None:
     prefix = "en-US-" if locale == "en-US" else "cmn-TW-"
     locale_label = "美式英語" if locale == "en-US" else "台灣華語"
@@ -1800,17 +1793,8 @@ def _validate_google_voice_choice(
         raise SettingsError(f"請選擇可用的 Google Cloud TTS {locale_label}聲線（{prefix}*）")
     known_ids = {item["id"] for item in catalog.get(locale, ())}
     tier = classify_voice_tier(voice)
-    if voice not in known_ids and (
-        catalog.get("source") == "api" or tier not in google_quota.TIER_FREE_LIMITS
-    ):
+    if voice not in known_ids and (catalog.get("source") == "api" or tier is None):
         raise SettingsError(f"無法辨識的 Google Cloud TTS {locale_label}聲線：{voice}")
-    tier_info = (quota_snap.get("tiers") or {}).get(tier) or {}
-    if tier_info.get("blocked"):
-        raise SettingsError(
-            f"Google Cloud TTS 聲線階級（{tier}）目前受額度鎖定或已達上限，請切換其他階級聲線或於額度設定調整",
-            status=429,
-            extra={"reason": "google_tts_quota_exceeded", "tier": tier, "voice": voice},
-        )
 
 
 def _resolve_google_tts_settings(
@@ -1830,7 +1814,6 @@ def _resolve_google_tts_settings(
         params.get("speaking_rate", getattr(config.tts, "speaking_rate", 1.0))
     )
     catalog = list_google_voices(refresh=False)
-    quota_snap = google_quota.sync_from_cloud(force=True)
     conv = getattr(config, "conversation", None)
     locale = str(getattr(conv, "locale", "zh-TW") or "zh-TW").strip()
     prev_zh = _resolve_google_voice_default(getattr(conv, "voice_zh_tw", None), "", locale="zh-TW")
@@ -1840,9 +1823,7 @@ def _resolve_google_tts_settings(
     if has_dual_voices:
         if "voice_zh_tw" in params:
             voice_zh_tw = str(params.get("voice_zh_tw") or "").strip()
-            _validate_google_voice_choice(
-                voice_zh_tw, locale="zh-TW", catalog=catalog, quota_snap=quota_snap
-            )
+            _validate_google_voice_choice(voice_zh_tw, locale="zh-TW", catalog=catalog)
         else:
             voice_zh_tw = (
                 ref_file
@@ -1851,9 +1832,7 @@ def _resolve_google_tts_settings(
             )
         if "voice_en_us" in params:
             voice_en_us = str(params.get("voice_en_us") or "").strip()
-            _validate_google_voice_choice(
-                voice_en_us, locale="en-US", catalog=catalog, quota_snap=quota_snap
-            )
+            _validate_google_voice_choice(voice_en_us, locale="en-US", catalog=catalog)
         else:
             voice_en_us = prev_en
         if voice_en_us != prev_en and voice_zh_tw == prev_zh:
@@ -1863,23 +1842,17 @@ def _resolve_google_tts_settings(
         else:
             preview_ref_file = voice_zh_tw
         preview_locale = "en-US" if preview_ref_file.startswith("en-US-") else "zh-TW"
-        _validate_google_voice_choice(
-            preview_ref_file, locale=preview_locale, catalog=catalog, quota_snap=quota_snap
-        )
+        _validate_google_voice_choice(preview_ref_file, locale=preview_locale, catalog=catalog)
         final_ref_file = voice_en_us if locale == "en-US" else voice_zh_tw
         return final_ref_file, preview_ref_file, voice_zh_tw, voice_en_us, speaking_rate
 
     if "ref_file" in params and ref_file:
         if ref_file.startswith("en-US-"):
-            _validate_google_voice_choice(
-                ref_file, locale="en-US", catalog=catalog, quota_snap=quota_snap
-            )
+            _validate_google_voice_choice(ref_file, locale="en-US", catalog=catalog)
             voice_en_us = ref_file
             voice_zh_tw = prev_zh
         elif ref_file.startswith("cmn-TW-"):
-            _validate_google_voice_choice(
-                ref_file, locale="zh-TW", catalog=catalog, quota_snap=quota_snap
-            )
+            _validate_google_voice_choice(ref_file, locale="zh-TW", catalog=catalog)
             voice_zh_tw = ref_file
             voice_en_us = prev_en
         else:
@@ -1890,9 +1863,7 @@ def _resolve_google_tts_settings(
     voice_en_us = prev_en
     final_ref_file = voice_en_us if locale == "en-US" else voice_zh_tw
     target_locale = "en-US" if final_ref_file.startswith("en-US-") else "zh-TW"
-    _validate_google_voice_choice(
-        final_ref_file, locale=target_locale, catalog=catalog, quota_snap=quota_snap
-    )
+    _validate_google_voice_choice(final_ref_file, locale=target_locale, catalog=catalog)
     return final_ref_file, final_ref_file, voice_zh_tw, voice_en_us, speaking_rate
 
 
@@ -2065,12 +2036,6 @@ def _preview_tts(
     try:
         candidate = create_tts_engine(engine, pending, sink)
         candidate.txt_to_audio((preview_text, {"preview": True}))
-    except GoogleTTSQuotaExceededError as exc:
-        raise SettingsError(
-            f"Google Cloud TTS 聲線階級（{exc.tier}）額度已達上限或已鎖定，請切換其他階級聲線或於額度設定調整：{exc}",
-            status=429,
-            extra={"reason": "google_tts_quota_exceeded", "tier": exc.tier, "voice": exc.voice_name},
-        ) from exc
     except Exception as exc:
         raise SettingsError(f"TTS 連線或試聽失敗: {exc}", status=502) from exc
     if not sink.frames:

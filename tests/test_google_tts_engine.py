@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import base64
 import io
-import json
 import tempfile
 import wave
 from pathlib import Path
@@ -21,9 +20,8 @@ from src.config.loader import dict_to_config
 from src.config.schema import Config
 from src.server.reply_streaming.channel import PlayableFragment
 from src.server.reply_streaming.turn import TurnEnvelope
-from src.tts import google_auth, google_quota
+from src.tts import google_auth
 from src.tts.factory import create_tts_engine
-from src.tts.google_quota import GoogleTTSQuotaGuard
 
 pytestmark = pytest.mark.speech
 
@@ -86,10 +84,9 @@ def test_tts_config_speaking_rate_defaults_and_persists_in_overrides() -> None:
     assert restored.tts.speaking_rate == pytest.approx(1.25)
 
 
-def test_factory_and_synthesize_fragment_emit_16khz_pcm_and_plain_text(tmp_path: Path) -> None:
+def test_factory_and_synthesize_fragment_emit_16khz_pcm_and_plain_text() -> None:
     from src.tts.engines import GoogleCloudTTS
 
-    guard = GoogleTTSQuotaGuard(ledger_path=tmp_path / "quota.json")
     cfg = Config()
     cfg.tts.type = "googletts"
     cfg.tts.ref_file = "en-US-Chirp3-HD-Aoede"
@@ -103,9 +100,9 @@ def test_factory_and_synthesize_fragment_emit_16khz_pcm_and_plain_text(tmp_path:
         captured_requests.append({"url": url, "headers": headers, "json": json, "timeout": timeout})
         return _FakeResponse(200, {"audioContent": audio_b64})
 
-    with patch.object(google_quota, "get_default_quota_guard", return_value=guard), patch.object(
-        google_auth, "get_access_token", return_value="tok-123"
-    ), patch("src.tts.engines.google.requests.post", side_effect=_fake_post):
+    with patch.object(google_auth, "get_access_token", return_value="tok-123"), patch(
+        "src.tts.engines.google.requests.post", side_effect=_fake_post
+    ):
         engine = create_tts_engine("googletts", cfg, parent)
         assert isinstance(engine, GoogleCloudTTS)
 
@@ -147,17 +144,10 @@ def test_factory_and_synthesize_fragment_emit_16khz_pcm_and_plain_text(tmp_path:
     assert last_ep["status"] == "end"
     assert last_ep["fragment_end"] is True
 
-    snap = guard.quota_snapshot()
-    assert snap["tiers"]["chirp3-hd"]["used"] == len("Hello from Google TTS!")
 
-
-def test_txt_to_audio_uses_conversation_voice_fallback_when_ref_file_is_edge_default(
-    tmp_path: Path,
-) -> None:
-    guard = GoogleTTSQuotaGuard(ledger_path=tmp_path / "quota.json")
+def test_txt_to_audio_uses_conversation_voice_fallback_when_ref_file_is_edge_default() -> None:
     cfg = Config()
     cfg.tts.type = "googletts"
-    # Default ref_file is an Edge voice; conversation holds Google zh-TW voice
     cfg.tts.ref_file = "zh-TW-HsiaoChenNeural"
     cfg.conversation.locale = "zh-TW"
     cfg.conversation.voice_zh_tw = "cmn-TW-Wavenet-B"
@@ -170,9 +160,9 @@ def test_txt_to_audio_uses_conversation_voice_fallback_when_ref_file_is_edge_def
         captured_requests.append(json)
         return _FakeResponse(200, {"audioContent": audio_b64})
 
-    with patch.object(google_quota, "get_default_quota_guard", return_value=guard), patch.object(
-        google_auth, "get_access_token", return_value="tok-tw"
-    ), patch("src.tts.engines.google.requests.post", side_effect=_fake_post):
+    with patch.object(google_auth, "get_access_token", return_value="tok-tw"), patch(
+        "src.tts.engines.google.requests.post", side_effect=_fake_post
+    ):
         engine = create_tts_engine("googletts", cfg, parent)
         engine.txt_to_audio(("你好，歡迎光臨！", {"welcome": True}))
 
@@ -188,55 +178,7 @@ def test_txt_to_audio_uses_conversation_voice_fallback_when_ref_file_is_edge_def
     assert parent.frames[-1][1]["status"] == "end"
 
 
-def test_quota_hard_stop_skips_http_and_notifies_failure_or_raises_in_preview(
-    tmp_path: Path,
-) -> None:
-    from src.tts.google_quota import GoogleTTSQuotaExceededError
-
-    guard = GoogleTTSQuotaGuard(ledger_path=tmp_path / "quota.json")
-    # Standard tier free limit = 4,000,000; 95% hard stop = 3,800,000.
-    guard.reserve("cmn-TW-Standard-A", 3_800_000)
-
-    cfg = Config()
-    cfg.tts.type = "googletts"
-    cfg.tts.ref_file = "cmn-TW-Standard-A"
-    parent = _DummyParent()
-
-    with patch.object(google_quota, "get_default_quota_guard", return_value=guard), patch.object(
-        google_auth, "get_access_token", side_effect=AssertionError("should not fetch token")
-    ), patch(
-        "src.tts.engines.google.requests.post",
-        side_effect=AssertionError("should not send HTTP request"),
-    ):
-        engine = create_tts_engine("googletts", cfg, parent)
-
-        fragment = PlayableFragment(
-            envelope=TurnEnvelope(turn_id="turn-q1", generation=1, stage="tts", sequence=0),
-            text="超出額度測試",
-            estimated_seconds=1.0,
-        )
-        engine.synthesize_fragment(fragment, chunk_guard=lambda _seq: True)
-        assert len(parent.frames) == 0
-        assert len(parent.failures) == 1
-        assert parent.failures[0][1] == "google_tts_quota_exceeded"
-        assert parent.failures[0][0]["turn_id"] == "turn-q1"
-
-        # txt_to_audio turn path also reports google_tts_quota_exceeded
-        engine.txt_to_audio(
-            ("再測一次", {"turn_id": "turn-q2", "generation": 1, "fragment_sequence": 0})
-        )
-        assert len(parent.failures) == 2
-        assert parent.failures[1][1] == "google_tts_quota_exceeded"
-
-        # Preview mode propagates GoogleTTSQuotaExceededError clearly
-        with pytest.raises(GoogleTTSQuotaExceededError):
-            engine.txt_to_audio(("預覽測試", {"preview": True}))
-
-
-def test_401_retry_clears_token_cache_and_pre_deducts_each_http_attempt(
-    tmp_path: Path,
-) -> None:
-    guard = GoogleTTSQuotaGuard(ledger_path=tmp_path / "quota.json")
+def test_401_retry_clears_token_cache_and_retries_once() -> None:
     cfg = Config()
     cfg.tts.type = "googletts"
     cfg.tts.ref_file = "en-US-Neural2-F"
@@ -255,42 +197,33 @@ def test_401_retry_clears_token_cache_and_pre_deducts_each_http_attempt(
             return _FakeResponse(401, {"error": {"code": 401, "message": "expired"}})
         return _FakeResponse(200, {"audioContent": audio_b64})
 
-    with patch.object(google_quota, "get_default_quota_guard", return_value=guard), patch.object(
-        google_auth, "get_access_token", side_effect=_fake_get_token
-    ), patch.object(google_auth, "clear_token_cache") as mock_clear, patch(
-        "src.tts.engines.google.requests.post", side_effect=_fake_post
-    ):
+    with patch.object(google_auth, "get_access_token", side_effect=_fake_get_token), patch.object(
+        google_auth, "clear_token_cache"
+    ) as mock_clear, patch("src.tts.engines.google.requests.post", side_effect=_fake_post):
         engine = create_tts_engine("googletts", cfg, parent)
-        text = "Retry test"
-        engine.txt_to_audio((text, {"turn_id": "turn-401", "generation": 1, "fragment_sequence": 0}))
+        engine.txt_to_audio(
+            ("Retry test", {"turn_id": "turn-401", "generation": 1, "fragment_sequence": 0})
+        )
 
     mock_clear.assert_called_once()
     assert post_calls == ["Bearer expired-tok", "Bearer fresh-tok"]
     assert len(parent.failures) == 0
     assert len(parent.frames) > 0
-    # Both HTTP attempts were pre-deducted
-    assert guard.quota_snapshot()["tiers"]["neural2"]["used"] == 2 * len(text)
 
 
-def test_chunk_guard_and_discard_uncommitted_and_empty_audio_handling(
-    tmp_path: Path,
-) -> None:
-    guard = GoogleTTSQuotaGuard(ledger_path=tmp_path / "quota.json")
+def test_chunk_guard_and_discard_uncommitted_and_empty_audio_handling() -> None:
     cfg = Config()
     cfg.tts.type = "googletts"
     cfg.tts.ref_file = "cmn-TW-Standard-A"
     parent = _DummyParent()
     audio_b64 = _sine_wav_b64(0.24, 16000)
 
-    with patch.object(google_quota, "get_default_quota_guard", return_value=guard), patch.object(
-        google_auth, "get_access_token", return_value="tok"
-    ), patch(
+    with patch.object(google_auth, "get_access_token", return_value="tok"), patch(
         "src.tts.engines.google.requests.post",
         return_value=_FakeResponse(200, {"audioContent": audio_b64}),
     ):
         engine = create_tts_engine("googletts", cfg, parent)
 
-        # chunk_guard stops after 2 chunks
         frag1 = PlayableFragment(
             envelope=TurnEnvelope(turn_id="turn-c1", generation=1, stage="tts", sequence=0),
             text="測試中斷",
@@ -299,7 +232,6 @@ def test_chunk_guard_and_discard_uncommitted_and_empty_audio_handling(
         engine.synthesize_fragment(frag1, chunk_guard=lambda seq: seq < 2)
         assert len(parent.frames) == 2
 
-        # discard_uncommitted drops synthesized audio before emission
         parent.frames.clear()
         frag2 = PlayableFragment(
             envelope=TurnEnvelope(turn_id="turn-c2", generation=1, stage="tts", sequence=0),
@@ -313,10 +245,7 @@ def test_chunk_guard_and_discard_uncommitted_and_empty_audio_handling(
         )
         assert len(parent.frames) == 0
 
-    # Empty audioContent reports tts_empty_audio
-    with patch.object(google_quota, "get_default_quota_guard", return_value=guard), patch.object(
-        google_auth, "get_access_token", return_value="tok"
-    ), patch(
+    with patch.object(google_auth, "get_access_token", return_value="tok"), patch(
         "src.tts.engines.google.requests.post",
         return_value=_FakeResponse(200, {"audioContent": ""}),
     ):
@@ -341,13 +270,12 @@ def test_decode_linear16_supports_raw_pcm_and_extra_riff_chunks() -> None:
     decoded_raw = decode_linear16_audio(raw_b64, target_sample_rate=16000)
     np.testing.assert_allclose(decoded_raw, [-1.0, 0.0, 16384 / 32768.0, 32767 / 32768.0], atol=1e-6)
 
-    # WAV with an extra JUNK chunk before data (>44 bytes header)
     junk_data = b"JUNK" + (4).to_bytes(4, "little") + b"ABCD"
     fmt_chunk = (
         b"fmt "
         + (16).to_bytes(4, "little")
-        + (1).to_bytes(2, "little")  # PCM
-        + (1).to_bytes(2, "little")  # mono
+        + (1).to_bytes(2, "little")
+        + (1).to_bytes(2, "little")
         + (16000).to_bytes(4, "little")
         + (32000).to_bytes(4, "little")
         + (2).to_bytes(2, "little")
@@ -361,19 +289,14 @@ def test_decode_linear16_supports_raw_pcm_and_extra_riff_chunks() -> None:
     np.testing.assert_allclose(decoded_wav, decoded_raw, atol=1e-6)
 
 
-def test_list_google_voices_static_fallback_when_unconfigured_or_network_fails(
-    tmp_path: Path,
-) -> None:
+def test_list_google_voices_static_fallback_when_unconfigured_or_network_fails() -> None:
     import requests as req_lib
 
     from src.tts.engines.google import clear_google_voices_cache, list_google_voices
 
     clear_google_voices_cache()
-    guard = GoogleTTSQuotaGuard(ledger_path=tmp_path / "quota.json")
-    # Block Neural2 tier to verify quota annotations are attached even on fallback
-    guard.reserve("en-US-Neural2-F", 950_000)
 
-    with patch.object(google_quota, "get_default_quota_guard", return_value=guard), patch.object(
+    with patch.object(
         google_auth,
         "credentials_status",
         return_value={"configured": False, "ready": False, "source": None, "error": None},
@@ -393,16 +316,8 @@ def test_list_google_voices_static_fallback_when_unconfigured_or_network_fails(
     assert any(v.startswith("en-US-Wavenet-") for v in en_ids)
     assert any(v.startswith("en-US-Neural2-") for v in en_ids)
 
-    neural_voice = next(v for v in result["en-US"] if v["tier"] == "neural2")
-    assert neural_voice["blocked"] is True
-    assert neural_voice["hard_stop_active"] is True
-    std_voice = next(v for v in result["zh-TW"] if v["id"] == "cmn-TW-Standard-A")
-    assert std_voice["tier"] == "standard"
-    assert std_voice["blocked"] is False
-
-    # When credentials ARE ready but network fails, fall back cleanly
     clear_google_voices_cache()
-    with patch.object(google_quota, "get_default_quota_guard", return_value=guard), patch.object(
+    with patch.object(
         google_auth,
         "credentials_status",
         return_value={"configured": True, "ready": True, "source": "env:TEST", "error": None},
@@ -416,13 +331,10 @@ def test_list_google_voices_static_fallback_when_unconfigured_or_network_fails(
     assert {v["id"] for v in net_fail_result["zh-TW"]} >= {"cmn-TW-Standard-A", "cmn-TW-Wavenet-A"}
 
 
-def test_list_google_voices_fetches_caches_refreshes_and_reflects_live_quota(
-    tmp_path: Path,
-) -> None:
+def test_list_google_voices_fetches_caches_and_refreshes() -> None:
     from src.tts.engines.google import clear_google_voices_cache, list_google_voices
 
     clear_google_voices_cache()
-    guard = GoogleTTSQuotaGuard(ledger_path=tmp_path / "quota.json")
     api_calls: list[dict] = []
 
     api_payload = {
@@ -454,7 +366,7 @@ def test_list_google_voices_fetches_caches_refreshes_and_reflects_live_quota(
 
     clock_value = [1000.0]
 
-    with patch.object(google_quota, "get_default_quota_guard", return_value=guard), patch.object(
+    with patch.object(
         google_auth,
         "credentials_status",
         return_value={"configured": True, "ready": True, "source": "env:TEST", "error": None},
@@ -469,38 +381,27 @@ def test_list_google_voices_fetches_caches_refreshes_and_reflects_live_quota(
         assert [v["id"] for v in first["zh-TW"]] == ["cmn-TW-Standard-A"]
         assert [v["id"] for v in first["en-US"]] == ["en-US-Chirp3-HD-Aoede"]
         assert first["en-US"][0]["tier"] == "chirp3-hd"
-        assert first["en-US"][0]["blocked"] is False
 
-        # Advance quota into hard stop while voice list is still cached
-        guard.reserve("en-US-Chirp3-HD-Aoede", 950_000)
         clock_value[0] = 1010.0
-
         second = list_google_voices(refresh=False)
-        assert len(api_calls) == 1  # served from TTL cache
+        assert len(api_calls) == 1
         assert second["cached"] is True
-        assert second["en-US"][0]["blocked"] is True
-        assert second["en-US"][0]["hard_stop_active"] is True
 
-        # refresh=True bypasses TTL cache
         third = list_google_voices(refresh=True)
         assert len(api_calls) == 2
         assert third["cached"] is False
 
-        # TTL expiration triggers fresh fetch even with refresh=False
         clock_value[0] = 1500.0
         fourth = list_google_voices(refresh=False)
         assert len(api_calls) == 3
         assert fourth["cached"] is False
 
 
-def test_flush_talk_cancels_in_flight_synthesis_and_401_retry_respects_quota(
-    tmp_path: Path,
-) -> None:
-    guard = GoogleTTSQuotaGuard(ledger_path=tmp_path / "quota.json")
+def test_flush_talk_cancels_in_flight_synthesis() -> None:
     cfg = Config()
     cfg.tts.type = "googletts"
     cfg.tts.ref_file = "cmn-TW-Standard-A"
-    cfg.tts.speaking_rate = 9.9  # clamped to 4.0
+    cfg.tts.speaking_rate = 9.9
     parent = _DummyParent()
     audio_b64 = _sine_wav_b64(0.2, 16000)
 
@@ -512,9 +413,9 @@ def test_flush_talk_cancels_in_flight_synthesis_and_401_retry_respects_quota(
         engine_holder[0].flush_talk()
         return _FakeResponse(200, {"audioContent": audio_b64})
 
-    with patch.object(google_quota, "get_default_quota_guard", return_value=guard), patch.object(
-        google_auth, "get_access_token", return_value="tok"
-    ), patch("src.tts.engines.google.requests.post", side_effect=_post_and_flush):
+    with patch.object(google_auth, "get_access_token", return_value="tok"), patch(
+        "src.tts.engines.google.requests.post", side_effect=_post_and_flush
+    ):
         engine = create_tts_engine("googletts", cfg, parent)
         engine_holder.append(engine)
         frag = PlayableFragment(
@@ -527,39 +428,6 @@ def test_flush_talk_cancels_in_flight_synthesis_and_401_retry_respects_quota(
     assert captured_rates == [pytest.approx(4.0)]
     assert len(parent.frames) == 0
     assert len(parent.failures) == 0
-
-    # 401 retry must NOT send second HTTP request if quota cannot cover retry
-    guard2 = GoogleTTSQuotaGuard(ledger_path=tmp_path / "quota2.json")
-    # Standard hard stop = 3,800,000; leave exactly 5 chars remaining
-    guard2.reserve("cmn-TW-Standard-A", 3_799_995)
-    cfg2 = Config()
-    cfg2.tts.type = "googletts"
-    cfg2.tts.ref_file = "cmn-TW-Standard-A"
-    parent2 = _DummyParent()
-    post_count = [0]
-
-    def _post_401(url: str, *, headers=None, json=None, timeout=None):
-        post_count[0] += 1
-        return _FakeResponse(401, {"error": {"code": 401}})
-
-    with patch.object(google_quota, "get_default_quota_guard", return_value=guard2), patch.object(
-        google_auth, "get_access_token", return_value="tok"
-    ), patch("src.tts.engines.google.requests.post", side_effect=_post_401):
-        engine2 = create_tts_engine("googletts", cfg2, parent2)
-        frag2 = PlayableFragment(
-            envelope=TurnEnvelope(turn_id="turn-401-q", generation=1, stage="tts", sequence=0),
-            text="12345",
-            estimated_seconds=0.5,
-        )
-        engine2.synthesize_fragment(frag2, chunk_guard=lambda _seq: True)
-
-    assert post_count[0] == 1
-    assert parent2.failures == [
-        (
-            {"turn_id": "turn-401-q", "generation": 1, "fragment_sequence": 0},
-            "google_tts_quota_exceeded",
-        )
-    ]
 
 
 def test_parse_remote_voices_excludes_unprefixed_model_required_and_neural_voices() -> None:

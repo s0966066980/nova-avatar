@@ -7,7 +7,6 @@ const ERROR_REASONS = new Set([
   'playback_error_before_commit',
   'playback_error_after_commit',
   'pipeline_error',
-  'google_tts_quota_exceeded',
   'llm_rate_limit',
   'llm_auth_error',
   'llm_model_not_found',

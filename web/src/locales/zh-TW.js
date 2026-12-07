@@ -415,7 +415,6 @@ export default {
     playbackErrorBeforeCommit: '回覆還沒出聲就中斷，未出聲的文字已移除',
     playbackErrorAfterCommit: '回覆播放中途中斷，只保留已唸出的內容',
     pipelineError: '這一輪回覆處理失敗',
-    googleTtsQuotaExceeded: 'Google Cloud TTS 免費額度已達停止門檻或階級已鎖定，請切換語音引擎／聲線或於語音設定調整額度護欄',
     llmRateLimit: '雲端 LLM 免費額度或請求頻率已達上限（429），請稍候再試或切換至本機模型',
     llmAuthError: '雲端 LLM API 金鑰無效或無權限（401/403），請檢查伺服器端 config/llm.env',
     llmModelNotFound: '找不到指定的雲端 LLM 模型或端點路徑（404），請於控制台重新確認模型 ID'

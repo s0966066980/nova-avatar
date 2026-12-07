@@ -407,7 +407,7 @@ class VoiceTurnSession:
                 except Exception as exc:
                     err_code = (
                         str(exc)
-                        if str(exc) in {'google_tts_quota_exceeded', 'google_credentials_not_ready'}
+                        if str(exc) == 'google_credentials_not_ready'
                         else 'voice_unavailable'
                     )
                     self._emit('conversation_settings_error', error=err_code, **self._conversation)
@@ -1319,12 +1319,6 @@ class VoiceTurnSession:
             sequence,
             reason,
         )
-        if reason == "google_tts_quota_exceeded":
-            self._fail_playback_turn(
-                reason_prefix="tts_error",
-                error_code="google_tts_quota_exceeded",
-            )
-            return
         self._fail_playback_turn(reason_prefix="tts_error")
 
     def fragment_playback_committed(self, eventpoint: dict) -> bool:

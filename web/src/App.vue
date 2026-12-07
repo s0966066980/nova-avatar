@@ -129,31 +129,6 @@ See LICENSE and NOTICE.
            頁面 A：即時演播控制台 (Studio Console View)
            ────────────────────────────────────────────────────────── -->
       <div class="page-view" :class="{ active: currentMainView === 'console' }" id="viewConsole">
-        <div
-          v-if="googleQuotaAlert.visible"
-          id="googleTtsQuotaBanner"
-          class="google-console-quota-banner"
-          :class="googleQuotaAlert.severity === 'danger' ? 'danger' : 'warning'"
-          role="alert"
-        >
-          <div class="google-console-quota-banner-content">
-            <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
-            <div>
-              <strong>{{ googleQuotaAlert.headline }}</strong>
-              <span v-if="googleQuotaAlert.details.length" class="google-console-quota-banner-details">
-                {{ googleQuotaAlert.details.join(' · ') }}
-              </span>
-            </div>
-          </div>
-          <button
-            type="button"
-            class="sample-btn"
-            @click="switchMainView('settings', 'voice')"
-          >
-            <i class="bi bi-sliders"></i> 前往語音設定
-          </button>
-        </div>
-
         <div class="studio-layout">
 
           <!-- 左側：對話調度與互動區 (studio-chat-panel) -->
@@ -525,7 +500,6 @@ import { fetchAdminAuthStatus, loginAdmin, logoutAdmin } from './adminAuth.js'
 import { boardReopenPresentation, placeStageBoard, STAGE_BOARD_PREVIEW_ITEMS, STAGE_BOARD_PREVIEW_TITLE } from './stageBoardLayout.js'
 import { LEGACY_STORAGE_KEYS, STORAGE_KEYS, readMigratedStorage } from './storageKeys.js'
 import { renderSafeMarkdown } from './sanitizeHtml.js'
-import { shouldRefreshGoogleQuotaOnVoiceEvent } from './googleTtsQuota.js'
 
 const { t, setLocale, loadLocale } = useI18n()
 const {
@@ -535,8 +509,6 @@ const {
   applyVadSettings,
   runtime,
   speech,
-  googleQuotaAlert,
-  loadGoogleTtsQuota,
   isStageConfiguring,
   selectedBoardPreview
 } = useRuntimeSettings()
@@ -894,9 +866,6 @@ const getNotificationIcon = (type) => {
 const handleVoiceEvent = (event) => {
   composerRef.value?.receive(event)
   voiceTestPanelRef.value?.handleVoiceEvent(event)
-  if (shouldRefreshGoogleQuotaOnVoiceEvent(event, speech?.tts?.type)) {
-    void loadGoogleTtsQuota().catch(() => {})
-  }
   if (event.type === 'state') {
     voiceState.value = event.state
     isRecordingVoice.value = ['listening', 'speech_detected'].includes(event.state)
@@ -908,7 +877,6 @@ const handleVoiceEvent = (event) => {
         playback_error_before_commit: 'notifications.playbackErrorBeforeCommit',
         playback_error_after_commit: 'notifications.playbackErrorAfterCommit',
         pipeline_error: 'notifications.pipelineError',
-        google_tts_quota_exceeded: 'notifications.googleTtsQuotaExceeded',
         llm_rate_limit: 'notifications.llmRateLimit',
         llm_auth_error: 'notifications.llmAuthError',
         llm_model_not_found: 'notifications.llmModelNotFound',

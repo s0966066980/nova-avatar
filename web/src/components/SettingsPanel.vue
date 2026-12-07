@@ -1453,9 +1453,8 @@
                       v-for="voice in googleZhVoiceOptions"
                       :key="voice.id"
                       :value="voice.id"
-                      :disabled="Boolean(voice.blocked)"
                     >
-                      {{ formatGoogleVoiceOptionLabel(voice) }}
+                      {{ voice.label || voice.id }}
                     </option>
                   </select>
                   <button
@@ -1481,9 +1480,8 @@
                       v-for="voice in googleEnVoiceOptions"
                       :key="voice.id"
                       :value="voice.id"
-                      :disabled="Boolean(voice.blocked)"
                     >
-                      {{ formatGoogleVoiceOptionLabel(voice) }}
+                      {{ voice.label || voice.id }}
                     </option>
                   </select>
                 </div>
@@ -1510,16 +1508,6 @@
               <p v-if="googleVoicesError" class="google-voices-error" role="alert">{{ googleVoicesError }}</p>
             </template>
           </section>
-
-          <GoogleTtsQuotaCard
-            v-if="ttsDraft.type === 'googletts' || speech.tts.type === 'googletts'"
-            :quota="speech.tts.google_quota"
-            :alert="googleQuotaAlert"
-            :updating="updatingGoogleQuota"
-            :error-message="googleQuotaError"
-            @refresh="handleRefreshGoogleQuota"
-            @update-quota="handleUpdateGoogleQuota"
-          />
         </div>
 
         <!-- ── 分類 5：知識庫檢索與工作台 ── -->
@@ -1744,8 +1732,6 @@ import KnowledgeWorkbench from './KnowledgeWorkbench.vue'
 import WeatherSettings from './WeatherSettings.vue'
 import PrerecordedAvatarPanel from './PrerecordedAvatarPanel.vue'
 import SpeechPathField from './SpeechPathField.vue'
-import GoogleTtsQuotaCard from './GoogleTtsQuotaCard.vue'
-import { formatGoogleVoiceOptionLabel } from '../googleTtsQuota.js'
 import {
   boardReopenPresentation,
   micStyle,
@@ -2016,19 +2002,14 @@ const {
   edgeEnVoiceOptions,
   googleZhVoiceOptions,
   googleEnVoiceOptions,
-  googleQuotaAlert,
   applyingStt,
   applyingTts,
   refreshingGoogleVoices,
-  updatingGoogleQuota,
   speechError,
-  googleQuotaError,
   googleVoicesError,
   loadSpeechSettings,
   applySttSettings,
   applyTtsSettings,
-  loadGoogleTtsQuota,
-  updateGoogleTtsQuota,
   refreshGoogleTtsVoices
 } = useRuntimeSettings()
 
@@ -2036,35 +2017,6 @@ const handleRefreshGoogleVoices = async () => {
   try {
     await refreshGoogleTtsVoices()
     emit('notification', '已重新載入 Google Cloud TTS 聲線清單', 'success')
-  } catch (error) {
-    emit('notification', error.message, 'error')
-  }
-}
-
-const handleRefreshGoogleQuota = async () => {
-  try {
-    const data = await loadGoogleTtsQuota({ sync: true })
-    const syncState = data?.quota?.cloud_sync
-    if (syncState?.status === 'error' && syncState.error) {
-      emit('notification', `本機額度已更新；BigQuery 雲端帳單同步失敗：${syncState.error}`, 'error')
-      return
-    }
-    emit(
-      'notification',
-      syncState?.status === 'synced'
-        ? '已同步 Google Cloud BigQuery 帳單與額度狀態'
-        : '已更新 Google Cloud TTS 額度狀態',
-      'success'
-    )
-  } catch (error) {
-    emit('notification', error.message, 'error')
-  }
-}
-
-const handleUpdateGoogleQuota = async (payload) => {
-  try {
-    await updateGoogleTtsQuota(payload)
-    emit('notification', 'Google Cloud TTS 額度護欄設定已更新', 'success')
   } catch (error) {
     emit('notification', error.message, 'error')
   }
@@ -2769,9 +2721,6 @@ onUnmounted(() => {
 
 watch(activeSettingsTab, (tab) => {
   isStageConfiguring.value = (tab === 'stage')
-  if (tab === 'voice' && (ttsDraft.type === 'googletts' || speech.tts.type === 'googletts')) {
-    void loadGoogleTtsQuota({ sync: true }).catch(() => {})
-  }
 }, { immediate: true })
 
 watch(settings, () => {

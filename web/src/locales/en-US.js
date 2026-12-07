@@ -415,7 +415,6 @@ export default {
     playbackErrorBeforeCommit: 'Playback stopped before any audio; unspoken text was removed',
     playbackErrorAfterCommit: 'Playback stopped mid-turn; only spoken text was kept',
     pipelineError: 'This reply turn failed',
-    googleTtsQuotaExceeded: 'Google Cloud TTS free-tier quota guard stopped synthesis (tier <= 5% remaining or locked). Switch voice/engine or adjust quota settings.',
     llmRateLimit: 'Cloud LLM rate limit or free-tier quota reached (429). Retry shortly or switch back to a local model.',
     llmAuthError: 'Cloud LLM API key is invalid or unauthorized (401/403). Check server-side config/llm.env.',
     llmModelNotFound: 'Configured cloud LLM model or endpoint was not found (404). Verify the model ID in Settings.'

@@ -79,8 +79,11 @@ def validate(values: dict, current: dict, *, tts_type: str | None = None, config
         raise ValueError('歷史訊息上限須為 1–2000 的整數')
     engine = str(tts_type or getattr(getattr(config, 'tts', None), 'type', None) or 'edgetts').strip().lower()
     if engine == 'googletts':
-        from src.tts.engines.google import _is_usable_google_voice, list_google_voices
-        from src.tts.google_quota import TIER_FREE_LIMITS, classify_voice_tier
+        from src.tts.engines.google import (
+            _is_usable_google_voice,
+            classify_voice_tier,
+            list_google_voices,
+        )
 
         catalog = list_google_voices(refresh=False)
         for locale, key, prefix in [('zh-TW', 'voice_zh_tw', 'cmn-TW-'), ('en-US', 'voice_en_us', 'en-US-')]:
@@ -90,7 +93,7 @@ def validate(values: dict, current: dict, *, tts_type: str | None = None, config
                 catalog.get('source') != 'api'
                 and _is_usable_google_voice(voice)
                 and voice.startswith(prefix)
-                and classify_voice_tier(voice) in TIER_FREE_LIMITS
+                and classify_voice_tier(voice) is not None
             )
             if voice not in known_ids and not valid_fallback:
                 raise ValueError('聲音與語系不符，請從聲音清單選擇')
@@ -130,17 +133,11 @@ async def warm_voice(config, values: dict) -> None:
         if not ready:
             raise RuntimeError('voice_unavailable')
     elif tts_type == 'googletts':
-        from src.tts import google_auth, google_quota
-        from src.tts.google_quota import classify_voice_tier
+        from src.tts import google_auth
 
         cred = await asyncio.to_thread(google_auth.credentials_status)
         if not cred.get('ready'):
             raise RuntimeError('google_credentials_not_ready')
-        voice = values['voice_en_us' if values['locale'] == 'en-US' else 'voice_zh_tw']
-        tier = classify_voice_tier(voice)
-        snap = await asyncio.to_thread(google_quota.sync_from_cloud, force=True)
-        if not tier or (snap.get('tiers') or {}).get(tier, {}).get('blocked'):
-            raise RuntimeError('google_tts_quota_exceeded')
 
 
 def snapshot(session) -> dict:
