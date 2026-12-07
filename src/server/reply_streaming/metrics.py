@@ -15,6 +15,9 @@ Clock = Callable[[], float]
 STAGE_NAMES = (
     "vad_endpoint",
     "asr",
+    "pre_answer",
+    "routing",
+    "retrieval",
     "llm_first_token",
     "llm_first_speech",
     "llm_total",
