@@ -191,7 +191,7 @@ class OverridePersistTests(unittest.TestCase):
             class Config:
                 llm = LLM()
                 model = Model()
-                reply_streaming = SimpleNamespace(enabled=True)
+                reply_streaming = SimpleNamespace()
 
             with patch("src.config.overrides.RUNTIME_OVERRIDES_FILE", path):
                 persist_runtime_overrides(Config())
@@ -210,7 +210,6 @@ class OverridePersistTests(unittest.TestCase):
             self.assertEqual(
                 data["reply_streaming"],
                 {
-                    "enabled": True,
                     "decoupled_audio_clock": False,
                     "strong_min_chars": 1,
                 },
@@ -246,17 +245,16 @@ class OverridePersistTests(unittest.TestCase):
 
 
 class DefaultPromptSettingsTests(unittest.TestCase):
-    def test_snapshot_exposes_user_selectable_reply_mode(self):
+    def test_snapshot_exposes_no_reply_mode(self):
         config = Config()
-        config.reply_streaming.enabled = True
         with patch(
             "src.server.runtime_settings.list_avatar_characters", return_value=[]
         ), patch("src.server.runtime_settings.list_engines", return_value=[]):
             snapshot = current_snapshot(config)
 
-        self.assertEqual(snapshot["llm"]["reply_mode"], "streaming")
+        self.assertNotIn("reply_mode", snapshot["llm"])
 
-    def test_apply_llm_updates_and_persists_reply_mode(self):
+    def test_apply_llm_updates_without_reply_mode(self):
         config = Config()
         config.llm.provider = "ollama"
         config.llm.base_url = "http://localhost:11434/v1"
@@ -270,11 +268,9 @@ class DefaultPromptSettingsTests(unittest.TestCase):
                 "ollama",
                 "請使用繁體中文回答。",
                 120,
-                "legacy",
             )
 
-        self.assertFalse(config.reply_streaming.enabled)
-        self.assertEqual(result["reply_mode"], "legacy")
+        self.assertNotIn("reply_mode", result)
         persist.assert_called_once_with(config)
 
     def test_snapshot_exposes_effective_default_prompt(self):

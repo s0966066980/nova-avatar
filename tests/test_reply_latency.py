@@ -61,7 +61,6 @@ def test_cancelled_llm_generator_closes_its_http_stream():
 
 def test_complete_speech_channel_is_playable_before_board_generation_finishes():
     config = Config()
-    config.reply_streaming.enabled = True
     spoken = []
     avatar = SimpleNamespace(put_msg_txt=lambda text, info: spoken.append(text))
 

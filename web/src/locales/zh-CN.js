@@ -110,11 +110,6 @@ export default {
       manualPlaceholder: '例如 qwen3.5:4b',
       ggufPlaceholder: '例如 LFM2.5-2.6B-Q4_K_M',
       boardMaxItems: '看板項目上限',
-      replyMode: '回覆模式',
-      legacyMode: '舊有模式（完整顯示）',
-      legacyModeDesc: '模型先完整生成回覆，再一次交付語音與顯示；字幕、播放與錯誤恢復保證與串流模式相同。下一輪對話生效。',
-      streamingMode: '串流模式（逐段播放）',
-      streamingModeDesc: '模型邊生成邊分段交付語音與顯示；字幕、播放與錯誤恢復保證與舊有模式相同。下一輪對話生效。',
       unknown: '未選擇'
     },
 

@@ -50,6 +50,7 @@ from src.weather import (
     weather_prompt,
     weather_service,
 )
+from src.weather.language import CIRCUIT_OPEN_REPLY
 
 
 EventSink = Callable[[str], None]
@@ -162,7 +163,10 @@ class VoiceTurnSession:
         self._weather_snapshot = None
         self._weather_confirmed: dict[str, str] = {}
         self._circuit_breaker = ReplyCircuitBreaker(clock=clock)
-        self._pipeline_mode = "legacy"
+        # Set per visitor turn: the open breaker ends the turn with a fixed
+        # sentence instead of calling the LLM.
+        self._circuit_refused = False
+        self._turn_origin = "visitor"
         self._fragment_lock = RLock()
         self._fragment_texts: dict[int, str] = {}
         self._played_fragment_sequences: set[int] = set()
@@ -293,7 +297,6 @@ class VoiceTurnSession:
         reply_streaming = getattr(self.config, "reply_streaming", None)
         if (
             callable(configure_audio_output)
-            and bool(getattr(reply_streaming, "enabled", False))
             and bool(getattr(reply_streaming, "decoupled_audio_clock", False))
         ):
             try:
@@ -536,7 +539,6 @@ class VoiceTurnSession:
         )
         return {
             "turn_id": turn_id,
-            "reply_mode": self._pipeline_mode,
             "delivery": "events",
         }
 
@@ -556,8 +558,7 @@ class VoiceTurnSession:
         if self._turn_id is not None or self._turn_task is not None:
             raise RuntimeError("上一個對話輪次尚未結束")
         self._turn_id = uuid4().hex
-        self._start_turn_context(self._turn_id)
-        self._pipeline_mode = "read_aloud"
+        self._start_turn_context(self._turn_id, origin="read_aloud")
         self._event_loop = asyncio.get_running_loop()
         self._close_gate()
         self._metrics.mark_speech_end()
@@ -569,7 +570,7 @@ class VoiceTurnSession:
         }
         self._emit("state", state="tts_ready", turn_id=self._turn_id)
         self.avatar.put_msg_txt(text, envelope)
-        return {"turn_id": self._turn_id, "reply_mode": "read_aloud", "delivery": "events"}
+        return {"turn_id": self._turn_id, "delivery": "events"}
 
     async def cancel_text_request(self, request_id: str) -> None:
         if not isinstance(request_id, str) or not 1 <= len(request_id) <= 64:
@@ -721,6 +722,11 @@ class VoiceTurnSession:
         if not self._is_current(turn_id, generation):
             return
         self._emit("board_clear", turn_id=turn_id)
+        if self._circuit_refused:
+            # The breaker is open: no weather, retrieval, or LLM call. The fixed
+            # sentence takes the normal fragment path to playback and commit.
+            self._speak_fixed(text, CIRCUIT_OPEN_REPLY, turn_id, generation, input_source)
+            return
         raw_question = text
         weather_plan = await asyncio.to_thread(
             resolve_weather_plan,
@@ -861,8 +867,7 @@ class VoiceTurnSession:
                 query_seconds=float(weather_result.get("query_seconds", 0.0)),
             )
         self._emit("state", state="llm", turn_id=turn_id)
-        if self._pipeline_mode == "streaming":
-            self._emit("assistant_response_start", turn_id=turn_id, mode="streaming", input_source=input_source)
+        self._emit("assistant_response_start", turn_id=turn_id, input_source=input_source)
         turn_context = self._turn_context
         if turn_context is None:
             return
@@ -875,8 +880,12 @@ class VoiceTurnSession:
         self.mark_stage_start("first_fragment")
 
         kwargs = {
-            "stream_to_avatar": self._pipeline_mode == "streaming",
+            "stream_to_avatar": True,
             "defer_history_commit": True,
+            "chunk_guard": lambda sequence: self._accept_llm_chunk(
+                turn_context,
+                sequence,
+            ),
             "datainfo": {
                 "turn_id": turn_id,
                 "generation": generation,
@@ -903,16 +912,6 @@ class VoiceTurnSession:
             self.avatar._incremental_board = True
         except Exception:
             pass
-        if self._pipeline_mode == "streaming":
-            kwargs.update(
-                {
-                    "chunk_guard": lambda sequence: self._accept_llm_chunk(
-                        turn_context,
-                        sequence,
-                    ),
-                    "defer_history_commit": True,
-                }
-            )
 
         def _call_llm():
             return llm_response(text, self.avatar, **kwargs)
@@ -931,27 +930,11 @@ class VoiceTurnSession:
             self._turn_task = None
             self._refresh_gate()
             return
-        if self._pipeline_mode == "legacy":
-            eventpoint = {
-                "turn_id": turn_id,
-                "generation": generation,
-                "fragment_sequence": 0,
-            }
-            self.avatar.put_msg_txt(response, eventpoint)
-            self._emit(
-                "assistant_response",
-                text=response,
-                turn_id=turn_id,
-                mode="legacy",
-                input_source=input_source,
-            )
-        else:
-            self._emit(
-                "assistant_response_done",
-                turn_id=turn_id,
-                mode="streaming",
-                terminal_reason="completed",
-            )
+        self._emit(
+            "assistant_response_done",
+            turn_id=turn_id,
+            terminal_reason="completed",
+        )
         self._turn_task = None
 
     def _speak_fixed(
@@ -970,27 +953,17 @@ class VoiceTurnSession:
             and self._turn_context.state == TurnState.CREATED
         ):
             self._turn_context.transition(TurnState.LLM_STREAMING)
-        if self._pipeline_mode == "streaming":
-            self._emit(
-                "assistant_response_start",
-                turn_id=turn_id,
-                mode="streaming",
-                input_source=input_source,
-            )
-            self._emit(
-                "assistant_response_delta",
-                turn_id=turn_id,
-                sequence=0,
-                text_delta=response,
-            )
-        else:
-            self._emit(
-                "assistant_response",
-                turn_id=turn_id,
-                text=response,
-                mode="legacy",
-                input_source=input_source,
-            )
+        self._emit(
+            "assistant_response_start",
+            turn_id=turn_id,
+            input_source=input_source,
+        )
+        self._emit(
+            "assistant_response_delta",
+            turn_id=turn_id,
+            sequence=0,
+            text_delta=response,
+        )
         self.avatar.put_msg_txt(
             response,
             {
@@ -1002,13 +975,11 @@ class VoiceTurnSession:
         self._llm_finished = True
         self._turn_task = None
         self._emit("state", state="tts_ready", turn_id=turn_id)
-        if self._pipeline_mode == "streaming":
-            self._emit(
-                "assistant_response_done",
-                turn_id=turn_id,
-                mode="streaming",
-                terminal_reason="completed",
-            )
+        self._emit(
+            "assistant_response_done",
+            turn_id=turn_id,
+            terminal_reason="completed",
+        )
 
     def _handle_turn_error(
         self, exc: Exception, turn_id: str, generation: int
@@ -1054,7 +1025,7 @@ class VoiceTurnSession:
             return
         if self._turn_context is not None:
             self._turn_context.fail("pipeline_error")
-        if self._pipeline_mode == "streaming":
+        if self._counts_toward_circuit():
             if self._circuit_breaker.record_pipeline_error():
                 logger.warning(
                     "reply streaming circuit opened session=%s reason=pipeline_error",
@@ -1350,7 +1321,7 @@ class VoiceTurnSession:
         )
         if self._turn_context is not None and not self._turn_context.terminal:
             self._turn_context.fail(reason)
-        if self._pipeline_mode == "streaming":
+        if self._counts_toward_circuit():
             if self._circuit_breaker.record_pipeline_error():
                 logger.warning(
                     "reply streaming circuit opened session=%s reason=%s",
@@ -1373,11 +1344,17 @@ class VoiceTurnSession:
         self._turn_task = None
         self._refresh_gate()
 
+    def _counts_toward_circuit(self) -> bool:
+        """Only visitor turns that tried the LLM judge the pipeline. Read-aloud
+        turns ignore the breaker, and the fixed sentence a refused turn plays is
+        not a streaming attempt, so neither counts."""
+        return self._turn_origin == "visitor" and not self._circuit_refused
+
     async def _finish_tail_guard(self) -> None:
         self._emit("state", state="tail_guard", turn_id=self._turn_id)
         self._commit_history("completed")
         self._emit_turn_metrics("completed")
-        if self._pipeline_mode == "streaming":
+        if self._counts_toward_circuit():
             self._circuit_breaker.record_turn_success()
         await asyncio.sleep(0.3)
         self._turn_id = None
@@ -1518,7 +1495,6 @@ class VoiceTurnSession:
         metric_payload = {
             "turn_id": target_turn,
             "terminal_reason": terminal_reason,
-            "pipeline_mode": self._pipeline_mode,
             "metrics": snapshot,
         }
         if callable(self._test_result_sink):
@@ -1587,7 +1563,7 @@ class VoiceTurnSession:
 
     def _on_llm_chunk(self, text: str, eventpoint: dict) -> None:
         """Forward generated text to the event loop without blocking LLM work."""
-        if not text or self._closed or self._pipeline_mode != "streaming":
+        if not text or self._closed:
             return
         turn_id = str(eventpoint.get("turn_id") or self._turn_id or "")
         generation = eventpoint.get("generation")
@@ -1608,7 +1584,7 @@ class VoiceTurnSession:
             )
         )
 
-    def _start_turn_context(self, turn_id: str) -> None:
+    def _start_turn_context(self, turn_id: str, *, origin: str = "visitor") -> None:
         self._conversation_dirty = True
         self._cancel_idle_reset()
         if (
@@ -1631,15 +1607,13 @@ class VoiceTurnSession:
                 str(getattr(getattr(self.config, "model", None), "avatar_id", "") or "")
             )
             self._weather_snapshot = deepcopy(getattr(self.config, "weather", None))
-            enabled = bool(
-                getattr(getattr(self.config, "reply_streaming", None), "enabled", False)
+            self._turn_origin = origin
+            self._circuit_refused = (
+                origin == "visitor" and not self._circuit_breaker.allows_streaming()
             )
-            self._pipeline_mode = (
-                self._circuit_breaker.mode_for_next_turn() if enabled else "legacy"
-            )
-            if enabled and self._pipeline_mode == "legacy":
+            if self._circuit_refused:
                 logger.info(
-                    "reply streaming circuit fallback session=%s mode=legacy",
+                    "reply streaming circuit open session=%s: answering with the fixed sentence",
                     self.sessionid,
                 )
             with self._fragment_lock:
@@ -1674,16 +1648,6 @@ class VoiceTurnSession:
             assistant_text=played_text,
             terminal_reason=terminal_reason,
         )
-
-    def record_streaming_health_probe(self, healthy: bool) -> bool:
-        """Allow an external content-free probe to close the breaker."""
-        recovered = self._circuit_breaker.record_health_probe(healthy)
-        logger.info(
-            "reply streaming health probe session=%s result=%s",
-            self.sessionid,
-            "healthy" if healthy else "unhealthy",
-        )
-        return recovered
 
     def _is_conversation_idle(self) -> bool:
         return (

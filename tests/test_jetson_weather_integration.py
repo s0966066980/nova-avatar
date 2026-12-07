@@ -91,7 +91,6 @@ class JetsonWeatherTurnTests(unittest.IsolatedAsyncioTestCase):
         self.avatar = _FakeAvatar(sessionid=101)
         self.config = Config()
         self.config.model.avatar_id = "alpha"
-        self.config.reply_streaming.enabled = False
         self.config.weather = WeatherConfig(enabled=True, county="", town="")
         self.session = VoiceTurnSession(101, self.config, self.avatar)
         self.session._segmenter = SimpleNamespace(reset=lambda: None, is_speaking=False)

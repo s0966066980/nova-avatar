@@ -123,9 +123,8 @@ llm:
     enabled: true
     max_items: 8
 
-# 回覆語音串流已通過 Edge TTS＋MuseTalk 單會話 SLO；跨引擎驗證完成前預設保留舊有路徑。
+# 回覆語音串流是唯一的回覆模式。
 reply_streaming:
-  enabled: false
   semantic_wait_seconds: 0.5  # 控制台可調；保留首音 P95 ≤ 2.5 秒的延遲預算
 
 # 數字人舞台字幕顯示窗口；只影響舞台顯示，不限制模型生成長度

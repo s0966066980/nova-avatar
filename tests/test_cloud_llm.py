@@ -314,7 +314,8 @@ def test_voice_session_handles_cloud_llm_error_cleanly():
     fake._generation = 3
     fake._turn_task = "pending"
     fake._turn_context = SimpleNamespace(failed_with=None, fail=lambda reason: None)
-    fake._pipeline_mode = "streaming"
+    fake._turn_origin = "visitor"
+    fake._circuit_refused = False
     fake._circuit_breaker = _FakeBreaker()
     fake._is_current = lambda turn_id, gen: turn_id == "turn-cloud-1" and gen == 3
     fake._emit = lambda event_type, **payload: events.append((event_type, payload))

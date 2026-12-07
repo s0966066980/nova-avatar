@@ -244,7 +244,6 @@ class VoiceTestHistory:
             "prompt": str(prompt).strip(),
             "assistant_response": "",
             "environment": deepcopy(environment),
-            "pipeline_mode": str(environment.get("reply_mode") or ""),
             "status": "running",
             "passed": None,
             "terminal_reason": None,
@@ -283,9 +282,6 @@ class VoiceTestHistory:
             record.update(
                 {
                     "assistant_response": response,
-                    "pipeline_mode": str(
-                        payload.get("pipeline_mode") or record["pipeline_mode"]
-                    ),
                     "status": "passed" if passed else "failed",
                     "passed": passed,
                     "terminal_reason": terminal_reason,

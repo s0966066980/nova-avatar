@@ -424,7 +424,7 @@ class BaseLLM(ABC):
                         fragment_sequence,
                     )
                 else:
-                    logger.info("Queueing legacy LLM fragment")
+                    logger.info("Queueing LLM sentence without a turn envelope")
                 target_avatar.put_msg_txt(text, fragment_info)
                 fragment_sequence += 1
 
