@@ -26,7 +26,7 @@ def get_default_config() -> Config:
         ),
         tts=TTSConfig(
             type="edgetts",
-            ref_file="zh-CN-YunxiaNeural",
+            ref_file="zh-TW-HsiaoChenNeural",
             ref_text=None,
             tts_server="http://127.0.0.1:9880"
         ),

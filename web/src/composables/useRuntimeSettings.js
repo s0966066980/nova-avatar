@@ -69,12 +69,6 @@ const runtime = reactive({
       upper_boundary_ratio: 0.5,
       expand: 1.5,
       mask_blur_ratio: 0.05
-    },
-    wav2lip: {
-      pad_top: 0,
-      pad_bottom: 10,
-      pad_left: 0,
-      pad_right: 0
     }
   },
   engines: [],
@@ -152,14 +146,11 @@ const speech = reactive({
     type: 'whisper',
     model_size: 'base',
     language: 'zh',
-    output_script: 'traditional-tw',
     device: 'auto',
-    local_model_ready: false,
     engines: [],
     model_sizes: ['tiny', 'base', 'small', 'medium', 'large-v3'],
     models_by_engine: {
-      whisper: ['tiny', 'base', 'small', 'medium', 'large-v3'],
-      funasr: ['paraformer-zh']
+      whisper: ['tiny', 'base', 'small', 'medium', 'large-v3']
     },
     languages: ['zh', 'en', 'auto'],
     devices: ['auto', 'cpu', 'cuda']
@@ -200,7 +191,6 @@ const sttDraft = reactive({
   type: 'whisper',
   model_size: 'base',
   language: 'zh',
-  output_script: 'traditional-tw',
   device: 'auto'
 })
 const ttsDraft = reactive({
@@ -488,7 +478,6 @@ const sttDirty = computed(() => (
   sttDraft.type !== speech.stt.type ||
   sttDraft.model_size !== speech.stt.model_size ||
   sttDraft.language !== speech.stt.language ||
-  sttDraft.output_script !== speech.stt.output_script ||
   sttDraft.device !== speech.stt.device
 ))
 
@@ -509,8 +498,7 @@ const ttsDirty = computed(() => (
 ))
 
 const STT_ENGINE_FALLBACK = [
-  { id: 'whisper', label: 'Whisper' },
-  { id: 'funasr', label: 'FunASR' }
+  { id: 'whisper', label: 'Whisper' }
 ]
 
 const EDGE_VOICES_ZH_TW_FALLBACK = [
@@ -660,12 +648,6 @@ const QUALITY_DEFAULTS = {
     upper_boundary_ratio: 0.5,
     expand: 1.5,
     mask_blur_ratio: 0.05
-  },
-  wav2lip: {
-    pad_top: 0,
-    pad_bottom: 10,
-    pad_left: 0,
-    pad_right: 0
   }
 }
 
@@ -674,8 +656,7 @@ function mergeQuality(raw) {
   return {
     mouth_sharpen: Number(value.mouth_sharpen ?? QUALITY_DEFAULTS.mouth_sharpen),
     paste_interpolation: value.paste_interpolation || QUALITY_DEFAULTS.paste_interpolation,
-    musetalk: { ...QUALITY_DEFAULTS.musetalk, ...(value.musetalk || {}) },
-    wav2lip: { ...QUALITY_DEFAULTS.wav2lip, ...(value.wav2lip || {}) }
+    musetalk: { ...QUALITY_DEFAULTS.musetalk, ...(value.musetalk || {}) }
   }
 }
 
@@ -709,7 +690,6 @@ function assignQualityDraft(value) {
   qualityDraft.mouth_sharpen = merged.mouth_sharpen
   qualityDraft.paste_interpolation = merged.paste_interpolation
   Object.assign(qualityDraft.musetalk, merged.musetalk)
-  Object.assign(qualityDraft.wav2lip, merged.wav2lip)
 }
 
 const qualityDirty = computed(() => (
@@ -764,7 +744,6 @@ function applySpeechSnapshot(data) {
       type: data.stt.type,
       model_size: data.stt.model_size,
       language: data.stt.language,
-      output_script: data.stt.output_script || 'traditional-tw',
       device: data.stt.device
     })
   }

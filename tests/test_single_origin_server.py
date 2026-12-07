@@ -115,7 +115,7 @@ class RemoteSpeechPathPickerTests(unittest.IsolatedAsyncioTestCase):
     async def test_get_speech_settings_reports_picker_availability(self):
         previous_config = state.config
         state.config = SimpleNamespace(
-            asr=SimpleNamespace(type="whisper", model_size="base", language="zh", output_script="traditional-tw", device="auto"),
+            asr=SimpleNamespace(type="whisper", model_size="base", language="zh", device="auto"),
             tts=SimpleNamespace(type="edgetts", mode="auto", ref_file="zh-TW-HsiaoChenNeural", ref_text="", tts_server="", model="", language="zh", speaker="Vivian", instruct="", device="auto", voice_zh_tw="zh-TW-HsiaoChenNeural", voice_en_us="en-US-JennyNeural"),
         )
         try:

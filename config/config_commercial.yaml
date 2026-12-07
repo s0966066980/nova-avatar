@@ -60,7 +60,6 @@ asr:
   type: whisper
   model_size: small
   language: zh
-  output_script: traditional-tw
   device: auto
 
 vad:

@@ -86,7 +86,7 @@ class QualityNormalizeTests(unittest.TestCase):
         self.assertTrue(quality["musetalk"]["mouth_continuity_idle_alignment"])
         self.assertTrue(quality["musetalk"]["settling_enabled"])
         self.assertEqual(quality["musetalk"]["settling_frames"], 12)
-        self.assertEqual(quality["wav2lip"]["pad_bottom"], 10)
+        self.assertNotIn("wav2lip", quality)
 
     def test_accepts_flat_or_nested_build_fields(self):
         nested = normalize_quality({"musetalk": {"bbox_shift": 7}})
@@ -132,7 +132,6 @@ class QualitySettingsTests(unittest.TestCase):
         self.assertEqual(config.model.paste_interpolation, "cubic")
         self.assertEqual(config.model.musetalk.bbox_shift, -4)
         self.assertEqual(config.model.musetalk.extra_margin, 16)
-        self.assertEqual(config.model.wav2lip.pad_bottom, 14)
         self.assertEqual(result["mouth_sharpen"], 0.8)
 
     def test_apply_mouth_quality_rejects_invalid_values(self):
