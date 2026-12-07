@@ -30,6 +30,7 @@ from src.utils.files import atomic_write_text
 from src.knowledge.embedding_supervisor import ActiveEmbeddingConfig, EmbeddingSupervisor
 from src.knowledge.parsers import (
     DocumentParseError,
+    max_chars_for_context,
     normalize_filename,
     parse_document_bytes,
     split_document,
@@ -630,6 +631,7 @@ class KnowledgeService:
                 "document_id": document_id,
                 "document_name": document_name,
             },
+            max_chars=max_chars_for_context(emb.context_size),
         )
         if not chunks:
             return []

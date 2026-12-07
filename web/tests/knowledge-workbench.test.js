@@ -585,3 +585,105 @@ test('嵌入服務狀態卡區分三種狀態：Owned 執行中、本機未啟�
   assert.match(textContent(externalView.root), /外部嵌入服務已連線/)
   externalView.unmount()
 })
+
+test('多個知識庫同時重建索引或刪除時，各自獨立維持忙碌狀態直到自己的請求完成', async t => {
+  const Component = await loadComponent(new URL('../src/components/KnowledgeWorkbench.vue', import.meta.url))
+  const previousFetch = globalThis.fetch
+  const pending = {}
+  const later = key => new Promise(resolve => { pending[key] = resolve })
+
+  const datasets = [
+    {
+      id: 'ds-a',
+      name: '知識庫 A',
+      document_count: 1,
+      chunk_count: 3,
+      embedding_model: 'old-embed',
+      embedding_dim: 768,
+      needs_reindex: true,
+      created_at: '2026-11-30T10:00:00Z'
+    },
+    {
+      id: 'ds-b',
+      name: '知識庫 B',
+      document_count: 1,
+      chunk_count: 4,
+      embedding_model: 'old-embed',
+      embedding_dim: 768,
+      needs_reindex: true,
+      created_at: '2026-11-29T10:00:00Z'
+    },
+    {
+      id: 'ds-c',
+      name: '知識庫 C',
+      document_count: 1,
+      chunk_count: 2,
+      embedding_model: 'bge-m3',
+      embedding_dim: 1024,
+      needs_reindex: false,
+      created_at: '2026-11-28T10:00:00Z'
+    }
+  ]
+
+  globalThis.fetch = async (url, init = {}) => {
+    const method = (init.method || 'GET').toUpperCase()
+    if (url.startsWith('/api/knowledge/status')) return ok(baseStatus())
+    if (url === '/api/knowledge/datasets') return ok({ status: 'ready', datasets })
+    if (url.includes('/documents?')) return ok({ dataset_id: 'ds-a', documents: [], total: 0, page: 1, page_size: 100, has_more: false })
+    if (url === '/api/knowledge/models') return ok(baseModels())
+    if (method === 'POST' && url === '/api/knowledge/datasets/ds-a/reindex') {
+      await later('reindex-a')
+      return ok({ dataset: { ...datasets[0], needs_reindex: false, embedding_model: 'bge-m3', embedding_dim: 1024 }, indexed_documents: 1, chunk_count: 3 })
+    }
+    if (method === 'POST' && url === '/api/knowledge/datasets/ds-b/reindex') {
+      await later('reindex-b')
+      return ok({ dataset: { ...datasets[1], needs_reindex: false, embedding_model: 'bge-m3', embedding_dim: 1024 }, indexed_documents: 1, chunk_count: 4 })
+    }
+    if (method === 'DELETE' && url === '/api/knowledge/datasets/ds-c') {
+      await later('delete-c')
+      return ok({ deleted: true })
+    }
+    throw Error(`Unexpected endpoint: ${method} ${url}`)
+  }
+
+  const view = mount(Component, {})
+  t.after(() => { view.unmount(); globalThis.fetch = previousFetch })
+  await settle()
+
+  const byAria = label => all(view.root, n => n.type === 'button' && n.props['aria-label'] === label)[0]
+
+  const reindexA = byAria('重建索引 知識庫 A').props.onClick()
+  const reindexB = byAria('重建索引 知識庫 B').props.onClick()
+  const deleteC = byAria('刪除知識庫 知識庫 C').props.onClick()
+  await settle()
+
+  assert.equal(byAria('重建索引 知識庫 A').props.disabled, true)
+  assert.equal(byAria('重建索引 知識庫 A').props['aria-busy'], true)
+  assert.equal(byAria('重新命名知識庫 知識庫 A').props.disabled, true)
+  assert.equal(byAria('重建索引 知識庫 B').props.disabled, true)
+  assert.equal(byAria('重建索引 知識庫 B').props['aria-busy'], true)
+  assert.equal(byAria('重新命名知識庫 知識庫 B').props.disabled, true)
+  assert.equal(byAria('刪除知識庫 知識庫 C').props.disabled, true)
+  assert.equal(byAria('刪除知識庫 知識庫 C').props['aria-busy'], true)
+  assert.equal(byAria('重新命名知識庫 知識庫 C').props.disabled, true)
+
+  pending['reindex-a']()
+  await reindexA
+  await settle()
+
+  assert.equal(byAria('重建索引 知識庫 A'), undefined)
+  assert.equal(byAria('重新命名知識庫 知識庫 A').props.disabled, false)
+  assert.equal(byAria('重建索引 知識庫 B').props.disabled, true)
+  assert.equal(byAria('重建索引 知識庫 B').props['aria-busy'], true)
+  assert.equal(byAria('刪除知識庫 知識庫 C').props.disabled, true)
+  assert.equal(byAria('刪除知識庫 知識庫 C').props['aria-busy'], true)
+
+  pending['reindex-b']()
+  pending['delete-c']()
+  await Promise.all([reindexB, deleteC])
+  await settle()
+
+  assert.equal(byAria('重建索引 知識庫 B'), undefined)
+  assert.equal(byAria('重新命名知識庫 知識庫 B').props.disabled, false)
+  assert.equal(byAria('刪除知識庫 知識庫 C'), undefined)
+})

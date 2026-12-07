@@ -38,6 +38,7 @@ AREA_BY_FILE = {
     "test_health_route.py": "runtime",
     "test_integration_check.py": "governance",
     "test_jetson_weather_integration.py": "conversation",
+    "test_knowledge_chunking.py": "llm",
     "test_knowledge_routes.py": "llm",
     "test_knowledge_scope.py": "llm",
     "test_knowledge_service.py": "llm",
