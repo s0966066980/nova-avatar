@@ -18,7 +18,6 @@ const runtime = reactive({
     assistant_profile: { assistant_name: '', system_prompt: '', restriction_prompt: '', output_locale: 'zh-TW', enforce_output_locale: true, forbidden_self_names: [] },
     response_max_chars: 120,
     board_max_items: 8,
-    reply_mode: 'legacy',
     semantic_wait_seconds: 0.5,
     reply_rules: { revision: 1, activation: '', speech: '', board: '' }
   },
@@ -70,12 +69,6 @@ const runtime = reactive({
       upper_boundary_ratio: 0.5,
       expand: 1.5,
       mask_blur_ratio: 0.05
-    },
-    wav2lip: {
-      pad_top: 0,
-      pad_bottom: 10,
-      pad_left: 0,
-      pad_right: 0
     }
   },
   engines: [],
@@ -153,14 +146,11 @@ const speech = reactive({
     type: 'whisper',
     model_size: 'base',
     language: 'zh',
-    output_script: 'traditional-tw',
     device: 'auto',
-    local_model_ready: false,
     engines: [],
     model_sizes: ['tiny', 'base', 'small', 'medium', 'large-v3'],
     models_by_engine: {
-      whisper: ['tiny', 'base', 'small', 'medium', 'large-v3'],
-      funasr: ['paraformer-zh']
+      whisper: ['tiny', 'base', 'small', 'medium', 'large-v3']
     },
     languages: ['zh', 'en', 'auto'],
     devices: ['auto', 'cpu', 'cuda']
@@ -201,7 +191,6 @@ const sttDraft = reactive({
   type: 'whisper',
   model_size: 'base',
   language: 'zh',
-  output_script: 'traditional-tw',
   device: 'auto'
 })
 const ttsDraft = reactive({
@@ -258,7 +247,6 @@ const selectedEnforceOutputLocale = ref(true)
 const selectedForbiddenSelfNames = ref('')
 const selectedResponseMaxChars = ref(120)
 const selectedBoardMaxItems = ref(8)
-const selectedReplyMode = ref('legacy')
 const selectedSemanticWaitSeconds = ref(0.5)
 const rulesDraft = reactive({ activation: '', speech: '', board: '' })
 const rulesApplied = reactive({ revision: 1, activation: '', speech: '', board: '' })
@@ -410,7 +398,6 @@ const llmDirty = computed(() => {
     selectedLlm.value !== runtime.llm.model ||
     Number(selectedResponseMaxChars.value) !== Number(runtime.llm.response_max_chars || 120) ||
     Number(selectedBoardMaxItems.value) !== Number(runtime.llm.board_max_items || 8) ||
-    selectedReplyMode.value !== (runtime.llm.reply_mode || 'legacy') ||
     Number(selectedSemanticWaitSeconds.value) !== Number(runtime.llm.semantic_wait_seconds || 0.5)
   )
 })
@@ -491,7 +478,6 @@ const sttDirty = computed(() => (
   sttDraft.type !== speech.stt.type ||
   sttDraft.model_size !== speech.stt.model_size ||
   sttDraft.language !== speech.stt.language ||
-  sttDraft.output_script !== speech.stt.output_script ||
   sttDraft.device !== speech.stt.device
 ))
 
@@ -512,8 +498,7 @@ const ttsDirty = computed(() => (
 ))
 
 const STT_ENGINE_FALLBACK = [
-  { id: 'whisper', label: 'Whisper' },
-  { id: 'funasr', label: 'FunASR' }
+  { id: 'whisper', label: 'Whisper' }
 ]
 
 const EDGE_VOICES_ZH_TW_FALLBACK = [
@@ -663,12 +648,6 @@ const QUALITY_DEFAULTS = {
     upper_boundary_ratio: 0.5,
     expand: 1.5,
     mask_blur_ratio: 0.05
-  },
-  wav2lip: {
-    pad_top: 0,
-    pad_bottom: 10,
-    pad_left: 0,
-    pad_right: 0
   }
 }
 
@@ -677,8 +656,7 @@ function mergeQuality(raw) {
   return {
     mouth_sharpen: Number(value.mouth_sharpen ?? QUALITY_DEFAULTS.mouth_sharpen),
     paste_interpolation: value.paste_interpolation || QUALITY_DEFAULTS.paste_interpolation,
-    musetalk: { ...QUALITY_DEFAULTS.musetalk, ...(value.musetalk || {}) },
-    wav2lip: { ...QUALITY_DEFAULTS.wav2lip, ...(value.wav2lip || {}) }
+    musetalk: { ...QUALITY_DEFAULTS.musetalk, ...(value.musetalk || {}) }
   }
 }
 
@@ -712,7 +690,6 @@ function assignQualityDraft(value) {
   qualityDraft.mouth_sharpen = merged.mouth_sharpen
   qualityDraft.paste_interpolation = merged.paste_interpolation
   Object.assign(qualityDraft.musetalk, merged.musetalk)
-  Object.assign(qualityDraft.wav2lip, merged.wav2lip)
 }
 
 const qualityDirty = computed(() => (
@@ -767,7 +744,6 @@ function applySpeechSnapshot(data) {
       type: data.stt.type,
       model_size: data.stt.model_size,
       language: data.stt.language,
-      output_script: data.stt.output_script || 'traditional-tw',
       device: data.stt.device
     })
   }
@@ -1186,7 +1162,6 @@ function applySnapshot(data) {
   selectedForbiddenSelfNames.value = (data.llm?.assistant_profile?.forbidden_self_names || []).join('\n')
   selectedResponseMaxChars.value = Number(data.llm?.response_max_chars || 120)
   selectedBoardMaxItems.value = Number(data.llm?.board_max_items || 8)
-  selectedReplyMode.value = data.llm?.reply_mode || 'legacy'
   selectedSemanticWaitSeconds.value = Number(data.llm?.semantic_wait_seconds || 0.5)
   selectedStageCaptionMaxChars.value = runtime.stage.caption_max_chars
   selectedStageIdleResetSeconds.value = runtime.stage.idle_reset_seconds
@@ -1400,7 +1375,6 @@ async function applyLlmModel(
   model = selectedLlm.value,
   provider = selectedProvider.value,
   responseMaxChars = selectedResponseMaxChars.value,
-  replyMode = selectedReplyMode.value,
   boardMaxItems = selectedBoardMaxItems.value
 ) {
   applyingLlm.value = true
@@ -1409,7 +1383,6 @@ async function applyLlmModel(
       model,
       provider,
       response_max_chars: Number(responseMaxChars),
-      reply_mode: replyMode,
       board_max_items: Number(boardMaxItems),
       semantic_wait_seconds: Number(selectedSemanticWaitSeconds.value)
     }
@@ -1433,7 +1406,6 @@ async function applyLlmModel(
     runtime.llm.assistant_profile = data.assistant_profile || runtime.llm.assistant_profile
     runtime.llm.response_max_chars = Number(data.response_max_chars || responseMaxChars)
     runtime.llm.board_max_items = Number(data.board_max_items || boardMaxItems)
-    runtime.llm.reply_mode = data.reply_mode || replyMode
     runtime.llm.semantic_wait_seconds = Number(data.semantic_wait_seconds || selectedSemanticWaitSeconds.value)
     ollama.current = data.model
     selectedLlm.value = data.model
@@ -1442,7 +1414,6 @@ async function applyLlmModel(
     if (selectedProvider.value === 'openai' && data.base_url) selectedCloudBaseUrl.value = data.base_url
     selectedResponseMaxChars.value = runtime.llm.response_max_chars
     selectedBoardMaxItems.value = runtime.llm.board_max_items
-    selectedReplyMode.value = runtime.llm.reply_mode
     selectedSemanticWaitSeconds.value = runtime.llm.semantic_wait_seconds
     modelsError.value = ''
     return data
@@ -1885,7 +1856,6 @@ export function useRuntimeSettings() {
   selectedForbiddenSelfNames,
     selectedResponseMaxChars,
     selectedBoardMaxItems,
-    selectedReplyMode,
     selectedSemanticWaitSeconds,
     rulesDraft,
     rulesApplied,

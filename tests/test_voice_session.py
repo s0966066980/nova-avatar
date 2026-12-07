@@ -170,11 +170,11 @@ class VoiceTurnSessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(events[-1]["state"], "listening")
         await session.close()
 
-    def make_session(self, segment=None, *, clock=time.monotonic, streaming=True):
+    def make_session(self, segment=None, *, clock=time.monotonic):
         config = SimpleNamespace(
             asr=SimpleNamespace(type="whisper", model_size="base", language="zh"),
             vad=SimpleNamespace(),
-            reply_streaming=SimpleNamespace(enabled=streaming),
+            reply_streaming=SimpleNamespace(),
         )
         avatar = FakeAvatar()
         session = VoiceTurnSession(7, config, avatar, clock=clock)
@@ -526,11 +526,11 @@ class VoiceTurnSessionTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ReplyModeBehaviorTests(unittest.IsolatedAsyncioTestCase):
-    def make_session(self, *, streaming):
+    def make_session(self):
         config = SimpleNamespace(
             asr=SimpleNamespace(type="whisper", model_size="base", language="zh"),
             vad=SimpleNamespace(),
-            reply_streaming=SimpleNamespace(enabled=streaming),
+            reply_streaming=SimpleNamespace(),
         )
         avatar = FakeAvatar()
         session = VoiceTurnSession(7, config, avatar)
@@ -540,42 +540,8 @@ class ReplyModeBehaviorTests(unittest.IsolatedAsyncioTestCase):
         session._asr = FakeASR()
         return session, avatar, events
 
-    async def test_legacy_text_turn_emits_one_complete_response(self):
-        session, avatar, events = self.make_session(streaming=False)
-        calls = []
-
-        def fake_llm(text, avatar_stream, **kwargs):
-            calls.append((text, kwargs))
-            return "完整回覆"
-
-        with patch("src.server.voice_session.llm_response", side_effect=fake_llm):
-            started = await session.start_text_turn("請回答", interrupt=False)
-            await session._turn_task
-
-        self.assertEqual(started["reply_mode"], "legacy")
-        self.assertFalse(calls[0][1].get("stream_to_avatar", True))
-        self.assertEqual(calls[0][1]["datainfo"]["turn_id"], started["turn_id"])
-        self.assertTrue(callable(calls[0][1]["datainfo"]["on_board"]))
-        self.assertEqual(calls[0][1].get("chunk_guard"), None)
-        self.assertTrue(calls[0][1].get("defer_history_commit", False))
-        responses = [item for item in events if item["type"] == "assistant_response"]
-        self.assertEqual([item["text"] for item in responses], ["完整回覆"])
-        self.assertEqual(len(avatar.messages), 1)
-        text, eventpoint = avatar.messages[0]
-        self.assertEqual(text, "完整回覆")
-        self.assertEqual(eventpoint["turn_id"], started["turn_id"])
-        self.assertEqual(eventpoint["generation"], 0)
-        self.assertEqual(eventpoint["fragment_sequence"], 0)
-        self.assertNotIn("assistant_fragment", [item["type"] for item in events])
-
-        session.on_output_audio_frame(eventpoint, True)
-
-        fragments = [item for item in events if item["type"] == "assistant_fragment"]
-        self.assertEqual([item["text"] for item in fragments], ["完整回覆"])
-        await session.close()
-
     async def test_text_turn_pauses_microphone_before_llm_or_avatar_output(self):
-        session, _avatar, events = self.make_session(streaming=False)
+        session, _avatar, events = self.make_session()
         microphone_segment = SimpleNamespace(
             audio=np.ones(1600, dtype=np.int16),
             sample_rate=16000,
@@ -597,7 +563,7 @@ class ReplyModeBehaviorTests(unittest.IsolatedAsyncioTestCase):
         await session.close()
 
     async def test_board_events_include_a_stable_board_id(self):
-        session, _avatar, events = self.make_session(streaming=False)
+        session, _avatar, events = self.make_session()
 
         def fake_llm(_text, _avatar_stream, **kwargs):
             info = kwargs["datainfo"]
@@ -626,7 +592,7 @@ class ReplyModeBehaviorTests(unittest.IsolatedAsyncioTestCase):
         await session.close()
 
     async def test_display_receipt_is_forwarded_once_per_presenter_item(self):
-        session, _avatar, _events = self.make_session(streaming=False)
+        session, _avatar, _events = self.make_session()
 
         with patch(
             "src.server.voice_session.acknowledge_session_board_item",
@@ -654,14 +620,20 @@ class ReplyModeBehaviorTests(unittest.IsolatedAsyncioTestCase):
         )
         await session.close()
 
-    async def test_legacy_no_first_audio_fails_and_releases_turn(self):
-        session, avatar, events = self.make_session(streaming=False)
+    async def test_no_first_audio_fails_and_releases_turn(self):
+        session, avatar, events = self.make_session()
+
+        def fake_llm(_text, avatar_stream, **kwargs):
+            info = dict(kwargs["datainfo"])
+            info["fragment_sequence"] = 0
+            avatar_stream.put_msg_txt("沒有開始播放的回覆", info)
+            return "沒有開始播放的回覆"
 
         with patch(
             "src.server.voice_session.llm_response",
-            return_value="完整但沒有開始播放的回覆",
+            side_effect=fake_llm,
         ):
-            await session.start_text_turn("測試舊模式無首音", interrupt=False)
+            await session.start_text_turn("測試無首音", interrupt=False)
             await session._turn_task
 
         for _ in range(OUTPUT_STALL_FRAMES):
@@ -678,7 +650,7 @@ class ReplyModeBehaviorTests(unittest.IsolatedAsyncioTestCase):
         await session.close()
 
     async def test_streaming_text_turn_uses_guarded_played_fragment_delivery(self):
-        session, avatar, events = self.make_session(streaming=True)
+        session, avatar, events = self.make_session()
 
         def fake_llm(
             text,
@@ -704,7 +676,8 @@ class ReplyModeBehaviorTests(unittest.IsolatedAsyncioTestCase):
             started = await session.start_text_turn("請串流", interrupt=False)
             await session._turn_task
 
-        self.assertEqual(started["reply_mode"], "streaming")
+        self.assertNotIn("reply_mode", started)
+        self.assertNotIn("assistant_response", [item["type"] for item in events])
         self.assertEqual(
             [item for item in events if item["type"] == "assistant_fragment"],
             [],
@@ -714,47 +687,8 @@ class ReplyModeBehaviorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([item["text"] for item in fragments], ["逐段回覆"])
         await session.close()
 
-    async def test_streaming_enqueues_tts_before_legacy_one_shot_finishes(self):
-        first = "這是一段足夠長度的第一句話用來觸發分段語音合成開始。"
-        second = "這是接在後面的第二句，用來模擬模型還在繼續生成內容。"
-        gap = 0.08
-
-        async def run_mode(streaming):
-            session, avatar, _events = self.make_session(streaming=streaming)
-            started_at = time.perf_counter()
-            first_tts_at = []
-
-            def fake_llm(text, avatar_stream, **kwargs):
-                if kwargs.get("stream_to_avatar"):
-                    avatar_stream.put_msg_txt(first, kwargs.get("datainfo") or {})
-                    first_tts_at.append(time.perf_counter())
-                    time.sleep(gap)
-                    avatar_stream.put_msg_txt(second, kwargs.get("datainfo") or {})
-                    return first + second
-                time.sleep(gap)
-                return first + second
-
-            with patch("src.server.voice_session.llm_response", side_effect=fake_llm):
-                await session.start_text_turn("請比較", interrupt=False)
-                await session._turn_task
-            if not first_tts_at:
-                first_tts_at.append(time.perf_counter())
-            await session.close()
-            return len(avatar.messages), first_tts_at[0] - started_at, avatar.messages[0][0]
-
-        stream_count, stream_first, stream_text = await run_mode(True)
-        legacy_count, legacy_first, legacy_text = await run_mode(False)
-
-        self.assertGreaterEqual(stream_count, 2)
-        self.assertEqual(legacy_count, 1)
-        self.assertEqual(legacy_text, first + second)
-        self.assertIn(first[:8], stream_text)
-        self.assertLess(stream_first, gap / 2)
-        self.assertGreater(legacy_first, gap * 0.8)
-        self.assertLess(stream_first, legacy_first)
-
     async def test_streaming_inter_fragment_gap_does_not_falsely_stall(self):
-        session, avatar, events = self.make_session(streaming=True)
+        session, avatar, events = self.make_session()
 
         def slow_streaming_llm(text, avatar_stream, **kwargs):
             datainfo = kwargs.get("datainfo") or {}
@@ -791,6 +725,102 @@ class ReplyModeBehaviorTests(unittest.IsolatedAsyncioTestCase):
         session.on_output_audio(False)
         session.on_output_audio(False)
         await asyncio.sleep(0.35)
+        await session.close()
+
+
+class OpenCircuitSessionTests(unittest.IsolatedAsyncioTestCase):
+    """An open breaker ends a visitor turn with a fixed sentence, never the LLM."""
+
+    ZH = "我現在暫時無法回答，請稍後再試。"
+    EN = "I cannot answer right now. Please try again in a moment."
+
+    def make_session(self, locale="zh-TW"):
+        from src.server.reply_streaming.circuit_breaker import ReplyCircuitBreaker
+
+        now = [0.0]
+        config = SimpleNamespace(
+            asr=SimpleNamespace(type="whisper", model_size="base", language="zh"),
+            vad=SimpleNamespace(),
+            reply_streaming=SimpleNamespace(),
+        )
+        avatar = FakeAvatar()
+        session = VoiceTurnSession(7, config, avatar, clock=lambda: now[0])
+        session._circuit_breaker = ReplyCircuitBreaker(
+            clock=lambda: now[0], cooldown_seconds=60.0
+        )
+        session._conversation["locale"] = locale
+        events = []
+        session.attach_event_sink(lambda raw: events.append(json.loads(raw)))
+        session._segmenter = FakeSegmenter()
+        session._asr = FakeASR()
+        return session, avatar, events, now
+
+    async def fail_turns(self, session, count=3):
+        for _ in range(count):
+            with patch(
+                "src.server.voice_session.llm_response",
+                side_effect=RuntimeError("model unreachable"),
+            ):
+                await session.start_text_turn("你好", interrupt=False)
+                await session._turn_task
+            self.assertIsNone(session._turn_id)
+
+    async def play_and_end(self, session, avatar):
+        text, eventpoint = avatar.messages[-1]
+        session.on_output_audio(True)
+        session.on_output_audio_frame(eventpoint, True)
+        session.on_output_audio_frame({**eventpoint, "fragment_end": True}, True)
+        for _ in range(OUTPUT_STALL_FRAMES):
+            session.on_output_audio(False)
+        await session._tail_task
+        return text
+
+    async def test_three_failed_turns_then_fixed_sentence_in_either_language(self):
+        for locale, sentence in (("zh-TW", self.ZH), ("en-US", self.EN)):
+            with self.subTest(locale=locale):
+                session, avatar, events, _now = self.make_session(locale)
+                await self.fail_turns(session)
+                self.assertTrue(session._circuit_breaker.is_open)
+
+                with patch("src.server.voice_session.llm_response") as llm:
+                    await session.start_text_turn("請問現在幾點", interrupt=False)
+                    await session._turn_task
+                llm.assert_not_called()
+
+                spoken = await self.play_and_end(session, avatar)
+                self.assertEqual(spoken, sentence)
+                fragments = [e["text"] for e in events if e["type"] == "assistant_fragment"]
+                self.assertEqual(fragments[-1], sentence)
+                # Refused turn does not close the breaker.
+                self.assertTrue(session._circuit_breaker.is_open)
+                await session.close()
+
+    async def test_half_open_retry_after_cooldown_calls_llm_and_closes_on_success(self):
+        session, avatar, _events, now = self.make_session("zh-TW")
+        await self.fail_turns(session)
+        now[0] = 61.0
+
+        def ok_llm(text, avatar_stream, **kwargs):
+            info = dict(kwargs["datainfo"])
+            info["fragment_sequence"] = 0
+            avatar_stream.put_msg_txt("恢復正常回答。", info)
+            return "恢復正常回答。"
+
+        with patch("src.server.voice_session.llm_response", side_effect=ok_llm) as llm:
+            await session.start_text_turn("恢復了嗎", interrupt=False)
+            await session._turn_task
+        llm.assert_called_once()
+        await self.play_and_end(session, avatar)
+        self.assertFalse(session._circuit_breaker.is_open)
+        await session.close()
+
+    async def test_read_aloud_turns_neither_count_nor_get_refused(self):
+        session, avatar, _events, _now = self.make_session("zh-TW")
+        await self.fail_turns(session)
+        await session.start_read_aloud_turn("歡迎光臨", interrupt=False)
+        self.assertEqual(avatar.messages[-1][0], "歡迎光臨")
+        session._fail_playback_turn()
+        self.assertTrue(session._circuit_breaker.is_open)
         await session.close()
 
 
@@ -865,7 +895,6 @@ class ChatReplyModeRouteTests(unittest.IsolatedAsyncioTestCase):
             start_text_turn=AsyncMock(
                 return_value={
                     "turn_id": "turn-1",
-                    "reply_mode": "streaming",
                     "delivery": "events",
                 }
             ),

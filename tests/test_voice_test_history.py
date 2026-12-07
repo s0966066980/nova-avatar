@@ -75,15 +75,15 @@ class VoiceTestHistoryTests(unittest.TestCase):
             turn_id="turn-1",
             prompt="請自我介紹",
             session_id=123456,
-            environment={"avatar": "musetalk", "reply_mode": "streaming"},
+            environment={"avatar": "musetalk"},
         )
 
         self.assertEqual(started["status"], "running")
+        self.assertNotIn("pipeline_mode", started)
         completed = history.complete(
             {
                 "turn_id": "turn-1",
                 "terminal_reason": "completed",
-                "pipeline_mode": "streaming",
                 "assistant_response": "你好，我是 Nova Avatar。",
                 "metrics": passing_metrics(),
             }
@@ -204,7 +204,6 @@ class _FakeVoiceSession:
         self.interrupt = interrupt
         return {
             "turn_id": "turn-route",
-            "reply_mode": "streaming",
             "delivery": "events",
         }
 
@@ -222,7 +221,7 @@ class VoiceTestRouteTests(unittest.IsolatedAsyncioTestCase):
         state.config = SimpleNamespace(
             model=SimpleNamespace(type="musetalk", avatar_id="avatar1"),
             llm=SimpleNamespace(provider="llamacpp", model="nova.gguf"),
-            asr=SimpleNamespace(type="funasr"),
+            asr=SimpleNamespace(type="whisper"),
             tts=SimpleNamespace(type="edgetts"),
         )
         state.voice_test_history = VoiceTestHistory(
@@ -251,6 +250,7 @@ class VoiceTestRouteTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(payload["record"]["prompt"], "請完整回答")
             self.assertEqual(payload["record"]["environment"]["avatar"], "musetalk")
             self.assertEqual(payload["record"]["environment"]["llm"], "llamacpp")
+            self.assertNotIn("reply_mode", payload["record"]["environment"])
             self.assertFalse(voice_session.interrupt)
         finally:
             await client.close()
@@ -261,3 +261,21 @@ class VoiceTestRouteTests(unittest.IsolatedAsyncioTestCase):
                 state.voice_sessions,
                 state.avatar_streams,
             ) = previous
+
+
+def test_history_kept_under_logs_moves_to_data_on_first_use(tmp_path, monkeypatch):
+    from src.server import voice_test_history as module
+
+    assert module.DEFAULT_HISTORY_PATH.parent.name == "data"
+    legacy = tmp_path / "logs" / "voice-test-history.json"
+    legacy.parent.mkdir()
+    legacy.write_text(json.dumps({"schema_version": 2, "results": []}), encoding="utf-8")
+    target = tmp_path / "data" / "voice-test-history.json"
+    monkeypatch.setattr(module, "DEFAULT_HISTORY_PATH", target)
+    monkeypatch.setattr(module, "_LEGACY_HISTORY_PATH", legacy)
+    monkeypatch.delenv("NOVA_AVATAR_VOICE_TEST_HISTORY", raising=False)
+
+    history = VoiceTestHistory()
+
+    assert history.path == target
+    assert target.exists() and not legacy.exists()

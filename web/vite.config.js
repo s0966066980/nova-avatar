@@ -105,8 +105,15 @@ export function createViteConfig({ command = 'serve', env = process.env } = {}) 
       rollupOptions: {
         input: { console: path.resolve(__dirname, 'index.html'), stage: path.resolve(__dirname, 'stage.html') },
         output: {
-          manualChunks: {
-            'vendor': ['vue']
+          // Split third-party JS out of the console entry so it stays compact
+          // and under Vite's 500 kB warning. Match by node_modules path so
+          // deep imports (such as Bootstrap bundles) are captured, while CSS
+          // is left untouched to preserve stylesheet cascade order.
+          manualChunks(id) {
+            if (!id.includes('/node_modules/') || !/\.[cm]?js$/.test(id)) return
+            if (/\/node_modules\/(@vue|vue)\//.test(id)) return 'vendor'
+            if (id.includes('/node_modules/bootstrap/')) return 'bootstrap'
+            if (/\/node_modules\/(dompurify|marked)\//.test(id)) return 'markdown'
           }
         }
       }

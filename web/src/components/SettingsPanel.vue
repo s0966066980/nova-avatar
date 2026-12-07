@@ -221,26 +221,6 @@
               </div>
             </div>
 
-            <!-- 回覆模式 (串流 vs 舊模式) -->
-            <div class="setting-form-row">
-              <div class="field-label-group">
-                <label for="llm-reply-mode" class="field-main-label">{{ t('settings.llm.replyMode') }}</label>
-                <span id="llm-reply-mode-hint" class="field-sub-hint">邊生成邊合成音視訊，降低首字延遲 (約 550ms)</span>
-              </div>
-              <div class="field-control-area">
-                <select
-                  id="llm-reply-mode"
-                  class="std-select"
-                  v-model="selectedReplyMode"
-                  :disabled="applyingLlm || loadingSettings"
-                  aria-describedby="llm-reply-mode-hint"
-                >
-                  <option value="legacy">{{ t('settings.llm.legacyMode') }}</option>
-                  <option value="streaming">{{ t('settings.llm.streamingMode') }}</option>
-                </select>
-              </div>
-            </div>
-
             <!-- 模型選擇 -->
             <div class="setting-form-row">
               <div class="field-label-group">
@@ -463,17 +443,6 @@
                   <span class="opt-badge">推薦高畫質</span>
                 </div>
                 <span class="opt-detail">潛空間擴散模型，口型細緻自然，邊緣連續無抖動。</span>
-              </div>
-              <div
-                class="option-card-btn"
-                :class="{ selected: selectedEngine === 'wav2lip' }"
-                @click="selectEngine('wav2lip')"
-              >
-                <div class="opt-header-line">
-                  <span class="opt-title">Wav2Lip (Research / Non-commercial)</span>
-                  <span class="opt-badge" style="background: rgba(14,165,233,0.15); color: #38bdf8;">極速輕量</span>
-                </div>
-                <span class="opt-detail">傳統 GAN 架構，顯存消耗低，適合輕量邊緣設備。</span>
               </div>
             </div>
 
@@ -1392,19 +1361,6 @@
               </div>
             </div>
 
-            <!-- FunASR 繁簡字元集 -->
-            <div class="setting-form-row" v-if="sttDraft.type === 'funasr'">
-              <div class="field-label-group">
-                <span class="field-main-label">輸出文字字元集</span>
-              </div>
-              <div class="field-control-area">
-                <select class="std-select" v-model="sttDraft.output_script">
-                  <option value="traditional-tw">繁體中文 (台灣正體)</option>
-                  <option value="simplified">簡體中文</option>
-                </select>
-              </div>
-            </div>
-
             <!-- STT 預熱進度條 -->
             <div
               v-if="applyingStt"
@@ -1422,9 +1378,7 @@
                 <div class="progress-fill progress-fill-indeterminate"></div>
               </div>
               <p style="font-size: 12px; color: var(--text-tertiary); margin-top: 4px;">
-                {{ speech.stt.local_model_ready && sttDraft.type === 'funasr'
-                  ? t('settings.speech.localPrewarmProgressHint')
-                  : t('settings.speech.prewarmProgressHint') }}
+                {{ t('settings.speech.prewarmProgressHint') }}
               </p>
             </div>
 
@@ -1980,7 +1934,6 @@ const {
   selectedForbiddenSelfNames,
   selectedResponseMaxChars,
   selectedBoardMaxItems,
-  selectedReplyMode,
   selectedSemanticWaitSeconds,
   rulesDraft,
   rulesApplied,

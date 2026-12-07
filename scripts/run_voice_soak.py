@@ -438,7 +438,7 @@ def normalize_presentation_mode(value: str | None) -> str | None:
     text = str(value).strip().lower()
     if text == "prerecorded":
         return "prerecorded"
-    if text in {"realtime", "musetalk", "wav2lip", "ernerf", "talkinggaussian", "ultralight"}:
+    if text in {"realtime", "musetalk"}:
         return "realtime"
     return None
 

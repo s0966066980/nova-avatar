@@ -10,6 +10,7 @@ from pathlib import Path
 from threading import RLock
 
 from src.avatars.catalog import avatars_root, is_safe_avatar_id
+from src.utils.files import atomic_write_text
 
 LOCK = RLock()
 SLOTS = ("idle", "talking")
@@ -62,12 +63,11 @@ def read(avatar_id):
 
 def _save(avatar_id, value):
     destination = folder(avatar_id) / "manifest.json"
-    temporary = destination.with_name(f".{uuid.uuid4().hex}.json")
-    try:
-        temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2))
-        os.replace(temporary, destination)
-    finally:
-        temporary.unlink(missing_ok=True)
+    atomic_write_text(
+        destination,
+        json.dumps(value, ensure_ascii=False, indent=2),
+        fsync=False,
+    )
 
 
 def candidate(avatar_id, slot, metadata):

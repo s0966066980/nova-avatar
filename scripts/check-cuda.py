@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT))
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--models", action="store_true", help="Run MuseTalk, Whisper, FunASR and Silero on CUDA")
+    parser.add_argument("--models", action="store_true", help="Run MuseTalk, Whisper and Silero on CUDA")
     parser.add_argument("--output", type=Path, help="Save the verification report as JSON")
     args = parser.parse_args()
     import numpy as np
@@ -56,7 +56,6 @@ def main() -> None:
         import soundfile as sf
         from src.avatars.musetalk.avatar import load_model, warm_up
         from src.asr.engines.whisper import WhisperASR
-        from src.asr.engines.funasr import FunASR
         from src.vad.engines.silero import SileroVAD
 
         with torch.inference_mode():
@@ -74,23 +73,20 @@ def main() -> None:
             del model, vae, unet, pe, timesteps, audio_processor
             torch.cuda.empty_cache()
 
-        config = SimpleNamespace(asr=SimpleNamespace(device="cuda", output_script="traditional-tw"))
+        config = SimpleNamespace(asr=SimpleNamespace(device="cuda"))
         with tempfile.TemporaryDirectory(prefix="nova-cuda-") as directory:
             audio_path = Path(directory) / "silence.wav"
             sf.write(audio_path, np.zeros(16000, dtype=np.float32), 16000)
-            for name, engine_class in (("whisper", WhisperASR), ("funasr", FunASR)):
-                engine = engine_class(config=config)
-                engine.ensure_ready()
-                engine._transcribe(str(audio_path))
-                if engine.device != "cuda":
-                    raise RuntimeError(f"{name} is on CPU")
-                if name == "funasr" and next(engine.model.model.parameters()).device.type != "cuda":
-                    raise RuntimeError("FunASR model parameters are on CPU")
-                if name == "whisper" and engine.model.model.device != "cuda":
-                    raise RuntimeError("Whisper CTranslate2 model is on CPU")
-                report[f"{name}_cuda"] = "passed"
-                del engine
-                torch.cuda.empty_cache()
+            engine = WhisperASR(config=config)
+            engine.ensure_ready()
+            engine._transcribe(str(audio_path))
+            if engine.device != "cuda":
+                raise RuntimeError("whisper is on CPU")
+            if engine.model.model.device != "cuda":
+                raise RuntimeError("Whisper CTranslate2 model is on CPU")
+            report["whisper_cuda"] = "passed"
+            del engine
+            torch.cuda.empty_cache()
         vad = SileroVAD(device="cuda", use_onnx=False)
         vad._load_model()
         probability = vad._speech_prob(np.zeros(512, dtype=np.int16))

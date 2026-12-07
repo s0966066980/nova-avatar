@@ -15,7 +15,7 @@ app:
 
 model:
   # 啟動時若該角色素材齊全會預載；否則服務仍會啟動，到設定裡再選
-  type: musetalk  # wav2lip 僅限研究非商用 | musetalk | ultralight | ernerf | talkinggaussian
+  type: musetalk
   avatar_id: musetalk_avatar1
   # Low-latency conversation: 8 frames = 320ms at 25fps (was 640ms at 16).
   batch_size: 8
@@ -46,36 +46,13 @@ model:
     micro_crossfade_frames: 2
     micro_crossfade_fullframe_max_diff: 18.0
     gap_grace_frames: 1
-  wav2lip:
-    pad_top: 0
-    pad_bottom: 10
-    pad_left: 0
-    pad_right: 0
-  
-  # ERNeRF 配置資訊參考
-  # type: ernerf
-  # ernerf:
-  #   pose: data/data_kf.json
-  #   au: data/au.csv
-  #   torso_imgs: ""
-  #   workspace: data/video
-  #   ckpt: data/pretrained/ngp_kf.pth
-  #   # 更多配置請參考 config_nerf.yaml
 
-  # TalkingGaussian 配置資訊參考
-  # type: talkinggaussian
-  # talkinggaussian:
-  #   source_path: data/Obama_test
-  #   model_path: data/output/Obama
-  #   bg_img: "white" # 背景配置: white(白色) | black(黑色) | /path/to/bg.jpg(完整路徑)
-  # 更多配置請參考 config_talkinggaussian.yaml
-
-# TTS 配置資訊，可以改對應的模型，建議edgetts
+# TTS 配置資訊，支援 edgetts 與 googletts
 tts:
-  type: edgetts  # edgetts | fishtts | gpt-sovits | cosyvoice | fun-cosyvoice3 | indextts2 | xtts
-  mode: auto  # CosyVoice: auto | zero_shot | cross_lingual | instruct
-  ref_file: zh-TW-HsiaoChenNeural  # 臺灣女聲（曉臻）；cosyvoice / fun-cosyvoice3 請改成本機 WAV 路徑
-  tts_server: http://127.0.0.1:9880  # gpt-sovits 等；cosyvoice 系列套用時會改用 50000 並自動啟動
+  type: edgetts  # edgetts | googletts
+  mode: auto
+  ref_file: zh-TW-HsiaoChenNeural  # 臺灣女聲（曉臻）
+  tts_server: http://127.0.0.1:9880
   model: ''
   language: Chinese
   speaker: Vivian
@@ -84,13 +61,12 @@ tts:
   edge_persistent_worker: true  # 重用 Edge 的本機 event loop，不是持久遠端連線
   edge_prefetch: true  # 第一片段出聲後最多預取下一段，降低片段間空窗
 
-# ASR 配置資訊，可以改對應的模型，建議browser
+# ASR 配置資訊
 asr:
   mode: server  # 互動麥克風固定經 WebRTC 送到服務端
-  type: whisper  # whisper | funasr
+  type: whisper  # faster-whisper
   model_size: base
   language: zh  # zh | en | auto
-  output_script: traditional-tw  # FunASR: traditional-tw | simplified
   device: auto  # auto | cpu | cuda
   # 輸入品質閘門：無效音訊或低可信轉寫不得觸發新的對話輪次。
   min_speech_ms: 450
@@ -123,9 +99,8 @@ llm:
     enabled: true
     max_items: 8
 
-# 回覆語音串流已通過 Edge TTS＋MuseTalk 單會話 SLO；跨引擎驗證完成前預設保留舊有路徑。
+# 回覆語音串流是唯一的回覆模式。
 reply_streaming:
-  enabled: false
   semantic_wait_seconds: 0.5  # 控制台可調；保留首音 P95 ≤ 2.5 秒的延遲預算
 
 # 數字人舞台字幕顯示窗口；只影響舞台顯示，不限制模型生成長度
@@ -161,7 +136,6 @@ audio:
   # 註：實測 100 對「聲音比嘴慢」無改善，已調回 0；該症狀另有原因。
   av_offset_ms: 0
 
-# Video配置資訊，運用於ERNeRF和TalkingGaussian
 video:
   width: 450
   height: 450

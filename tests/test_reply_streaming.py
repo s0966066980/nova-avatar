@@ -23,7 +23,7 @@ from src.server.reply_streaming.media_debt import MediaDebtBudget
 from src.server.reply_streaming.turn import TurnContext, TurnState
 from src.llm.base import BaseLLM
 from src.llm.engines.openai import OpenAILLM
-from src.server.reply_streaming.fragmenter import SemanticFragmenter
+from src.server.reply_streaming.fragmenter import SemanticFragmenter, SemanticWaitTimer
 from src.server.reply_streaming.channel import (
     BackpressureTruncated,
     BoundedFragmentChannel,
@@ -105,47 +105,84 @@ class FakeClock:
 
 
 class ReplyStreamingConfigTests(unittest.TestCase):
-    def test_reply_streaming_is_disabled_by_default(self):
+    def test_decoupled_audio_clock_is_off_by_default(self):
         config = Config()
 
-        self.assertFalse(config.reply_streaming.enabled)
         self.assertFalse(config.reply_streaming.decoupled_audio_clock)
-
-    def test_reply_streaming_can_be_enabled_from_config_dict(self):
-        config = dict_to_config({"reply_streaming": {"enabled": True}})
-
-        self.assertTrue(config.reply_streaming.enabled)
-        self.assertFalse(config.reply_streaming.decoupled_audio_clock)
+        self.assertFalse(hasattr(config.reply_streaming, "enabled"))
 
     def test_decoupled_audio_clock_requires_an_explicit_opt_in(self):
         config = dict_to_config(
-            {
-                "reply_streaming": {
-                    "enabled": True,
-                    "decoupled_audio_clock": True,
-                }
-            }
+            {"reply_streaming": {"decoupled_audio_clock": True}}
         )
 
         self.assertTrue(config.reply_streaming.decoupled_audio_clock)
 
-    def test_main_yaml_explicitly_keeps_reply_streaming_disabled(self):
-        config_path = Path(__file__).resolve().parents[1] / "config" / "config.yaml"
-        config_dict = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    def test_old_enabled_switch_loads_silently_as_streaming(self):
+        for value in (False, True):
+            with self.subTest(enabled=value):
+                config = dict_to_config(
+                    {"reply_streaming": {"enabled": value, "decoupled_audio_clock": True}}
+                )
 
-        self.assertEqual(
-            config_dict["reply_streaming"],
-            {"enabled": False, "semantic_wait_seconds": 0.5},
-        )
+                self.assertFalse(hasattr(config.reply_streaming, "enabled"))
+                self.assertTrue(config.reply_streaming.decoupled_audio_clock)
 
-    def test_process_scoped_environment_can_enable_soak_without_changing_yaml(self):
+    def test_checked_in_configs_carry_no_reply_mode_switch(self):
+        config_dir = Path(__file__).resolve().parents[1] / "config"
+        for name in (
+            "config.yaml",
+            "config_commercial.yaml",
+            "config_jetson.yaml",
+            "config_jetson_read_aloud.yaml",
+            "config_jetson_realtime.yaml",
+        ):
+            with self.subTest(name=name):
+                config_dict = yaml.safe_load((config_dir / name).read_text(encoding="utf-8"))
+
+                self.assertNotIn("enabled", config_dict.get("reply_streaming") or {})
+
+    def test_old_files_and_environment_load_without_error(self):
+        import tempfile
+        from src.config import overrides
         from src.config.loader import load_config
 
         config_path = Path(__file__).resolve().parents[1] / "config" / "config.yaml"
-        with patch.dict(os.environ, {"NOVA_AVATAR_REPLY_STREAMING_ENABLED": "1"}):
-            config = load_config(str(config_path))
+        with tempfile.TemporaryDirectory() as directory:
+            old = Path(directory) / "config.yaml"
+            base = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+            base["reply_streaming"] = {"enabled": False, "semantic_wait_seconds": 0.7}
+            old.write_text(yaml.safe_dump(base, allow_unicode=True), encoding="utf-8")
+            with patch.dict(
+                os.environ,
+                {
+                    "NOVA_AVATAR_REPLY_STREAMING_ENABLED": "0",
+                    "NOVA_AVATAR_RUNTIME_OVERRIDES_ENABLED": "0",
+                },
+            ):
+                config = load_config(str(old))
 
-        self.assertTrue(config.reply_streaming.enabled)
+            self.assertEqual(config.reply_streaming.semantic_wait_seconds, 0.7)
+            self.assertFalse(hasattr(config.reply_streaming, "enabled"))
+
+            target = Path(directory) / "runtime_overrides.yaml"
+            target.write_text(
+                yaml.safe_dump(
+                    {"reply_streaming": {"enabled": False, "strong_min_chars": 9}},
+                    allow_unicode=True,
+                ),
+                encoding="utf-8",
+            )
+            with patch.object(overrides, "RUNTIME_OVERRIDES_FILE", target), patch.dict(
+                os.environ, {"NOVA_AVATAR_RUNTIME_OVERRIDES_ENABLED": "1"}
+            ):
+                config = load_config(str(config_path))
+                self.assertEqual(config.reply_streaming.strong_min_chars, 9)
+                overrides.persist_runtime_overrides(config)
+            saved = yaml.safe_load(target.read_text(encoding="utf-8"))
+
+        self.assertNotIn("enabled", saved["reply_streaming"])
+        self.assertEqual(saved["reply_streaming"]["strong_min_chars"], 9)
 
 
 class SoakHarnessEventBrokerTests(unittest.IsolatedAsyncioTestCase):
@@ -220,6 +257,9 @@ class TurnMetricsTests(unittest.TestCase):
                 "stage_seconds": {
                     "vad_endpoint": None,
                     "asr": None,
+                    "pre_answer": None,
+                    "routing": None,
+                    "retrieval": None,
                     "llm_first_token": 0.05,
                     "llm_first_speech": None,
                     "llm_total": None,
@@ -400,7 +440,7 @@ class BaselineReplayHarnessTests(unittest.TestCase):
         report = json.loads(first)
 
         self.assertEqual(first, second)
-        self.assertEqual(report["mode"], "deterministic_fake_legacy")
+        self.assertEqual(report["mode"], "deterministic_fake")
         self.assertEqual(report["turns"], 5)
         self.assertTrue(report["slo_pass"])
         self.assertNotIn("你好", first)
@@ -549,6 +589,55 @@ class LLMGenerationFenceTests(unittest.TestCase):
                 )
             ],
         )
+
+    def test_comma_clause_is_released_when_the_semantic_wait_ends_without_a_new_token(self):
+        # The opening sentence uses up the first-fragment exception, so the
+        # comma clause after it can only be released by the semantic wait.
+        clause = "一二三四五六七八九十" * 3 + "，"
+        second_token_at = []
+
+        class StallingLLM(BaseLLM):
+            def chat_stream(self, message, system_prompt=None):
+                del message, system_prompt
+                yield "好。" + clause
+                time.sleep(0.6)
+                second_token_at.append(time.perf_counter())
+                yield "後半句。"
+
+        avatar = RecordingAvatar()
+        config = Config()
+        config.reply_streaming.semantic_wait_seconds = 0.1
+        started = time.perf_counter()
+        StallingLLM(config).generate_response(
+            "fixture", avatar, datainfo={"turn_id": "turn-1", "generation": 1},
+        )
+
+        self.assertEqual(
+            [event["text"] for event in avatar.events], ["好。", clause, "後半句。"]
+        )
+        self.assertLess(avatar.events[1]["at"], second_token_at[0])
+        self.assertLess(avatar.events[1]["at"] - started, 0.45)
+        self.assertEqual(
+            [event["datainfo"]["fragment_sequence"] for event in avatar.events], [0, 1, 2]
+        )
+
+    def test_fenced_turn_never_releases_a_waiting_clause(self):
+        class FencedLLM(BaseLLM):
+            def chat_stream(self, message, system_prompt=None):
+                del message, system_prompt
+                yield "好。" + "一二三四五六七八九十" * 3 + "，"
+                yield "舊輪次的後半句。"
+
+        avatar = RecordingAvatar()
+        config = Config()
+        config.reply_streaming.semantic_wait_seconds = 0.1
+        FencedLLM(config).generate_response(
+            "fixture", avatar, datainfo={"turn_id": "turn-1", "generation": 1},
+            chunk_guard=lambda sequence: sequence == 0,
+        )
+        time.sleep(0.3)
+
+        self.assertEqual([event["text"] for event in avatar.events], ["好。"])
 
 
 class LLMHistoryTransactionTests(unittest.TestCase):
@@ -711,10 +800,11 @@ class SemanticFragmenterTests(unittest.TestCase):
         text = "串流模式需要保留完整語意，否則語音會在不自然的位置停頓，而且下一段的語氣也會重新起頭。"
         fragmenter = SemanticFragmenter()
 
-        self.assertEqual(fragmenter.feed(text), [text])
+        # Only a turn's first fragment may end at a comma.
+        self.assertEqual(fragmenter.feed("好。" + text), ["好。", text])
 
     def test_commas_do_not_cut_a_sentence_while_tokens_are_still_arriving(self):
-        fragmenter = SemanticFragmenter()
+        fragmenter = SemanticFragmenter(first_fragment_min_units=None)
         clause = "一二三四五六七八九十" * 4
         incoming = clause + "，後半句也還沒結束"
         actual = []
@@ -776,6 +866,63 @@ class SemanticFragmenterTests(unittest.TestCase):
             fragmenter.feed("補充"),
             ["這段話尚未結束，"],
         )
+
+    def test_semantic_wait_remaining_counts_down_only_for_a_releasable_clause(self):
+        now = [0.0]
+        fragmenter = SemanticFragmenter(weak_min_chars=4, clock=lambda: now[0])
+
+        self.assertIsNone(fragmenter.semantic_wait_remaining())
+        fragmenter.feed("一二，")
+        self.assertIsNone(fragmenter.semantic_wait_remaining())
+        fragmenter.feed("三四五，")
+        self.assertAlmostEqual(fragmenter.semantic_wait_remaining(), 0.5)
+        now[0] = 0.2
+        self.assertAlmostEqual(fragmenter.semantic_wait_remaining(), 0.3)
+        now[0] = 0.6
+        self.assertEqual(fragmenter.semantic_wait_remaining(), 0.0)
+        self.assertEqual(fragmenter.feed(""), ["一二，三四五，"])
+        self.assertIsNone(fragmenter.semantic_wait_remaining())
+
+    def test_wait_timer_releases_a_clause_when_no_further_token_arrives(self):
+        emitted = []
+        timer = SemanticWaitTimer(
+            SemanticFragmenter(weak_min_chars=1, semantic_wait_seconds=0.05), emitted.append
+        )
+        timer.feed("這段話尚未結束，接著")
+        deadline = time.monotonic() + 2.0
+        while not emitted and time.monotonic() < deadline:
+            time.sleep(0.01)
+        released = list(emitted)
+        timer.flush()
+        timer.close()
+
+        self.assertEqual(released, ["這段話尚未結束，"])
+        self.assertEqual(emitted, ["這段話尚未結束，", "接著"])
+
+    def test_wait_timer_emits_strong_sentences_at_once_and_stops_after_close(self):
+        emitted = []
+        timer = SemanticWaitTimer(
+            SemanticFragmenter(weak_min_chars=1, semantic_wait_seconds=0.05), emitted.append
+        )
+        timer.feed("好。尚未結束，")
+        self.assertEqual(emitted, ["好。"])
+        timer.close()
+        time.sleep(0.15)
+
+        self.assertEqual(emitted, ["好。"])
+
+    def test_wait_timer_skips_release_while_the_turn_is_inactive(self):
+        emitted = []
+        timer = SemanticWaitTimer(
+            SemanticFragmenter(weak_min_chars=1, semantic_wait_seconds=0.05),
+            emitted.append,
+            active=lambda: False,
+        )
+        timer.feed("尚未結束，")
+        time.sleep(0.15)
+        timer.close()
+
+        self.assertEqual(emitted, [])
 
     def test_number_sequences_and_decimal_points_stay_intact(self):
         fragmenter = SemanticFragmenter(soft_limit_chars=24, hard_limit_chars=32)

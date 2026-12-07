@@ -134,6 +134,9 @@ async def set_llm_model(request):
         return _json({"code": -1, "msg": "服務尚未就緒"}, status=503)
     try:
         params = await request.json()
+        if "reply_mode" in params:
+            # An older console still sends it; streaming is the only mode now.
+            logger.info("忽略已不再使用的 reply_mode：串流是唯一的回覆模式")
         loop = asyncio.get_event_loop()
         result = await loop.run_in_executor(
             None,
@@ -143,7 +146,6 @@ async def set_llm_model(request):
                 params.get("provider", ""),
                 params.get("system_prompt"),
                 params.get("response_max_chars"),
-                params.get("reply_mode"),
                 params.get("board_max_items"),
                 params.get("assistant_profile"),
                 params.get("semantic_wait_seconds"),

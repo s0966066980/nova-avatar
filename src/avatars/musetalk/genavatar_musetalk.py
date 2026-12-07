@@ -8,7 +8,6 @@ import argparse
 import glob
 import json
 import os
-import pickle
 import shutil
 import sys
 
@@ -17,11 +16,14 @@ import numpy as np
 import torch
 from tqdm import tqdm
 
-# Add current directory to path for imports
+# Add current directory and project root to path for imports
 current_dir = os.path.dirname(os.path.abspath(__file__))
-if current_dir not in sys.path:
-    sys.path.insert(0, current_dir)
+project_root = os.path.dirname(os.path.dirname(os.path.dirname(current_dir)))
+for _path in (current_dir, project_root):
+    if _path not in sys.path:
+        sys.path.insert(0, _path)
 
+from src.avatars.asset_io import save_coords
 from utils.preprocessing import get_landmark_and_bbox, read_imgs
 from utils.blending import get_image_prepare_material
 from utils.utils import load_all_model
@@ -54,11 +56,6 @@ def create_dir(dir_path):
         os.makedirs(dir_path)
 
 
-# Get project root directory
-current_dir = os.path.dirname(os.path.abspath(__file__))
-project_root = os.path.dirname(os.path.dirname(os.path.dirname(current_dir)))
-
-
 def create_musetalk_human(file, avatar_id):
     # Must match load_avatar(): ./data/avatars/{avatar_id} relative to project root
     save_path = os.path.join(project_root, "data", "avatars", avatar_id)
@@ -68,8 +65,8 @@ def create_musetalk_human(file, avatar_id):
     mask_out_path = os.path.join(save_path, "mask")
     create_dir(mask_out_path)
 
-    mask_coords_path = os.path.join(save_path, "mask_coords.pkl")
-    coords_path = os.path.join(save_path, "coords.pkl")
+    mask_coords_path = os.path.join(save_path, "mask_coords.json")
+    coords_path = os.path.join(save_path, "coords.json")
     latents_out_path = os.path.join(save_path, "latents.pt")
 
     with open(os.path.join(save_path, "avator_info.json"), "w") as f:
@@ -130,11 +127,9 @@ def create_musetalk_human(file, avatar_id):
         mask_coords_list_cycle += [crop_box]
         mask_list_cycle.append(mask)
 
-    with open(mask_coords_path, 'wb') as f:
-        pickle.dump(mask_coords_list_cycle, f)
-
-    with open(coords_path, 'wb') as f:
-        pickle.dump(coord_list_cycle, f)
+    # Plain JSON: avatar loaders never unpickle face boxes.
+    save_coords(mask_coords_path, mask_coords_list_cycle)
+    save_coords(coords_path, coord_list_cycle)
     torch.save(input_latent_list_cycle, os.path.join(latents_out_path))
 
 

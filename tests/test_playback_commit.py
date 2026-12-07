@@ -53,7 +53,7 @@ class PlaybackCommitTests(unittest.IsolatedAsyncioTestCase):
         config = SimpleNamespace(
             asr=SimpleNamespace(type="whisper", model_size="base", language="zh"),
             vad=SimpleNamespace(),
-            reply_streaming=SimpleNamespace(enabled=True),
+            reply_streaming=SimpleNamespace(),
         )
         avatar = FakeAvatar()
         session = VoiceTurnSession(9, config, avatar)
@@ -425,36 +425,60 @@ class PlaybackCommitTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ReplyCircuitBreakerTests(unittest.TestCase):
-    def test_third_error_opens_breaker_for_next_turn_only(self):
+    def test_third_error_opens_breaker_for_next_turn(self):
         clock = FakeClock()
         breaker = ReplyCircuitBreaker(clock=clock)
 
-        self.assertEqual(breaker.mode_for_next_turn(), "streaming")
+        self.assertTrue(breaker.allows_streaming())
         for _ in range(2):
             self.assertFalse(breaker.record_pipeline_error())
-            self.assertEqual(breaker.mode_for_active_turn(), "streaming")
+            self.assertTrue(breaker.allows_streaming())
         self.assertTrue(breaker.record_pipeline_error())
-        self.assertEqual(breaker.mode_for_active_turn(), "streaming")
 
-        self.assertEqual(breaker.mode_for_next_turn(), "legacy")
-        self.assertEqual(breaker.mode_for_active_turn(), "legacy")
+        self.assertTrue(breaker.is_open)
+        self.assertFalse(breaker.allows_streaming())
 
-    def test_old_errors_expire_and_probe_is_required_to_recover(self):
+    def test_open_circuit_retries_streaming_after_cooldown_and_closes_on_success(self):
         clock = FakeClock()
-        breaker = ReplyCircuitBreaker(clock=clock)
+        breaker = ReplyCircuitBreaker(clock=clock, cooldown_seconds=60.0)
         for _ in range(3):
             breaker.record_pipeline_error()
-        self.assertEqual(breaker.mode_for_next_turn(), "legacy")
-        self.assertFalse(breaker.record_health_probe(False))
-        self.assertEqual(breaker.mode_for_next_turn(), "legacy")
-        self.assertTrue(breaker.record_health_probe(True))
-        self.assertEqual(breaker.mode_for_next_turn(), "streaming")
+
+        self.assertFalse(breaker.allows_streaming())
+        clock.advance(59.0)
+        self.assertFalse(breaker.allows_streaming())
+
+        clock.advance(2.0)
+        self.assertTrue(breaker.allows_streaming())
+        breaker.record_turn_success()
+
+        self.assertFalse(breaker.is_open)
+        self.assertTrue(breaker.allows_streaming())
+
+    def test_failed_half_open_retry_reopens_for_a_full_cooldown(self):
+        clock = FakeClock()
+        breaker = ReplyCircuitBreaker(clock=clock, cooldown_seconds=60.0)
+        for _ in range(3):
+            breaker.record_pipeline_error()
+
+        clock.advance(61.0)
+        self.assertTrue(breaker.allows_streaming())
+        self.assertFalse(breaker.record_pipeline_error())
+
+        clock.advance(39.0)
+        self.assertFalse(breaker.allows_streaming())
+        clock.advance(22.0)
+        self.assertTrue(breaker.allows_streaming())
+
+    def test_old_errors_expire(self):
+        clock = FakeClock()
+        breaker = ReplyCircuitBreaker(clock=clock)
 
         breaker.record_pipeline_error()
         clock.advance(301)
         breaker.record_pipeline_error()
         breaker.record_pipeline_error()
-        self.assertEqual(breaker.mode_for_next_turn(), "streaming")
+        self.assertTrue(breaker.allows_streaming())
 
     def test_successful_streaming_turn_resets_consecutive_error_streak(self):
         breaker = ReplyCircuitBreaker()
@@ -463,7 +487,7 @@ class ReplyCircuitBreakerTests(unittest.TestCase):
         breaker.record_turn_success()
         breaker.record_pipeline_error()
 
-        self.assertEqual(breaker.mode_for_next_turn(), "streaming")
+        self.assertTrue(breaker.allows_streaming())
 
 
 class PlaybackMetadataTests(unittest.IsolatedAsyncioTestCase):

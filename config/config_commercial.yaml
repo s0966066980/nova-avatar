@@ -60,7 +60,6 @@ asr:
   type: whisper
   model_size: small
   language: zh
-  output_script: traditional-tw
   device: auto
 
 vad:
@@ -83,9 +82,6 @@ llm:
   llamacpp_threads: 0
   max_tokens: 128
   response_max_chars: 120
-
-reply_streaming:
-  enabled: false
 
 stage:
   caption_max_chars: 120

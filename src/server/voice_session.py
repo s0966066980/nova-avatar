@@ -38,7 +38,7 @@ from src.knowledge.config import retrieval_budget_seconds
 from src.knowledge.schemas import RetrievalRequest
 from src.knowledge.service import get_knowledge_service, retrieval_prompt
 from src.knowledge.settings import DEFAULT_REFUSAL_MESSAGE, avatar_settings, resolve_refusal_message
-from src.server.reply_streaming.circuit_breaker import ReplyCircuitBreaker
+from src.server.reply_streaming.circuit_breaker import ReplyCircuitBreaker, circuit_open_reply
 from src.server.reply_streaming.metrics import TurnMetrics
 from src.server.reply_streaming.turn import TurnContext, TurnEnvelope, TurnState
 from src.utils.logging import logger
@@ -46,6 +46,7 @@ from src.vad.service import create_segmenter
 from src.weather import (
     WeatherQuery,
     fixed_text,
+    is_fast_pure_weather,
     resolve_weather_plan,
     weather_prompt,
     weather_service,
@@ -162,7 +163,10 @@ class VoiceTurnSession:
         self._weather_snapshot = None
         self._weather_confirmed: dict[str, str] = {}
         self._circuit_breaker = ReplyCircuitBreaker(clock=clock)
-        self._pipeline_mode = "legacy"
+        # Set per visitor turn: the open breaker ends the turn with a fixed
+        # sentence instead of calling the LLM.
+        self._circuit_refused = False
+        self._turn_origin = "visitor"
         self._fragment_lock = RLock()
         self._fragment_texts: dict[int, str] = {}
         self._played_fragment_sequences: set[int] = set()
@@ -293,7 +297,6 @@ class VoiceTurnSession:
         reply_streaming = getattr(self.config, "reply_streaming", None)
         if (
             callable(configure_audio_output)
-            and bool(getattr(reply_streaming, "enabled", False))
             and bool(getattr(reply_streaming, "decoupled_audio_clock", False))
         ):
             try:
@@ -536,7 +539,6 @@ class VoiceTurnSession:
         )
         return {
             "turn_id": turn_id,
-            "reply_mode": self._pipeline_mode,
             "delivery": "events",
         }
 
@@ -556,8 +558,7 @@ class VoiceTurnSession:
         if self._turn_id is not None or self._turn_task is not None:
             raise RuntimeError("上一個對話輪次尚未結束")
         self._turn_id = uuid4().hex
-        self._start_turn_context(self._turn_id)
-        self._pipeline_mode = "read_aloud"
+        self._start_turn_context(self._turn_id, origin="read_aloud")
         self._event_loop = asyncio.get_running_loop()
         self._close_gate()
         self._metrics.mark_speech_end()
@@ -569,7 +570,7 @@ class VoiceTurnSession:
         }
         self._emit("state", state="tts_ready", turn_id=self._turn_id)
         self.avatar.put_msg_txt(text, envelope)
-        return {"turn_id": self._turn_id, "reply_mode": "read_aloud", "delivery": "events"}
+        return {"turn_id": self._turn_id, "delivery": "events"}
 
     async def cancel_text_request(self, request_id: str) -> None:
         if not isinstance(request_id, str) or not 1 <= len(request_id) <= 64:
@@ -708,6 +709,111 @@ class VoiceTurnSession:
         except Exception as exc:
             self._handle_turn_error(exc, turn_id, generation)
 
+    async def _resolve_weather_plan_stage(self, raw_question: str) -> dict:
+        self.mark_stage_start("routing")
+        try:
+            return await asyncio.to_thread(
+                resolve_weather_plan,
+                self.config,
+                raw_question,
+                session_history(self.sessionid),
+                self._weather_confirmed,
+                weather_override=self._weather_snapshot,
+                locale_override=self._conversation.get("locale", "zh-TW"),
+            )
+        finally:
+            self.mark_stage_end("routing")
+
+    async def _prepare_attachments_stage(
+        self,
+        question: str,
+        resolved,
+        turn_id: str,
+        generation: int,
+        loop: asyncio.AbstractEventLoop,
+    ):
+        from src.server.attachments import vision_ready
+
+        if not await asyncio.to_thread(vision_ready, self.config):
+            raise ValueError("vision_unavailable")
+        if not self._is_current(turn_id, generation):
+            return None
+        self._emit(
+            "attachment_status",
+            turn_id=turn_id,
+            state="reading",
+            total=sum(len(p) for _, p in resolved),
+        )
+
+        def progress(index, total, source):
+            loop.call_soon_threadsafe(
+                lambda: self._emit(
+                    "attachment_status",
+                    turn_id=turn_id,
+                    state="analyzing",
+                    index=index,
+                    total=total,
+                    source=source,
+                )
+                if self._is_current(turn_id, generation)
+                else None
+            )
+
+        return await asyncio.to_thread(
+            self.attachments.prepare_question,
+            question,
+            resolved,
+            self.avatar.config if getattr(self.avatar, "config", None) else self.config,
+            progress,
+            lambda: self._is_current(turn_id, generation),
+        )
+
+    async def _retrieve_knowledge_stage(self, question: str, rag_selection: dict) -> dict:
+        self.mark_stage_start("retrieval")
+        budget = retrieval_budget_seconds()
+        try:
+            raw_result = await asyncio.wait_for(
+                get_knowledge_service().retrieve(
+                    RetrievalRequest(
+                        question=question,
+                        dataset_ids=tuple(rag_selection["dataset_ids"]),
+                        document_ids=tuple(rag_selection.get("document_ids") or ()),
+                    )
+                ),
+                timeout=budget,
+            )
+            return _normalize_retrieval_result(raw_result)
+        except asyncio.TimeoutError:
+            logger.warning("Knowledge retrieval timed out after %.2fs", budget)
+            return {"status": "unavailable", "sources": []}
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("Knowledge retrieval unavailable: %s", type(exc).__name__)
+            return {"status": "unavailable", "sources": []}
+        finally:
+            self.mark_stage_end("retrieval")
+
+    def _start_retrieval_stage(
+        self,
+        *,
+        turn_id: str,
+        question: str,
+        rag_selection: dict,
+    ) -> asyncio.Task:
+        self._emit("state", state="retrieving", turn_id=turn_id)
+        return asyncio.create_task(
+            self._retrieve_knowledge_stage(question, rag_selection)
+        )
+
+    @staticmethod
+    async def _cancel_tasks(*tasks: Optional[asyncio.Task]) -> None:
+        pending = [task for task in tasks if task is not None and not task.done()]
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+
     async def _generate_turn(
         self,
         text: str,
@@ -721,148 +827,161 @@ class VoiceTurnSession:
         if not self._is_current(turn_id, generation):
             return
         self._emit("board_clear", turn_id=turn_id)
+        if self._circuit_refused:
+            # The breaker is open: no weather, retrieval, or LLM call. The fixed
+            # sentence takes the normal fragment path to playback and commit.
+            reply = circuit_open_reply(self._conversation.get("locale", "zh-TW"))
+            self._speak_fixed(text, reply, turn_id, generation, input_source)
+            return
         raw_question = text
-        weather_plan = await asyncio.to_thread(
-            resolve_weather_plan,
-            self.config,
-            raw_question,
-            session_history(self.sessionid),
-            self._weather_confirmed,
-            weather_override=self._weather_snapshot,
-            locale_override=self._conversation.get("locale", "zh-TW"),
-        )
-        if not self._is_current(turn_id, generation):
-            return
-        if weather_plan.get("route") == "clarify":
-            self._speak_fixed(
-                raw_question,
-                str(weather_plan.get("clarification") or ""),
-                turn_id,
-                generation,
-                input_source,
-            )
-            return
+        rag_selection = self._rag_snapshot
+        rag_enabled = bool(rag_selection["enabled"] and rag_selection["dataset_ids"])
+        strict_grounding = bool(rag_selection.get("strict_grounding", True))
+        resolved = self.attachments.validate_selection(self.attachments.selection)
 
+        self.mark_stage_start("pre_answer")
+        routing_task: Optional[asyncio.Task] = None
+        attachments_task: Optional[asyncio.Task] = None
+        retrieval_task: Optional[asyncio.Task] = None
         weather_task: Optional[asyncio.Task] = None
-        if weather_plan.get("route") == "specialist":
-            self._weather_confirmed = {
-                "county": str(weather_plan.get("county") or ""),
-                "town": str(weather_plan.get("town") or ""),
-                "kind": str(weather_plan.get("kind") or "forecast"),
-                "start_date": str(weather_plan.get("start_date") or ""),
-                "end_date": str(weather_plan.get("end_date") or ""),
-            }
-            weather_task = asyncio.create_task(
-                weather_service.query(
-                    WeatherQuery(
-                        county=self._weather_confirmed["county"],
-                        town=self._weather_confirmed["town"],
-                        kind=self._weather_confirmed["kind"],
-                        start_date=self._weather_confirmed["start_date"],
-                        end_date=self._weather_confirmed["end_date"],
+        rag_result = None
+        weather_result = None
+        try:
+            routing_task = asyncio.create_task(
+                self._resolve_weather_plan_stage(raw_question)
+            )
+            if resolved:
+                attachments_task = asyncio.create_task(
+                    self._prepare_attachments_stage(
+                        raw_question, resolved, turn_id, generation, loop
                     )
                 )
-            )
+            elif rag_enabled and not is_fast_pure_weather(
+                self.config,
+                raw_question,
+                self._weather_confirmed,
+                weather_override=self._weather_snapshot,
+            ):
+                retrieval_task = self._start_retrieval_stage(
+                    turn_id=turn_id,
+                    question=raw_question,
+                    rag_selection=rag_selection,
+                )
 
-        resolved = self.attachments.validate_selection(self.attachments.selection)
-        if resolved:
-            from src.server.attachments import vision_ready
-            if not await asyncio.to_thread(vision_ready, self.config):
-                if weather_task is not None:
-                    weather_task.cancel()
-                raise ValueError('vision_unavailable')
-            self._emit('attachment_status', turn_id=turn_id, state='reading', total=sum(len(p) for _, p in resolved))
-            def progress(index, total, source):
-                loop.call_soon_threadsafe(lambda: self._emit('attachment_status', turn_id=turn_id,
-                    state='analyzing', index=index, total=total, source=source)
-                    if self._is_current(turn_id, generation) else None)
-            text = await asyncio.to_thread(self.attachments.prepare_question, text, resolved,
-                self.avatar.config if getattr(self.avatar, 'config', None) else self.config,
-                progress, lambda: self._is_current(turn_id, generation))
+            weather_plan = await routing_task
             if not self._is_current(turn_id, generation):
-                if weather_task is not None:
-                    weather_task.cancel()
                 return
-        rag_result = None
-        rag_selection = self._rag_snapshot
-        strict_grounding = bool(rag_selection.get("strict_grounding", True))
-        weather_active = (
-            bool(weather_plan.get("pure_weather"))
-            or weather_plan.get("route") in {"specialist", "clarify"}
-            or bool(weather_plan.get("context"))
-        )
-        skip_rag = bool(weather_plan.get("pure_weather")) and not resolved
-        if rag_selection["enabled"] and rag_selection["dataset_ids"] and not skip_rag:
-            self._emit("state", state="retrieving", turn_id=turn_id)
-            budget = retrieval_budget_seconds()
-            try:
-                raw_result = await asyncio.wait_for(
-                    get_knowledge_service().retrieve(
-                        RetrievalRequest(
-                            question=text,
-                            dataset_ids=tuple(rag_selection["dataset_ids"]),
-                            document_ids=tuple(rag_selection.get("document_ids") or ()),
-                        )
-                    ),
-                    timeout=budget,
-                )
-                rag_result = _normalize_retrieval_result(raw_result)
-            except asyncio.TimeoutError:
-                rag_result = {"status": "unavailable", "sources": []}
-                logger.warning("Knowledge retrieval timed out after %.2fs", budget)
-            except Exception as exc:
-                rag_result = {"status": "unavailable", "sources": []}
-                logger.warning("Knowledge retrieval unavailable: %s", type(exc).__name__)
-            if not self._is_current(turn_id, generation):
-                if weather_task is not None:
-                    weather_task.cancel()
-                return
-            strict_refusal = bool(
-                strict_grounding
-                and not resolved
-                and not weather_active
-                and rag_result["status"] in {"empty", "unavailable"}
-            )
-            self._emit(
-                "rag_retrieval",
-                turn_id=turn_id,
-                status=rag_result["status"],
-                sources=rag_result["sources"],
-                strict_refusal=strict_refusal,
-            )
-            if strict_refusal:
-                if weather_task is not None:
-                    weather_task.cancel()
-                refusal = resolve_refusal_message(
-                    rag_selection,
-                    self._conversation.get("locale", "zh-TW"),
-                )
+            if weather_plan.get("route") == "clarify":
+                await self._cancel_tasks(attachments_task, retrieval_task)
+                self.mark_stage_end("pre_answer")
                 self._speak_fixed(
                     raw_question,
-                    refusal,
+                    str(weather_plan.get("clarification") or ""),
                     turn_id,
                     generation,
                     input_source,
                 )
                 return
-        weather_result = None
-        if weather_task is not None:
-            weather_result = await weather_task
-            if not self._is_current(turn_id, generation):
-                return
-            self._emit(
-                "weather_lookup",
-                turn_id=turn_id,
-                status=weather_result["status"],
-                county=weather_result.get("county", ""),
-                town=weather_result.get("town", ""),
-                kind=weather_result.get("kind", ""),
-                cached=bool(weather_result.get("cached", False)),
-                query_seconds=float(weather_result.get("query_seconds", 0.0)),
+
+            if weather_plan.get("route") == "specialist":
+                self._weather_confirmed = {
+                    "county": str(weather_plan.get("county") or ""),
+                    "town": str(weather_plan.get("town") or ""),
+                    "kind": str(weather_plan.get("kind") or "forecast"),
+                    "start_date": str(weather_plan.get("start_date") or ""),
+                    "end_date": str(weather_plan.get("end_date") or ""),
+                }
+                weather_task = asyncio.create_task(
+                    weather_service.query(
+                        WeatherQuery(
+                            county=self._weather_confirmed["county"],
+                            town=self._weather_confirmed["town"],
+                            kind=self._weather_confirmed["kind"],
+                            start_date=self._weather_confirmed["start_date"],
+                            end_date=self._weather_confirmed["end_date"],
+                        )
+                    )
+                )
+
+            if attachments_task is not None:
+                prepared_text = await attachments_task
+                if prepared_text is None or not self._is_current(turn_id, generation):
+                    return
+                text = prepared_text
+                if rag_enabled:
+                    retrieval_task = self._start_retrieval_stage(
+                        turn_id=turn_id,
+                        question=text,
+                        rag_selection=rag_selection,
+                    )
+
+            weather_active = (
+                bool(weather_plan.get("pure_weather"))
+                or weather_plan.get("route") in {"specialist", "clarify"}
+                or bool(weather_plan.get("context"))
             )
+            skip_rag = bool(weather_plan.get("pure_weather")) and not resolved
+            if skip_rag:
+                await self._cancel_tasks(retrieval_task)
+                retrieval_task = None
+            elif rag_enabled:
+                if retrieval_task is None:
+                    retrieval_task = self._start_retrieval_stage(
+                        turn_id=turn_id,
+                        question=text,
+                        rag_selection=rag_selection,
+                    )
+                rag_result = await retrieval_task
+                if not self._is_current(turn_id, generation):
+                    return
+                strict_refusal = bool(
+                    strict_grounding
+                    and not resolved
+                    and not weather_active
+                    and rag_result["status"] in {"empty", "unavailable"}
+                )
+                self._emit(
+                    "rag_retrieval",
+                    turn_id=turn_id,
+                    status=rag_result["status"],
+                    sources=rag_result["sources"],
+                    strict_refusal=strict_refusal,
+                )
+                if strict_refusal:
+                    await self._cancel_tasks(weather_task)
+                    self.mark_stage_end("pre_answer")
+                    refusal = resolve_refusal_message(
+                        rag_selection,
+                        self._conversation.get("locale", "zh-TW"),
+                    )
+                    self._speak_fixed(
+                        raw_question,
+                        refusal,
+                        turn_id,
+                        generation,
+                        input_source,
+                    )
+                    return
+
+            if weather_task is not None:
+                weather_result = await weather_task
+                if not self._is_current(turn_id, generation):
+                    return
+                self._emit(
+                    "weather_lookup",
+                    turn_id=turn_id,
+                    status=weather_result["status"],
+                    county=weather_result.get("county", ""),
+                    town=weather_result.get("town", ""),
+                    kind=weather_result.get("kind", ""),
+                    cached=bool(weather_result.get("cached", False)),
+                    query_seconds=float(weather_result.get("query_seconds", 0.0)),
+                )
+        finally:
+            await self._cancel_tasks(routing_task, attachments_task, retrieval_task, weather_task)
+        self.mark_stage_end("pre_answer")
         self._emit("state", state="llm", turn_id=turn_id)
-        if self._pipeline_mode == "streaming":
-            self._emit("assistant_response_start", turn_id=turn_id, mode="streaming", input_source=input_source)
+        self._emit("assistant_response_start", turn_id=turn_id, input_source=input_source)
         turn_context = self._turn_context
         if turn_context is None:
             return
@@ -875,8 +994,12 @@ class VoiceTurnSession:
         self.mark_stage_start("first_fragment")
 
         kwargs = {
-            "stream_to_avatar": self._pipeline_mode == "streaming",
+            "stream_to_avatar": True,
             "defer_history_commit": True,
+            "chunk_guard": lambda sequence: self._accept_llm_chunk(
+                turn_context,
+                sequence,
+            ),
             "datainfo": {
                 "turn_id": turn_id,
                 "generation": generation,
@@ -903,16 +1026,6 @@ class VoiceTurnSession:
             self.avatar._incremental_board = True
         except Exception:
             pass
-        if self._pipeline_mode == "streaming":
-            kwargs.update(
-                {
-                    "chunk_guard": lambda sequence: self._accept_llm_chunk(
-                        turn_context,
-                        sequence,
-                    ),
-                    "defer_history_commit": True,
-                }
-            )
 
         def _call_llm():
             return llm_response(text, self.avatar, **kwargs)
@@ -931,27 +1044,11 @@ class VoiceTurnSession:
             self._turn_task = None
             self._refresh_gate()
             return
-        if self._pipeline_mode == "legacy":
-            eventpoint = {
-                "turn_id": turn_id,
-                "generation": generation,
-                "fragment_sequence": 0,
-            }
-            self.avatar.put_msg_txt(response, eventpoint)
-            self._emit(
-                "assistant_response",
-                text=response,
-                turn_id=turn_id,
-                mode="legacy",
-                input_source=input_source,
-            )
-        else:
-            self._emit(
-                "assistant_response_done",
-                turn_id=turn_id,
-                mode="streaming",
-                terminal_reason="completed",
-            )
+        self._emit(
+            "assistant_response_done",
+            turn_id=turn_id,
+            terminal_reason="completed",
+        )
         self._turn_task = None
 
     def _speak_fixed(
@@ -970,27 +1067,17 @@ class VoiceTurnSession:
             and self._turn_context.state == TurnState.CREATED
         ):
             self._turn_context.transition(TurnState.LLM_STREAMING)
-        if self._pipeline_mode == "streaming":
-            self._emit(
-                "assistant_response_start",
-                turn_id=turn_id,
-                mode="streaming",
-                input_source=input_source,
-            )
-            self._emit(
-                "assistant_response_delta",
-                turn_id=turn_id,
-                sequence=0,
-                text_delta=response,
-            )
-        else:
-            self._emit(
-                "assistant_response",
-                turn_id=turn_id,
-                text=response,
-                mode="legacy",
-                input_source=input_source,
-            )
+        self._emit(
+            "assistant_response_start",
+            turn_id=turn_id,
+            input_source=input_source,
+        )
+        self._emit(
+            "assistant_response_delta",
+            turn_id=turn_id,
+            sequence=0,
+            text_delta=response,
+        )
         self.avatar.put_msg_txt(
             response,
             {
@@ -1002,13 +1089,11 @@ class VoiceTurnSession:
         self._llm_finished = True
         self._turn_task = None
         self._emit("state", state="tts_ready", turn_id=turn_id)
-        if self._pipeline_mode == "streaming":
-            self._emit(
-                "assistant_response_done",
-                turn_id=turn_id,
-                mode="streaming",
-                terminal_reason="completed",
-            )
+        self._emit(
+            "assistant_response_done",
+            turn_id=turn_id,
+            terminal_reason="completed",
+        )
 
     def _handle_turn_error(
         self, exc: Exception, turn_id: str, generation: int
@@ -1054,7 +1139,7 @@ class VoiceTurnSession:
             return
         if self._turn_context is not None:
             self._turn_context.fail("pipeline_error")
-        if self._pipeline_mode == "streaming":
+        if self._counts_toward_circuit():
             if self._circuit_breaker.record_pipeline_error():
                 logger.warning(
                     "reply streaming circuit opened session=%s reason=pipeline_error",
@@ -1350,7 +1435,7 @@ class VoiceTurnSession:
         )
         if self._turn_context is not None and not self._turn_context.terminal:
             self._turn_context.fail(reason)
-        if self._pipeline_mode == "streaming":
+        if self._counts_toward_circuit():
             if self._circuit_breaker.record_pipeline_error():
                 logger.warning(
                     "reply streaming circuit opened session=%s reason=%s",
@@ -1373,11 +1458,17 @@ class VoiceTurnSession:
         self._turn_task = None
         self._refresh_gate()
 
+    def _counts_toward_circuit(self) -> bool:
+        """Only visitor turns that tried the LLM judge the pipeline. Read-aloud
+        turns ignore the breaker, and the fixed sentence a refused turn plays is
+        not a streaming attempt, so neither counts."""
+        return self._turn_origin == "visitor" and not self._circuit_refused
+
     async def _finish_tail_guard(self) -> None:
         self._emit("state", state="tail_guard", turn_id=self._turn_id)
         self._commit_history("completed")
         self._emit_turn_metrics("completed")
-        if self._pipeline_mode == "streaming":
+        if self._counts_toward_circuit():
             self._circuit_breaker.record_turn_success()
         await asyncio.sleep(0.3)
         self._turn_id = None
@@ -1518,7 +1609,6 @@ class VoiceTurnSession:
         metric_payload = {
             "turn_id": target_turn,
             "terminal_reason": terminal_reason,
-            "pipeline_mode": self._pipeline_mode,
             "metrics": snapshot,
         }
         if callable(self._test_result_sink):
@@ -1587,7 +1677,7 @@ class VoiceTurnSession:
 
     def _on_llm_chunk(self, text: str, eventpoint: dict) -> None:
         """Forward generated text to the event loop without blocking LLM work."""
-        if not text or self._closed or self._pipeline_mode != "streaming":
+        if not text or self._closed:
             return
         turn_id = str(eventpoint.get("turn_id") or self._turn_id or "")
         generation = eventpoint.get("generation")
@@ -1608,7 +1698,7 @@ class VoiceTurnSession:
             )
         )
 
-    def _start_turn_context(self, turn_id: str) -> None:
+    def _start_turn_context(self, turn_id: str, *, origin: str = "visitor") -> None:
         self._conversation_dirty = True
         self._cancel_idle_reset()
         if (
@@ -1631,15 +1721,13 @@ class VoiceTurnSession:
                 str(getattr(getattr(self.config, "model", None), "avatar_id", "") or "")
             )
             self._weather_snapshot = deepcopy(getattr(self.config, "weather", None))
-            enabled = bool(
-                getattr(getattr(self.config, "reply_streaming", None), "enabled", False)
+            self._turn_origin = origin
+            self._circuit_refused = (
+                origin == "visitor" and not self._circuit_breaker.allows_streaming()
             )
-            self._pipeline_mode = (
-                self._circuit_breaker.mode_for_next_turn() if enabled else "legacy"
-            )
-            if enabled and self._pipeline_mode == "legacy":
+            if self._circuit_refused:
                 logger.info(
-                    "reply streaming circuit fallback session=%s mode=legacy",
+                    "reply streaming circuit open session=%s: answering with the fixed sentence",
                     self.sessionid,
                 )
             with self._fragment_lock:
@@ -1674,16 +1762,6 @@ class VoiceTurnSession:
             assistant_text=played_text,
             terminal_reason=terminal_reason,
         )
-
-    def record_streaming_health_probe(self, healthy: bool) -> bool:
-        """Allow an external content-free probe to close the breaker."""
-        recovered = self._circuit_breaker.record_health_probe(healthy)
-        logger.info(
-            "reply streaming health probe session=%s result=%s",
-            self.sessionid,
-            "healthy" if healthy else "unhealthy",
-        )
-        return recovered
 
     def _is_conversation_idle(self) -> bool:
         return (

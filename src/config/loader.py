@@ -11,11 +11,17 @@ from pathlib import Path
 from typing import Optional, Dict, Any
 from .schema import (
     Config, AppConfig, ModelConfig, TTSConfig, ASRConfig, VADConfig, LLMConfig,
-    AudioConfig, VideoConfig, CustomVideoConfig, ERNeRfConfig, TalkingGaussianConfig,
-    MuseTalkQualityConfig, Wav2LipQualityConfig, ReplyStreamingConfig, StageConfig,
+    AudioConfig, VideoConfig, CustomVideoConfig,
+    MuseTalkQualityConfig, ReplyStreamingConfig, StageConfig,
     ResponseRouterConfig, BoardConfig, ReplyRulesConfig, AssistantProfileConfig,
     ConversationConfig, WeatherConfig,
 )
+from ..utils.logging import logger
+
+# STT engines removed from the product; saved settings naming one load as
+# faster-whisper with the fallback model size.
+REMOVED_ASR_ENGINES = frozenset({"funasr"})
+REMOVED_ASR_FALLBACK_MODEL = "small"
 
 
 def _merge_dicts(base: Dict, override: Dict) -> Dict:
@@ -73,45 +79,34 @@ def dict_to_config(config_dict: Dict) -> Config:
     
     # 處理 model 配置
     model_dict = config_dict.get('model', {})
-    
-    # 如果頂層有 ernerf 配置，合併到 model.ernerf
-    if 'ernerf' in config_dict:
-        if 'ernerf' not in model_dict:
-            model_dict['ernerf'] = {}
-        # 頂層 ernerf 優先順序更高
-        model_dict['ernerf'] = _merge_dicts(model_dict.get('ernerf', {}), config_dict['ernerf'])
-    
-    # 如果頂層有 talkinggaussian 配置，合併到 model.talkinggaussian
-    if 'talkinggaussian' in config_dict:
-        if 'talkinggaussian' not in model_dict:
-            model_dict['talkinggaussian'] = {}
-        # 頂層 talkinggaussian 優先順序更高
-        model_dict['talkinggaussian'] = _merge_dicts(model_dict.get('talkinggaussian', {}), config_dict['talkinggaussian'])
-    
-    # 建立 ERNeRfConfig
-    ernerf_config = ERNeRfConfig(**model_dict.get('ernerf', {}))
-    
-    # 建立 TalkingGaussianConfig
-    talkinggaussian_config = TalkingGaussianConfig(**model_dict.get('talkinggaussian', {}))
     musetalk_config = MuseTalkQualityConfig(**model_dict.get('musetalk', {}))
-    wav2lip_config = Wav2LipQualityConfig(**model_dict.get('wav2lip', {}))
 
     # 建立 ModelConfig
     model_dict_for_init = {
         k: v
         for k, v in model_dict.items()
-        if k not in ['ernerf', 'talkinggaussian', 'musetalk', 'wav2lip']
+        # ernerf / talkinggaussian / wav2lip: sections of avatar engines removed
+        # in 2026; saved settings may still carry them.
+        if k not in ['ernerf', 'talkinggaussian', 'wav2lip', 'musetalk']
     }
     model_config = ModelConfig(
         **model_dict_for_init,
-        ernerf=ernerf_config,
-        talkinggaussian=talkinggaussian_config,
         musetalk=musetalk_config,
-        wav2lip=wav2lip_config,
     )
     
     tts_config = TTSConfig(**config_dict.get('tts', {}))
-    asr_config = ASRConfig(**config_dict.get('asr', {}))
+    asr_dict = dict(config_dict.get('asr', {}) or {})
+    # FunASR and its output_script field were removed; saved settings may still
+    # name them.
+    asr_dict.pop('output_script', None)
+    if str(asr_dict.get('type', '')).strip().lower() in REMOVED_ASR_ENGINES:
+        logger.warning(
+            f"STT 引擎「{asr_dict['type']}」已移除，改用 faster-whisper "
+            f"{REMOVED_ASR_FALLBACK_MODEL}；請到控制台的語音辨識重新套用"
+        )
+        asr_dict['type'] = 'whisper'
+        asr_dict['model_size'] = REMOVED_ASR_FALLBACK_MODEL
+    asr_config = ASRConfig(**asr_dict)
     vad_config = VADConfig(**config_dict.get('vad', {}))
     llm_dict = dict(config_dict.get('llm', {}) or {})
     router_val = llm_dict.get('response_router')
@@ -148,7 +143,11 @@ def dict_to_config(config_dict: Dict) -> Config:
     audio_config = AudioConfig(**config_dict.get('audio', {}))
     video_config = VideoConfig(**config_dict.get('video', {}))
     custom_video_config = CustomVideoConfig(**config_dict.get('custom_video', {}))
-    reply_streaming_config = ReplyStreamingConfig(**config_dict.get('reply_streaming', {}))
+    reply_streaming_dict = dict(config_dict.get('reply_streaming') or {})
+    # Streaming is the only reply mode; an older file's switch is dropped.
+    if reply_streaming_dict.pop('enabled', None) is not None:
+        logger.info("reply_streaming.enabled 已不再使用：串流是唯一的回覆模式")
+    reply_streaming_config = ReplyStreamingConfig(**reply_streaming_dict)
     stage_dict = config_dict.get('stage', {}) or {}
     if not isinstance(stage_dict, dict):
         stage_dict = {}
@@ -227,30 +226,14 @@ def load_config(
     if overrides:
         config_dict = _merge_dicts(config_dict, overrides)
 
-    # Process-scoped rollout switch for an isolated soak/canary.  The checked-in
-    # default remains off until the real-hardware gate passes.
-    reply_streaming_env = os.getenv("NOVA_AVATAR_REPLY_STREAMING_ENABLED")
-    if reply_streaming_env is None:
-        legacy_env_name = "_".join(("LINLY", "REPLY", "STREAMING", "ENABLED"))
-        reply_streaming_env = os.getenv(legacy_env_name)
-    if reply_streaming_env is not None:
-        normalized = reply_streaming_env.strip().lower()
-        if normalized not in {"0", "1", "false", "true"}:
-            raise ValueError(
-                "NOVA_AVATAR_REPLY_STREAMING_ENABLED must be 0, 1, false, or true"
-            )
-        config_dict = _merge_dicts(
-            config_dict,
-            {"reply_streaming": {"enabled": normalized in {"1", "true"}}},
-        )
+    # The old rollout switch no longer selects a reply mode; ignore it.
+    for env_name in (
+        "NOVA_AVATAR_REPLY_STREAMING_ENABLED",
+        "_".join(("LINLY", "REPLY", "STREAMING", "ENABLED")),
+    ):
+        if os.getenv(env_name) is not None:
+            logger.info(f"環境變數 {env_name} 已不再使用：串流是唯一的回覆模式")
 
     # 5. 轉換為 Config 物件
     config = dict_to_config(config_dict)
-    
-    # 處理 -O 快捷選項
-    if config.model.ernerf.O:
-        config.model.ernerf.fp16 = True
-        config.model.ernerf.cuda_ray = True
-        config.model.ernerf.exp_eye = True
-    
     return config

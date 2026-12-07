@@ -428,7 +428,7 @@ test('stageLocale 對 google_tts_quota_exceeded 顯示非計費訪客提示並�
 
 test('locales 與 consoleTurnCommit 映射 google_tts_quota_exceeded', () => {
   assert.equal(isTurnCommitError('google_tts_quota_exceeded'), true)
-  for (const file of ['../src/locales/zh-TW.js', '../src/locales/en-US.js', '../src/locales/zh-CN.js']) {
+  for (const file of ['../src/locales/zh-TW.js', '../src/locales/en-US.js']) {
     const content = readFileSync(new URL(file, import.meta.url), 'utf8')
     assert.match(content, /googleTtsQuotaExceeded:/)
   }

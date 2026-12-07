@@ -4,12 +4,11 @@
 """設定面板寫入的執行時覆蓋，啟動時疊在主配置之上。"""
 from __future__ import annotations
 
-import os
-import tempfile
 from typing import Any, Dict
 
 import yaml
 
+from src.utils.files import atomic_write_text
 from src.utils.logging import logger
 from src.utils.paths import get_config_dir
 from src.config.stage_composer import snapshot as composer_snapshot
@@ -113,9 +112,6 @@ def persist_runtime_overrides(config) -> None:
             "max_height": int(getattr(getattr(config, "video", None), "max_height", 0)),
         },
         "reply_streaming": {
-            "enabled": bool(
-                getattr(getattr(config, "reply_streaming", None), "enabled", False)
-            ),
             "decoupled_audio_clock": bool(
                 getattr(
                     getattr(config, "reply_streaming", None),
@@ -209,7 +205,6 @@ def persist_runtime_overrides(config) -> None:
             "type": asr.type,
             "model_size": asr.model_size,
             "language": asr.language,
-            "output_script": getattr(asr, "output_script", "traditional-tw"),
             "device": asr.device,
         }
     tts = getattr(config, "tts", None)
@@ -248,25 +243,4 @@ def persist_runtime_overrides(config) -> None:
     text = yaml.safe_dump(payload, allow_unicode=True, sort_keys=False)
     # Write and replace in the same directory so a process restart sees either
     # the previous complete file or the new complete file, never half YAML.
-    temporary_path = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=RUNTIME_OVERRIDES_FILE.parent,
-            prefix=f".{RUNTIME_OVERRIDES_FILE.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as handle:
-            temporary_path = handle.name
-            handle.write(header + text)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary_path, RUNTIME_OVERRIDES_FILE)
-    except Exception:
-        if temporary_path:
-            try:
-                Path(temporary_path).unlink(missing_ok=True)
-            except OSError:
-                pass
-        raise
+    atomic_write_text(RUNTIME_OVERRIDES_FILE, header + text)

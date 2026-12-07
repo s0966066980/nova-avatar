@@ -18,16 +18,21 @@ AREA_BY_FILE = {
     "test_assistant_profile.py": "llm",
     "test_auto_response_protocol.py": "conversation",
     "test_avatar_builder.py": "avatar",
+    "test_avatar_safe_loading.py": "avatar",
     "test_avatar_transition.py": "avatar",
     "test_avatar_performance.py": "avatar",
     "test_branding_compliance.py": "governance",
     "test_cloud_llm.py": "llm",
+    "test_concurrent_preparation.py": "conversation",
     "test_cwa_weather.py": "conversation",
+    "test_daily_log.py": "runtime",
     "test_edge_connection.py": "speech",
     "test_edge_tts_worker.py": "speech",
     "test_editable_llm_rules.py": "llm",
     "test_embedding_supervisor.py": "llm",
-    "test_funasr.py": "speech",
+    "test_file_utils.py": "runtime",
+    "test_first_fragment_exception.py": "conversation",
+    "test_first_sentence_rule.py": "llm",
     "test_google_tts_auth.py": "speech",
     "test_google_tts_billing_sync.py": "runtime",
     "test_google_tts_engine.py": "speech",
@@ -36,10 +41,12 @@ AREA_BY_FILE = {
     "test_health_route.py": "runtime",
     "test_integration_check.py": "governance",
     "test_jetson_weather_integration.py": "conversation",
+    "test_knowledge_chunking.py": "llm",
     "test_knowledge_routes.py": "llm",
     "test_knowledge_scope.py": "llm",
     "test_knowledge_service.py": "llm",
     "test_knowledge_turn_integration.py": "conversation",
+    "test_legacy_engine_removal.py": "runtime",
     "test_live_llm_board_contract.py": "conversation",
     "test_llamacpp.py": "llm",
     "test_lfm_protocol.py": "llm",
@@ -52,6 +59,7 @@ AREA_BY_FILE = {
     "test_optional_runtime_extras.py": "runtime",
     "test_playback_commit.py": "conversation",
     "test_prerecorded_avatar.py": "avatar",
+    "test_prune_trash.py": "governance",
     "test_realtime_avatar.py": "avatar",
     "test_reply_streaming.py": "conversation",
     "test_reply_latency.py": "conversation",
@@ -83,7 +91,6 @@ SLOW_TESTS = frozenset(
         "tests/test_edge_tts_worker.py::EdgeTTSWorkerTests::test_all_queued_fragments_begin_synthesis_before_first_finishes",
         "tests/test_edge_tts_worker.py::EdgeTTSWorkerTests::test_first_fragment_pcm_does_not_wait_for_the_next_edge_request",
         "tests/test_edge_tts_worker.py::EdgeTTSWorkerTests::test_flush_talk_drops_prefetched_fragment_audio",
-        "tests/test_funasr.py::FunASRLocalModelTests::test_model_load_disables_network_update_check",
         "tests/test_media_fencing.py::MuseTalkEnvelopePropagationTests::test_batch_cancelled_during_gpu_inference_cannot_publish_results",
         "tests/test_reply_streaming.py::BaselineReplayHarnessTests::test_fake_replay_is_reproducible_content_free_and_judges_slos",
     }
@@ -116,3 +123,15 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
         raise pytest.UsageError(
             f"Unclassified test modules: {names}. Add them to tests/conftest.py."
         )
+
+
+@pytest.fixture(autouse=True)
+def _voice_test_history_in_tmp(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path_factory: pytest.TempPathFactory,
+) -> None:
+    """Keep tests from reading, moving or writing the venue's real voice-test history."""
+    monkeypatch.setenv(
+        "NOVA_AVATAR_VOICE_TEST_HISTORY",
+        str(tmp_path_factory.mktemp("voice-history") / "history.json"),
+    )

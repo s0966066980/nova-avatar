@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 HongXian0903
 # SPDX-License-Identifier: Apache-2.0
-"""Run deterministic legacy voice-turn replays and emit content-free SLO JSON."""
+"""Run deterministic voice-turn replays and emit content-free SLO JSON."""
 from __future__ import annotations
 
 import asyncio
@@ -189,7 +189,7 @@ def build_report(snapshots: list[dict]) -> dict:
     return {
         "checks": checks,
         "metrics": metrics,
-        "mode": "deterministic_fake_legacy",
+        "mode": "deterministic_fake",
         "schema_version": 1,
         "slo_pass": all(checks.values()),
         "turns": len(snapshots),

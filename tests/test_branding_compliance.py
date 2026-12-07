@@ -3,6 +3,7 @@
 
 import json
 import re
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -65,7 +66,6 @@ class BrandingComplianceTests(unittest.TestCase):
             "web/src/components/InteractionPanel.vue",
             "web/src/components/SettingsPanel.vue",
             "web/src/locales/en-US.js",
-            "web/src/locales/zh-CN.js",
             "web/src/locales/zh-TW.js",
             "config/prompt_en.txt",
         )
@@ -89,15 +89,49 @@ class BrandingComplianceTests(unittest.TestCase):
         )
         self.assertIn("<title>Nova Avatar</title>", (ROOT / "web/index.html").read_text(encoding="utf-8"))
 
-    def test_wav2lip_is_labeled_non_commercial_in_runtime_and_ui(self):
+    def test_legacy_engines_and_zh_cn_locale_are_removed(self):
+        removed_paths = (
+            "src/avatars/wav2lip",
+            "src/avatars/ernerf",
+            "src/avatars/talkinggaussian",
+            "src/avatars/ultralight",
+            "src/asr/engines/funasr.py",
+            "config/config_wav2lip.yaml",
+            "config/config_ernerf.yaml",
+            "config/config_talkinggaussian.yaml",
+            "web/src/locales/zh-CN.js",
+        )
+        for rel in removed_paths:
+            with self.subTest(removed=rel):
+                target = ROOT / rel
+                tracked = subprocess.run(
+                    ["git", "ls-files", "--", rel],
+                    cwd=ROOT,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if tracked.returncode == 0:
+                    tracked_files = [line for line in tracked.stdout.splitlines() if line.strip()]
+                    self.assertEqual(
+                        tracked_files, [], f"Legacy tracked files still exist in {rel}: {tracked_files}"
+                    )
+                elif target.is_dir():
+                    non_cache = [
+                        p
+                        for p in target.rglob("*")
+                        if p.is_file() and "__pycache__" not in p.parts
+                    ]
+                    self.assertEqual(
+                        non_cache, [], f"Legacy files still exist in {rel}: {non_cache}"
+                    )
+                else:
+                    self.assertFalse(target.exists(), f"Legacy path still exists: {rel}")
+
         catalog = (ROOT / "src/avatars/catalog.py").read_text(encoding="utf-8")
         settings = (ROOT / "web/src/components/SettingsPanel.vue").read_text(encoding="utf-8")
-        wav2lip_package = (ROOT / "src/avatars/wav2lip/pyproject.toml").read_text(encoding="utf-8")
-
-        for text in (catalog, settings):
-            self.assertIn("Wav2Lip (Research / Non-commercial)", text)
-        self.assertIn("nova-avatar-wav2lip-research", wav2lip_package)
-        self.assertNotIn('license = "Apache-2.0"', wav2lip_package)
+        self.assertNotIn("wav2lip", catalog.lower())
+        self.assertNotIn("wav2lip", settings.lower())
 
     def test_commercial_review_profile_and_audits_are_present(self):
         profile = (ROOT / "config/config_commercial.yaml").read_text(encoding="utf-8")

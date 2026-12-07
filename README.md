@@ -36,6 +36,7 @@ Nova Avatar 是即時對話數位人系統。瀏覽器透過 WebRTC 傳送麥克
 
 ## 最近更新紀錄
 
+- **2026-12-07**：完成主線同步與多項安全、穩定與延遲優化：強化 MuseTalk UNet 與數位人資產 `weights_only=True` 安全載入並將臉部座標轉為 JSON；導入每日日誌輪替、共用原子寫入與 `scripts/prune-trash.py` 回收清理；知識庫支援動態切塊大小與逐庫忙碌狀態，並為 Vite 前端拆分 vendor chunks；統一為純串流回覆模式（移除 `legacy` 模式），搭配前處理並行、計時語意等待與首句精簡規則降低首音延遲；移除未維護／非商用歷史引擎（`Wav2Lip`、`ER-NeRF`、`TalkingGaussian`、`UltraLight`、`FunASR`）與未使用的 `zh-CN` 語系檔，僅保留 **MuseTalk（含預錄呈現）**、**faster-whisper**、**Edge TTS** 與 **Google Cloud TTS**。
 - **2026-12-02**：新增具備**伺服器端憑證隔離**的 opt-in **雲端 LLM API（OpenAI 相容）** 支援（見 [ADR-0023](docs/adr/0023-allow-credentialed-cloud-llm-via-openai-api.md)）：於 `src/llm/cloud_presets.py` 與控制台提供 8 組預設（Google Gemini AI Studio、Groq、OpenRouter、Cerebras、Mistral、DeepSeek、OpenAI 及自訂 Base URL），透過受保護的 `config/llm.env`（範本 [llm.env.example](config/llm.env.example)）或環境變數讀取金鑰而不暴露於瀏覽器與 `runtime_overrides.yaml`；強化切換探測驗證、Ollama 專用請求欄位淨化、`stream_options` 自動降級與對話輪次 `429/401/404` 錯誤隔離，並同步更新 [API 申請與匯入教學](docs/api-setup-guide.md)。
 - **2026-12-02**：重構控制台「**知識庫與工作台**」同頁分頁工作區（以分頁隔開 `KnowledgeSettings.vue`「知識庫檢索」與 `KnowledgeWorkbench.vue`「知識庫工作台」，保留 `@catalog-updated` 自動同步）並將「**即時氣象查詢**」移入「**系統偏好與自訂**」；完成 **Google Cloud TTS** 本機即時預扣搭配 BigQuery Cloud Billing Export 向上自動對齊（移除人工校正表單及未使用的 `Instant Custom Voice`／`其他未分類階級`），全面移除 **Matcha-TTS** 引擎與「語音蒸餾與微調工作台」，並新增 [API 申請與匯入教學](docs/api-setup-guide.md)。
 - **2026-12-01**：完成 Haystack + Qdrant 知識庫審查修復：解除 `KnowledgeService` 冷啟動鎖定競爭、於工作台開啟（`?ensure=1`）、啟用角色檢索與 `VoiceTurnSession.prepare()` 觸發非阻塞嵌入預熱、修復 `KnowledgeSettings.vue` 按需待命期間隱藏知識庫與封鎖測試的問題，並抽離共用設定／封存／驗證工具與同步文件。
@@ -55,7 +56,7 @@ Nova Avatar 是即時對話數位人系統。瀏覽器透過 WebRTC 傳送麥克
 - **全鏈路即時對話**：支援**免按對話模式**、按住說話與**插話**；數位人發話期間會**收音暫停**（由伺服器推送的**發話狀態事件**控制），使用者按下麥克風即可打斷。
 - **伺服器端端點與輪次編排**：Silero VAD 判定發話邊界（說完靜音 300 ms 送出），由伺服器單獨擁有**輪次編排**，取消或斷線後以**輪次隔離**丟棄舊內容。
 - **回答分成口語與看板**：單一 LLM（預設本機 `llama-server`／Ollama，亦支援透過 `config/llm.env` 憑證隔離切換至 Gemini、Groq、OpenRouter、Cerebras、Mistral、DeepSeek、OpenAI 等雲端 OpenAI 相容端點，見 [ADR-0023](docs/adr/0023-allow-credentialed-cloud-llm-via-openai-api.md)）依可編輯的**回覆規則**決定直接口述，或分流為「**口語摘要**＋**看板回覆**」條列，並以實際播放進度進行**輪次提交**。
-- **回覆語音串流**：支援於控制台開啟**回覆語音串流**，邊生成邊於**完整語意邊界**切分合成語音（出廠與商用基線預設關閉，可於控制台即時啟用與調整語意等待秒數）。
+- **回覆語音串流**：系統統一採用**回覆語音串流**模式，邊生成邊於**完整語意邊界**切分合成語音（可於控制台即時調整語意等待秒數），並透過前處理並行與首句精簡規則縮短首音延遲。
 
 #### 語音合成（TTS）與雲端額度護欄
 - **雙引擎可選架構**：
@@ -83,7 +84,7 @@ Nova Avatar 是即時對話數位人系統。瀏覽器透過 WebRTC 傳送麥克
 ```mermaid
 flowchart LR
     Device["桌機 / 平板 / 手機<br/>(:8010 HTTPS 單一入口)"] -->|WebRTC 音訊 / 控制| VAD["Silero VAD"]
-    VAD --> STT["STT<br/>faster-whisper / FunASR"]
+    VAD --> STT["STT<br/>faster-whisper"]
     STT --> Gate{"天氣 / 本機知識庫 (Haystack + Qdrant)<br/>/ 附件上下文"}
     Gate --> LLM["LLM<br/>Owned llama-server (CUDA) / 雲端 API (opt-in)"]
     LLM --> TTS["TTS<br/>Edge TTS / Google Cloud TTS (雲端額度護欄)"]
@@ -110,7 +111,7 @@ flowchart LR
 
 ### 使用的模型與授權邊界
 
-以下為 Phase A 商用審查基線（[config_commercial.yaml](config/config_commercial.yaml)）與目前 Jetson Orin 執行環境之預設組合（[config_jetson.yaml](config/config_jetson.yaml) 保留 `LFM2.5-2.6B-Q4_K_M`、`faster-whisper base` 與關閉串流的**出廠預設設定**，控制台變更則保存於不入 Git 的 `config/runtime_overrides.yaml`）：
+以下為 Phase A 商用審查基線（[config_commercial.yaml](config/config_commercial.yaml)）與目前 Jetson Orin 執行環境之預設組合（[config_jetson.yaml](config/config_jetson.yaml) 保留 `LFM2.5-2.6B-Q4_K_M` 與 `faster-whisper base` 的**出廠預設設定**，控制台變更則保存於不入 Git 的 `config/runtime_overrides.yaml`）：
 
 | 環節 | 模型／引擎 | 位置與說明 | 授權依據（見 [docs/models.md](docs/models.md) 與 [checklist](docs/commercial-release-checklist.md)） |
 | --- | --- | --- | --- |
@@ -121,7 +122,7 @@ flowchart LR
 | 數位人呈現 | **`prerecorded`（預錄呈現，Phase A 基線）**／MuseTalk v1.5 | 預錄待機／說話影片或 `models/musetalk/` + FP16 TensorRT UNet + TAESD | MuseTalk 程式碼 MIT（TME）；TAESD MIT；權重未逐項稽核（測試角色 `musetalk_1` 僅限 POC） |
 | 知識庫檢索與嵌入 | **Haystack + Qdrant** + CPU 嵌入 GGUF（選用） | `data/knowledge/` 本機磁碟索引；`models/knowledge/`（推薦 `bge-m3-f16.gguf`，由 `-ngl 0` `llama-server` 載入） | `haystack-ai`／`qdrant-haystack` Apache-2.0；`pypdf` BSD-3-Clause；`python-docx` MIT；嵌入模型權重未在本 repo 獨立稽核（[knowledge.md](docs/knowledge.md)） |
 
-> 本機 `llama/` 與 `models/` 另可切換 Whisper `large-v3-turbo`／`base`、FunASR `paraformer-zh`、`LFM2.5`、`Granite-4.2-3B`、`Ministral-3-3B`、`Qwen3.5` 等（`config_commercial.yaml` 排除含年營收門檻之 `LFM2.5` 與未稽核之 `Qwen3.5`）。**Wav2Lip** 僅限 **Research / Non-commercial**，嚴禁納入商用發行。完整清單見 [使用的模型](docs/models.md)。
+> 本機 `llama/` 與 `models/` 另可切換 Whisper `large-v3-turbo`／`base`、`LFM2.5`、`Granite-4.2-3B`、`Ministral-3-3B`、`Qwen3.5` 等（`config_commercial.yaml` 排除含年營收門檻之 `LFM2.5` 與未稽核之 `Qwen3.5`）。歷史版本曾附帶的 **Wav2Lip** 已自本專案移除（僅限 **Research / Non-commercial**，嚴禁納入商用發行）。完整清單見 [使用的模型](docs/models.md)。
 
 ---
 
@@ -327,10 +328,10 @@ nova-avatar/
 ├── src/                            # 後端核心原始碼
 │   ├── server/                     # aiohttp / WebRTC 服務、admin_auth.py、對話會話、routes/ 與 reply_streaming/
 │   ├── vad/                        # Silero 串流語音端點偵測
-│   ├── asr/                        # 語音轉文字（faster-whisper、FunASR）
+│   ├── asr/                        # 語音轉文字（faster-whisper）
 │   ├── llm/                        # LLM 路由、雲端預設與憑證解析 (cloud_presets.py)、Owned llama-server、回覆規則與看板協定
 │   ├── tts/                        # TTS 引擎工廠、PCM 輸出、google_auth.py、google_billing.py、google_quota.py 與 engines/（edge、google）
-│   ├── avatars/                    # 數位人引擎（musetalk、prerecorded、wav2lip [非商用]、ernerf、talkinggaussian）
+│   ├── avatars/                    # 數位人引擎（musetalk、prerecorded）
 │   ├── scene/                      # 綠幕色鍵去背與共用舞台背景合成
 │   ├── knowledge/                  # 內嵌 Haystack + Qdrant 知識庫服務、文件解析、EmbeddingSupervisor 與範圍設定
 │   ├── weather/                    # 中央氣象署天氣閘門與查詢工具
@@ -351,12 +352,13 @@ nova-avatar/
 │   ├── jetson-service.sh           # systemd --user 常駐服務檢查／安裝／健康檢查／日誌工具
 │   ├── check-cuda.py               # CUDA 與模型真實推論自檢
 │   ├── check-integration.py        # 品牌、授權、秘密防漏與商用基線離線檢查
+│   ├── prune-trash.py              # 清理過期 .deleted 回收站檔案
 │   └── run_voice_soak.py           # 多輪語音與異常恢復 soak 壓測
 ├── tools/                          # 開發與離線工具鏈
 │   └── skill-maintenance/          # 本地 Agent 技能同步與維護工具
 ├── integrations/                   # 外部服務整合模板
 │   └── systemd/                    # nova-avatar.service systemd unit
-├── models/                         # Whisper／FunASR／MuseTalk／知識庫嵌入 GGUF（models/knowledge/，不入 Git）
+├── models/                         # Whisper／MuseTalk／知識庫嵌入 GGUF（models/knowledge/，不入 Git）
 ├── llama/                          # GGUF 語言與視覺模型（不入 Git）
 ├── data/                           # 本機執行期資產與用量帳本（不入 Git）
 │   ├── avatars/                    # 數位人與預錄待機／說話素材
@@ -399,6 +401,6 @@ nova-avatar/
 
 - **Nova Avatar** 獨立撰寫的程式碼採 [Apache-2.0](LICENSE) 授權。
 - **MuseTalk** 程式碼採 MIT 授權（Copyright Tencent Music Entertainment Group）；其模型權重及相依套件另受各自條款約束。
-- 專案內整合的 **Wav2Lip** 僅供 **Research / Non-commercial**（學術與個人非商業用途），不得視為具商業許可。
+- 歷史版本曾包含的 **Wav2Lip** 僅供 **Research / Non-commercial**（學術與個人非商業用途），現已自專案移除；相關限制聲明保留於 `third_party/licenses/` 供歷史版本查閱。
 - Haystack、Qdrant、pypdf、python-docx、`models/knowledge/` 嵌入模型（如 BGE-M3）、中央氣象署 API、外部語音合成服務（Edge TTS、Google Cloud TTS）與各語言模型權重都有獨立授權；根目錄授權不涵蓋它們的權重與外部服務。
 - 詳見 [NOTICE](NOTICE)、[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 與 [來源標註稽核](docs/source-attribution-audit.md)。

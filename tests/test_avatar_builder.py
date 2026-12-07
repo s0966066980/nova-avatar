@@ -106,49 +106,6 @@ def test_build_musetalk_character_registers_in_catalog_with_real_face_parsing(tm
     assert (avatars_dir / "musetalk_imported" / "mask" / "00000000.png").is_file()
 
 
-def test_build_wav2lip_character_imports_bundled_face_detector_from_package(tmp_path):
-    from src.avatars.wav2lip.face_detection.detection.sfd import sfd_detector
-
-    frame = np.full((320, 320, 3), 120, dtype=np.uint8)
-    clip = tmp_path / "wav2lip_clip.mp4"
-    _write_test_video(clip, frame)
-    avatars_dir = tmp_path / "avatars"
-    avatars_dir.mkdir()
-
-    class FakeSFDDetector:
-        def __init__(self, device, verbose=False):
-            self.device = device
-            self.verbose = verbose
-
-        def detect_from_batch(self, images):
-            return [[np.array([80, 60, 240, 250, 0.99])] for _ in range(len(images))]
-
-    progress_events = []
-    with (
-        patch.object(sfd_detector, "SFDDetector", FakeSFDDetector),
-        patch(
-            "src.avatars.wav2lip.face_detection.detection.sfd.FaceDetector",
-            FakeSFDDetector,
-        ),
-        patch.object(builder, "avatars_root", return_value=avatars_dir),
-        patch.object(catalog, "avatars_root", return_value=avatars_dir),
-    ):
-        result = builder.build_character(
-            "wav2lip",
-            clip,
-            "wav2lip_imported",
-            progress=lambda pct, msg: progress_events.append((pct, msg)),
-        )
-        characters = catalog.list_avatar_characters()
-
-    assert result == {"type": "wav2lip", "avatar_id": "wav2lip_imported", "frames": 1}
-    assert progress_events and all(0 <= pct <= 100 for pct, _ in progress_events)
-    matched = next((item for item in characters if item["id"] == "wav2lip_imported"), None)
-    assert matched is not None
-    assert matched["type"] == "wav2lip"
-    assert (avatars_dir / "wav2lip_imported" / "face_imgs" / "00000000.png").is_file()
-
-
 def test_musetalk_vae_loads_vae_only_without_unet_when_runtime_model_absent(tmp_path):
     loaded = {}
 

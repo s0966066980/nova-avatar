@@ -970,17 +970,6 @@ const handleVoiceEvent = (event) => {
       message.streamingPreview = true
     }
     isThinking.value = false
-  } else if (event.type === 'assistant_response' && event.text) {
-    isThinking.value = false
-    const duplicate = chatMessages.value.some(
-      message => message.type === 'ai' && message.voiceTurnId === event.turn_id
-    )
-    if (!duplicate) {
-      addMessage(event.text, 'ai', {
-        voiceTurnId: event.turn_id,
-        replyMode: event.mode || 'legacy',
-      })
-    }
   } else if (event.type === 'turn_committed') {
     isThinking.value = false
     if (event.turn_id) {
@@ -1012,11 +1001,8 @@ const handleVoiceEvent = (event) => {
     const lastMessage = chatMessages.value[chatMessages.value.length - 1]
     if (lastMessage?.type === 'ai' && lastMessage.voiceTurnId === event.turn_id) {
       // Fragments remain the playback-commit signal and must not duplicate
-      // either streamed previews or legacy complete transcripts.
-      const alreadyRendered = (
-        lastMessage.streamingPreview === true
-        || lastMessage.replyMode === 'legacy'
-      )
+      // the streamed preview.
+      const alreadyRendered = lastMessage.streamingPreview === true
       if (!alreadyRendered || !lastMessage.text) {
         lastMessage.text += event.text
       }

@@ -56,7 +56,7 @@ class KnowledgeTurnIntegrationTests(unittest.IsolatedAsyncioTestCase):
             model=SimpleNamespace(avatar_id="alpha"),
             asr=SimpleNamespace(type="whisper", model_size="base", language="zh"),
             vad=SimpleNamespace(),
-            reply_streaming=SimpleNamespace(enabled=False),
+            reply_streaming=SimpleNamespace(),
             weather=WeatherConfig(enabled=True, county="臺北市", town=""),
         )
         self.session = VoiceTurnSession(93, config, self.avatar)
@@ -75,8 +75,11 @@ class KnowledgeTurnIntegrationTests(unittest.IsolatedAsyncioTestCase):
         llm_calls = []
         requests: list[RetrievalRequest] = []
 
-        def fake_llm(_text, _avatar, **kwargs):
+        def fake_llm(_text, avatar, **kwargs):
             llm_calls.append(kwargs)
+            info = dict(kwargs.get("datainfo") or {})
+            info["fragment_sequence"] = 0
+            avatar.put_msg_txt("一般回答", info)
             return "一般回答"
 
         async def fake_retrieve(req: RetrievalRequest):
@@ -134,8 +137,8 @@ class KnowledgeTurnIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("rag_context", calls[0])
         self.assertEqual(self.avatar.messages[0][0], "一般回答")
         self.assertEqual(
-            [e["text"] for e in self.events if e["type"] == "assistant_response"],
-            ["一般回答"],
+            [e["type"] for e in self.events if e["type"] == "assistant_response_done"],
+            ["assistant_response_done"],
         )
         rag_events = [e for e in self.events if e["type"] == "rag_retrieval"]
         self.assertEqual([e["status"] for e in rag_events], ["empty"])
@@ -156,7 +159,7 @@ class KnowledgeTurnIntegrationTests(unittest.IsolatedAsyncioTestCase):
         refusal_text, envelope = self.avatar.messages[0]
         self.assertEqual(refusal_text, settings.DEFAULT_REFUSAL_MESSAGE)
         self.assertEqual(
-            [e["text"] for e in self.events if e["type"] == "assistant_response"],
+            [e["text_delta"] for e in self.events if e["type"] == "assistant_response_delta"],
             [settings.DEFAULT_REFUSAL_MESSAGE],
         )
         rag_events = [e for e in self.events if e["type"] == "rag_retrieval"]
@@ -224,8 +227,11 @@ class KnowledgeTurnIntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def test_strict_grounding_exempts_selected_attachments(self):
         calls = []
 
-        def fake_llm(_text, _avatar, **kwargs):
+        def fake_llm(_text, avatar, **kwargs):
             calls.append(kwargs)
+            info = dict(kwargs.get("datainfo") or {})
+            info["fragment_sequence"] = 0
+            avatar.put_msg_txt("附件分析回答", info)
             return "附件分析回答"
 
         async def fake_retrieve(_req):

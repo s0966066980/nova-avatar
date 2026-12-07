@@ -40,15 +40,18 @@ recorded avatar portrait/voice release before commercial distribution.
 
 ## Wav2Lip
 
-- Role: optional lip-sync avatar engine
+- Role: formerly an optional lip-sync avatar engine; **removed on 2026-12-07**
+  and no longer bundled
 - Usage classification: **Research / Non-commercial**
 - Permitted upstream uses: research, academic, and personal use
 - Commercial use: **not permitted** for the upstream open-source code or models
 - Source: <https://github.com/Rudrabha/Wav2Lip>
 - Local restriction notice: [`third_party/licenses/Wav2Lip-NON-COMMERCIAL-NOTICE.txt`](third_party/licenses/Wav2Lip-NON-COMMERCIAL-NOTICE.txt)
 
-The `src/avatars/wav2lip/` integration and its upstream open-source weights
-must not be included in or used for a commercial Nova Avatar distribution.
+Earlier revisions in the Git history contain the `src/avatars/wav2lip/`
+integration; it and the upstream open-source weights must not be included in or
+used for a commercial Nova Avatar distribution. The restriction notice is kept
+for those revisions and for any copy that still carries them.
 
 ## Whisper
 
@@ -68,11 +71,15 @@ must not be included in or used for a commercial Nova Avatar distribution.
   this repository. Review upstream `snakers4/silero-vad` license and weight
   terms before external commercial packaging.
 
-## FunASR
+## FunASR (removed STT)
 
-- Role: optional automatic speech recognition backend
+- Role: formerly an optional automatic speech recognition backend (`funasr`);
+  **removed on 2026-12-07** and no longer integrated. `faster-whisper` is the
+  only STT engine.
 - Source: <https://github.com/modelscope/FunASR>
-- License: verify the exact FunASR release and model license before redistribution
+- License: earlier revisions in the Git history referenced FunASR; verify the
+  exact FunASR release and model license before redistributing any historical
+  revision that still includes it.
 
 ## Conversation PDF and image analysis
 
@@ -130,14 +137,11 @@ redistribution, as the root Apache-2.0 license does not relicense them.
 
 ## ER-NeRF, TalkingGaussian, and UltraLight
 
-- Role: optional avatar engines and related rendering components
-- License: verify each source distribution, bundled submodule, dataset, and model
-- Commercial status: do not assume the Nova Avatar Apache-2.0 license grants
-  commercial rights to these components
-
-Some TalkingGaussian submodules in this repository carry explicit
-non-commercial research/evaluation terms in their own license files. Those
-terms remain controlling for those files.
+These avatar engines were **removed from this repository on 2026-12-07** and are
+no longer bundled. Earlier revisions in the Git history still contain them with
+their embedded notices; some TalkingGaussian submodules in those revisions
+carry explicit non-commercial research/evaluation terms, which remain
+controlling for those files.
 
 ## Optional TTS backends
 
