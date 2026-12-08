@@ -87,11 +87,14 @@ def test_dockerfile_multistage_structure_and_env_contract():
     assert stage_names == [
         "web-builder",
         "native-builder",
+        "native-artifacts",
         "runtime-base",
         "runtime-realtime",
         "runtime-core",
     ]
     assert stage_names[-1] == "runtime-core", "Final Dockerfile stage must be runtime-core so default build targets core"
+    assert "--mount=type=cache,target=/root/.cache/uv" in text
+    assert "--mount=type=cache,target=/root/.npm" in text
 
     # web-builder
     _, web_body = stages["web-builder"]
@@ -134,8 +137,12 @@ def test_dockerfile_multistage_structure_and_env_contract():
         "MKL_NUM_THREADS=1",
         "OPENCV_FOR_THREADS_NUM=1",
         "PYTHONUNBUFFERED=1",
+        "PYTHONPATH=/app",
     ):
         assert token in base_body, f"runtime-base missing {token!r}"
+    assert base_body.index("uv sync") < base_body.index("COPY src/ ./src/"), (
+        "uv sync must run before COPY src/ so editing application code preserves the Python dependency layer cache"
+    )
 
     # runtime-realtime
     realtime_base, realtime_body = stages["runtime-realtime"]

@@ -10,7 +10,8 @@
 ARG NODE_IMAGE=node:22-bookworm-slim
 ARG CUDA_DEVEL_IMAGE=nvcr.io/nvidia/cuda:13.0.0-cudnn-devel-ubuntu24.04
 ARG CUDA_RUNTIME_IMAGE=nvcr.io/nvidia/cuda:13.0.0-cudnn-runtime-ubuntu24.04
-ARG NOVA_BUILD_JOBS=8
+ARG NATIVE_STAGE=native-builder
+ARG NOVA_BUILD_JOBS=12
 
 # ---------------------------------------------------------------------------
 # Stage 1: Build single-origin web frontend (outputs web/dist/ only)
@@ -20,7 +21,7 @@ FROM ${NODE_IMAGE} AS web-builder
 WORKDIR /src/web
 
 COPY web/package.json web/package-lock.json ./
-RUN npm ci
+RUN --mount=type=cache,target=/root/.npm npm ci
 
 COPY web/ ./
 RUN npm run build
@@ -40,7 +41,9 @@ ENV DEBIAN_FRONTEND=noninteractive \
     CUDA_HOME=/usr/local/cuda \
     PATH="/usr/local/cuda/bin:${PATH}"
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    apt-get update && apt-get install -y --no-install-recommends \
         build-essential \
         ca-certificates \
         cmake \
@@ -48,12 +51,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         git \
         libopenblas-dev \
         ninja-build \
-        pkg-config \
-    && rm -rf /var/lib/apt/lists/*
+        pkg-config
 
 COPY --from=ghcr.io/astral-sh/uv:0.7.12 /uv /uvx /usr/local/bin/
 
-RUN uv venv --python 3.11 /opt/build-venv && \
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv venv --python 3.11 /opt/build-venv && \
     uv pip install --python /opt/build-venv/bin/python \
         pybind11==2.11.1 \
         wheel \
@@ -108,6 +111,9 @@ RUN git clone --depth 1 --branch "${LLAMA_CPP_VERSION}" \
     cp -a /tmp/llama.cpp/build/bin/*.so* /opt/llama/lib/ 2>/dev/null || true && \
     rm -rf /tmp/llama.cpp
 
+# Indirection stage allowing reuse of a prebuilt native image via --build-arg NATIVE_STAGE=<image>
+FROM ${NATIVE_STAGE} AS native-artifacts
+
 # ---------------------------------------------------------------------------
 # Stage 3: Shared production runtime base (prerecorded baseline + voice + LLM + RAG)
 # ---------------------------------------------------------------------------
@@ -115,7 +121,9 @@ FROM ${CUDA_RUNTIME_IMAGE} AS runtime-base
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates \
         curl \
         ffmpeg \
@@ -123,40 +131,44 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libglib2.0-0 \
         libgomp1 \
         libopenblas0 \
-        libsndfile1 \
-    && rm -rf /var/lib/apt/lists/*
+        libsndfile1
 
 COPY --from=ghcr.io/astral-sh/uv:0.7.12 /uv /uvx /usr/local/bin/
 
-# Install native CTranslate2 and llama-server runtime artifacts from native-builder
-COPY --from=native-builder /opt/ctranslate2/lib /opt/ctranslate2/lib
-COPY --from=native-builder /opt/llama/bin/llama-server /usr/local/bin/llama-server
-COPY --from=native-builder /opt/llama/lib /usr/local/lib
+# Install native CTranslate2 and llama-server runtime artifacts from native-artifacts
+COPY --from=native-artifacts /opt/ctranslate2/lib /opt/ctranslate2/lib
+COPY --from=native-artifacts /opt/llama/bin/llama-server /usr/local/bin/llama-server
+COPY --from=native-artifacts /opt/llama/lib /usr/local/lib
 
 RUN printf '/opt/ctranslate2/lib\n/usr/local/lib\n' > /etc/ld.so.conf.d/nova-avatar.conf && \
     ldconfig
 
 WORKDIR /app
 
-RUN uv python install 3.11
+RUN --mount=type=cache,target=/root/.cache/uv uv python install 3.11
 
-# Stage the freshly built SM 8.7 CTranslate2 wheel where pyproject.toml resolves it
-COPY --from=native-builder /opt/ctranslate2/wheels /app/.local/jetson/wheels/
-
-# Copy project metadata, source code, immutable factory configs, and scripts
+# Stage the SM 8.7 CTranslate2 wheel and install Python dependencies BEFORE copying src/
+# so editing application code or frontend files never invalidates the uv sync layer.
+COPY --from=native-artifacts /opt/ctranslate2/wheels /app/.local/jetson/wheels/
 COPY pyproject.toml uv.lock README.md LICENSE NOTICE THIRD_PARTY_NOTICES.md ./
+COPY scripts/fix-jetson-wheel-tags.py ./scripts/
+
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --python 3.11 --no-dev --no-install-project --extra vad && \
+    /app/.venv/bin/python scripts/fix-jetson-wheel-tags.py
+
+# Copy application source, immutable factory configs, scripts, and web/dist last for fast rebuilds
 COPY src/ ./src/
 COPY config/config.yaml config/config_*.yaml config/prompt_en.txt config/*.env.example ./config/
-COPY scripts/check-cuda.py scripts/fix-jetson-wheel-tags.py scripts/docker-entrypoint.sh ./scripts/
+COPY scripts/check-cuda.py scripts/docker-entrypoint.sh ./scripts/
 COPY scripts/lib/server-config.sh ./scripts/lib/server-config.sh
 COPY --from=web-builder /src/web/dist /app/web/dist
 
 RUN chmod +x /app/scripts/docker-entrypoint.sh && \
-    uv sync --python 3.11 --no-dev --extra vad && \
-    /app/.venv/bin/python scripts/fix-jetson-wheel-tags.py && \
     mkdir -p /app/models /app/llama /app/data /app/state /app/secrets /app/ssl_certs /app/.cache/jetson /app/logs
 
-ENV NOVA_AVATAR_STATE_DIR=/app/state \
+ENV PYTHONPATH=/app \
+    NOVA_AVATAR_STATE_DIR=/app/state \
     NOVA_AVATAR_SECRETS_DIR=/app/secrets \
     NOVA_AVATAR_CACHE_DIR=/app/.cache/jetson \
     NOVA_CONFIG_FILE=config/config_commercial.yaml \
@@ -176,7 +188,8 @@ ENTRYPOINT ["/app/scripts/docker-entrypoint.sh"]
 # ---------------------------------------------------------------------------
 FROM runtime-base AS runtime-realtime
 
-RUN uv sync --python 3.11 --no-dev --extra vad --extra musetalk && \
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --python 3.11 --no-dev --extra vad --extra musetalk && \
     /app/.venv/bin/python scripts/fix-jetson-wheel-tags.py
 
 # ---------------------------------------------------------------------------

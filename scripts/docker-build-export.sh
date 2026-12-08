@@ -12,18 +12,21 @@ PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TARGET="runtime-core"
 TAG=""
 EXPORT_PATH=""
-BUILD_JOBS=""
+BUILD_JOBS="$(nproc 2>/dev/null || echo 8)"
+NATIVE_IMAGE=""
 
 usage() {
     cat <<'EOF'
 Usage: scripts/docker-build-export.sh [OPTIONS]
 
 Options:
-  --target <runtime-core|runtime-realtime>  Build target (default: runtime-core)
-  --tag <image:tag>                         Output image tag (default: nova-avatar:jetson-core
-                                            or nova-avatar:jetson-realtime)
+  --target <runtime-core|runtime-realtime|native-builder>
+                                            Build target (default: runtime-core)
+  --tag <image:tag>                         Output image tag (default: nova-avatar:jetson-core,
+                                            nova-avatar:jetson-realtime, or nova-avatar-native:sm87)
+  --native-image <image:tag>                Reuse a prebuilt native-builder image (skips CUDA compilation)
   --export <path.tar.gz>                    Export offline archive for `docker load`
-  --jobs <N>                                Override NOVA_BUILD_JOBS build arg
+  --jobs <N>                                Override NOVA_BUILD_JOBS build arg (default: nproc)
   -h, --help                                Show this help message
 EOF
 }
@@ -50,6 +53,11 @@ while [[ $# -gt 0 ]]; do
             BUILD_JOBS="$2"
             shift 2
             ;;
+        --native-image)
+            [[ $# -ge 2 ]] || { echo "ERROR: --native-image requires a value" >&2; exit 1; }
+            NATIVE_IMAGE="$2"
+            shift 2
+            ;;
         -h|--help)
             usage
             exit 0
@@ -69,8 +77,11 @@ case "$TARGET" in
     runtime-realtime)
         TAG="${TAG:-nova-avatar:jetson-realtime}"
         ;;
+    native-builder)
+        TAG="${TAG:-nova-avatar-native:sm87}"
+        ;;
     *)
-        echo "ERROR: unsupported target '$TARGET' (expected runtime-core or runtime-realtime)" >&2
+        echo "ERROR: unsupported target '$TARGET' (expected runtime-core, runtime-realtime, or native-builder)" >&2
         exit 1
         ;;
 esac
@@ -83,6 +94,10 @@ BUILD_ARGS=(
 
 if [[ -n "$BUILD_JOBS" ]]; then
     BUILD_ARGS+=(--build-arg "NOVA_BUILD_JOBS=$BUILD_JOBS")
+fi
+
+if [[ -n "$NATIVE_IMAGE" ]]; then
+    BUILD_ARGS+=(--build-arg "NATIVE_STAGE=$NATIVE_IMAGE")
 fi
 
 BUILD_ARGS+=("$PROJECT_ROOT")

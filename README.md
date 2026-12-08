@@ -200,31 +200,63 @@ uvx --from huggingface_hub hf download google/gemma-4-E2B-it-qat-q4_0-gguf \
 
 ### 方式 A：Docker Compose 單一應用容器（Jetson 正式部署標準）
 
-依據 [ADR-0024](docs/adr/0024-jetson-docker-deployment.md)，正式交付採**建置機預建映像、目標機零編譯**流程，完整步驟、離線 tarball／Registry 交付與升級回滾請見 [Docker Compose 正式部署指南](docs/docker-deployment.md)：
+依據 [ADR-0024](docs/adr/0024-jetson-docker-deployment.md)，正式交付採**預建映像＋宿主外掛資料**模式：程式碼與執行環境在映像內，模型、素材、設定與金鑰全部留在宿主 `/srv/nova-avatar/`，升級不遺失資料。詳細離線 tarball／Registry 交付與回滾請見 [Docker Compose 正式部署指南](docs/docker-deployment.md)。
+
+#### 1. 首次建置與啟動
 
 ```bash
-# 建置機：建置預設商用基線（預錄呈現）映像並選擇性匯出離線壓縮檔
-bash scripts/docker-build-export.sh --target runtime-core --export dist/nova-avatar-jetson-core.tar.gz
+# ① 建置映像（預設 runtime-core 預錄呈現；若需 MuseTalk 即時嘴型，改 --target runtime-realtime）
+bash scripts/docker-build-export.sh --target runtime-core --tag nova-avatar:jetson-core
 
-# 目標機：初始化宿主單一根目錄 /srv/nova-avatar/（含 secrets/ 700 權限檢查）
+# ② 建立宿主資料目錄（只需做一次，之後升級映像不用重複）
+sudo mkdir -p /srv/nova-avatar && sudo chown "$USER:$USER" /srv/nova-avatar
 bash scripts/docker-init-host.sh /srv/nova-avatar
 
-# 目標機：準備 .env.docker 並啟動單一容器（:8010 單一入口，保留 Owned llama-server）
-cp .env.docker.example .env.docker
+# ③ 複製既有權重、素材與憑證進 /srv/nova-avatar/
+rsync -a models/ /srv/nova-avatar/models/
+rsync -a llama/  /srv/nova-avatar/llama/
+rsync -a data/   /srv/nova-avatar/data/
+rsync -a ssl_certs/ /srv/nova-avatar/ssl_certs/
+cp -a config/runtime_overrides.yaml config/knowledge_settings.yaml /srv/nova-avatar/state/ 2>/dev/null || true
+cp -a config/cwa.env config/google_tts.env config/google-tts-sa.json config/llm.env /srv/nova-avatar/secrets/ 2>/dev/null || true
+chmod 600 /srv/nova-avatar/secrets/* 2>/dev/null || true
+
+# ④ 設定環境檔並啟動（:8010 單一入口，保留 Owned llama-server）
+cp .env.docker.example .env.docker   # 依需要修改 NOVA_IMAGE、NOVA_CONFIG_FILE、NOVA_ADMIN_PASSWORD
 docker compose --env-file .env.docker up -d
-curl -sk https://127.0.0.1:8010/health
 ```
+
+#### 2. 開啟前台與後台
+
+容器啟動後直接用瀏覽器開啟（本機可將 `<orin-host>` 改為 `127.0.0.1`；跨裝置連入請先依 [https-device-trust.md](docs/https-device-trust.md) 信任憑證以啟用麥克風）：
+
+| 入口 | 預設位址 | 說明與存取權限 |
+| --- | --- | --- |
+| **後台（Web 控制台）** | `https://<orin-host>:8010/` | 管理模型、角色、聲音、知識庫與回覆規則（設 `NOVA_ADMIN_PASSWORD` 時需登入） |
+| **前台（數位人舞台）** | `https://<orin-host>:8010/stage.html` | 訪客免登入直接語音／文字互動（受單一活躍舞台接管保護） |
+| **健康檢查** | `https://<orin-host>:8010/health` | 公開，可用 `curl -sk https://127.0.0.1:8010/health` 驗證 |
+
+#### 3. 之後修改程式如何重新 Build 與常用指令
+
+只要沒動到底層編譯版本，Docker cache 會自動略過耗時的 `CTranslate2`／`llama.cpp` 編譯，重 build 通常只需數十秒：
+
+```bash
+# 修改 src/、web/src/ 或 config/config_*.yaml 後重新建置並重啟容器
+bash scripts/docker-build-export.sh --target runtime-core --tag nova-avatar:jetson-core
+docker compose --env-file .env.docker up -d
+
+# 常用維運：查看即時日誌 / 停止服務
+docker compose --env-file .env.docker logs -f
+docker compose --env-file .env.docker down
+```
+
+- 在控制台修改設定、切換模型或上傳知識庫文件會直接寫入 `/srv/nova-avatar/state/` 與 `data/`，**不需要重新 build**。
+- 若需將映像離線交付到另一台 Orin，建置時加上 `--export dist/nova-avatar-jetson-core.tar.gz`，目標機以 `gunzip -c <檔名> | docker load` 匯入即可。
 
 > 既有裸機 `systemd --user`（`scripts/jetson-service.sh` 與 `integrations/systemd/nova-avatar.service`）已標示為**棄用（Deprecated）**，僅供既有機器平滑過渡。本機手動啟動單一入口仍可使用：
 > ```bash
 > NOVA_ADMIN_PASSWORD=<管理者密碼> bash scripts/start-server.sh config/config_commercial.yaml
 > ```
-
-| 入口 | 預設位址 | 存取權限 |
-| --- | --- | --- |
-| Web 控制台 | `https://<orin-host>:8010/` | 管理者密碼 Cookie 驗證（設定 `NOVA_ADMIN_PASSWORD` 時啟用） |
-| 數位人舞台 | `https://<orin-host>:8010/stage.html` | 跨裝置免登入存取（受單一活躍舞台接管保護） |
-| 健康檢查 | `https://<orin-host>:8010/health` | 公開 |
 
 ### 方式 B：前景開發與診斷模式
 
