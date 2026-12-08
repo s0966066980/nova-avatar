@@ -270,14 +270,32 @@ def test_enabling_a_member_also_checks_the_composition_revision(store):
     assert [m["profile_id"] for m in live_members(saved)] == ["weather", "s1"]
 
 
+@pytest.mark.parametrize("main_endpoint,endpoint,model", [
+    ("llamacpp", "llamacpp", None),
+    ("llamacpp", "google-gemini", "gemini-specialist"),
+    ("google-gemini", "google-gemini", "gemini-specialist"),
+])
+def test_specialist_can_enable_its_own_model_and_speech_engine(store, main_endpoint, endpoint, model):
+    library = store.load()
+    profiles = deepcopy(library["profiles"])
+    profiles[0]["llm"]["endpoint"] = main_endpoint
+    specialist = next(profile for profile in profiles if profile["id"] == "s1")
+    specialist["llm"].update(endpoint=endpoint, model=model or profiles[0]["llm"]["model"])
+    specialist["tts"].update(type="googletts", ref_file="cmn-TW-Standard-A", voice_en_us="en-US-Standard-C")
+    store.save_profiles(profiles, expected_revision=library["profiles_revision"])
+    library = _add(store, "s1", enabled=True)
+    library, _ = store.update_composition(expected_revision=library["composition"]["revision"], enabled=True)
+    assert [member["profile_id"] for member in live_members(library)] == ["weather", "s1"]
+
+
 def test_an_incompatible_member_cannot_be_enabled_but_keeps_its_settings(store):
     library = store.load()
     profiles = deepcopy(library["profiles"])
     for profile in profiles:
         if profile["id"] in {"s1", "s2"}:
-            profile["llm"]["model"] = "another-local-model"
+            profile["engine"] = "fake"
     library = store.save_profiles(profiles, expected_revision=library["profiles_revision"])
-    assert compatibility_report(library)["s1"] == ["即時組合必須共用同一 LLM 服務及模型"]
+    assert compatibility_report(library)["s1"] == ["即時角色組合需要 MuseTalk 數位人"]
     assert compatibility_report(library)["s3"] == []
     library = _add(store, "s1", description="保留的介紹")
     member = _member(store, "s1")
@@ -298,18 +316,18 @@ def test_changing_the_main_avatar_disables_incompatible_members_only_when_confir
     library = store.load()
     profiles = deepcopy(library["profiles"])
     for profile in profiles:
-        if profile["id"] in {"s3", "s1"}:
-            profile["llm"]["model"] = "another-local-model"
+        if profile["id"] == "s1":
+            profile["engine"] = "fake"
     library = store.save_profiles(profiles, expected_revision=library["profiles_revision"])
     revision = library["composition"]["revision"]
     with pytest.raises(ProfileError, match="不相容") as error:
         store.update_composition(expected_revision=revision, main="s3")
-    assert error.value.extra["disable_required"] == ["weather", "s2"]
+    assert error.value.extra["disable_required"] == ["s1"]
     saved, disabled = store.update_composition(expected_revision=revision, main="s3", confirm_disable=True)
-    assert disabled == ["weather", "s2"]
+    assert disabled == ["s1"]
     composition = saved["composition"]
     assert composition["main"]["profile_id"] == "s3"
-    assert {m["profile_id"]: m["enabled"] for m in composition["members"]} == {"weather": False, "s1": True, "s2": False}
+    assert {m["profile_id"]: m["enabled"] for m in composition["members"]} == {"weather": True, "s1": False, "s2": True}
     assert composition["revision"] == revision + 1
     with pytest.raises(ProfileError, match="目前是專門數位人"):
         store.update_composition(expected_revision=composition["revision"], main="s1")

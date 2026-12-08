@@ -563,7 +563,7 @@ class ProfileStore:
 
 
 def _require_compatible(library: dict, member: dict) -> None:
-    """An enabled member must share the main avatar's engines and services."""
+    """An enabled member must support the composition's real-time renderer."""
     if member.get("enabled") is not True:
         return
     profiles = {p["id"]: p for p in library["profiles"]}

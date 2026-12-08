@@ -140,15 +140,15 @@ def test_invalid_transition_does_not_damage_current_settings(profiles, edge):
     assert store.path.read_bytes() == before
 
 
-def test_different_model_can_be_saved_but_not_activated_as_live_member(profiles):
+def test_different_model_can_be_saved_and_activated_as_live_member(profiles):
     store, config, data = profiles
-    data["profiles"][1]["llm"]["model"] = "another-local-model"
+    data["profiles"][1]["llm"].update(endpoint="google-gemini", model="gemini-fixture")
     saved = _save_profiles(store, data)
-    assert saved["profiles"][1]["llm"]["model"] == "another-local-model"
-    assert "即時組合必須共用同一 LLM 服務及模型" in incompatibility(*saved["profiles"][:2])
+    assert saved["profiles"][1]["llm"]["model"] == "gemini-fixture"
+    assert incompatibility(*saved["profiles"][:2]) == []
     saved["composition"]["enabled"] = True
     assert saved["composition"]["members"][0]["enabled"]
-    assert live_members(saved) == []
+    assert [member["profile_id"] for member in live_members(saved)] == ["weather"]
 
 
 def test_return_resumes_only_that_roles_played_history_and_reset_clears_both(profiles, monkeypatch):
