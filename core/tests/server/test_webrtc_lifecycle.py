@@ -220,6 +220,41 @@ def test_single_profile_config_drives_new_voice_sessions_without_handoff(rtc, mo
     asyncio.run(run())
 
 
+@pytest.mark.parametrize(("engine", "voice_zh", "voice_en"), [
+    ("edgetts", "zh-TW-HsiaoYuNeural", "en-US-AriaNeural"),
+    ("googletts", "cmn-TW-Standard-B", "en-US-Neural2-C"),
+])
+def test_english_offer_preserves_the_roles_chinese_voice_on_locale_change(rtc, monkeypatch, engine, voice_zh, voice_en):
+    from llm_fakes import FakeLlm
+
+    monkeypatch.setattr(state, "roles", None)
+    monkeypatch.setattr(state, "llm", FakeLlm(), raising=False)
+    monkeypatch.setattr(webrtc, "VoiceTurnSession", VoiceTurnSession)
+    monkeypatch.setattr("nova_core.server.conversations.warm_voice", AsyncMock())
+    use_renderers(monkeypatch, lambda config, *args: fake_renderer(config=config, flush_talk=Mock()))
+    state.config.conversation.locale = "en-US"
+    state.config.tts.type = engine
+    state.config.tts.ref_file = voice_zh
+    state.config.tts.voice_en_us = voice_en
+    request = rtc.request()
+    request.json.return_value.update(locale="en-US")
+
+    async def run():
+        try:
+            response = await webrtc.offer(request)
+            assert response.status == 200
+            voice = state.voice_sessions[json.loads(response.text)["sessionid"]]
+            assert voice.config.tts.ref_file == voice_en
+            await voice.apply_conversation({"locale": "zh-TW"})
+            assert voice.config.tts.ref_file == voice_zh
+        finally:
+            for peer in rtc.peers:
+                peer.connectionState = "failed"
+                await peer.handlers["connectionstatechange"]()
+
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize('source_role', ['console', 'stage'])
 @pytest.mark.parametrize('late_join', [False, True])
 def test_questions_and_played_answers_stay_on_the_source_page(rtc, monkeypatch, source_role, late_join):

@@ -13,7 +13,7 @@ from uuid import uuid4
 from nova_contracts.common import ServiceError
 from nova_contracts.llm import LocalModelsQuery, SessionProfile, SessionRef, WeatherQuery
 from nova_llm.adapter import CloudModelError, test_cloud_model
-from nova_llm.config_section import is_cloud, local_server_settings, resolve_endpoint
+from nova_llm.config_section import is_cloud, local_server_identity, local_server_settings, resolve_endpoint
 from nova_core.profiles.media import TransitionMedia
 from nova_core.profiles.routing import route_question, weather_member
 from nova_tts.config_section import TTSConfig
@@ -173,14 +173,9 @@ class ConversationRoles:
             return {"cancelled": True}
         self.error = ""
         self.notify(voice)
-        try:
-            route = await asyncio.to_thread(
-                self.router, voice.config, self.library, self.current_id, text,
-                self.manager.llm_history(sid), self.confirmed.get(sid, {}))
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            return {"fixed": "目前無法確認問題的接手方式，請再說一次您的問題。"}
+        route = await asyncio.to_thread(
+            self.router, voice.config, self.library, self.current_id, text,
+            self.manager.llm_history(sid), self.confirmed.get(sid, {}))
         if not voice._is_current(turn_id, generation):
             return {"cancelled": True}
         target_id = route["target"]
@@ -424,13 +419,14 @@ def _adopt_main_voice(config, library) -> None:
     main = next(p for p in library["profiles"] if p["id"] == main_profile_id(library))
     config.tts = TTSConfig(**deepcopy(main["tts"]))
     conv = getattr(config, "conversation", None)
-    if conv is not None and config.tts.type == "googletts":
-        zh_voice, en_voice = tts_section.resolve_google_bilingual_voices(
-            zh_tw=(config.tts.ref_file,),
-            en_us=(config.tts.voice_en_us,),
-        )
-        conv.voice_zh_tw = zh_voice
-        conv.voice_en_us = en_voice
+    if conv is not None:
+        if config.tts.type == "googletts":
+            conv.voice_zh_tw, conv.voice_en_us = tts_section.resolve_google_bilingual_voices(
+                zh_tw=(config.tts.ref_file,), en_us=(config.tts.voice_en_us,))
+        elif config.tts.type == "edgetts":
+            defaults = TTSConfig()
+            conv.voice_zh_tw = config.tts.ref_file or defaults.ref_file
+            conv.voice_en_us = config.tts.voice_en_us or defaults.voice_en_us
 
 
 def adopt_saved_main_voice(config, path) -> bool:
@@ -466,6 +462,8 @@ class RoleCoordinator:
         self.profiles_applied = False
         self.phase, self.error = "disabled", ""
         self._apply_waiting = False
+        self._apply_finished = asyncio.Event()
+        self._apply_finished.set()
         self._pending_library = None
 
     def _load_assets(self, config):
@@ -537,8 +535,7 @@ class RoleCoordinator:
     def _shared_model_conflict(target, current):
         if target.llm.provider != "llamacpp" or current.llm.provider != "llamacpp":
             return False
-        return (target.llm.model.removesuffix(".gguf"), target.llm.base_url, target.llm.llamacpp_ctx) != (
-            current.llm.model.removesuffix(".gguf"), current.llm.base_url, current.llm.llamacpp_ctx)
+        return local_server_identity(target.llm) != local_server_identity(current.llm)
 
     @staticmethod
     def _apply_error(profile, message, status=409, **extra):
@@ -546,12 +543,28 @@ class RoleCoordinator:
                             profile_id=profile["id"], **extra)
 
     async def _validate_model_endpoints(self, candidates, *, startup):
+        from nova_core.server.runtime_settings import fetch_ollama_models
+
         checked = set()
+        ollama_catalogs = {}
         for profile, config in candidates:
             llm = config.llm
             if llm.endpoint in getattr(self.state, "removing_llm_keys", ()):
                 raise self._apply_error(profile, "此端點的 API Key 正在移除，請稍後再試")
-            if startup or not is_cloud(llm.provider):
+            if startup:
+                continue
+            if llm.provider == "ollama":
+                if llm.base_url not in ollama_catalogs:
+                    ollama_catalogs[llm.base_url] = await fetch_ollama_models(llm.base_url)
+                catalog = ollama_catalogs[llm.base_url]
+                if not catalog["reachable"]:
+                    raise self._apply_error(profile, f"無法連線至 Ollama 端點「{llm.endpoint}」")
+                names = {entry["name"] for entry in catalog["models"]}
+                has_tag = ":" in llm.model.rsplit("/", 1)[-1]
+                if llm.model not in names and (has_tag or f"{llm.model}:latest" not in names):
+                    raise self._apply_error(profile, f"Ollama 端點未安裝回答模型「{llm.model}」")
+                continue
+            if not is_cloud(llm.provider):
                 continue
             identity = (llm.endpoint, llm.model)
             if identity in checked:
@@ -593,10 +606,14 @@ class RoleCoordinator:
             return True
         # A session may be speaking through the cloud today and hand off to
         # its snapshotted GGUF before it ends.
-        roles = getattr(voice, "_role_coordinator", None)
-        return roles is not None and any(
-            self._shared_model_conflict(local[1], profile_config(roles.base_config, profile))
-            for profile in enabled_profiles(roles.library))
+        roles = voice.role_coordinator
+        if roles is not None:
+            for profile in enabled_profiles(roles.library):
+                role_config = profile_config(roles.base_config, profile)
+                voice.apply_console_answer_model(role_config)
+                if self._shared_model_conflict(local[1], role_config):
+                    return True
+        return False
 
     def _previous_managed_model(self):
         base = self.state.config
@@ -634,12 +651,14 @@ class RoleCoordinator:
 
     async def apply(self, library=None, *, startup=False):
         if self._apply_waiting or getattr(self.state, "switching", False) or getattr(self.state, "settings_applying", False):
-            raise ProfileError("設定正在套用，請稍候", 409)
+            raise ProfileError("設定正在套用，請稍候", 409, reason="settings_busy")
         self._apply_waiting = True
+        self._apply_finished.clear()
         try:
             return await self._apply(library, startup=startup)
         finally:
             self._apply_waiting = False
+            self._apply_finished.set()
 
     async def _apply(self, library, *, startup):
         from nova_core.server.runtime_settings import SettingsError, validate_role_tts_settings
@@ -706,11 +725,12 @@ class RoleCoordinator:
         publish = asyncio.create_task(asyncio.to_thread(
             self._publish_candidate, target, local, previous, startup=startup))
         cancelled = None
-        try:
-            await asyncio.shield(publish)
-        except asyncio.CancelledError as exc:
-            cancelled = exc
-            await publish
+        while not publish.done():
+            try:
+                await asyncio.shield(publish)
+            except asyncio.CancelledError as exc:
+                cancelled = exc
+        publish.result()
         if prepared_model is not None:
             self.state.model, self.state.avatar = prepared_model, cache[main["avatar_id"]]
             self.state.config.model = config.model
@@ -750,12 +770,14 @@ class RoleCoordinator:
         if active_values == saved_values:
             updated["revision"] = saved["revision"]
         self._apply_waiting = True
+        self._apply_finished.clear()
         try:
             if self.profiles_applied:
                 await asyncio.to_thread(self.store.publish, updated)
             self.library = updated
         finally:
             self._apply_waiting = False
+            self._apply_finished.set()
         return self.snapshot()
 
     def config_for_session(self):
@@ -784,10 +806,13 @@ class RoleCoordinator:
             roles.cancel(sessionid)
 
     async def apply_pending(self):
+        await self._apply_finished.wait()
         if not self.state.avatar_streams and self._pending_library is not None:
             try:
                 await self.apply(self._pending_library)
             except ProfileError as exc:
+                if exc.extra.get("reason") == "settings_busy":
+                    return
                 self.error = str(exc)
                 self._pending_library = None
                 logger.warning("Deferred role settings could not be applied: %s", exc)

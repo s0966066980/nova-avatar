@@ -196,6 +196,51 @@ def test_a_running_channel_uses_each_roles_engine_and_voice():
     assert engines[1].flushed == 1
 
 
+@pytest.mark.parametrize("keep_source", [False, True])
+def test_flush_can_cancel_old_audio_while_the_new_engine_starts(keep_source):
+    from nova_tts.adapter import InProcessTtsService
+
+    starting = threading.Event()
+    release = threading.Event()
+    flushed = threading.Event()
+
+    class DelayedEngine(FakeEngine):
+        def render(self, quit_event):
+            starting.set()
+            assert release.wait(3)
+            super().render(quit_event)
+
+    def factory(engine, config, sink):
+        return (FakeEngine if engine == "googletts" else DelayedEngine)(config, sink)
+
+    tts = InProcessTtsService(SETTINGS, create_engine=factory)
+    source = TtsVoice(engine="googletts", voice="cmn-TW-Standard-A")
+    target = TtsVoice(engine="edgetts", voice="zh-TW-HsiaoYuNeural")
+    channel = tts.open_channel(source, object())
+    channel.run(threading.Event())
+    switch = threading.Thread(target=channel.set_voice, args=(target,))
+
+    def flush():
+        channel.flush()
+        flushed.set()
+
+    cancel = threading.Thread(target=flush)
+    switch.start()
+    try:
+        assert starting.wait(2)
+        cancel.start()
+        assert flushed.wait(1)
+        assert channel.voice == source
+        if keep_source:
+            channel.set_voice(source)
+    finally:
+        release.set()
+        switch.join(3)
+        if cancel.ident is not None:
+            cancel.join(3)
+    assert channel.voice == (source if keep_source else target)
+
+
 def test_the_tts_openapi_posts_one_fragment_and_streams_pcm_back():
     from nova_contracts.http import openapi_document
     from nova_contracts.tts import HTTP_API

@@ -549,6 +549,13 @@ def validate_role_tts_settings(config, params: Dict[str, Any]) -> None:
         )
     if _voice_source(engine) == tts_section.VOICE_SOURCE_GOOGLE:
         _resolve_google_tts_settings(config, params, ref_file=sources["ref_file"])
+    elif _voice_source(engine) == tts_section.VOICE_SOURCE_EDGE:
+        voice_zh = sources["ref_file"]
+        voice_en = params.get("voice_en_us", config.tts.voice_en_us)
+        if voice_zh and voice_zh not in EDGE_TTS_ZH_TW_VOICE_IDS:
+            raise SettingsError("請選擇可用的 Edge TTS 台灣華語聲線")
+        if voice_en and voice_en not in EDGE_TTS_EN_US_VOICE_IDS:
+            raise SettingsError("請選擇可用的 Edge TTS 美式英語聲線")
 
 
 def apply_tts_settings(

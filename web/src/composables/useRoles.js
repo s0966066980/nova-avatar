@@ -33,7 +33,7 @@ export function useRoles() {
     const { library, cloud_roles: cloudRoles = [] } = await request()
     if (cloudRoles.length) {
       const roles = cloudRoles.map(({ name, endpoint }) => `「${name}」 → ${endpoint}`).join('\n')
-      if (!window.confirm(`以下角色會將訪客的語音轉寫、相關對話內容與回覆規則送到各自的雲端端點。\n\n${roles}\n\n要套用此版本到舞台嗎？`)) return false
+      if (!window.confirm(`以下角色會將訪客的語音轉寫、相關對話內容、角色 Prompt 與回覆規則送到各自的雲端端點。\n\n${roles}\n\n要套用此版本到舞台嗎？`)) return false
     }
     await request('/apply', 'POST', { expected_revision: library.revision, confirm_cloud: Boolean(cloudRoles.length) })
     return true

@@ -801,6 +801,8 @@ def test_role_coordinator_reapply_googletts_validates_and_syncs_without_preview(
     monkeypatch.setattr("nova_render.catalog.avatar_uses_green_screen", lambda *_: True)
 
     store, cfg, library = _init_profile_store(tmp_path, monkeypatch)
+    cfg.llm.llamacpp_dir = str(tmp_path)
+    (tmp_path / f"{library['profiles'][0]['llm']['model']}.gguf").touch()
     library["profiles"][0]["tts"].update(
         {
             "type": "googletts",

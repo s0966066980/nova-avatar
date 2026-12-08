@@ -21,7 +21,7 @@ from nova_llm.adapter import (
     test_cloud_model,
     update_cloud_endpoint,
 )
-from nova_llm.config_section import EndpointError, apply_endpoint, is_cloud, local_server_settings
+from nova_llm.config_section import EndpointError, apply_endpoint, is_cloud, local_server_identity, local_server_settings
 
 _MUTATION = asyncio.Lock()
 
@@ -97,10 +97,9 @@ def _can_trial(voice):
 
 
 async def _start_trial_local_model(voice, settings, model):
-    wanted = local_server_settings(settings, model=model.removesuffix(".gguf"))
+    wanted = local_server_identity(settings, model=model)
     for active in _shared_llm_settings(voice):
-        if active.provider == "llamacpp" and local_server_settings(
-                active, model=active.model.removesuffix(".gguf")) != wanted:
+        if active.provider == "llamacpp" and local_server_identity(active) != wanted:
             raise CloudModelError("另一位角色需要目前的本機模型，請選擇同一個模型或其他端點")
     if state.switching or state.settings_applying or (state.roles and state.roles.snapshot().get("applying")):
         raise CloudModelError("正在套用設定，請稍後再試")

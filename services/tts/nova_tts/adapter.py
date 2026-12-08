@@ -85,6 +85,8 @@ class _EngineChannel:
         self._settings = settings
         self._create_engine = create_engine
         self._lock = Lock()
+        self._startup_lock = Lock()
+        self._selection = 0
         self._quit_event = None
         self._engine = create_engine(voice.engine, _engine_config(voice, settings()), sink)
         self._engines = {voice.engine: self._engine}
@@ -94,21 +96,38 @@ class _EngineChannel:
         return self._voice
 
     def set_voice(self, voice: TtsVoice) -> None:
+        config = _engine_config(voice, self._settings())
         with self._lock:
-            config = _engine_config(voice, self._settings())
-            engine = self._engines.get(voice.engine)
+            self._selection += 1
+            selection = self._selection
+            if (engine := self._engines.get(voice.engine)) is not None:
+                self._select_voice(engine, voice, config)
+                return
+        # Creation and render startup may block. A flush must always be able
+        # to stop the active engine while the replacement is being prepared.
+        with self._startup_lock:
+            with self._lock:
+                if selection != self._selection:
+                    return
+                engine = self._engines.get(voice.engine)
             if engine is None:
                 engine = self._create_engine(voice.engine, config, self._sink)
                 if self._quit_event is not None and not self._quit_event.is_set():
                     engine.render(self._quit_event)
+            with self._lock:
                 self._engines[voice.engine] = engine
-            if engine is not self._engine:
-                self._engine.flush_talk()
-            # Engines read their configuration per fragment. Keep previously
-            # opened workers idle so returning to a role can reuse its engine.
-            engine.config = config
-            self._engine = engine
-            self._voice = voice
+                # A newer selection (such as reverting a cancelled role
+                # transition) supersedes a still-starting engine.
+                if selection == self._selection:
+                    self._select_voice(engine, voice, config)
+
+    def _select_voice(self, engine, voice, config) -> None:
+        if engine is not self._engine:
+            self._engine.flush_talk()
+        # Keep previously opened workers idle so returning to a role can reuse its engine.
+        engine.config = config
+        self._engine = engine
+        self._voice = voice
 
     def speak(self, text: str, eventpoint: dict) -> None:
         with self._lock:
@@ -122,9 +141,11 @@ class _EngineChannel:
         return self._engine.has_pending_work()
 
     def run(self, quit_event: Any) -> None:
-        with self._lock:
+        with self._startup_lock:
             self._quit_event = quit_event
-            for engine in self._engines.values():
+            with self._lock:
+                engines = tuple(self._engines.values())
+            for engine in engines:
                 engine.render(quit_event)
 
 

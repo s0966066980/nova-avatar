@@ -64,6 +64,7 @@ __all__ = [
     "is_cloud",
     "load_system_prompt",
     "local_server_settings",
+    "local_server_identity",
     "migrate_config",
     "reply_rules",
     "resolve_endpoint",
@@ -127,6 +128,11 @@ def local_server_settings(llm: Any, *, model: Optional[str] = None) -> LocalServ
         threads=int(getattr(llm, "llamacpp_threads", 0) or 0),
         allow_partial_offload=bool(getattr(llm, "llamacpp_allow_partial_offload", False)),
     )
+
+
+def local_server_identity(llm: Any, *, model: Optional[str] = None) -> LocalServerSettings:
+    """Compare owned servers using the catalog ID without the optional GGUF suffix."""
+    return local_server_settings(llm, model=(llm.model if model is None else model).removesuffix(".gguf"))
 
 
 def llm_settings(config: Any, *, profile: Any = None, locale: Optional[str] = None) -> LlmSettings:

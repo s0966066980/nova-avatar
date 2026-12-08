@@ -125,11 +125,18 @@ def test_applying_a_new_main_voice_updates_the_default_voice_without_saving_it(t
     store = saved_profiles(tmp_path, monkeypatch, main_voice={"ref_file": "zh-TW-HsiaoChenNeural"})
     monkeypatch.setattr("nova_render.catalog.avatar_bootable", lambda *_: (True, ""))
     config = Config()
+    config.tts.type = "googletts"
+    config.conversation.voice_zh_tw = "cmn-TW-Wavenet-B"
+    config.conversation.voice_en_us = "en-US-Neural2-C"
     library = store.load()
+    config.llm.llamacpp_dir = str(tmp_path)
+    (tmp_path / f"{library['profiles'][0]['llm']['model']}.gguf").touch()
     roles = coordinator.RoleCoordinator(roles_state(tmp_path, config), store, library)
     library["profiles"][0]["tts"]["ref_file"] = "zh-TW-YunJheNeural"
     asyncio.run(roles.apply(library))
     assert config.tts.ref_file == "zh-TW-YunJheNeural"
+    assert config.conversation.voice_zh_tw == "zh-TW-YunJheNeural"
+    assert config.conversation.voice_en_us == "en-US-JennyNeural"
     assert not overrides_file.exists(), "the default voice lives in the main role profile only"
 
 

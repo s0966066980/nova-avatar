@@ -1,11 +1,16 @@
 # Copyright (c) 2026 HongXian0903
 # SPDX-License-Identifier: Apache-2.0
 
+import asyncio
 from copy import deepcopy
+from threading import Event
 
+from aiohttp import web
+from aiohttp.test_utils import TestServer
 import pytest
 
 from nova_core.profiles.store import ProfileError
+from nova_llm.adapter import CloudModelError
 from role_fakes import async_test, field  # noqa: F401
 
 pytestmark = pytest.mark.conversation
@@ -34,6 +39,58 @@ async def test_missing_specialist_key_rejects_all_changes_to_the_active_composit
 
 
 @async_test
+async def test_missing_ollama_model_keeps_the_active_composition(field, monkeypatch):
+    monkeypatch.setattr("nova_render.catalog.avatar_bootable", lambda *_: (True, ""))
+    monkeypatch.setattr("nova_render.catalog.avatar_uses_green_screen", lambda *_: True)
+    before = deepcopy(field.library)
+    await field.apply(before)
+    target = deepcopy(before)
+    target["revision"] += 1
+    specialist = next(p for p in target["profiles"] if p["id"] == "weather")
+    specialist["llm"].update(endpoint="venue-ollama", model="not-installed")
+
+    async def tags(_):
+        return web.json_response({"models": [{"name": "available:latest"}]})
+
+    app = web.Application()
+    app.router.add_get("/api/tags", tags)
+    async with TestServer(app) as provider:
+        field.state.config.llm.endpoints = {
+            "llamacpp": {"provider": "llamacpp", "base_url": field.state.config.llm.base_url},
+            "venue-ollama": {"provider": "ollama", "base_url": str(provider.make_url("/v1"))},
+        }
+        with pytest.raises(ProfileError, match="天氣助手.*not-installed"):
+            await field.apply(target)
+        assert field.store.load_active() == before
+        assert field.config_for_session().role_library_snapshot == before
+
+        specialist["llm"]["model"] = "available"
+        await field.apply(target)
+        assert field.store.load_active() == target
+
+
+@pytest.mark.parametrize(("field_name", "voice", "locale"), [
+    ("ref_file", "zh-TW-BogusNeural", "台灣華語"),
+    ("voice_en_us", "en-US-BogusNeural", "美式英語"),
+])
+@async_test
+async def test_invalid_edge_voice_keeps_the_active_composition(field, monkeypatch, field_name, voice, locale):
+    monkeypatch.setattr("nova_render.catalog.avatar_bootable", lambda *_: (True, ""))
+    monkeypatch.setattr("nova_render.catalog.avatar_uses_green_screen", lambda *_: True)
+    before = deepcopy(field.library)
+    await field.apply(before)
+    target = deepcopy(before)
+    target["revision"] += 1
+    next(p for p in target["profiles"] if p["id"] == "weather")["tts"][field_name] = voice
+
+    with pytest.raises(ProfileError, match=f"天氣助手.*{locale}"):
+        await field.apply(target)
+
+    assert field.store.load_active() == before
+    assert field.config_for_session().role_library_snapshot == before
+
+
+@async_test
 async def test_failed_publish_restores_the_previous_managed_model(field, monkeypatch):
     monkeypatch.setattr("nova_render.catalog.avatar_bootable", lambda *_: (True, ""))
     monkeypatch.setattr("nova_render.catalog.avatar_uses_green_screen", lambda *_: True)
@@ -53,6 +110,81 @@ async def test_failed_publish_restores_the_previous_managed_model(field, monkeyp
     assert [server.model for server in field.state.llm.local_servers] == [
         before["profiles"][0]["llm"]["model"], "alternate-local-model", before["profiles"][0]["llm"]["model"]]
     assert field.config_for_session().role_library_snapshot == before
+
+
+@async_test
+async def test_repeated_request_cancellation_waits_for_role_publication(field, monkeypatch):
+    from role_fakes import wait_until
+
+    monkeypatch.setattr("nova_render.catalog.avatar_bootable", lambda *_: (True, ""))
+    monkeypatch.setattr("nova_render.catalog.avatar_uses_green_screen", lambda *_: True)
+    before = deepcopy(field.library)
+    await field.apply(before)
+    target = deepcopy(before)
+    target["revision"] += 1
+    started = Event()
+    finish = Event()
+    publish = field.store.publish
+
+    def delayed_publication(library):
+        started.set()
+        assert finish.wait(3)
+        publish(library)
+
+    monkeypatch.setattr(field.store, "publish", delayed_publication)
+    applying = asyncio.create_task(field.apply(target))
+    try:
+        await wait_until(started.is_set)
+        for _ in range(2):
+            applying.cancel()
+            await asyncio.sleep(0)
+        assert field.snapshot()["applying"]
+        assert not applying.done()
+    finally:
+        finish.set()
+        with pytest.raises(asyncio.CancelledError):
+            await applying
+
+    assert field.store.load_active() == target
+    assert field.config_for_session().role_library_snapshot == target
+
+
+@async_test
+async def test_disconnect_during_failed_validation_still_applies_the_queued_composition(field, monkeypatch):
+    monkeypatch.setattr("nova_render.catalog.avatar_bootable", lambda *_: (True, ""))
+    monkeypatch.setattr("nova_render.catalog.avatar_uses_green_screen", lambda *_: True)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "fixture-key")
+    before = deepcopy(field.library)
+    await field.apply(before)
+    field.state.avatar_streams[7] = None
+    queued = deepcopy(before)
+    queued["revision"] += 1
+    assert (await field.apply(queued))["pending"]
+    failing = deepcopy(queued)
+    failing["revision"] += 1
+    next(p for p in failing["profiles"] if p["id"] == "weather")["llm"].update(
+        endpoint="anthropic-claude", model="invalid-model")
+    started = asyncio.Event()
+    finish = asyncio.Event()
+
+    async def failed_probe(*args, **kwargs):
+        started.set()
+        await finish.wait()
+        raise CloudModelError("fixture failure")
+
+    monkeypatch.setattr("nova_core.profiles.coordinator.test_cloud_model", failed_probe)
+    applying = asyncio.create_task(field.apply(failing))
+    await asyncio.wait_for(started.wait(), timeout=3)
+    field.state.avatar_streams.clear()
+    pending = asyncio.create_task(field.apply_pending())
+    await asyncio.sleep(0)
+    finish.set()
+    with pytest.raises(ProfileError, match="天氣助手.*invalid-model"):
+        await applying
+    await pending
+
+    assert field.store.load_active() == queued
+    assert field.config_for_session().role_library_snapshot == queued
 
 
 @async_test
@@ -95,12 +227,31 @@ async def test_apply_requires_cloud_confirmation_for_the_exact_saved_revision(fi
 
 
 @async_test
-async def test_reply_failure_after_handoff_keeps_the_destination_and_flushes_unplayed_audio(field):
-    from threading import Event
+async def test_routing_provider_failure_ends_the_turn_without_a_clarification(field):
+    from role_fakes import answers, connect
 
+    def provider_failure(*args):
+        raise CloudModelError("fixture routing unavailable")
+
+    field.router = provider_failure
+    answers(field, "尚未核准的回答")
+    voice, events = connect(field, presenter="stage")
+    try:
+        accepted = await voice.start_text_turn("請幫我找合適的角色")
+        await voice._turn_task
+        assert not voice.avatar.messages
+        assert any(event["type"] == "state" and event.get("error") == "pipeline_error"
+                   and event.get("turn_id") == accepted["turn_id"] for event in events)
+        assert voice.role_coordinator.current_id == "main"
+        assert voice.role_coordinator.input_allowed(voice)
+    finally:
+        await voice.close()
+
+
+@async_test
+async def test_reply_failure_after_handoff_keeps_the_destination_and_flushes_unplayed_audio(field):
     from llm_fakes import started
     from nova_contracts.llm import ModelChunk, SpeechEnd, SpokenDelta
-    from nova_llm.adapter import CloudModelError
     from role_fakes import answers, connect, route_to, wait_until
 
     release_error = Event()

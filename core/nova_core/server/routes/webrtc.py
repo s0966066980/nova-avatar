@@ -129,7 +129,7 @@ async def offer(request):
             llm=state.llm,
             tts=state.tts,
         )
-        from nova_core.server.conversations import validate, check_language_support
+        from nova_core.server.conversations import validate, check_language_support, configure_avatar
         if 'locale' in params:
             try:
                 values = validate({'locale': params['locale']}, voice_session._conversation,
@@ -140,7 +140,7 @@ async def offer(request):
                 await cleanup()
                 return web.json_response({'code': -1, 'msg': str(exc)}, status=400)
             voice_session._conversation = values
-            voice_session.bind_conversation()
+            configure_avatar(voice_session.avatar, values)
         # No capture may start before an actual microphone track is prepared.
         voice_session._preparing = bool(params.get("has_microphone", True))
         state.voice_sessions[sessionid] = voice_session

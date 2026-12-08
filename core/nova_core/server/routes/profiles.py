@@ -41,9 +41,10 @@ def _cloud_roles(config, saved):
 
 @endpoint
 async def library(request, roles):
-    saved = await asyncio.to_thread(roles.store.load)
+    saved, media = await asyncio.gather(
+        asyncio.to_thread(roles.store.load), asyncio.to_thread(roles.media.list))
     return web.json_response({"code": 0, "library": saved, "compatibility": compatibility_report(saved),
-                              "runtime": roles.snapshot(), "media": roles.media.list(),
+                              "runtime": roles.snapshot(), "media": media,
                               "cloud_roles": _cloud_roles(state.config, saved),
                               "greeting_profile": roles.profiles[roles.current_id]})
 
