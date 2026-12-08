@@ -1249,10 +1249,10 @@ class VoiceTurnSession:
     def _handle_turn_error(
         self, exc: Exception, turn_id: str, generation: int
     ) -> None:
-        if self._role_coordinator is not None:
-            self._role_coordinator.cancel(self.sessionid)
         if not self._is_current(turn_id, generation):
             return
+        if self._role_coordinator is not None:
+            self._role_coordinator.cancel(self.sessionid)
         from nova_core.server.attachments import AttachmentError
         if isinstance(exc, AttachmentError):
             if self._turn_context is not None:
@@ -1281,6 +1281,7 @@ class VoiceTurnSession:
                 )
         self._commit_history("pipeline_error", turn_id=turn_id)
         self._emit_turn_metrics("pipeline_error", turn_id=turn_id)
+        self._discard_failed_media()
         logger.error("Voice turn failed reason=pipeline_error type=%s", type(exc).__name__)
         from nova_llm.adapter import CloudModelError
         from nova_core.server.state import state
@@ -1571,6 +1572,15 @@ class VoiceTurnSession:
         has_pending_work = getattr(tts, "has_pending_work", None)
         return bool(has_pending_work()) if callable(has_pending_work) else False
 
+    def _discard_failed_media(self) -> None:
+        self._generation += 1
+        self.avatar.flush_talk()
+        if self._media_player is not None:
+            self._media_player.discard_stale_media()
+        self._output_active = False
+        self._silent_output_frames = 0
+        self._tts_pending_silent_frames = 0
+
     def _fail_playback_turn(
         self,
         *,
@@ -1598,15 +1608,9 @@ class VoiceTurnSession:
                 )
         self._commit_history(reason, turn_id=turn_id)
         self._emit_turn_metrics(reason, turn_id=turn_id)
-        self._generation += 1
+        self._discard_failed_media()
         if self._turn_task is not None:
             self._turn_task.cancel()
-        self.avatar.flush_talk()
-        if self._media_player is not None:
-            self._media_player.discard_stale_media()
-        self._output_active = False
-        self._silent_output_frames = 0
-        self._tts_pending_silent_frames = 0
         cancel_extra = {"error_code": error_code} if error_code else {}
         self._emit("turn_cancelled", turn_id=turn_id, reason=reason, **cancel_extra)
         self._emit("state", state="error", error=(error_code or reason), turn_id=turn_id)

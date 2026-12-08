@@ -96,20 +96,27 @@ async def test_apply_requires_cloud_confirmation_for_the_exact_saved_revision(fi
 
 @async_test
 async def test_reply_failure_after_handoff_keeps_the_destination_and_flushes_unplayed_audio(field):
-    from nova_contracts.llm import ModelChunk, ReplyStarted, SpeechEnd, SpokenDelta
+    from threading import Event
+
+    from llm_fakes import started
+    from nova_contracts.llm import ModelChunk, SpeechEnd, SpokenDelta
     from nova_llm.adapter import CloudModelError
     from role_fakes import answers, connect, route_to, wait_until
 
+    release_error = Event()
+    pending_text = "這段回答尚未播放。"
+
     def failed_reply(request):
-        yield ReplyStarted(turn_id=request.turn_id)
+        yield started(request)
         yield ModelChunk(llm_sequence=0)
-        yield SpokenDelta(text="這段回答尚未播放。", llm_sequence=0)
+        yield SpokenDelta(text=pending_text, llm_sequence=0)
         yield SpeechEnd()
+        release_error.wait(4)
         raise CloudModelError("fixture provider unavailable")
 
     field.library["composition"]["members"][0]["tools"]["weather"]["enabled"] = False
     field.router = lambda *_: route_to("weather")
-    answers(field, failed_reply)
+    answers(field, lambda request: failed_reply(request) if request.session.profile_id == "weather" else "來源角色")
     voice, events = connect(field, presenter="stage")
     voice._media_player = None
     roles = voice._role_coordinator
@@ -122,9 +129,12 @@ async def test_reply_failure_after_handoff_keeps_the_destination_and_flushes_unp
         voice.on_output_audio(True)
         for _ in range(3):
             voice.on_output_audio(False)
+        await wait_until(lambda: any(pending_text in text for text, _ in voice.avatar.messages))
+        release_error.set()
         await wait_until(lambda: any(e["type"] == "state" and e.get("error") == "pipeline_error" for e in events))
         assert roles.current_id == "weather"
         assert voice.avatar.messages == []
         assert roles.input_allowed(voice)
     finally:
+        release_error.set()
         await voice.close()
