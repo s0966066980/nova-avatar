@@ -83,6 +83,29 @@ def test_language_switch_preserves_played_history_and_other_sessions(env):
     asyncio.run(run())
 
 
+
+def test_a_role_uses_its_new_engines_voice_after_a_conversation_reset(env):
+    config, create = env
+    config.profile_id = 'main'
+    async def run():
+        session, _ = create(1)
+        try:
+            await session.apply_conversation({'locale': 'en-US', 'voice_en_us': 'en-US-GuyNeural'})
+
+            # The next conversation adopts a new version of the same profile.
+            session.config = session.avatar.config = deepcopy(config)
+            session.config.tts.type = 'googletts'
+            session.config.tts.ref_file = 'cmn-TW-Standard-A'
+            session.config.tts.voice_en_us = 'en-US-Neural2-C'
+            session.bind_conversation()
+
+            assert conversations.snapshot(session)['locale'] == 'en-US'
+            assert session.config.tts.ref_file == 'en-US-Neural2-C'
+        finally:
+            await session.close()
+    asyncio.run(run())
+
+
 def test_failed_voice_switch_keeps_original_settings(env, monkeypatch):
     _, create = env
     monkeypatch.setattr(conversations, 'warm_voice', AsyncMock(side_effect=RuntimeError('voice_unavailable')))
@@ -170,6 +193,39 @@ def test_controller_defaults_and_target_are_separate(env, monkeypatch):
             response = await client.post('/api/conversations/defaults', json={'history_max_messages': True})
             assert response.status == 400
         await first.close(); await other.close()
+    asyncio.run(run())
+
+
+
+def test_conversation_list_offers_voices_for_the_engines_used_by_live_roles(env, monkeypatch):
+    config, create = env
+    google_chinese = {'id': 'cmn-TW-Standard-A', 'label': '台灣華語'}
+    monkeypatch.setattr(
+        'nova_tts.config_section.list_google_voices',
+        lambda refresh=False: {'zh-TW': [google_chinese], 'en-US': []},
+    )
+
+    async def run():
+        first, _ = create(1)
+        config.profile_id = 'specialist'
+        config.tts.type = 'googletts'
+        config.tts.ref_file = 'cmn-TW-Standard-A'
+        other, _ = create(2)
+        # The active deployment's default voice still uses Edge.
+        config.tts.type = 'edgetts'
+        app = web.Application()
+        app.router.add_get('/api/conversations', conversations.list_conversations)
+        try:
+            async with TestClient(TestServer(app)) as client:
+                response = await client.get('/api/conversations')
+                data = (await response.json())['data']
+                assert [session['tts_engine'] for session in data['sessions']] == ['edgetts', 'googletts']
+                assert data['voice_catalogs']['googletts']['zh-TW'] == [google_chinese]
+                assert data['voice_catalogs']['edgetts'] == data['voices']
+        finally:
+            await first.close()
+            await other.close()
+
     asyncio.run(run())
 
 

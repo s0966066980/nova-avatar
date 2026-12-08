@@ -72,10 +72,12 @@ function voiceOptionLabel(voice) {
 }
 const props = defineProps({ sessionId: { type: Number, default: 0 } })
 const emit = defineEmits(['session-summary'])
-const target = ref('defaults'), sessions = ref([]), voices = ref({}), defaults = ref({}), deployment = ref({})
+const target = ref('defaults'), sessions = ref([]), defaults = ref({}), deployment = ref({})
+const defaultVoices = ref({}), voiceCatalogs = ref({})
 const saving = ref(false), loaded = ref(false), error = ref(''), feedback = ref('')
 const draft = reactive({ locale: 'zh-TW', history_max_messages: 20, voice_zh_tw: '', voice_en_us: '' })
 const baseline = ref(''), selected = computed(() => sessions.value.find(s => String(s.sessionid) === target.value))
+const voices = computed(() => voiceCatalogs.value[selected.value?.tts_engine] || defaultVoices.value)
 const profileTarget = ref('')
 const memory = computed(() => selected.value?.profiles?.find(p => p.id === profileTarget.value)?.memory || selected.value?.profiles?.[0]?.memory || selected.value?.memory || {}), context = computed(() => memory.value.context)
 const dirty = computed(() => JSON.stringify(draft) !== baseline.value)
@@ -99,8 +101,14 @@ async function refresh() {
     const result = await response.json()
     if (!response.ok || result.code !== 0) throw new Error(result.msg || '載入對話資訊失敗')
     if (disposed) return
-    const preserveDraft = loaded.value && dirty.value
-    sessions.value = result.data.sessions; voices.value = result.data.voices; defaults.value = result.data.defaults
+    const previousRole = selected.value?.active_profile_id
+    const previousEngine = selected.value?.tts_engine
+    sessions.value = result.data.sessions
+    defaultVoices.value = result.data.voices
+    voiceCatalogs.value = result.data.voice_catalogs || {}
+    defaults.value = result.data.defaults
+    const sameRole = previousRole === selected.value?.active_profile_id && previousEngine === selected.value?.tts_engine
+    const preserveDraft = loaded.value && dirty.value && sameRole
     deployment.value = result.data.model_context || {}
     if (props.sessionId && props.sessionId !== ownSession && sessions.value.some(s => s.sessionid === props.sessionId)) {
       ownSession = props.sessionId; target.value = String(props.sessionId)

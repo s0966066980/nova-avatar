@@ -107,3 +107,32 @@ test('ConversationPanel 正確顯示 Google Cloud TTS 雙語聲線（含階級�
   await settle()
   assert.match(textContent(view.root), /Google Cloud TTS 免費額度/)
 })
+
+test('交接後，對話聲線選單跟隨目前角色的引擎', async t => {
+  const previousFetch = globalThis.fetch, previousInterval = globalThis.setInterval
+  const edge = { 'zh-TW': [{ id: 'zh-TW-HsiaoChenNeural', label: '曉臻' }], 'en-US': [] }
+  const google = { 'zh-TW': [{ id: 'cmn-TW-Standard-A', label: '台灣華語' }], 'en-US': [] }
+  let refresh, specialist = false
+  globalThis.setInterval = callback => { refresh = callback; return 0 }
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ code: 0, data: {
+    sessions: [{
+      sessionid: 7, role: 'console', locale: 'zh-TW', history_max_messages: 20, memory: {},
+      active_profile_id: specialist ? 'specialist' : 'main',
+      tts_engine: specialist ? 'googletts' : 'edgetts',
+      voice_zh_tw: specialist ? 'cmn-TW-Standard-A' : 'zh-TW-HsiaoChenNeural',
+    }],
+    defaults: {}, voices: edge, voice_catalogs: { edgetts: edge, googletts: google },
+  } }) })
+  const view = mount(Panel, { sessionId: 7 })
+  t.after(() => { view.unmount(); globalThis.fetch = previousFetch; globalThis.setInterval = previousInterval })
+  await settle()
+
+  const voicePicker = () => all(view.root, node => node.type === 'select')[2]
+  assert.match(textContent(voicePicker()), /曉臻/)
+  specialist = true
+  await refresh()
+  await settle()
+
+  assert.match(textContent(voicePicker()), /台灣華語/)
+  assert.doesNotMatch(textContent(voicePicker()), /曉臻/)
+})

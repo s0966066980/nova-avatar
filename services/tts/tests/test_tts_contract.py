@@ -168,6 +168,34 @@ def test_a_speech_channel_feeds_the_sink_through_the_engine_and_switches_voice()
     assert channel.voice.voice == "zh-TW-YunJheNeural"
 
 
+
+def test_a_running_channel_uses_each_roles_engine_and_voice():
+    tts, engines = service()
+    first_voice = TtsVoice(engine="edgetts", voice="en-US-JennyNeural")
+    other_voice = TtsVoice(engine="googletts", voice="en-US-Neural2-C")
+    channel = tts.open_channel(first_voice, object())
+    quit_event = threading.Event()
+    channel.run(quit_event)
+    channel.speak("Our specialist will help next.", {"turn_id": "announcement"})
+
+    channel.set_voice(other_voice)
+    channel.speak("Here is the answer.", {"turn_id": "answer"})
+
+    assert [(engine.engine_type, engine.config.tts.ref_file, engine.queued) for engine in engines] == [
+        ("edgetts", "en-US-JennyNeural", [("Our specialist will help next.", {"turn_id": "announcement"})]),
+        ("googletts", "en-US-Neural2-C", [("Here is the answer.", {"turn_id": "answer"})]),
+    ]
+    assert engines[1].rendered is quit_event
+
+    channel.set_voice(first_voice)
+    channel.speak("I will help again.", {"turn_id": "return"})
+
+    assert channel.voice == first_voice
+    assert len(engines) == 2
+    assert engines[0].queued[-1] == ("I will help again.", {"turn_id": "return"})
+    assert engines[1].flushed == 1
+
+
 def test_the_tts_openapi_posts_one_fragment_and_streams_pcm_back():
     from nova_contracts.http import openapi_document
     from nova_contracts.tts import HTTP_API

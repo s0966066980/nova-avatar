@@ -7,13 +7,14 @@ The core reaches the TTS layer only through this module and ``config_section``;
 everything else under ``nova_tts`` is internal (import-linter contract
 ``tts-internals-private``, ADR 0027).
 
-The real-time path is unchanged by the split: a ``SpeechChannel`` is the
-session's engine itself behind a thin wrapper, so every 20 ms frame still goes
-from the engine's own thread straight to the core's ``AudioSink`` (ADR 0007).
+The real-time path sends each 20 ms frame from the selected engine's thread
+straight to the core's ``AudioSink`` (ADR 0007). Each session selects its active
+engine and voice through one speech channel (ADR 0033).
 """
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
+from threading import Lock
 from types import SimpleNamespace
 from typing import Any, Optional
 
@@ -75,33 +76,56 @@ def _engine_config(voice: TtsVoice, settings: TtsEngineSettings) -> SimpleNamesp
 
 
 class _EngineChannel:
-    """One session's engine as a ``SpeechChannel``; frames never pass through here."""
+    """Select one engine at a time and share the session's stop event."""
 
-    def __init__(self, engine: BaseTTS, voice: TtsVoice, settings: Callable[[], TtsEngineSettings]) -> None:
-        self._engine = engine
+    def __init__(self, voice: TtsVoice, sink: AudioSink,
+                 settings: Callable[[], TtsEngineSettings], create_engine: EngineFactory) -> None:
         self._voice = voice
+        self._sink = sink
         self._settings = settings
+        self._create_engine = create_engine
+        self._lock = Lock()
+        self._quit_event = None
+        self._engine = create_engine(voice.engine, _engine_config(voice, settings()), sink)
+        self._engines = {voice.engine: self._engine}
 
     @property
     def voice(self) -> TtsVoice:
         return self._voice
 
     def set_voice(self, voice: TtsVoice) -> None:
-        # Engines read their configuration per fragment.
-        self._voice = voice
-        self._engine.config = _engine_config(voice, self._settings())
+        with self._lock:
+            config = _engine_config(voice, self._settings())
+            engine = self._engines.get(voice.engine)
+            if engine is None:
+                engine = self._create_engine(voice.engine, config, self._sink)
+                if self._quit_event is not None and not self._quit_event.is_set():
+                    engine.render(self._quit_event)
+                self._engines[voice.engine] = engine
+            if engine is not self._engine:
+                self._engine.flush_talk()
+            # Engines read their configuration per fragment. Keep previously
+            # opened workers idle so returning to a role can reuse its engine.
+            engine.config = config
+            self._engine = engine
+            self._voice = voice
 
     def speak(self, text: str, eventpoint: dict) -> None:
-        self._engine.put_msg_txt(text, eventpoint)
+        with self._lock:
+            self._engine.put_msg_txt(text, eventpoint)
 
     def flush(self) -> None:
-        self._engine.flush_talk()
+        with self._lock:
+            self._engine.flush_talk()
 
     def has_pending_work(self) -> bool:
         return self._engine.has_pending_work()
 
     def run(self, quit_event: Any) -> None:
-        self._engine.render(quit_event)
+        with self._lock:
+            self._quit_event = quit_event
+            for engine in self._engines.values():
+                engine.render(quit_event)
 
 
 class _CollectingSink:
@@ -220,8 +244,7 @@ class InProcessTtsService:
     # ------------------------------------------------------------ runtime
 
     def open_channel(self, voice: TtsVoice, sink: AudioSink) -> SpeechChannel:
-        engine = self._create_engine(voice.engine, _engine_config(voice, self._settings), sink)
-        return _EngineChannel(engine, voice, lambda: self._settings)
+        return _EngineChannel(voice, sink, lambda: self._settings, self._create_engine)
 
     def close(self, *, force: bool = False) -> None:
         if force:

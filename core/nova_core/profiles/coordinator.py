@@ -198,6 +198,7 @@ class ConversationRoles:
         if getattr(voice, 'attachments', None) and voice.attachments.selection:
             from nova_core.server.attachments import vision_ready
             target_config = profile_config(self.base_config, target)
+            voice.apply_console_answer_model(target_config)
             if not await asyncio.to_thread(vision_ready, target_config):
                 voice._emit('attachment_status', state='error', error='handoff_vision_unavailable')
                 return {'fixed': ('This role cannot read the attachments. Please deselect them or ask an administrator to select a compatible model.'

@@ -175,8 +175,8 @@ class VoiceTurnSession:
         self._closed = False
         from nova_core.server.conversations import defaults, configure_avatar
         self._conversation = defaults(self.config)
-        self._role_voices = {}
-        self._voice_overrides = set()
+        self._console_answer_models: dict[str, tuple[str, str]] = {}
+        self._voice_overrides = {}
         self._composer_has_draft = False
         self._settings_switching = False
         self._pending_history_limit = None
@@ -280,43 +280,47 @@ class VoiceTurnSession:
     def set_console_answer_model(self, endpoint, model):
         if self.config.llm.endpoint != endpoint:
             self.reset_conversation(return_to_main=False)
-        self._console_answer_model = (endpoint, model)
-        self._apply_console_answer_model(self.config)
+        self._console_answer_models[getattr(self.config, "profile_id", "")] = (endpoint, model)
+        self.apply_console_answer_model(self.config)
 
-    def _apply_console_answer_model(self, config):
-        selection = getattr(self, "_console_answer_model", None)
+    def apply_console_answer_model(self, config):
+        """Apply only the trial selection for the role named by this config."""
+        selection = self._console_answer_models.get(getattr(config, "profile_id", ""))
         if selection is not None:
             from nova_llm.config_section import apply_endpoint
 
-            endpoint, config.llm.model = selection
+            endpoint, model = selection
             apply_endpoint(config.llm, endpoint)
+            config.llm.model = model
+
+    def _voice_identity(self) -> tuple[str, str]:
+        return (
+            getattr(self.config, "profile_id", ""),
+            getattr(getattr(self.config, "tts", None), "type", ""),
+        )
 
     def bind_conversation(self):
         from nova_core.server.conversations import configure_avatar
         from nova_tts import config_section as tts_section
-        identity = getattr(self.config, 'profile_id', '')
-        if identity not in self._voice_overrides:
-            tts_cfg = getattr(self.config, 'tts', None)
-            raw_zh = getattr(tts_cfg, 'ref_file', '') or ''
-            raw_en = getattr(tts_cfg, 'voice_en_us', '') or ''
-            if getattr(tts_cfg, 'type', '') == 'googletts':
+        identity = self._voice_identity()
+        voices = self._voice_overrides.get(identity)
+        if voices is None:
+            tts_cfg = getattr(self.config, "tts", None)
+            raw_zh = getattr(tts_cfg, "ref_file", "")
+            raw_en = getattr(tts_cfg, "voice_en_us", "")
+            if identity[1] == 'googletts':
                 voice_zh, voice_en = tts_section.resolve_google_bilingual_voices(
-                    zh_tw=(raw_zh,),
-                    en_us=(raw_en,),
-                    default_zh_tw=self._conversation['voice_zh_tw'],
-                    default_en_us=self._conversation['voice_en_us'],
+                    zh_tw=(raw_zh,), en_us=(raw_en,),
                 )
             else:
-                voice_zh = raw_zh or self._conversation['voice_zh_tw']
-                voice_en = raw_en or 'en-US-JennyNeural'
-            self._role_voices[identity] = {
-                'voice_zh_tw': voice_zh,
-                'voice_en_us': voice_en,
-            }
-        self._conversation.update(self._role_voices[identity])
+                fallback = tts_section.TTSConfig()
+                voice_zh = raw_zh or fallback.ref_file
+                voice_en = raw_en or fallback.voice_en_us
+            voices = {'voice_zh_tw': voice_zh, 'voice_en_us': voice_en}
+        self._conversation.update(voices)
         configure_avatar(self.avatar, self._conversation)
         self.config = self.avatar.config
-        self._apply_console_answer_model(self.config)
+        self.apply_console_answer_model(self.config)
 
     async def prepare(self) -> None:
         """Prewarm Silero and STT before the session may announce listening."""
@@ -496,9 +500,10 @@ class VoiceTurnSession:
     async def apply_conversation(self, values: dict) -> None:
         from nova_core.server.conversations import validate, check_language_support, configure_avatar, warm_voice
         async with self._settings_lock:
-            candidate = await asyncio.to_thread(
-                validate, values, self._conversation, self.config.tts.type
-            )
+            identity = self._voice_identity()
+            candidate = await asyncio.to_thread(validate, values, self._conversation, identity[1])
+            if self._voice_identity() != identity:
+                raise RuntimeError('角色已切換，請重新檢查聲音設定')
             voice_change = any(candidate[key] != self._conversation[key] for key in ("voice_zh_tw", "voice_en_us"))
             language_change = any(candidate[key] != self._conversation[key]
                                   for key in ('locale', 'voice_zh_tw', 'voice_en_us'))
@@ -524,6 +529,8 @@ class VoiceTurnSession:
                                 await warm_voice(self.config, {**candidate, 'locale': locale_key}, self._tts_service)
                     if self._closed:
                         raise RuntimeError('對話已結束')
+                    if self._voice_identity() != identity:
+                        raise RuntimeError('角色已切換，請重新檢查聲音設定')
                     # Old media is fenced before changing the per-avatar config.
                     configure_avatar(self.avatar, candidate)
                 except Exception as exc:
@@ -547,8 +554,7 @@ class VoiceTurnSession:
                 self._llm.set_history_limit(HistoryLimit(session_id=self.sessionid, limit=limit))
             self._conversation = candidate
             if voice_change:
-                self._voice_overrides.add(getattr(self.config, "profile_id", ""))
-            self._role_voices[getattr(self.config, 'profile_id', '')] = {key: candidate[key] for key in ('voice_zh_tw', 'voice_en_us')}
+                self._voice_overrides[identity] = {key: candidate[key] for key in ('voice_zh_tw', 'voice_en_us')}
             configure_avatar(self.avatar, candidate)
             self._emit('conversation_settings', **self._conversation)
 
@@ -1593,6 +1599,8 @@ class VoiceTurnSession:
         self._commit_history(reason, turn_id=turn_id)
         self._emit_turn_metrics(reason, turn_id=turn_id)
         self._generation += 1
+        if self._turn_task is not None:
+            self._turn_task.cancel()
         self.avatar.flush_talk()
         if self._media_player is not None:
             self._media_player.discard_stale_media()
