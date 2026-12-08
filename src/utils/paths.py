@@ -3,8 +3,11 @@
 # Modified by HongXian0903, 2026. See LICENSE and NOTICE.
 
 """路徑解析工具"""
+from __future__ import annotations
+
 import os
 from pathlib import Path
+from typing import Callable
 
 # 專案根目錄
 PROJECT_ROOT = Path(__file__).parent.parent.parent.absolute()
@@ -15,6 +18,13 @@ DATA_DIR = PROJECT_ROOT / "data"
 ASSETS_DIR = PROJECT_ROOT / "assets"
 WEB_DIR = PROJECT_ROOT / "web"
 CONFIG_DIR = PROJECT_ROOT / "config"
+
+# MuseTalk 硬體快取路徑欄位（由 config loader 與 avatar factory 共用）
+MUSETALK_CACHE_PATH_FIELDS: tuple[str, ...] = (
+    "vae_engine_path",
+    "tiny_vae_path",
+    "unet_engine_path",
+)
 
 
 def get_project_root() -> Path:
@@ -47,8 +57,13 @@ def get_config_dir() -> Path:
     return CONFIG_DIR
 
 
-def _resolve_env_dir(env_var: str, default: Path) -> Path:
-    raw = os.getenv(env_var, "").strip()
+def _resolve_env_dir(
+    env_var: str,
+    default: Path,
+    *,
+    getenv: Callable[[str], str] | None = None,
+) -> Path:
+    raw = (getenv(env_var) if getenv is not None else os.getenv(env_var, "")).strip()
     if not raw:
         return default
     candidate = Path(raw).expanduser()
@@ -57,14 +72,29 @@ def _resolve_env_dir(env_var: str, default: Path) -> Path:
     return (PROJECT_ROOT / candidate).resolve()
 
 
-def get_state_dir() -> Path:
+def get_state_dir(*, getenv: Callable[[str], str] | None = None) -> Path:
     """獲取可變執行期覆蓋設定目錄（未設定時回退至 config/）。"""
-    return _resolve_env_dir("NOVA_AVATAR_STATE_DIR", get_config_dir())
+    return _resolve_env_dir("NOVA_AVATAR_STATE_DIR", get_config_dir(), getenv=getenv)
 
 
 def get_secrets_dir() -> Path:
     """獲取伺服器端機密憑證目錄（未設定時回退至 config/）。"""
     return _resolve_env_dir("NOVA_AVATAR_SECRETS_DIR", get_config_dir())
+
+
+def resolve_secret_file(
+    relpath: Path | str,
+    *,
+    project_root: Path | None = None,
+) -> tuple[Path, str, Path | None]:
+    """解析伺服器端機密檔案路徑，回傳 ``(file_path, source_label, active_secrets_dir)``。"""
+    rel = Path(relpath)
+    if project_root is not None:
+        return Path(project_root) / rel, str(rel), None
+    if os.getenv("NOVA_AVATAR_SECRETS_DIR", "").strip():
+        secrets_dir = get_secrets_dir()
+        return secrets_dir / rel.name, f"secrets/{rel.name}", secrets_dir
+    return get_project_root() / rel, str(rel), None
 
 
 def get_cache_dir() -> Path:

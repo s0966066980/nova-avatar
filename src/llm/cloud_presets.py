@@ -12,7 +12,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from src.config.env_file import EnvFileError, read_env_values
-from src.utils.paths import get_project_root, get_secrets_dir
+from src.utils.paths import resolve_secret_file
 
 ENV_CONFIG_RELPATH = Path("config/llm.env")
 FALLBACK_API_KEY_ENV = "NOVA_LLM_API_KEY"
@@ -196,18 +196,9 @@ def match_cloud_preset(base_url: str) -> str:
     return "custom"
 
 
-def _resolve_llm_env_path(*, project_root: Path | None = None) -> tuple[Path, str]:
-    """Return ``(env_path, public_label)`` honoring NOVA_AVATAR_SECRETS_DIR when set."""
-    if project_root is not None:
-        return Path(project_root) / ENV_CONFIG_RELPATH, str(ENV_CONFIG_RELPATH)
-    if os.getenv("NOVA_AVATAR_SECRETS_DIR", "").strip():
-        return get_secrets_dir() / ENV_CONFIG_RELPATH.name, f"secrets/{ENV_CONFIG_RELPATH.name}"
-    return get_project_root() / ENV_CONFIG_RELPATH, str(ENV_CONFIG_RELPATH)
-
-
 def read_llm_env_values(*, project_root: Path | None = None) -> dict[str, str]:
     """Read server-side llm.env values, raising LLMAuthError on symlink."""
-    env_path, label = _resolve_llm_env_path(project_root=project_root)
+    env_path, label, _ = resolve_secret_file(ENV_CONFIG_RELPATH, project_root=project_root)
     try:
         return read_env_values(env_path, label="LLM API")
     except EnvFileError as exc:
@@ -240,7 +231,7 @@ def resolve_cloud_key_status(
                 "error": "",
             }
 
-    _, env_label = _resolve_llm_env_path(project_root=project_root)
+    _, env_label, _ = resolve_secret_file(ENV_CONFIG_RELPATH, project_root=project_root)
     try:
         env_values = read_llm_env_values(project_root=project_root)
     except LLMAuthError as exc:

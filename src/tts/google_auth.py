@@ -19,7 +19,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 import requests
 
-from src.utils.paths import get_project_root, get_secrets_dir
+from src.utils.paths import get_project_root, resolve_secret_file
 
 ENV_CREDENTIALS_VARS = ("NOVA_GOOGLE_TTS_CREDENTIALS", "GOOGLE_APPLICATION_CREDENTIALS")
 ENV_CONFIG_RELPATH = Path("config/google_tts.env")
@@ -84,24 +84,12 @@ def read_env_values(env_path: Path) -> dict[str, str]:
     return values
 
 
-def _resolve_env_location(
-    project_root: Path | None,
-) -> tuple[Path, str, Path | None]:
-    """Return ``(env_path, source_label, active_secrets_dir)``."""
-    if project_root is not None:
-        return Path(project_root) / ENV_CONFIG_RELPATH, str(ENV_CONFIG_RELPATH), None
-    if os.getenv("NOVA_AVATAR_SECRETS_DIR", "").strip():
-        secrets_dir = get_secrets_dir()
-        return secrets_dir / ENV_CONFIG_RELPATH.name, f"secrets/{ENV_CONFIG_RELPATH.name}", secrets_dir
-    return get_project_root() / ENV_CONFIG_RELPATH, str(ENV_CONFIG_RELPATH), None
-
-
 def read_env_setting(var_name: str, *, project_root: Path | None = None) -> str:
     """Read an optional setting from OS environment or server-side google_tts.env."""
     env_value = os.getenv(var_name, "").strip()
     if env_value:
         return env_value
-    env_path, _, _ = _resolve_env_location(project_root)
+    env_path, _, _ = resolve_secret_file(ENV_CONFIG_RELPATH, project_root=project_root)
     if not env_path.is_symlink() and not env_path.exists():
         return ""
     return read_env_values(env_path).get(var_name, "")
@@ -153,7 +141,7 @@ def _detect_raw_credentials(
     project_root: Path | None,
 ) -> tuple[str | None, str | None, Path | None]:
     """Return ``(raw_path, source, active_secrets_dir)`` before symlink/existence checks."""
-    env_path, env_label, secrets_dir = _resolve_env_location(project_root)
+    env_path, env_label, secrets_dir = resolve_secret_file(ENV_CONFIG_RELPATH, project_root=project_root)
     for var_name in ENV_CREDENTIALS_VARS:
         raw_value = os.getenv(var_name, "").strip()
         if raw_value:
@@ -446,7 +434,7 @@ def _detect_source_for_status(project_root: Path | None) -> str | None:
     for var_name in ENV_CREDENTIALS_VARS:
         if os.getenv(var_name, "").strip():
             return f"env:{var_name}"
-    env_path, env_label, secrets_dir = _resolve_env_location(project_root)
+    env_path, env_label, secrets_dir = resolve_secret_file(ENV_CONFIG_RELPATH, project_root=project_root)
     if env_path.is_symlink() or env_path.exists():
         return env_label
     if secrets_dir is not None:
