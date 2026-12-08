@@ -9,6 +9,7 @@ import re
 import unicodedata
 
 from openai import AsyncOpenAI
+from nova_llm import cloud
 from nova_llm.llamacpp_protocol import thinking_request_fields
 
 PROMPT = '''你是公開網頁證據整理器，不是角色扮演。只輸出固定 JSON：focus、mode 與 items。focus 必須先指出問題真正詢問的欄位或重點，不要把成立年份當成總部地點，不要把人物介紹當成日期。
@@ -136,11 +137,7 @@ async def summarize(config, question, result):
     profile = llm.assistant_profile
     data = {'today': datetime.now().date().isoformat(), 'question': str(question)[:4000], 'search_query': result.get('query', ''), 'role': {'identity': profile.system_prompt,
             'restrictions': profile.restriction_prompt}, 'sources': sources}
-    async with AsyncOpenAI(api_key=llm.api_key or 'nova-avatar-local', base_url=llm.base_url,
-                           timeout=4, max_retries=0) as client:
-        response = await client.chat.completions.create(model=llm.model, stream=False,
-            temperature=0, max_tokens=512, response_format=fmt, extra_body=extra or None,
-            messages=[{'role': 'system', 'content': PROMPT},
+    messages = [{'role': 'system', 'content': PROMPT},
                       {'role': 'user', 'content': json.dumps({'question': '範例甲公司成立年份',
                        'sources': [{'id': '1', 'snippet': '範例甲公司成立於1987年，總部位於臺北市。'}]}, ensure_ascii=False)},
                       {'role': 'assistant', 'content': '{"focus":"成立年份","mode":"extractive","items":[{"source_id":"1","quote":"1987年"}]}'},
@@ -150,8 +147,17 @@ async def summarize(config, question, result):
                       {'role': 'user', 'content': json.dumps({'question': '範例甲公司總部在哪？',
                        'sources': [{'id': '1', 'snippet': '範例甲公司成立於1987年，總部位於臺北市。'}]}, ensure_ascii=False)},
                       {'role': 'assistant', 'content': '{"focus":"總部地點","mode":"extractive","items":[{"source_id":"1","quote":"臺北市"}]}'},
-                      {'role': 'user', 'content': json.dumps(data, ensure_ascii=False)}])
-    return validate_selection(json.loads(response.choices[0].message.content or ''), result)
+                      {'role': 'user', 'content': json.dumps(data, ensure_ascii=False)}]
+    if cloud.is_cloud(llm.provider):
+        raw = await cloud.complete(llm, messages, 512, timeout=4, json_output=True)
+    else:
+        async with AsyncOpenAI(api_key=llm.api_key or 'nova-avatar-local', base_url=llm.base_url,
+                               timeout=4, max_retries=0) as client:
+            response = await client.chat.completions.create(
+                model=llm.model, stream=False, temperature=0, max_tokens=512,
+                response_format=fmt, extra_body=extra or None, messages=messages)
+        raw = response.choices[0].message.content or ''
+    return validate_selection(json.loads(raw), result)
 
 
 def direct_quote(selection, locale):

@@ -3381,7 +3381,11 @@
             "enum": [
               "llamacpp",
               "ollama",
-              "openai"
+              "openai",
+              "claude",
+              "openai-gpt",
+              "gemini",
+              "nim"
             ],
             "title": "Provider",
             "type": "string"
@@ -3398,6 +3402,11 @@
           "api_key": {
             "default": "",
             "title": "Api Key",
+            "type": "string"
+          },
+          "endpoint": {
+            "default": "",
+            "title": "Endpoint",
             "type": "string"
           },
           "model": {

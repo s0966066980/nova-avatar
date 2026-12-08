@@ -1,0 +1,224 @@
+# Copyright (c) 2026 HongXian0903
+# SPDX-License-Identifier: Apache-2.0
+
+"""Cloud endpoint protocols and the credential and disclosure boundaries."""
+
+import asyncio
+import json
+import stat
+from types import SimpleNamespace
+
+from aiohttp import web
+from aiohttp.test_utils import TestServer
+import pytest
+
+from access_helpers import access_client, same_origin
+from nova_contracts.llm import Question, ReplyRequest, RetrievedChunk, TurnCommit
+from nova_core.config.schema import Config
+from nova_core.profiles.coordinator import initialize_roles
+from nova_core.profiles.store import ProfileStore
+from nova_core.server.runtime_settings import fetch_llm_catalog
+from nova_core.server.state import state
+from nova_llm import cloud
+from nova_llm.adapter import InProcessLlmService, managed_endpoint, update_cloud_endpoint
+from nova_llm.cloud_settings import cloud_settings
+from nova_llm.config_section import apply_endpoint, llm_session, reply_rules
+from nova_llm.endpoints import LLMEndpoint
+
+pytestmark = pytest.mark.llm
+
+
+@pytest.fixture
+def credential_file(monkeypatch, tmp_path):
+    path = tmp_path / "llm_cloud.env"
+    monkeypatch.setattr(cloud_settings, "path", path)
+    monkeypatch.setattr(cloud_settings, "records", None)
+    for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "NVIDIA_API_KEY"):
+        monkeypatch.delenv(key, raising=False)
+    return path
+
+
+@pytest.mark.parametrize("provider", ["claude", "openai-gpt", "gemini", "nim", "openai"])
+def test_local_fixture_exercises_provider_headers_and_both_stream_consumers(provider):
+    async def run():
+        seen = []
+
+        async def reply(request):
+            body = await request.json()
+            seen.append((request.path, dict(request.headers), body))
+            if provider == "claude":
+                events = [{"type": "content_block_delta", "delta": {"text": "OK"}},
+                          {"type": "message_stop"}]
+            else:
+                events = [{"choices": [{"delta": {"content": "OK"}, "finish_reason": None}]},
+                          {"choices": [{"delta": {}, "finish_reason": "stop"}]}]
+            return web.Response(body="".join("data: " + json.dumps(e) + "\n\n" for e in events),
+                                content_type="text/event-stream")
+
+        app = web.Application()
+        app.router.add_post("/v1/messages", reply)
+        app.router.add_post("/v1/chat/completions", reply)
+        async with TestServer(app) as server:
+            llm = SimpleNamespace(provider=provider, base_url=str(server.make_url("/v1")),
+                                  model="fixture-model", api_key="fixture-key")
+            messages = [{"role": "system", "content": "規則"}, {"role": "user", "content": "Hello"}]
+            assert await cloud.complete(llm, messages, 32) == "OK"
+            assert await asyncio.to_thread(lambda: "".join(cloud.stream(llm, messages, 32))) == "OK"
+        for path, headers, body in seen:
+            assert body["stream"] is True and body["model"] == "fixture-model"
+            if provider == "claude":
+                assert path == "/v1/messages"
+                assert headers["x-api-key"] == "fixture-key"
+                assert headers["anthropic-version"] == "2023-06-01"
+                assert body["system"] == "規則" and body["messages"] == messages[1:]
+            else:
+                assert path == "/v1/chat/completions"
+                assert headers["Authorization"] == "Bearer fixture-key"
+                assert body["messages"] == messages
+                if provider == "openai-gpt":
+                    assert body["store"] is False and body["max_completion_tokens"] == 32
+
+    asyncio.run(run())
+
+
+def test_key_rotation_is_validated_and_the_old_key_survives_failure(credential_file, monkeypatch):
+    config = Config()
+    monkeypatch.setattr(state, "config", config)
+    monkeypatch.setattr(state, "roles", None)
+    monkeypatch.setattr(state, "voice_sessions", {})
+    endpoint = managed_endpoint(config.llm, "anthropic-claude")
+    update_cloud_endpoint(endpoint, api_key="old-fixture-key")
+    seen = []
+
+    async def test_model(endpoint, model, *, api_key=None):
+        seen.append((endpoint.name, model, api_key))
+        if api_key == "invalid-fixture-key":
+            raise cloud.CloudModelError("金鑰無效")
+
+    monkeypatch.setattr("nova_core.server.routes.settings.llm_cloud.test_cloud_model", test_model)
+
+    async def run():
+        async with access_client() as client:
+            path = "/api/llm/endpoints/anthropic-claude/credentials"
+            for candidate, status in (("invalid-fixture-key", 400), ("new-fixture-key", 200)):
+                response = await client.put(path, json={"model": "claude-fixture", "api_key": candidate},
+                                            headers=same_origin(client))
+                assert response.status == status
+                assert candidate not in await response.text()
+                if status == 400:
+                    assert endpoint.effective()[0] == "old-fixture-key"
+            apply_endpoint(config.llm, endpoint.name)
+            response = await client.delete(path, headers=same_origin(client))
+            assert response.status == 409
+
+    asyncio.run(run())
+    assert [call[2] for call in seen] == ["invalid-fixture-key", "new-fixture-key"]
+    assert stat.S_IMODE(credential_file.stat().st_mode) == 0o600
+    assert endpoint.effective()[0] == "new-fixture-key"
+    relocated = LLMEndpoint(endpoint.name, endpoint.provider, "http://127.0.0.1:1234/v1")
+    assert relocated.effective()[0] == ""
+
+
+def test_revoking_knowledge_keeps_safe_history_and_omits_attachments(credential_file, monkeypatch):
+    config = Config()
+    endpoint = apply_endpoint(config.llm, "anthropic-claude")
+    update_cloud_endpoint(endpoint, api_key="fixture-key")
+    service = InProcessLlmService()
+    sent = []
+
+    def stream(llm, messages, *_, **__):
+        sent.append(json.dumps(messages, ensure_ascii=False))
+        yield "[[MODE:SIMPLE]]\n[[SPEECH]]\n好的。\n[[END]]"
+
+    monkeypatch.setattr(cloud, "stream", stream)
+
+    def turn(name, answer, retrieval=(), parts=()):
+        list(service.reply(ReplyRequest(
+            session=llm_session(config, 1), rules=reply_rules(config),
+            question=Question(text=name, parts=parts), retrieval=retrieval, turn_id=name,
+        )))
+        assert service.commit_turn(TurnCommit(session_id=1, turn_id=name, assistant_text=answer,
+                                              terminal_reason="completed")).done
+
+    turn("普通問題", "普通回答")
+    update_cloud_endpoint(endpoint, allow_knowledge=True)
+    turn("知識問題", "內部回答", (RetrievedChunk(content="內部摘錄"),),
+         ({"type": "text", "text": "附件原文"},))
+    assert "內部摘錄" in sent[-1]
+    assert "附件原文" not in sent[-1]
+    update_cloud_endpoint(endpoint, allow_knowledge=False)
+    turn("追問", "請洽服務處", (RetrievedChunk(content="內部摘錄"),))
+    assert "普通回答" in sent[-1]
+    assert not any(value in sent[-1] for value in ("內部摘錄", "內部回答", "知識問題"))
+
+
+def test_restart_uses_the_published_local_model_instead_of_a_saved_cloud_draft(tmp_path, monkeypatch):
+    import nova_core.profiles.coordinator as roles
+
+    monkeypatch.setattr("nova_core.profiles.store.avatar_settings",
+                        lambda _: {"enabled": False, "dataset_ids": []})
+    config = Config()
+    config.model.avatar_id = "musetalk_angela"
+    store = ProfileStore(tmp_path / "avatar_profiles.yaml")
+    local = store.initialize(config)
+    store.publish(local)
+    local["profiles"][0]["llm"].update(endpoint="anthropic-claude", model="claude-fixture")
+    store.save_profiles(local["profiles"], expected_revision=local["profiles_revision"])
+
+    async def apply(self, library, *, startup=False):
+        assert startup
+        self.profiles_applied = True
+        self.library = library
+
+    monkeypatch.setattr(roles.RoleCoordinator, "apply", apply)
+    server = SimpleNamespace(config=config, config_path=tmp_path / "config.yaml", roles=None)
+    result = asyncio.run(initialize_roles(server))
+    assert result.config_for_session().llm.endpoint == "llamacpp"
+    assert store.load()["profiles"][0]["llm"]["endpoint"] == "anthropic-claude"
+
+
+def test_model_discovery_finds_a_new_local_gguf_without_listing_its_projector(tmp_path):
+    config = Config()
+    config.llm.llamacpp_dir = str(tmp_path)
+    service = InProcessLlmService()
+    (tmp_path / "catalog-fixture.gguf").touch()
+    (tmp_path / "catalog-fixture-mmproj.gguf").touch()
+
+    result = asyncio.run(fetch_llm_catalog(config, llm=service, discover="llamacpp"))
+
+    local = next(endpoint for endpoint in result["endpoints"] if endpoint["name"] == "llamacpp")
+    assert "catalog-fixture" in {model["name"] for model in local["models"]}
+    assert "catalog-fixture-mmproj" not in {model["name"] for model in local["models"]}
+
+
+def test_model_discovery_can_use_a_candidate_key_without_saving_it(credential_file, monkeypatch):
+    config = Config()
+    monkeypatch.setattr(state, "config", config)
+    seen = []
+
+    async def list_models(endpoint, *, api_key):
+        seen.append((endpoint.name, api_key))
+        return ["claude-fixture"]
+
+    monkeypatch.setattr("nova_core.server.routes.settings.llm_cloud.cloud_models", list_models)
+
+    async def run():
+        async with access_client() as client:
+            response = await client.post("/api/llm/endpoints/anthropic-claude/models",
+                                         headers=same_origin(client), json={"api_key": "candidate-key"})
+            assert response.status == 200
+            assert (await response.json())["data"] == {"models": [{"name": "claude-fixture"}]}
+
+    asyncio.run(run())
+    assert seen == [("anthropic-claude", "candidate-key")]
+    assert not credential_file.exists()
+
+
+@pytest.mark.parametrize(("provider", "chat", "non_chat"), [
+    ("openai-gpt", "ft:gpt-mini:team:model", "text-embedding-3-small"),
+    ("gemini", "gemini-flash", "gemini-live"),
+    ("nim", "nvidia/nemotron", "nvidia/nv-embedqa-e5-v5"),
+])
+def test_hosted_model_catalog_excludes_recognized_non_chat_models(provider, chat, non_chat):
+    payload = {"data": [{"id": chat}, {"id": non_chat}, {"id": chat}]}
+    assert cloud._chat_model_ids(payload, provider) == [chat]

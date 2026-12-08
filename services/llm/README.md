@@ -61,10 +61,31 @@ services/llm/
 
 | 引擎 | 選用方式 | 備註 |
 |---|---|---|
-| OpenAI 相容端點 | `llm.engine` 空白或 `openai-compatible`（預設） | 共用 `OpenAILLM`；端點與模型在 `config/config.yaml` 的 `llm.endpoints`，服務型別（`llm.type`）可為 `openai`、`gpt`、`claude`、`llamacpp`、`ollama`、`vllm`；本機 llama.cpp 與雲端端點都走這條路 |
+| 遠端或本機端點 | `llm.engine` 空白或 `openai-compatible`（預設） | 本機使用 llama.cpp 或 Ollama。雲端 Claude 使用 Messages；OpenAI GPT、Gemini、NIM 與自訂端點使用串流 Chat Completions |
 | fake | `llm.engine: fake` | 只供測試，回傳固定的口語文字增量與看板事件，完全離線；不是端點，不出現在控制台 |
 
 模型、權重與雲端服務的授權各自獨立，不假設與根目錄的 Apache-2.0 相同；見 [`THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md)。
+
+### 雲端與自訂端點
+
+| 控制台選項 | 端點 ID | 選用的主機環境變數 |
+| --- | --- | --- |
+| Anthropic Claude | `anthropic-claude` | `ANTHROPIC_API_KEY` |
+| OpenAI GPT | `openai-gpt` | `OPENAI_API_KEY` |
+| Google AI Studio Gemini | `google-gemini` | `GEMINI_API_KEY` |
+| NVIDIA API Catalog 託管 NIM | `nvidia-nim` | `NVIDIA_API_KEY` |
+
+控制台金鑰保存在 git 忽略的 `config/llm_cloud.env`，以檔案權限限制為僅擁有者可讀寫，服務重啟後沿用。主機設定的金鑰優先。同一端點 ID 改了服務網址後，舊金鑰與知識庫外送設定不會傳給新網址。
+
+要加入自訂 OpenAI 相容服務，部署者將端點加入目前部署使用的設定檔，再重啟服務讓控制台讀取更新的清單。例如：
+
+```yaml
+llm:
+  endpoints:
+    my-gateway: {provider: openai, base_url: https://llm.example/v1}
+```
+
+保留現有本機端點的項目。自訂服務須支援串流 Chat Completions，若有認證可在控制台設定 Bearer 金鑰，或在主機為該端點指定 `api_key: ${REMOTE_LLM_KEY}`。模型清單依端點實作而定，無法列舉時可直接輸入模型 ID。
 
 ## 依賴
 

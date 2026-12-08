@@ -78,8 +78,9 @@ asr:
 # LLM：預設由後端自行啟動 llama.cpp（llama-server），不需要 11434 的 Ollama；
 # Ollama 仍列為可選端點，數位人設定檔與控制台只能選擇下列端點名稱
 llm:
-  # 端點、網址與金鑰只能在此設定檔編輯，金鑰只送往該端點自己的 base_url。
-  # provider 必須明確指定：llamacpp | ollama | openai。控制台切換 Ollama／
+  # 自訂端點與網址在此登錄。管理者可在控制台管理該端點的金鑰；
+  # 此處的 api_key 或官方端點的主機環境變數優先於控制台設定。
+  # 自訂端點請明確指定 provider：llamacpp | ollama | openai。控制台切換 Ollama／
   # llama.cpp 時選的就是下列端點；未設定 endpoints 時，只由下方
   # provider / base_url / api_key 產生單一端點（名稱即 provider）。
   # 遠端範例：remote: {provider: openai, base_url: https://llm.example/v1, api_key: ${REMOTE_LLM_KEY}}

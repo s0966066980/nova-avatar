@@ -12,6 +12,7 @@ import asyncio
 import re
 
 from openai import AsyncOpenAI
+from nova_llm import cloud
 
 from nova_llm.text_normalizer import normalize_assistant_identity, normalize_output_text
 from nova_core.utils.graphemes import visible_length
@@ -37,6 +38,9 @@ def greeting_messages(config, prompt: str, min_chars: int, max_chars: int) -> li
 
 
 async def _generate(config, messages, *, max_chars: int) -> str:
+    budget = max(128, min(8192, max_chars * 4))
+    if cloud.is_cloud(config.llm.provider):
+        return await cloud.complete(config.llm, messages, budget)
     extra = dict(config.llm.extra_body or {})
     if config.llm.provider == "llamacpp":
         for key in ("reasoning_effort", "think", "keep_alive", "options"):
@@ -46,7 +50,7 @@ async def _generate(config, messages, *, max_chars: int) -> str:
                            base_url=config.llm.base_url, timeout=15., max_retries=0) as client:
         response = await client.chat.completions.create(
             model=config.llm.model, messages=messages, stream=False,
-            max_tokens=max(128, min(8192, max_chars * 4)),
+            max_tokens=budget,
             extra_body=extra or None,
         )
         return response.choices[0].message.content or ""

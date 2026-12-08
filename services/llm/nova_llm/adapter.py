@@ -12,6 +12,7 @@ internal (import-linter contract ``llm-internals-private``).
 from __future__ import annotations
 
 from datetime import datetime
+import asyncio
 from types import SimpleNamespace
 from typing import Any, Callable, Iterator, Optional
 from uuid import uuid4
@@ -98,9 +99,11 @@ from nova_contracts.llm import (
     WebSummary,
     WebSummaryRequest,
 )
-from nova_llm import greeting as greetings
+from nova_llm import cloud, greeting as greetings
 from nova_llm import llamacpp
 from nova_llm.context_usage import ContextCapacityError, deployed_capacity
+from nova_llm.cloud_settings import cloud_settings, CloudSettingsError
+from nova_llm.endpoints import LLMEndpoint, resolve_endpoint
 from nova_llm.handoff import HandoffContext, RoleCandidate, RoutingClients, RoutingError, route
 from nova_llm.prewarm import prewarm_local_llm
 from nova_llm.reply_events import review_fragment
@@ -158,6 +161,15 @@ class InProcessLlmService:
     def reply(self, request: ReplyRequest) -> Iterator[ReplyEvent]:
         session = request.session
         config = _config_view(session, request.rules)
+        if cloud.is_cloud(session.settings.provider):
+            allow_knowledge = config.llm.allow_knowledge
+            request = request.model_copy(update={
+                "question": request.question.model_copy(update={"parts": ()}),
+                "retrieval": request.retrieval if allow_knowledge else (),
+                "role_context": (request.role_context if allow_knowledge else (
+                    "此端點未獲准讀取本機知識庫。若問題涉及場域事實且未取得官方公開資料，"
+                    "請直接說明這一輪沒有可確認的資料。")),
+            })
         if config.llm.engine == DEFAULT_ENGINE:
             _ensure_local_server(config)
         llm, greeting = self._sessions.prepare_reply(session.session_id, config)
@@ -167,6 +179,10 @@ class InProcessLlmService:
         message = _message(request)
         turn_id = request.turn_id or uuid4().hex
         transaction = llm.begin_history_turn(message, turn_id=turn_id)
+        if config.llm.allow_knowledge and (request.retrieval or llm._history.has_knowledge()
+                                           or request.role_context):
+            transaction.knowledge_revision = config.llm.knowledge_revision
+            llm.knowledge_board_revision = transaction.knowledge_revision
         try:
             yield from llm.reply_events(
                 message,
@@ -535,8 +551,15 @@ def _settings_view(settings: LlmSettings, *, locale: Optional[str] = None,
     """The attribute-shaped configuration the layer's internals read."""
     profile = settings.assistant_profile
     server = settings.local_server
+    record = {}
+    if settings.endpoint and cloud.is_cloud(settings.provider):
+        endpoint = LLMEndpoint(settings.endpoint, settings.provider, settings.base_url)
+        record = cloud_settings.get(endpoint)
     llm = SimpleNamespace(
-        api_key=settings.api_key,
+        api_key=settings.api_key or record.get("api_key", ""),
+        endpoint=settings.endpoint,
+        allow_knowledge=bool(record.get("allow_knowledge", False)),
+        knowledge_revision=record.get("knowledge_revision", 0),
         base_url=settings.base_url,
         model=settings.model,
         provider=settings.provider,
@@ -569,4 +592,39 @@ def _config_view(session: LlmSession, rules: Optional[ReplyRules] = None):
                           profile_id=session.profile_id, snapshot=session.snapshot)
 
 
-__all__ = ["InProcessLlmService", "create_llm_service"]
+CloudModelError = cloud.CloudModelError
+cloud_models = cloud.models
+
+
+def managed_endpoint(llm, name):
+    endpoint = resolve_endpoint(llm, name)
+    if not endpoint.cloud:
+        raise CloudModelError("請選擇支援 API Key 的回答模型端點")
+    return endpoint
+
+
+async def test_cloud_model(endpoint, model, *, api_key=None):
+    key = (await asyncio.to_thread(endpoint.effective))[0] if api_key is None else api_key
+    settings = SimpleNamespace(provider=endpoint.provider, base_url=endpoint.base_url,
+                               api_key=key, model=model)
+    result = await cloud.complete(settings, [
+        {"role": "user", "content": "Reply with the single word OK."},
+    ], 256, timeout=15)
+    if not result.strip():
+        raise CloudModelError("指定模型沒有傳回可用的文字")
+
+
+def update_cloud_endpoint(endpoint, **patch):
+    try:
+        with cloud_settings.lock:
+            old = cloud_settings.get(endpoint)
+            if patch.get("allow_knowledge") is False and old.get("allow_knowledge"):
+                patch["knowledge_revision"] = old.get("knowledge_revision", 0) + 1
+            cloud_settings.update(endpoint, **patch)
+    except CloudSettingsError as exc:
+        raise CloudModelError(str(exc)) from None
+    return endpoint.cloud_status()
+
+
+__all__ = ["InProcessLlmService", "create_llm_service", "CloudModelError",
+           "cloud_models", "managed_endpoint", "test_cloud_model", "update_cloud_endpoint"]

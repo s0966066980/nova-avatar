@@ -11,7 +11,7 @@ import time
 from uuid import uuid4
 
 from nova_contracts.llm import SessionProfile, SessionRef, WeatherQuery
-from nova_llm.config_section import local_server_settings
+from nova_llm.config_section import is_cloud, local_server_settings, resolve_endpoint
 from nova_core.profiles.media import TransitionMedia
 from nova_core.profiles.routing import route_question, weather_member
 from nova_tts.config_section import TTSConfig
@@ -439,7 +439,8 @@ def adopt_saved_main_voice(config, path) -> bool:
     if not path.exists():
         return False
     try:
-        library = ProfileStore(path).load()
+        store = ProfileStore(path)
+        library = store.load_active() or store.load()
         _adopt_main_voice(config, library)
     except Exception as exc:
         logger.warning("無法讀取主數位人的聲音，暫用設定檔的 TTS：%s", exc)
@@ -529,9 +530,18 @@ class RoleCoordinator:
 
     @staticmethod
     def _resource_key(config):
-        llm, tts = config.llm, config.tts
-        return (config.model.type, tts.type, llm.provider, llm.model,
-                llm.base_url, llm.llamacpp_ctx, llm.llamacpp_host, llm.llamacpp_port)
+        return (config.model.type, config.tts.type)
+
+    @staticmethod
+    def _shared_model_conflict(target, current):
+        if target.llm.provider != "llamacpp" or current.llm.provider != "llamacpp":
+            return False
+        return (target.llm.model, target.llm.base_url, target.llm.llamacpp_ctx) != (
+            current.llm.model, current.llm.base_url, current.llm.llamacpp_ctx)
+
+    @property
+    def pending_library(self):
+        return self._pending_library
 
     async def apply(self, library=None, *, startup=False):
         if self._apply_waiting or getattr(self.state, "switching", False) or getattr(self.state, "settings_applying", False):
@@ -548,16 +558,24 @@ class RoleCoordinator:
         members = [profiles[m["profile_id"]] for m in live_members(target)]
         selected = [main, *members]
         config = profile_config(self.state.config, main)
+        if config.llm.endpoint in getattr(self.state, "removing_llm_keys", ()):
+            raise ProfileError("此端點的 API Key 正在移除，請稍後再試", 409)
         # A local model server or shared renderer cannot be replaced underneath
         # another conversation. Keep the saved library pending until disconnect.
         if any(v is None for v in self.state.avatar_streams.values()) or self.state.avatar_streams and any(
                 self._resource_key(config) != self._resource_key(v.config)
+                or self._shared_model_conflict(config, v.config)
                 or (not hasattr(v.avatar, "bind_profile") and config.model.avatar_id != v.config.model.avatar_id)
                 for v in self.state.voice_sessions.values()):
             self._pending_library = target
             return self.snapshot()
         self._apply_waiting = True
         try:
+            if not startup and is_cloud(config.llm.provider) and config.llm.provider != "openai":
+                endpoint = resolve_endpoint(config.llm, config.llm.endpoint)
+                key, _ = await asyncio.to_thread(endpoint.effective)
+                if not key:
+                    raise ProfileError("請先設定舞台回答模型的 API Key", 409)
             if config.model.type != self.state.config.model.type:
                 from nova_core.server.runtime_settings import apply_avatar
                 await asyncio.to_thread(apply_avatar, self.state.config,
@@ -603,9 +621,11 @@ class RoleCoordinator:
                     cache[aid] = await asyncio.to_thread(self.loader, profile_config(self.state.config, profile))
             for asset_id in referenced_media(target):
                 self.media.get(asset_id)
-            if config.llm.provider == "llamacpp" and not self.state.avatar_streams:
-                # The endpoint already fixed host and port; requests use its URL.
+            if config.llm.provider == "llamacpp":
+                # The resource check above ruled out replacing another conversation's model.
                 await asyncio.to_thread(self.llm.start_local_server, local_server_settings(config.llm))
+            if not startup:
+                await asyncio.to_thread(self.store.publish, target)
             self.assets, self.library = cache, target
             _adopt_main_voice(self.state.config, target)
             if not startup:
@@ -634,12 +654,20 @@ class RoleCoordinator:
             greeting = validate_content(profile.get("greeting"), required=self.state.config.stage.idle_greeting_enabled)
         except ValueError as exc:
             raise ProfileError(str(exc)) from exc
-        self.profiles[profile_id]["greeting"] = deepcopy(greeting)
-        active_values, saved_values = deepcopy(self.library), deepcopy(saved)
+        updated = deepcopy(self.library)
+        next(p for p in updated["profiles"] if p["id"] == profile_id)["greeting"] = deepcopy(greeting)
+        active_values, saved_values = deepcopy(updated), deepcopy(saved)
         active_values.pop("revision", None)
         saved_values.pop("revision", None)
         if active_values == saved_values:
-            self.library["revision"] = saved["revision"]
+            updated["revision"] = saved["revision"]
+        self._apply_waiting = True
+        try:
+            if self.profiles_applied:
+                await asyncio.to_thread(self.store.publish, updated)
+            self.library = updated
+        finally:
+            self._apply_waiting = False
         return self.snapshot()
 
     def config_for_session(self):
@@ -719,13 +747,20 @@ async def initialize_roles(state):
     if state.config is None:
         return None
     store = ProfileStore(profiles_path(state.config_path))
-    library = await asyncio.to_thread(store.initialize, state.config)
-    # Even if applying the roles fails below, sessions speak with this voice.
-    _adopt_main_voice(state.config, library)
-    coordinator = RoleCoordinator(state, store, library)
+    draft = await asyncio.to_thread(store.initialize, state.config)
+    coordinator = RoleCoordinator(state, store, draft)
     state.roles = coordinator
     try:
-        await coordinator.apply(startup=True)
+        library = await asyncio.to_thread(store.load_active)
+        if library is None:
+            library = draft
+            # Establish the upgrade baseline before loading hardware. A failed
+            # startup must not let a later draft become the live settings.
+            await asyncio.to_thread(store.publish, library)
+        coordinator.library = deepcopy(library)
+        # Even if applying the roles fails below, sessions speak with this voice.
+        _adopt_main_voice(state.config, library)
+        await coordinator.apply(library, startup=True)
     except Exception:
         logger.exception("數位人設定檔載入失敗，保持原數位人服務")
         coordinator.phase = "disabled"

@@ -35,7 +35,7 @@
           </aside>
           <section v-if="profile" class="role-card role-editor-card">
             <div class="role-editor-title"><div><h3>{{ profile.name }}</h3><p>目前編輯的數位人 · {{ profile.id }}</p></div><span v-if="roleRuntime.active_profile_id === profile.id">目前作用中</span></div>
-            <AvatarProfileEditor ref="editorRef" v-model="draft.profiles[profileIndex]" :avatars="runtime.characters" :endpoints="endpoints" :initial-section="initialSection" :disabled="busy" @restore-rules="restoreRules" @open-knowledge-workbench="emit('open-knowledge-workbench')" @open-google-quota="emit('open-google-quota')" />
+            <AvatarProfileEditor ref="editorRef" v-model="draft.profiles[profileIndex]" :avatars="runtime.characters" :endpoints="endpoints" :initial-section="initialSection" :session-id="sessionId" :disabled="busy" @restore-rules="restoreRules" @open-knowledge-workbench="emit('open-knowledge-workbench')" @open-google-quota="emit('open-google-quota')" />
           </section>
         </div>
       </fieldset>
@@ -51,7 +51,7 @@ import { rolePhaseLabel } from '../roles/roleState.js'
 import { knowledgeScopeLabel } from '../knowledgeScope.js'
 import { ttsVoiceProblem } from '../voiceSelection.js'
 import AvatarProfileEditor from './AvatarProfileEditor.vue'
-const props = defineProps({ initialSection: { type: String, default: 'identity' } })
+const props = defineProps({ initialSection: { type: String, default: 'identity' }, sessionId: { type: Number, default: 0 } })
 const emit = defineEmits(['open-knowledge-workbench', 'open-google-quota'])
 const { libraryRuntime: roleRuntime, roleRequest, roleLibrary } = useRoles()
 const { runtime, speech } = useRuntimeSettings()
@@ -105,6 +105,9 @@ async function save() {
 }
 async function saveAndApply() {
   requireVoices()
+  const mainProfile = draft.value.profiles.find(p => p.id === composition.value?.main?.profile_id)
+  const endpoint = endpoints.value.find(item => item.name === mainProfile?.llm.endpoint)
+  if (endpoint?.cloud && !window.confirm(`要在下一場舞台對話使用「${endpoint.label}」嗎？訪客的語音轉寫及相關對話內容會送到此端點。`)) return
   if (dirty.value) await save()
   await roleRequest('/apply', 'POST')
   notice.value = roleRuntime.pending ? '設定已儲存，待兩端斷線後套用。' : '設定已儲存，下一場對話採用；目前對話繼續使用原設定。'

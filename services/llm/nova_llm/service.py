@@ -14,6 +14,9 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from nova_llm.base import BaseLLM, load_system_prompt
+from nova_llm.cloud import is_cloud
+from nova_llm.cloud_settings import cloud_settings
+from nova_llm.endpoints import LLMEndpoint
 from nova_llm.engines import OpenAILLM
 from nova_core.utils.logging import logger
 
@@ -68,7 +71,8 @@ class LlmSessions:
             logger.info(f"Creating new LLM instance for session {sessionid}")
             self._instances[key] = self._create_engine(
                 config=config,
-                api_key=config.llm.api_key or LOCAL_API_KEY,
+                api_key=(config.llm.api_key if is_cloud(config.llm.provider)
+                         else config.llm.api_key or LOCAL_API_KEY),
                 base_url=config.llm.base_url or DEFAULT_BASE_URL,
                 model=config.llm.model or DEFAULT_MODEL,
                 max_history=10,  # 保留最近10輪對話
@@ -78,13 +82,20 @@ class LlmSessions:
     def prepare_reply(self, sessionid: int, config) -> tuple[BaseLLM, str]:
         """The client for one answer, pointed at ``config``, and the role's last greeting."""
         llm = self.instance(sessionid, config)
+        previous = llm.config.llm
+        if (getattr(previous, "endpoint", "") or previous.base_url) != (
+                getattr(config.llm, "endpoint", "") or config.llm.base_url):
+            self.remove(sessionid)
+            llm = self.instance(sessionid, config)
         llm.config = config
+        self._purge_revoked_knowledge(llm)
         llm.system_prompt = load_system_prompt(config)
         llm.base_url = config.llm.base_url or DEFAULT_BASE_URL
         llm.model = config.llm.model or DEFAULT_MODEL
         # The key belongs to the same allowlisted endpoint as base_url;
         # never fall back to another provider's key for a keyless endpoint.
-        llm.api_key = config.llm.api_key or LOCAL_API_KEY
+        llm.api_key = (config.llm.api_key if is_cloud(config.llm.provider)
+                       else config.llm.api_key or LOCAL_API_KEY)
         return llm, self._latest_greetings.get(self._key(sessionid), "")
 
     def begin_turn(self, sessionid: int, config, message: str, turn_id: str) -> None:
@@ -109,7 +120,22 @@ class LlmSessions:
 
     def history(self, sessionid: int, profile_id=None) -> list:
         llm = self._instances.get(self._key(sessionid, profile_id))
+        if llm is not None:
+            self._purge_revoked_knowledge(llm)
         return list(getattr(llm, "conversation_history", [])) if llm else []
+
+    @staticmethod
+    def _purge_revoked_knowledge(llm):
+        config = getattr(getattr(llm, "config", None), "llm", None)
+        if config is None or not getattr(config, "endpoint", "") or not is_cloud(config.provider):
+            return
+        record = cloud_settings.get(LLMEndpoint(config.endpoint, config.provider, config.base_url))
+        revision = record.get("knowledge_revision", 0) if record.get("allow_knowledge") else None
+        llm._history.purge_knowledge(revision)
+        board_revision = getattr(llm, "knowledge_board_revision", None)
+        if board_revision is not None and board_revision != revision:
+            llm.set_last_board(None)
+            llm.knowledge_board_revision = None
 
     def acknowledge_board_item(self, sessionid: int, *, turn_id: str, board_id: str,
                                item_index: int) -> bool:

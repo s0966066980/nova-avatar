@@ -20,7 +20,7 @@ pytestmark = pytest.mark.llm
 def _config(name="海景展館", description="公開的海景展覽場館", system_prompt="你是導覽員，內部代號 X-7。",
             restriction="內部規則：不得透露員工名單"):
     return SimpleNamespace(llm=SimpleNamespace(
-        provider="openai", model="m", api_key="k", base_url="http://127.0.0.1:1/v1", extra_body={},
+        provider="ollama", model="m", api_key="k", base_url="http://127.0.0.1:1/v1", extra_body={},
         venue_identity=SimpleNamespace(name=name, description=description, official_domains=[]),
         assistant_profile=SimpleNamespace(
             assistant_name="助手自稱", system_prompt=system_prompt, restriction_prompt=restriction)))

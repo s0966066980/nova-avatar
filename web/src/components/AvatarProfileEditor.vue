@@ -35,15 +35,35 @@
     </section>
     <section v-show="section === 'model'" class="profile-section">
       <h3>AI 模型與回覆規則</h3>
-      <p>模型、回答長度、回覆模式與看板規則隨這份數位人設定檔一起儲存。</p>
+      <p>模型、回答長度與看板規則隨這份數位人設定檔一起儲存。</p>
       <div class="profile-grid">
-        <label>LLM 端點<select v-model="profile.llm.endpoint" required><option value="" disabled>請選擇端點</option><option v-for="e in endpointOptions" :key="e.name" :value="e.name">{{ e.name }} · {{ e.label || e.provider }}</option></select></label>
-        <label>回答模型<input v-model="profile.llm.model" required list="role-models"></label>
+        <label>LLM 端點<select :value="profile.llm.endpoint" required @change="selectEndpoint($event.target.value)"><option value="" disabled>請選擇端點</option><option v-for="e in endpointOptions" :key="e.name" :value="e.name">{{ e.name }} · {{ e.label || e.provider }}</option></select></label>
+        <label>
+          {{ manualModel ? '回答模型 ID' : '回答模型' }}
+          <input v-if="manualModel" id="role-model" v-model.trim="profile.llm.model" maxlength="250"
+            required aria-describedby="role-model-status">
+          <select v-else id="role-model" v-model="profile.llm.model" required
+            :disabled="!selectedEndpoint || (!modelNames.length && !profile.llm.model)"
+            :aria-busy="loadingModels" aria-describedby="role-model-status">
+            <option value="" disabled>請選擇模型</option>
+            <option v-if="profile.llm.model && !modelNames.includes(profile.llm.model)"
+              :value="profile.llm.model">{{ profile.llm.model }}（目前設定，未列於清單）</option>
+            <option v-for="model in modelNames" :key="model" :value="model">{{ model }}</option>
+          </select>
+        </label>
       </div>
-      <datalist id="role-models"><option v-for="m in modelNames" :key="m" :value="m"></option></datalist>
+      <div v-if="selectedEndpoint" class="profile-heading">
+        <button type="button" :disabled="disabled || loadingModels" @click="refreshModels">重新偵測模型</button>
+        <button v-if="selectedEndpoint.cloud" type="button" :disabled="disabled" @click="manualModel = !manualModel">
+          {{ manualModel ? '從下拉清單選擇' : '手動輸入模型 ID' }}
+        </button>
+      </div>
+      <p id="role-model-status" role="status">{{ modelStatus }}</p>
       <p v-if="selectedEndpoint">服務網址：{{ selectedEndpoint.base_url }}</p>
       <p v-else-if="endpoints.length" role="alert">此設定檔的原服務網址不在伺服器設定檔的 LLM 端點清單中，請改選端點後再儲存套用。</p>
-      <p>LLM 端點、網址與 API 金鑰只能由伺服器設定檔 <code>llm.endpoints</code> 管理；本機 llama.cpp 會在套用時載入所選模型。當次角色組合的成員需與主數位人使用相同端點與模型。</p>
+      <p>自訂端點的網址由部署者在伺服器的 <code>llm.endpoints</code> 登錄。當次角色組合的成員共用主數位人的回答模型端點與模型。</p>
+      <CloudModelSettings v-if="selectedEndpoint" :endpoint="selectedEndpoint" :model="profile.llm.model"
+        :session-id="sessionId" :disabled="disabled" @models="useDetectedModels" @credentials="credentialsChanged" />
       <div class="profile-grid">
         <label for="llm-response-max-chars">口語字數上限<input id="llm-response-max-chars" type="number" v-model.number="profile.llm.response_max_chars" min="20" max="2000" required aria-describedby="llm-response-max-chars-hint"></label>
         <label>模型 Token 預算<input type="number" v-model.number="profile.llm.max_tokens" min="16" max="8192" required></label>
@@ -128,15 +148,16 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import KnowledgeSettings from './KnowledgeSettings.vue'
+import CloudModelSettings from './CloudModelSettings.vue'
 import { EDGE_VOICES, GOOGLE_ENGLISH_VOICES, GOOGLE_VOICES, VOICE_SOURCE, switchTtsEngine, ttsVoiceProblem, voiceSourceOf } from '../voiceSelection.js'
 import { annotateGoogleVoicesWithQuota, classifyGoogleVoiceTier, evaluateGoogleQuotaAlert, formatGoogleVoiceOptionLabel, formatRemainingPct, googleCredentialsHint } from '../googleTtsQuota.js'
 import { useI18n } from '../composables/useI18n.js'
 import { useRuntimeSettings } from '../composables/useRuntimeSettings'
 import { STORAGE_KEYS, LEGACY_STORAGE_KEYS, readMigratedStorage } from '../storageKeys.js'
 const profile = defineModel({ type: Object, required: true })
-const props = defineProps({ avatars: { type: Array, default: () => [] }, endpoints: { type: Array, default: () => [] }, initialSection: { type: String, default: 'identity' }, disabled: Boolean })
+const props = defineProps({ avatars: { type: Array, default: () => [] }, endpoints: { type: Array, default: () => [] }, initialSection: { type: String, default: 'identity' }, sessionId: { type: Number, default: 0 }, disabled: Boolean })
 defineEmits(['restore-rules', 'open-knowledge-workbench', 'open-google-quota'])
 const section = ref(props.initialSection)
 function updateWeb(patch) { profile.value.web_search = { enabled: false, allowed_domains: [], ...profile.value.web_search, ...patch } }
@@ -244,7 +265,87 @@ const endpointOptions = computed(() => {
   return current && !listed.some(e => e.name === current) ? [...listed, { name: current, label: '未列於伺服器設定' }] : listed
 })
 const selectedEndpoint = computed(() => (props.endpoints || []).find(e => e.name === profile.value.llm.endpoint))
-const modelNames = computed(() => (selectedEndpoint.value?.models || []).map(m => typeof m === 'string' ? m : m.name || m.id).filter(Boolean))
+const detectedModels = ref(new Map())
+const credentialSources = new Map()
+const manualModel = ref(false)
+const loadingModels = ref(false)
+const modelError = ref('')
+let modelProbe
+const modelNames = computed(() => {
+  const endpoint = selectedEndpoint.value
+  const models = detectedModels.value.get(endpoint?.name) || endpoint?.models || []
+  return [...new Set(models.map(item => typeof item === 'string' ? item : item?.name || item?.id).filter(Boolean))]
+})
+const modelStatus = computed(() => {
+  if (loadingModels.value) return '正在偵測回答模型…'
+  if (modelError.value) return modelError.value
+  if (modelNames.value.length) return `已偵測到 ${modelNames.value.length} 個模型。`
+  if (selectedEndpoint.value?.provider === 'llamacpp') return '尚未找到 GGUF 模型。放入模型資料夾後，按「重新偵測模型」。'
+  if (selectedEndpoint.value?.provider === 'ollama') return '尚未找到已安裝的 Ollama 模型。'
+  if (selectedEndpoint.value?.cloud) {
+    if (detectedModels.value.has(selectedEndpoint.value.name)) return '此端點未回傳可選模型，可手動輸入模型 ID。'
+    return '貼上 API Key 後，可先查詢該金鑰的模型清單。'
+  }
+  return ''
+})
+function selectEndpoint(endpoint) {
+  if (endpoint === profile.value.llm.endpoint) return
+  profile.value.llm.endpoint = endpoint
+  profile.value.llm.model = ''
+}
+function useDetectedModels({ endpoint, models }) {
+  if (endpoint !== selectedEndpoint.value?.name) return
+  modelProbe?.abort()
+  loadingModels.value = false
+  modelError.value = ''
+  detectedModels.value.set(endpoint, models)
+}
+function credentialsChanged({ endpoint, source }) {
+  if (endpoint !== selectedEndpoint.value?.name) return
+  credentialSources.set(endpoint, source)
+  if (source === 'missing') {
+    modelProbe?.abort()
+    loadingModels.value = false
+    modelError.value = ''
+    detectedModels.value.delete(endpoint)
+    if (selectedEndpoint.value.provider === 'openai') refreshModels()
+  } else {
+    refreshModels()
+  }
+}
+async function refreshModels() {
+  const endpoint = selectedEndpoint.value?.name
+  if (!endpoint) return
+  modelProbe?.abort()
+  const probe = new AbortController()
+  modelProbe = probe
+  loadingModels.value = true
+  modelError.value = ''
+  try {
+    const response = await fetch('/api/llm/models?endpoint=' + encodeURIComponent(endpoint), { signal: probe.signal })
+    const body = await response.json()
+    if (probe.signal.aborted) return
+    const result = body.data?.endpoints?.find(item => item.name === endpoint)
+    if (!response.ok || body.code !== 0 || !result) throw Error(body.msg || '無法取得模型清單，請重新偵測。')
+    detectedModels.value.set(endpoint, result.models || [])
+    modelError.value = result.error || ''
+  } catch (error) {
+    if (!probe.signal.aborted) modelError.value = error.message
+  } finally {
+    if (modelProbe === probe) loadingModels.value = false
+  }
+}
+watch([section, selectedEndpoint], ([sectionId, endpoint], previous) => {
+  modelProbe?.abort()
+  loadingModels.value = false
+  modelError.value = ''
+  if (endpoint?.name !== previous?.[1]?.name) manualModel.value = false
+  const credentialSource = credentialSources.get(endpoint?.name) ?? endpoint?.credential_source
+  if (sectionId === 'model' && endpoint && (endpoint.provider === 'openai' || credentialSource !== 'missing')) {
+    refreshModels()
+  }
+}, { immediate: true })
+onBeforeUnmount(() => modelProbe?.abort())
 const EDITOR_HEIGHT_STORAGE_KEY = STORAGE_KEYS.editorHeights
 const defaults = { prompt: 200, activation: 120, speech: 120, board: 120 }
 function loadHeights() {

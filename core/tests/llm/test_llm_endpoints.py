@@ -72,10 +72,10 @@ class RecordingClient:
 
 
 def test_existing_install_without_endpoints_keeps_its_current_server():
-    from nova_llm.endpoints import configured_endpoints
+    from nova_llm.endpoints import active_endpoint_name, configured_endpoints
 
     endpoints = configured_endpoints(_config().llm)
-    assert list(endpoints) == ["llamacpp"]
+    assert active_endpoint_name(_config().llm) == "llamacpp"
     endpoint = endpoints["llamacpp"]
     assert (endpoint.provider, endpoint.base_url, endpoint.api_key) == (
         "llamacpp", "http://127.0.0.1:8080/v1", SERVER_KEY)
@@ -260,7 +260,10 @@ def test_model_catalog_lists_endpoints_without_keys(monkeypatch):
     catalog = asyncio.run(runtime_settings.fetch_llm_catalog(config, llm=llm))
     assert asked == ["http://ollama.lan:9000/v1"]
     endpoints = catalog["endpoints"]
-    assert {e["name"]: e["provider"] for e in endpoints} == {"local": "llamacpp", "lan": "ollama"}
+    assert {e["name"]: e["provider"] for e in endpoints} == {
+        "local": "llamacpp", "lan": "ollama", "anthropic-claude": "claude",
+        "openai-gpt": "openai-gpt", "google-gemini": "gemini", "nvidia-nim": "nim",
+    }
     assert SERVER_KEY not in repr(catalog) and REMOTE_KEY not in repr(catalog)
 
 

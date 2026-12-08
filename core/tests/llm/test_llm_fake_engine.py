@@ -196,7 +196,7 @@ def test_the_engine_is_chosen_by_the_llm_section_and_is_no_console_endpoint():
 
     assert llm_session(config, 7).settings.engine == "fake"
     listed = endpoint_choices(config)
-    assert [item["provider"] for item in listed] == ["ollama"]
+    assert listed[0]["provider"] == "ollama"
     assert "fake" not in str(listed)
 
 

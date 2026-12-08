@@ -5,6 +5,7 @@ import json
 from datetime import datetime
 
 from openai import AsyncOpenAI
+from nova_llm import cloud
 
 from nova_llm.llamacpp_protocol import thinking_request_fields
 
@@ -69,13 +70,17 @@ async def plan(config, question, previous_queries):
     identity = _venue_identity(llm)
     if identity:
         payload['venue_identity'] = identity
-    async with AsyncOpenAI(api_key=llm.api_key or 'nova-avatar-local', base_url=llm.base_url,
-                           timeout=8, max_retries=0) as client:
-        response = await client.chat.completions.create(
-            model=llm.model, messages=[{'role': 'system', 'content': PROMPT},
-                {'role': 'user', 'content': json.dumps(payload, ensure_ascii=False)}],
-            temperature=0, max_tokens=240, stream=False, response_format=fmt, extra_body=extra or None)
-    raw = response.choices[0].message.content or ''
+    messages = [{'role': 'system', 'content': PROMPT},
+                {'role': 'user', 'content': json.dumps(payload, ensure_ascii=False)}]
+    if cloud.is_cloud(llm.provider):
+        raw = await cloud.complete(llm, messages, 240, timeout=8, json_output=True)
+    else:
+        async with AsyncOpenAI(api_key=llm.api_key or 'nova-avatar-local', base_url=llm.base_url,
+                               timeout=8, max_retries=0) as client:
+            response = await client.chat.completions.create(
+                model=llm.model, messages=messages, temperature=0, max_tokens=240,
+                stream=False, response_format=fmt, extra_body=extra or None)
+        raw = response.choices[0].message.content or ''
     result = json.loads(raw)
     if (not isinstance(result, dict) or set(result) != set(_PROPERTIES)
             or any(type(result[key]) is not bool for key in _BOOLEAN_KEYS)

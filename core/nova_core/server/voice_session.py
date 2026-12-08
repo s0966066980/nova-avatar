@@ -277,6 +277,20 @@ class VoiceTurnSession:
                 on_llm_chunk=self._on_llm_chunk,
             )
 
+    def set_console_answer_model(self, endpoint, model):
+        if self.config.llm.endpoint != endpoint:
+            self.reset_conversation(return_to_main=False)
+        self._console_answer_model = (endpoint, model)
+        self._apply_console_answer_model(self.config)
+
+    def _apply_console_answer_model(self, config):
+        selection = getattr(self, "_console_answer_model", None)
+        if selection is not None:
+            from nova_llm.config_section import apply_endpoint
+
+            endpoint, config.llm.model = selection
+            apply_endpoint(config.llm, endpoint)
+
     def bind_conversation(self):
         from nova_core.server.conversations import configure_avatar
         from nova_tts import config_section as tts_section
@@ -302,6 +316,7 @@ class VoiceTurnSession:
         self._conversation.update(self._role_voices[identity])
         configure_avatar(self.avatar, self._conversation)
         self.config = self.avatar.config
+        self._apply_console_answer_model(self.config)
 
     async def prepare(self) -> None:
         """Prewarm Silero and STT before the session may announce listening."""
@@ -1261,7 +1276,12 @@ class VoiceTurnSession:
         self._commit_history("pipeline_error", turn_id=turn_id)
         self._emit_turn_metrics("pipeline_error", turn_id=turn_id)
         logger.error("Voice turn failed reason=pipeline_error type=%s", type(exc).__name__)
-        self._emit("state", state="error", error="pipeline_error", turn_id=turn_id)
+        from nova_llm.adapter import CloudModelError
+        from nova_core.server.state import state
+        extra = {}
+        if isinstance(exc, CloudModelError) and state.session_roles.get(self.sessionid) == "console":
+            extra = {"error_code": "cloud_model_error", "error_message": str(exc)}
+        self._emit("state", state="error", error="pipeline_error", turn_id=turn_id, **extra)
         self._turn_id = None
         self._turn_task = None
         self._refresh_gate()

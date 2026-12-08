@@ -261,6 +261,7 @@ class ProfileStore:
 
     def __init__(self, path: Path, endpoints=None):
         self.path = Path(path)
+        self.active_path = self.path.with_name(f"{self.path.stem}_active{self.path.suffix}")
         self._lock = RLock()
         # Callable returning the configured LLM endpoint table.
         self.endpoints = endpoints
@@ -272,11 +273,27 @@ class ProfileStore:
         with self._lock:
             return validate_library(self._read_raw(), self._endpoints())
 
-    def _read_raw(self):
-        if self.path.is_symlink():
+    def load_active(self) -> dict | None:
+        with self._lock:
+            if not self.active_path.exists() and not self.active_path.is_symlink():
+                return None
+            return validate_library(self._read_raw(self.active_path), self._endpoints())
+
+    def publish(self, library: dict) -> None:
+        with self._lock:
+            if self.active_path.is_symlink():
+                raise ProfileError("生效中的數位人設定不可使用符號連結")
+            try:
+                self._write(library, path=self.active_path)
+            except OSError as exc:
+                raise ProfileError("無法儲存生效中的數位人設定", 503) from exc
+
+    def _read_raw(self, path=None):
+        path = self.path if path is None else path
+        if path.is_symlink():
             raise ProfileError("角色設定不可使用符號連結")
         try:
-            return yaml.safe_load(self.path.read_text("utf-8"))
+            return yaml.safe_load(path.read_text("utf-8"))
         except OSError as exc:
             raise ProfileError("無法讀取角色設定", 503) from exc
         except yaml.YAMLError as exc:
@@ -537,9 +554,9 @@ class ProfileStore:
             return composition
         return self._update_composition(change)
 
-    def _write(self, value):
+    def _write(self, value, *, path=None):
         atomic_write_text(
-            self.path,
+            self.path if path is None else path,
             "# Nova Avatar role profiles. Credentials stay in the server environment.\n"
             + yaml.safe_dump(value, allow_unicode=True, sort_keys=False),
         )

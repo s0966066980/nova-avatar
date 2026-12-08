@@ -10,12 +10,15 @@ configuration file.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+import os
 import re
 from typing import Dict, Mapping
 from urllib.parse import urlsplit
 
-PROVIDERS = ("llamacpp", "ollama", "openai")
+from nova_llm.cloud_settings import BUILTINS, CLOUD_PROVIDERS, cloud_settings
+
+PROVIDERS = ("llamacpp", "ollama", *sorted(CLOUD_PROVIDERS))
 _NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}")
 _FIELDS = {"provider", "base_url", "api_key"}
 
@@ -29,7 +32,28 @@ class LLMEndpoint:
     name: str
     provider: str
     base_url: str
-    api_key: str = ""
+    api_key: str = field(default="", repr=False)
+
+    @property
+    def cloud(self) -> bool:
+        return self.provider in CLOUD_PROVIDERS
+
+    def host_key(self) -> str:
+        builtin = BUILTINS.get(self.name)
+        env_key = os.getenv(builtin[2], "") if builtin and builtin[:2] == (
+            self.provider, self.base_url) else ""
+        key = env_key.strip() or self.api_key
+        return "" if re.fullmatch(r"\$\{[^}]+\}", key) else key
+
+    def effective(self) -> tuple[str, dict]:
+        record = cloud_settings.get(self) if self.cloud else {}
+        return self.host_key() or record.get("api_key", ""), record
+
+    def cloud_status(self) -> dict:
+        key, record = self.effective()
+        return {"cloud": self.cloud, "credential_source": (
+            "server" if self.host_key() else "console" if key else "missing"),
+            "allow_knowledge": bool(record.get("allow_knowledge", False))}
 
     def public(self) -> Dict[str, str]:
         """Console view of the endpoint; the credential never leaves the server."""
@@ -41,7 +65,7 @@ def normalize_base_url(value) -> str:
         raise EndpointError("LLM 端點網址不可為空且最長 500 字元")
     url = value.strip().rstrip("/")
     parsed = urlsplit(url)
-    if (parsed.scheme not in {"http", "https"} or not parsed.hostname
+    if (parsed.scheme not in {"http", "https"} or not parsed.hostname or "\\" in url
             or parsed.username or parsed.password or parsed.query or parsed.fragment):
         raise EndpointError("LLM 端點網址須為 http(s)，且不可包含帳密、查詢參數或片段")
     return url
@@ -83,8 +107,12 @@ def configured_endpoints(llm) -> Dict[str, LLMEndpoint]:
         raise EndpointError("llm.endpoints 必須是「名稱: 端點設定」的對照表")
     if not raw:
         endpoint = _legacy_endpoint(llm)
-        return {endpoint.name: endpoint}
-    return {name: _endpoint(name, value) for name, value in raw.items()}
+        endpoints = {endpoint.name: endpoint}
+    else:
+        endpoints = {name: _endpoint(name, value) for name, value in raw.items()}
+    for name, (provider, url, _) in BUILTINS.items():
+        endpoints.setdefault(name, LLMEndpoint(name, provider, url))
+    return endpoints
 
 
 def resolve_endpoint(llm, name) -> LLMEndpoint:

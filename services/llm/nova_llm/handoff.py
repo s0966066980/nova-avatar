@@ -17,6 +17,7 @@ import re
 from threading import Lock
 
 from openai import OpenAI
+from nova_llm import cloud
 
 from nova_llm.llamacpp_protocol import thinking_request_fields
 from nova_llm.tools.weather import COUNTIES, TAIPEI
@@ -216,18 +217,21 @@ def route(config, question: str, members: list[RoleCandidate], context: HandoffC
             "name": "route", "schema": route_schema(ids, holder is not None, explain=explain)}}
     # Both control and answer requests use the already loaded, prewarmed
     # common model. Without shared clients this call owns a client of its own.
-    owned = RoutingClients(client_factory) if clients is None else None
-    try:
-        client = (clients or owned).get(config.llm.api_key or "nova-avatar-local", config.llm.base_url)
-        response = client.chat.completions.create(
-            model=config.llm.model, stream=False, max_tokens=384, temperature=0,
-            response_format=response_format, extra_body=extra or None,
-            messages=[{"role": "system", "content": prompt},
-                      *history[-10:], {"role": "user", "content": question}])
-    finally:
-        if owned is not None:
-            owned.close()
-    raw = response.choices[0].message.content or ""
+    messages = [{"role": "system", "content": prompt},
+                *history[-10:], {"role": "user", "content": question}]
+    if cloud.is_cloud(config.llm.provider):
+        raw = "".join(cloud.stream(config.llm, messages, 384, timeout=5, json_output=True))
+    else:
+        owned = RoutingClients(client_factory) if clients is None else None
+        try:
+            client = (clients or owned).get(config.llm.api_key or "nova-avatar-local", config.llm.base_url)
+            response = client.chat.completions.create(
+                model=config.llm.model, stream=False, max_tokens=384, temperature=0,
+                response_format=response_format, extra_body=extra or None, messages=messages)
+            raw = response.choices[0].message.content or ""
+        finally:
+            if owned is not None:
+                owned.close()
     if len(raw) > 6000:
         raise RoutingError("角色判斷資料過長")
     try:

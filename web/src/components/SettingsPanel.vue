@@ -94,7 +94,7 @@
             </div>
           </header>
           <div v-show="roleSegment === 'profiles'" class="role-seg-panel" id="roleSeg-profiles" role="tabpanel" aria-labelledby="roleSegTab-profiles">
-            <AvatarProfiles ref="profilesRef" :initial-section="roleInitialSection" @open-knowledge-workbench="selectSettingsTab('knowledge')" @open-google-quota="openGoogleQuotaSettings" />
+            <AvatarProfiles ref="profilesRef" :initial-section="roleInitialSection" :session-id="isConnected ? sessionId : 0" @open-knowledge-workbench="selectSettingsTab('knowledge')" @open-google-quota="openGoogleQuotaSettings" />
           </div>
           <div v-show="roleSegment === 'compose'" class="role-seg-panel" id="roleSeg-compose" role="tabpanel" aria-labelledby="roleSegTab-compose">
             <RoleComposition v-if="composeVisited" ref="compositionRef" @edit-profile="editRoleProfile" @notification="(message, type) => emit('notification', message, type)" />

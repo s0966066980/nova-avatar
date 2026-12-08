@@ -52,6 +52,7 @@ class ServerState:
         self.model_ready = False
         self.switching = False
         self.settings_applying = False
+        self.removing_llm_keys: set[str] = set()
         self.shutting_down = False
     
     def add_session(

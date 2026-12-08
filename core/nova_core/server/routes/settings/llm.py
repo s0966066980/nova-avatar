@@ -48,7 +48,8 @@ async def set_llm_rules(request):
 async def list_llm_models(request):
     if not state.config:
         return _json({"code": -1, "msg": "服務尚未就緒"}, status=503)
-    result = await fetch_llm_catalog(state.config, llm=state.llm)
+    result = await fetch_llm_catalog(state.config, llm=state.llm,
+                                     discover=request.query.get("endpoint", ""))
     return _json({"code": 0, "data": result})
 
 

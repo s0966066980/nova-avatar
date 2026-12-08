@@ -36,7 +36,7 @@ from nova_contracts.http import (
     health_operation,
 )
 
-Provider = Literal["llamacpp", "ollama", "openai"]
+Provider = Literal["llamacpp", "ollama", "openai", "claude", "openai-gpt", "gemini", "nim"]
 ReplyMode = Literal["simple", "board", "auto"]
 
 
@@ -91,7 +91,8 @@ class LlmSettings(ContractModel):
     # below; ``fake`` answers offline with fixed text (contract tests, CI).
     engine: str = "openai-compatible"
     base_url: str
-    api_key: str = ""
+    api_key: str = Field(default="", repr=False)
+    endpoint: str = ""
     model: str
     extra_body: dict[str, Any] = Field(default_factory=dict)
     response_max_chars: int = 120

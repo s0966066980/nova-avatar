@@ -196,6 +196,14 @@ def create_app(*, admin_env_path: Path | None = None, frontend_dir: Path | None 
     app.router.add_post("/api/knowledge/models/activate", routes.activate_knowledge_model)
     app.router.add_delete("/api/knowledge/models/{model_id}", routes.delete_knowledge_model)
     app.router.add_get("/api/llm/models", routes.list_llm_models)
+    from .routes.settings.llm_cloud import endpoint_action, set_console_model
+
+    app.router.add_post("/api/llm/endpoints/{endpoint}/test", endpoint_action)
+    app.router.add_post("/api/llm/endpoints/{endpoint}/models", endpoint_action)
+    app.router.add_put("/api/llm/endpoints/{endpoint}/credentials", endpoint_action)
+    app.router.add_delete("/api/llm/endpoints/{endpoint}/credentials", endpoint_action)
+    app.router.add_put("/api/llm/endpoints/{endpoint}/disclosure", endpoint_action)
+    app.router.add_post("/api/llm/console-model", set_console_model)
     app.router.add_post("/api/llm/model", routes.set_llm_model)
     app.router.add_put("/api/llm/behavior", routes.set_llm_behavior)
     app.router.add_get("/api/llm/rules", routes.get_llm_rules)

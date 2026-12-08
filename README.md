@@ -49,7 +49,7 @@ nova-avatar/
 | 數位人渲染 | MuseTalk（支援選用 TensorRT） | — | 綠幕去背與背景合成於伺服器端完成 |
 | 端點偵測（VAD） | Silero VAD（服務端串流） | — | 支援免按對話、按住說話與插話打斷 |
 | 語音辨識（STT） | faster-whisper `small` | 其他 Whisper 大小 | 中英文自動偵測 |
-| 回答模型（LLM） | llama.cpp（`models/llm/` GGUF，預設 Gemma 4 E2B） | Ollama、OpenAI 相容端點 | 核心受控啟停 `Owned llama-server` |
+| 回答模型（LLM） | llama.cpp（`models/llm/` GGUF，預設 Gemma 4 E2B） | Ollama、Claude、OpenAI GPT、Gemini、NVIDIA NIM、自訂 OpenAI 相容端點 | 核心受控啟停 `Owned llama-server` |
 | 知識庫檢索（RAG） | 內嵌 Haystack + Qdrant 本機磁碟儲存 | CPU `Owned llama-server --embedding`（預設 `bge-m3`） | 控制台內建工作台管理文件與模型權重 |
 | 語音合成（TTS） | Edge TTS（**僅供開發**） | Google Cloud TTS（付費 API，需伺服器端憑證） | 憑證設定見 [services/tts/README.md](services/tts/README.md) |
 | 網頁搜尋（選用） | 關閉 | Brave Search API / DDGS | DDGS 僅限研究與非商用 |
@@ -85,6 +85,16 @@ nova-avatar/
 - **網頁搜尋（選用）**：可按角色開啟並限制允許網域；商用請設定 Brave Search API 金鑰（`uv run python services/llm/scripts/configure-brave.py`）。
 
 ## 安裝
+
+### 選用雲端回答模型
+
+登入控制台後開啟「數位人設定檔 → AI 模型與規則」。選擇 Anthropic Claude、OpenAI GPT、Google Gemini 或 NVIDIA NIM。首次設定請貼上 API Key，按「查詢此金鑰的模型」，從「回答模型」下拉選單選擇，再按「測試並儲存金鑰」。測試以固定短文字驗證串流，可能計費。端點若無法列出模型，可切換「手動輸入模型 ID」。OpenAI GPT 使用 OpenAI API 專案金鑰，計費與 ChatGPT 訂閱各自管理。
+
+選擇 llama.cpp 時，控制台列出伺服器模型資料夾的 GGUF；Ollama 則列出已安裝的模型。新增模型後可按「重新偵測模型」更新下拉清單。
+
+「套用至目前控制台對話」只調整目前連線，更換端點會開啟新對話。要讓舞台採用，請為當次角色組合選好共用端點與模型，再儲存並套用，舞台於下一場對話生效。重啟時使用最後一次套用的版本。舞台若仍使用某把金鑰，可測試並輪替金鑰；移除前須先將舞台切到其他端點。
+
+雲端端點會收到本輪文字、語音轉寫、相關對話歷史、角色 Prompt 與回覆規則。原始錄音、附件與附件萃取內容留在場域主機。若需要引用本機知識庫，管理者可針對端點允許送出相關摘錄。費用與額度由供應商帳戶管理。[端點及伺服器金鑰設定](services/llm/README.md#雲端與自訂端點)
 
 ### 環境需求
 

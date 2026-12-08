@@ -28,7 +28,9 @@ from nova_llm.base import (
     validate_response_max_chars,
 )
 from nova_llm.engines import DEFAULT_ENGINE, ENGINES
+from nova_llm.cloud import is_cloud
 from nova_llm.endpoints import (
+    PROVIDERS,
     EndpointError,
     active_endpoint_name,
     apply_endpoint,
@@ -59,6 +61,7 @@ __all__ = [
     "export_config",
     "llm_session",
     "llm_settings",
+    "is_cloud",
     "load_system_prompt",
     "local_server_settings",
     "migrate_config",
@@ -139,13 +142,18 @@ def llm_settings(config: Any, *, profile: Any = None, locale: Optional[str] = No
     view = SimpleNamespace(llm=SimpleNamespace(
         assistant_profile=profile, system_prompt=getattr(llm, "system_prompt", "") or ""))
     provider = str(getattr(llm, "provider", "") or "").strip().lower()
-    if provider not in ("llamacpp", "ollama", "openai"):
+    if provider not in PROVIDERS:
         provider = "openai"
+    name = getattr(llm, "endpoint", "") or ""
+    key = getattr(llm, "api_key", "") or ""
+    if name and is_cloud(provider):
+        key = resolve_endpoint(llm, name).host_key()
     return LlmSettings(
         provider=provider,
         engine=engine_name(llm),
         base_url=getattr(llm, "base_url", "") or "",
-        api_key=getattr(llm, "api_key", "") or "",
+        api_key=key,
+        endpoint=name,
         model=getattr(llm, "model", "") or "",
         extra_body=dict(getattr(llm, "extra_body", None) or {}),
         response_max_chars=int(getattr(llm, "response_max_chars", DEFAULT_RESPONSE_MAX_CHARS)

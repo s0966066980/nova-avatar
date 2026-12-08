@@ -20,6 +20,7 @@ class HistoryTransaction:
     user_text: str
     state: HistoryTurnState = HistoryTurnState.PENDING
     terminal_reason: str | None = None
+    knowledge_revision: int | None = None
 
 
 class TransactionalHistory:
@@ -30,6 +31,7 @@ class TransactionalHistory:
             raise ValueError("max turns must be positive")
         self._max_messages = max_turns * 2
         self._messages: list[dict[str, str]] = []
+        self._knowledge: list[int | None] = []
         self._pending: dict[str, HistoryTransaction] = {}
         self._lock = RLock()
         self._pending_limit: int | None = None
@@ -50,6 +52,18 @@ class TransactionalHistory:
         self._evicted += count
         if count:
             del self._messages[:count]
+            del self._knowledge[:count]
+
+    def purge_knowledge(self, revision: int | None) -> None:
+        with self._lock:
+            kept = [(message, tag) for message, tag in zip(self._messages, self._knowledge)
+                    if tag is None or tag == revision]
+            self._messages[:] = [message for message, _ in kept]
+            self._knowledge[:] = [tag for _, tag in kept]
+
+    def has_knowledge(self) -> bool:
+        with self._lock:
+            return any(tag is not None for tag in self._knowledge)
 
     def info(self) -> dict:
         with self._lock:
@@ -124,8 +138,10 @@ class TransactionalHistory:
         with self._lock:
             self._require_pending(transaction)
             self._messages.append({"role": "user", "content": str(transaction.user_text)})
+            self._knowledge.append(transaction.knowledge_revision)
             if assistant_text:
                 self._messages.append({"role": "assistant", "content": assistant_text})
+                self._knowledge.append(transaction.knowledge_revision)
             transaction.state = HistoryTurnState.COMMITTED
             transaction.terminal_reason = terminal_reason
             del self._pending[transaction.turn_id]
@@ -157,6 +173,7 @@ class TransactionalHistory:
     def append_message(self, role: str, content: str) -> None:
         with self._lock:
             self._messages.append({"role": role, "content": content})
+            self._knowledge.append(None)
             self._trim()
 
     def snapshot(self) -> list[dict[str, str]]:
@@ -166,6 +183,7 @@ class TransactionalHistory:
     def clear(self) -> None:
         with self._lock:
             self._messages.clear()
+            self._knowledge.clear()
             self._pending.clear()
             self._evicted = 0
             self._apply_pending_limit()

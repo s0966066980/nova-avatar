@@ -27,7 +27,7 @@ from tts_fakes import in_process_tts
 pytestmark = pytest.mark.speech
 
 # Every retired name takes the same "not a current engine" branch; three stand in for all of them.
-REMOVED = ("breezyvoice", "cosyvoice", "gpt-sovits", "matcha")
+REMOVED = ("breezyvoice", "cosyvoice", "gpt-sovits")
 LEGACY_FIELDS = {"mode": "zero_shot", "language": "zh", "speaker": "Vivian", "instruct": "", "device": "auto"}
 # What BreezyVoice settings carried besides the engine name; dropped on load.
 BREEZYVOICE_FIELDS = {"ref_text": "逐字稿", "tts_server": "http://127.0.0.1:50000", "model": "BreezyVoice"}

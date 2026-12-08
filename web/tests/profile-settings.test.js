@@ -99,7 +99,7 @@ test('切換設定檔保留各自草稿，複製互不影響，只送設定檔�
 
 test('數位人設定檔只選擇伺服器設定的 LLM 端點，不能填寫服務網址，且不暴露 Google 金鑰欄位', () => {
   const editor = readFileSync(new URL('../src/components/AvatarProfileEditor.vue', import.meta.url), 'utf8')
-  assert.match(editor, /v-model="profile\.llm\.endpoint"/)
+  assert.match(editor, /:value="profile\.llm\.endpoint"/)
   assert.doesNotMatch(editor, /v-model="profile\.llm\.(base_url|provider)"/)
   assert.match(editor, /profile-tts-speaking-rate/)
   assert.doesNotMatch(editor, /api[_-]?key|service[_-]?account/i)

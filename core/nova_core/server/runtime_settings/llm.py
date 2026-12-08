@@ -391,7 +391,7 @@ def apply_llm_model(
         except ServiceError as exc:
             raise SettingsError(f"無法啟動 llama.cpp：{exc}", status=500) from exc
         extra_body = {}
-    elif provider == "openai":
+    elif provider != "ollama":
         # Strict OpenAI-compatible APIs reject Ollama's request extensions.
         extra_body = {key: value for key, value in (getattr(config.llm, "extra_body", None) or {}).items()
                       if key not in OLLAMA_ONLY_REQUEST_FIELDS}
@@ -456,10 +456,12 @@ def apply_llm_model(
     }
 
 
-async def _endpoint_catalog(config, endpoint, llm: LlmService) -> Dict[str, Any]:
+async def _endpoint_catalog(config, endpoint, llm: LlmService, *, discover: str) -> Dict[str, Any]:
     """Model discovery for one allowlisted endpoint, chosen by its provider."""
     block = {**endpoint.public(), "id": endpoint.name,
              "label": PROVIDER_LABELS[endpoint.provider], "models": []}
+    if discover and discover != endpoint.name:
+        return block
     if endpoint.provider == "llamacpp":
         local = deepcopy(config.llm)
         apply_endpoint(local, endpoint.name)
@@ -473,28 +475,33 @@ async def _endpoint_catalog(config, endpoint, llm: LlmService) -> Dict[str, Any]
         return {**block, "reachable": bool(binary) or bool(ggufs),
                 "error": "" if (binary or ggufs) else "找不到 llama-server 或 GGUF 模型",
                 "models": ggufs, "server_running": status["running"], "binary": status["binary"]}
-    if endpoint.provider == "ollama":
-        found = await fetch_ollama_models(endpoint.base_url)
-    else:
-        import aiohttp
+    if endpoint.cloud:
+        from nova_llm.adapter import CloudModelError, cloud_models
 
+        block.update(await asyncio.to_thread(endpoint.cloud_status))
+        if discover != endpoint.name:
+            return block
         try:
-            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=5)) as session:
-                models = await _fetch_openai_models(session, endpoint.base_url, endpoint.api_key)
-        except Exception:
-            models = None
-        found = {"reachable": models is not None, "models": models or [],
-                 "error": "" if models is not None else f"無法列出 {endpoint.name} 的模型"}
+            models = await cloud_models(endpoint)
+        except CloudModelError as exc:
+            return {**block, "reachable": False, "error": str(exc)}
+        return {**block, "reachable": True, "models": [{"name": model} for model in models]}
+    found = await fetch_ollama_models(endpoint.base_url)
     return {**block, "reachable": found.get("reachable", False),
             "error": found.get("error", ""), "models": found.get("models") or []}
 
 
-PROVIDER_LABELS = {"llamacpp": "llama.cpp", "ollama": "Ollama", "openai": "OpenAI 相容服務"}
+PROVIDER_LABELS = {
+    "llamacpp": "llama.cpp", "ollama": "Ollama", "openai": "自訂 OpenAI 相容服務",
+    "claude": "Anthropic Claude", "openai-gpt": "OpenAI GPT",
+    "gemini": "Google Gemini", "nim": "NVIDIA NIM",
+}
 
 
-async def fetch_llm_catalog(config, *, llm: LlmService) -> Dict[str, Any]:
+async def fetch_llm_catalog(config, *, llm: LlmService, discover: str = "") -> Dict[str, Any]:
     endpoints = list(configured_endpoints(config.llm).values())
-    blocks = await asyncio.gather(*(_endpoint_catalog(config, item, llm) for item in endpoints))
+    blocks = await asyncio.gather(*(
+        _endpoint_catalog(config, item, llm, discover=discover) for item in endpoints))
     providers: Dict[str, Any] = {}
     for block in blocks:
         providers.setdefault(block["provider"], block)

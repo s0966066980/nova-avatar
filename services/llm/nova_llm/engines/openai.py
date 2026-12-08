@@ -19,6 +19,7 @@ from nova_llm.base import (
     with_response_length_instruction,
 )
 from nova_core.utils.logging import logger
+from nova_llm import cloud
 from nova_llm.history import HistoryTransaction, TransactionalHistory
 from nova_llm.llamacpp_protocol import thinking_request_fields
 from nova_llm.reply_contract import auto_reply_grammar
@@ -41,7 +42,7 @@ class OpenAILLM(BaseLLM):
     ):
         super().__init__(config)
         
-        if not api_key:
+        if not api_key and not cloud.is_cloud(getattr(getattr(config, "llm", None), "provider", "")):
             raise ValueError("api_key is required")
         
         self.api_key = api_key
@@ -200,6 +201,10 @@ class OpenAILLM(BaseLLM):
                     )
             
             # 採用 OpenAI 相容流式介面，逐塊返回內容
+            if cloud.is_cloud(getattr(llm_cfg, 'provider', '')):
+                completion = cloud.stream(llm_cfg, messages, self.max_tokens)
+                yield from completion
+                return
             completion = self.client.chat.completions.create(
                 model=self.model,
                 messages=messages,

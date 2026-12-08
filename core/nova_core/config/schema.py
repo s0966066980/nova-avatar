@@ -142,10 +142,10 @@ class VenueIdentityConfig:
 @dataclass
 class LLMConfig:
     """LLM 配置"""
-    api_key: str = ""
+    api_key: str = field(default="", repr=False)
     base_url: str = "http://127.0.0.1:8080/v1"
     model: str = "gemma-4-E2B_q4_0-it"
-    # llamacpp | ollama | openai; set from the selected endpoint.
+    # Set from the selected endpoint: local engine or cloud provider.
     provider: str = "llamacpp"
     # "" = the OpenAI-compatible client of the selected endpoint. "fake" answers
     # offline with fixed text; it is chosen here only and never listed as an endpoint.
@@ -153,7 +153,7 @@ class LLMConfig:
     # Allowlisted endpoints, editable only in the configuration file:
     # {name: {provider, base_url, api_key}}. Empty keeps the legacy single
     # endpoint built from provider/base_url/api_key above.
-    endpoints: Dict[str, Dict[str, str]] = field(default_factory=dict)
+    endpoints: Dict[str, Dict[str, str]] = field(default_factory=dict, repr=False)
     # Name of the endpoint used outside avatar profiles.
     endpoint: str = ""
     llamacpp_dir: str = ""

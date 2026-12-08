@@ -65,6 +65,7 @@ secrets/
 *_credentials.json
 *-sa.json
 config/avatar_profiles.yaml
+config/avatar_profiles_active.yaml
 config/avatar_profiles.yaml.*.bak
 outputs/
 *.pt

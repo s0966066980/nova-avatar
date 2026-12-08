@@ -259,6 +259,8 @@ name = "Only the LLM layer imports its internals; the core uses its adapter and 
 type = "protected"
 protected_modules = [
     "nova_llm.base",
+    "nova_llm.cloud",
+    "nova_llm.cloud_settings",
     "nova_llm.context_usage",
     "nova_llm.endpoints",
     "nova_llm.engines",
