@@ -53,7 +53,31 @@ def _base_url(provider, base_url):
     return url
 
 
-def _chat(llm, messages, max_tokens, *, json_output=False):
+# JSON mode: always sent to providers that document it; tried first on
+# OpenAI-compatible services that may not support it, then dropped when the
+# service rejects the request (HTTP 400).
+_JSON_MODE = frozenset({"openai-gpt", "gemini"})
+_OPTIONAL_JSON_MODE = frozenset({"nim", "openai"})
+_NO_JSON_MODE: set = set()
+
+
+def _json_attempts(llm, json_output):
+    """Whether each request attempt asks for JSON mode."""
+    if (json_output and llm.provider in _OPTIONAL_JSON_MODE
+            and (llm.provider, llm.base_url, llm.model) not in _NO_JSON_MODE):
+        return (True, False)
+    return (json_output and llm.provider in _JSON_MODE,)
+
+
+def _json_rejected(llm, json_mode, status, attempts):
+    """Remember a service that refused JSON mode, so later calls skip it."""
+    if json_mode and status == 400 and len(attempts) > 1:
+        _NO_JSON_MODE.add((llm.provider, llm.base_url, llm.model))
+        return True
+    return False
+
+
+def _chat(llm, messages, max_tokens, *, json_output=False, json_mode=None):
     claude = llm.provider == "claude"
     url = _base_url(llm.provider, llm.base_url)
     options = getattr(llm, "extra_body", None) or {}
@@ -68,11 +92,12 @@ def _chat(llm, messages, max_tokens, *, json_output=False):
     payload["max_completion_tokens" if llm.provider == "openai-gpt" else "max_tokens"] = max_tokens
     if llm.provider == "openai-gpt":
         payload["store"] = False
-    if json_output and not claude:
-        # JSON mode is optional in OpenAI-compatible APIs. The prompts and
-        # callers already require and validate the JSON shape.
-        if llm.provider in {"openai-gpt", "gemini"}:
-            payload["response_format"] = {"type": "json_object"}
+    if json_mode is None:
+        json_mode = _json_attempts(llm, json_output)[0]
+    if json_mode and not claude:
+        # The prompts and callers still require and validate the JSON shape;
+        # JSON mode stops small models from answering in prose instead.
+        payload["response_format"] = {"type": "json_object"}
     return url + ("/messages" if claude else "/chat/completions"), _headers(llm.provider, llm.api_key), payload
 
 
@@ -114,41 +139,54 @@ class _Stream:
 
 
 def stream(llm, messages, max_tokens, *, timeout=15, json_output=False):
-    url, headers, payload = _chat(llm, messages, max_tokens, json_output=json_output)
-    parser = _Stream()
-    try:
-        with requests.post(url, headers=headers, json=payload, timeout=(5, timeout),
-                           stream=True, allow_redirects=False) as response:
-            _check_status(response.status_code)
-            for line in response.iter_lines(chunk_size=128):
-                if content := parser.read(line):
-                    yield content
-                if parser.finished:
-                    break
-        parser.check_end()
-    except (requests.RequestException, UnicodeError, OSError):
-        raise CloudModelError("無法連線至供應商或連線逾時") from None
+    attempts = _json_attempts(llm, json_output)
+    for json_mode in attempts:
+        url, headers, payload = _chat(llm, messages, max_tokens, json_output=json_output,
+                                      json_mode=json_mode)
+        parser = _Stream()
+        try:
+            with requests.post(url, headers=headers, json=payload, timeout=(5, timeout),
+                               stream=True, allow_redirects=False) as response:
+                # Rejected before any content, so a retry repeats nothing.
+                if _json_rejected(llm, json_mode, response.status_code, attempts):
+                    continue
+                _check_status(response.status_code)
+                for line in response.iter_lines(chunk_size=128):
+                    if content := parser.read(line):
+                        yield content
+                    if parser.finished:
+                        break
+            parser.check_end()
+            return
+        except (requests.RequestException, UnicodeError, OSError):
+            raise CloudModelError("無法連線至供應商或連線逾時") from None
 
 
 async def complete(llm, messages, max_tokens, *, timeout=15, json_output=False):
-    url, headers, payload = _chat(llm, messages, max_tokens, json_output=json_output)
-    parser = _Stream()
-    result = []
-    try:
-        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout)) as session:
-            async with session.post(url, headers=headers, json=payload, allow_redirects=False) as response:
-                _check_status(response.status)
-                async for line in response.content:
-                    if content := parser.read(line):
-                        result.append(content)
-                    if len(result) > 8192:
-                        raise CloudModelError("供應商串流回覆過長")
-                    if parser.finished:
-                        break
-        parser.check_end()
-    except (aiohttp.ClientError, TimeoutError, OSError):
-        raise CloudModelError("無法連線至供應商或連線逾時") from None
-    return "".join(result)
+    attempts = _json_attempts(llm, json_output)
+    for json_mode in attempts:
+        url, headers, payload = _chat(llm, messages, max_tokens, json_output=json_output,
+                                      json_mode=json_mode)
+        parser = _Stream()
+        result = []
+        try:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout)) as session:
+                async with session.post(url, headers=headers, json=payload, allow_redirects=False) as response:
+                    if _json_rejected(llm, json_mode, response.status, attempts):
+                        continue
+                    _check_status(response.status)
+                    async for line in response.content:
+                        if content := parser.read(line):
+                            result.append(content)
+                        if len(result) > 8192:
+                            raise CloudModelError("供應商串流回覆過長")
+                        if parser.finished:
+                            break
+            parser.check_end()
+            return "".join(result)
+        except (aiohttp.ClientError, TimeoutError, OSError):
+            raise CloudModelError("無法連線至供應商或連線逾時") from None
+    raise CloudModelError("供應商拒絕模型參數或模型 ID（HTTP 400）")
 
 
 _NON_CHAT = {

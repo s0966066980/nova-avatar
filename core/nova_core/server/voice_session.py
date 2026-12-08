@@ -1282,7 +1282,7 @@ class VoiceTurnSession:
         self._commit_history("pipeline_error", turn_id=turn_id)
         self._emit_turn_metrics("pipeline_error", turn_id=turn_id)
         self._discard_failed_media()
-        logger.error("Voice turn failed reason=pipeline_error type=%s", type(exc).__name__)
+        logger.error("Voice turn failed reason=pipeline_error type=%s message=%s", type(exc).__name__, exc)
         from nova_llm.adapter import CloudModelError
         from nova_core.server.state import state
         extra = {}

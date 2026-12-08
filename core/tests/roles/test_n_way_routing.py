@@ -218,3 +218,63 @@ async def test_router_clarify_is_spoken_as_a_fixed_reply(field):  # noqa: F811
         assert plan == {"fixed": "請問您想先問哪一項？"}
     finally:
         await voice.close()
+
+
+@pytest.mark.parametrize("current", ["main", "service"])
+@async_test
+async def test_failed_routing_keeps_the_current_role_and_releases_its_answer(field, current):  # noqa: F811
+    voice, roles = _connect_with_members(
+        field, Mock(side_effect=ProfileError("角色判斷暫時無法使用")), current)
+    try:
+        plan = await roles.before_generate(voice, "第二點可以再說明嗎？", "t", voice._generation)
+        assert plan == roles.speculative_plan()
+        assert roles.current_id == current and not roles.pending
+        assert roles.error == "本輪未完成角色判斷，由目前角色回答"
+    finally:
+        await voice.close()
+
+
+@async_test
+async def test_failed_routing_at_the_weather_holder_forbids_live_weather_values(field):  # noqa: F811
+    voice, roles = _connect_with_members(
+        field, Mock(side_effect=ProfileError("無法連線至供應商或連線逾時")), "weather")
+    try:
+        plan = await roles.before_generate(voice, "那後天呢？", "t", voice._generation)
+        assert plan == {"weather": None, "context": "本輪未取得即時氣象資料，不可提供實際即時天氣數值。"}
+        assert roles.current_id == "weather"
+    finally:
+        await voice.close()
+
+
+@async_test
+async def test_slow_routing_is_abandoned_at_the_time_limit(field, monkeypatch):  # noqa: F811
+    import threading
+    from nova_core.profiles import coordinator
+    release = threading.Event()
+
+    def slow_router(*_args):
+        release.wait(5)
+        return {"target": "service", "context": ""}
+
+    monkeypatch.setattr(coordinator, "ROUTING_TIMEOUT_SECONDS", 0.05)
+    voice, roles = _connect_with_members(field, slow_router, "main")
+    try:
+        plan = await roles.before_generate(voice, "停車場在哪？", "t", voice._generation)
+        assert plan == roles.speculative_plan()
+        assert roles.current_id == "main" and not roles.pending
+    finally:
+        release.set()
+        await voice.close()
+
+
+@async_test
+async def test_next_routed_turn_clears_the_routing_failure_notice(field):  # noqa: F811
+    voice, roles = _connect_with_members(
+        field, Mock(side_effect=[ProfileError("角色判斷暫時無法使用"),
+                                 {"target": "main", "context": ""}]))
+    try:
+        await roles.before_generate(voice, "第二點？", "t", voice._generation)
+        await roles.before_generate(voice, "謝謝", "t", voice._generation)
+        assert roles.error == ""
+    finally:
+        await voice.close()

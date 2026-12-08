@@ -164,6 +164,7 @@ See LICENSE and NOTICE.
                 </select>
               </label>
               <p v-if="!roleInputAllowed">角色準備或轉場中，請稍候。</p>
+              <p v-else-if="roleRuntime.error" role="status">{{ roleRuntime.error }}</p>
             </div>
 
             <!-- 快捷提問膠囊列 -->

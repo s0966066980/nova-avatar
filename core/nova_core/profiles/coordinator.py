@@ -27,6 +27,11 @@ from nova_tts import config_section as tts_section
 from nova_core.utils.async_work import settle_thread_mutation
 from nova_core.utils.logging import logger
 
+# Upper bound on one handoff decision, local or cloud; on expiry the current
+# role answers the turn.
+ROUTING_TIMEOUT_SECONDS = 8.0
+ROUTING_FAILED = "本輪未完成角色判斷，由目前角色回答"
+
 # The plan of a turn the current main role answers itself. It is also the
 # plan a concurrently started main answer assumes before routing decides.
 ANSWER_CONTEXT = "本輪未取得即時氣象資料，不可提供實際即時天氣數值。"
@@ -175,9 +180,25 @@ class ConversationRoles:
             return {"cancelled": True}
         self.error = ""
         self.notify(voice)
-        route = await asyncio.to_thread(
-            self.router, voice.config, self.library, self.current_id, text,
-            self.manager.llm_history(sid), self.confirmed.get(sid, {}))
+        try:
+            route = await asyncio.wait_for(asyncio.to_thread(
+                self.router, voice.config, self.library, self.current_id, text,
+                self.manager.llm_history(sid), self.confirmed.get(sid, {})), ROUTING_TIMEOUT_SECONDS)
+        except (ProfileError, asyncio.TimeoutError) as exc:
+            if not voice._is_current(turn_id, generation):
+                return {"cancelled": True}
+            # A failed decision keeps the current role (ADR 0022): its answer is
+            # already being generated, and the turn neither fails nor counts
+            # toward the reply circuit.
+            reason = "逾時" if isinstance(exc, asyncio.TimeoutError) else str(exc)
+            logger.warning("Handoff routing failed; current role answers role=%s reason=%s",
+                           self.current_id, reason)
+            self.error = ROUTING_FAILED
+            self.notify(voice)
+            plan = self.speculative_plan()
+            # The weather holder's plan expects a lookup; without one it must
+            # not state live weather values.
+            return plan if plan.get("context") else {"weather": None, "context": ANSWER_CONTEXT}
         if not voice._is_current(turn_id, generation):
             return {"cancelled": True}
         target_id = route["target"]

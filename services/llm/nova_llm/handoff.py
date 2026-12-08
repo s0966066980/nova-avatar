@@ -220,7 +220,7 @@ def route(config, question: str, members: list[RoleCandidate], context: HandoffC
     messages = [{"role": "system", "content": prompt},
                 *history[-10:], {"role": "user", "content": question}]
     if cloud.is_cloud(config.llm.provider):
-        raw = "".join(cloud.stream(config.llm, messages, 384, timeout=5, json_output=True))
+        raw = "".join(cloud.stream(config.llm, messages, 384, timeout=8, json_output=True))
     else:
         owned = RoutingClients(client_factory) if clients is None else None
         try:

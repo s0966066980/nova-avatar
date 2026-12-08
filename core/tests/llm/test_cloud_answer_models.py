@@ -256,3 +256,51 @@ def test_model_discovery_can_use_a_candidate_key_without_saving_it(credential_fi
 def test_hosted_model_catalog_excludes_recognized_non_chat_models(provider, chat, non_chat):
     payload = {"data": [{"id": chat}, {"id": non_chat}, {"id": chat}]}
     assert cloud._chat_model_ids(payload, provider) == [chat]
+
+
+@pytest.mark.parametrize("provider", ["nim", "openai", "openai-gpt", "gemini"])
+def test_json_requests_ask_compatible_services_for_json_mode(provider, monkeypatch):
+    monkeypatch.setattr(cloud, "_NO_JSON_MODE", set())
+    llm = SimpleNamespace(provider=provider, base_url="https://example.invalid/v1",
+                          model="fixture-model", api_key="fixture-key")
+    _, _, payload = cloud._chat(llm, [{"role": "user", "content": "Hi"}], 32, json_output=True)
+    assert payload["response_format"] == {"type": "json_object"}
+    _, _, plain = cloud._chat(llm, [{"role": "user", "content": "Hi"}], 32)
+    assert "response_format" not in plain
+
+
+@pytest.mark.parametrize("consumer", ["stream", "complete"])
+def test_a_service_rejecting_json_mode_is_retried_without_it_and_remembered(consumer, monkeypatch):
+    monkeypatch.setattr(cloud, "_NO_JSON_MODE", set())
+
+    async def run():
+        seen = []
+
+        async def reply(request):
+            body = await request.json()
+            seen.append("response_format" in body)
+            if "response_format" in body:
+                return web.Response(status=400)
+            events = [{"choices": [{"delta": {"content": '{"ok": 1}'}, "finish_reason": "stop"}]}]
+            return web.Response(body="".join("data: " + json.dumps(e) + "\n\n" for e in events),
+                                content_type="text/event-stream")
+
+        app = web.Application()
+        app.router.add_post("/v1/chat/completions", reply)
+        async with TestServer(app) as server:
+            llm = SimpleNamespace(provider="nim", base_url=str(server.make_url("/v1")),
+                                  model="fixture-model", api_key="fixture-key")
+            messages = [{"role": "user", "content": "Hi"}]
+
+            async def call():
+                if consumer == "complete":
+                    return await cloud.complete(llm, messages, 32, json_output=True)
+                return await asyncio.to_thread(
+                    lambda: "".join(cloud.stream(llm, messages, 32, json_output=True)))
+
+            assert await call() == '{"ok": 1}'
+            assert await call() == '{"ok": 1}'
+        return seen
+
+    # First call tries JSON mode, then falls back; the second skips it.
+    assert asyncio.run(run()) == [True, False, False]
