@@ -42,9 +42,16 @@ class SpeechEngine:
         await asyncio.to_thread(self.sink.notify_fragment_synthesis_failed, event, 'tts_exhausted_before_audio')
 
 
-@pytest.mark.parametrize('failure_at', ['announcement', 'answer'])
+def finish_audio(voice, event):
+    voice.on_output_audio_frame(dict(event, fragment_end=True), True)
+    voice.on_output_audio(True)
+    for _ in range(3):
+        voice.on_output_audio(False)
+
+
+@pytest.mark.parametrize('failure_at', [None, 'announcement', 'answer'])
 @async_test
-async def test_a_handoff_voice_failure_keeps_the_last_completed_role_and_can_retry(field, failure_at):
+async def test_handoffs_keep_each_roles_voice_through_playback_and_failure(field, failure_at):
     field.library['composition']['members'][0]['tools']['weather']['enabled'] = False
     field.router = lambda *_: route_to('weather')
     field.profiles['weather']['tts'].update(type='googletts', ref_file='cmn-TW-Standard-A',
@@ -75,11 +82,8 @@ async def test_a_handoff_voice_failure_keeps_the_last_completed_role_and_can_ret
         edge = engines['edgetts']
         _, announcement, spoken_voice = edge.requests[-1]
         assert spoken_voice == 'en-US-JennyNeural'
-        if failure_at == 'answer':
-            voice.on_output_audio_frame(dict(announcement, fragment_end=True), True)
-            voice.on_output_audio(True)
-            for _ in range(3):
-                voice.on_output_audio(False)
+        if failure_at != 'announcement':
+            finish_audio(voice, announcement)
             await wait_until(lambda: 'googletts' in engines and engines['googletts'].requests)
             destination = engines['googletts']
             _, failed, spoken_voice = destination.requests[-1]
@@ -92,6 +96,23 @@ async def test_a_handoff_voice_failure_keeps_the_last_completed_role_and_can_ret
         else:
             destination, failed = edge, announcement
             expected_role = 'main'
+
+        if failure_at is None:
+            finish_audio(voice, failed)
+            await wait_until(lambda: voice._turn_id is None)
+            roles.router = lambda *_: route_to('main')
+            await voice.start_text_turn('Can I come back to the main avatar?', interrupt=False)
+            await voice._turn_task
+            _, back_announcement, back_voice = destination.requests[-1]
+            assert back_voice == 'en-US-Neural2-C'
+            # Audio from the previous turn cannot become a fragment of this turn.
+            before = len(events)
+            voice.on_output_audio_frame(dict(failed, fragment_end=True), True)
+            assert len(events) == before
+            finish_audio(voice, back_announcement)
+            await wait_until(lambda: roles.snapshot()['active_profile_id'] == 'main' and edge.requests)
+            assert edge.requests[-1][2] == 'en-US-JennyNeural'
+            return
 
         await destination.fail(failed)
         await wait_until(lambda: any(event.get('state') == 'error' for event in events))
