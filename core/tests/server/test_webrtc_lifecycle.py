@@ -222,6 +222,7 @@ def test_single_profile_config_drives_new_voice_sessions_without_handoff(rtc, mo
 
 @pytest.mark.parametrize(("engine", "voice_zh", "voice_en"), [
     ("edgetts", "zh-TW-HsiaoYuNeural", "en-US-AriaNeural"),
+    ("edgetts", "zh-TW-HsiaoYuNeural", "en-US-AnaNeural"),
     ("googletts", "cmn-TW-Standard-B", "en-US-Neural2-C"),
 ])
 def test_english_offer_preserves_the_roles_chinese_voice_on_locale_change(rtc, monkeypatch, engine, voice_zh, voice_en):

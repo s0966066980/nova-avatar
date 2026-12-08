@@ -249,8 +249,8 @@ def test_model_catalog_lists_endpoints_without_keys(monkeypatch):
                               "api_key": REMOTE_KEY}})
     asked = []
 
-    async def fake_ollama(base_url):
-        asked.append(base_url)
+    async def fake_ollama(base_url, *, api_key=""):
+        asked.append((base_url, api_key))
         return {"reachable": True, "models": [{"name": "local-model"}], "error": ""}
 
     monkeypatch.setattr(runtime_settings.llm, "fetch_ollama_models", fake_ollama)
@@ -258,7 +258,7 @@ def test_model_catalog_lists_endpoints_without_keys(monkeypatch):
     llm.list_local_models = lambda _query: LocalModels(
         models=(LocalModel(name="local.gguf", path="/models/local.gguf", size=1),))
     catalog = asyncio.run(runtime_settings.fetch_llm_catalog(config, llm=llm))
-    assert asked == ["http://ollama.lan:9000/v1"]
+    assert asked == [("http://ollama.lan:9000/v1", REMOTE_KEY)]
     endpoints = catalog["endpoints"]
     assert {e["name"]: e["provider"] for e in endpoints} == {
         "local": "llamacpp", "lan": "ollama", "anthropic-claude": "claude",

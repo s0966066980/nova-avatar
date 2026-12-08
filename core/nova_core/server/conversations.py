@@ -82,7 +82,10 @@ def validate(values: dict, current: dict, engine: str = 'edgetts') -> dict:
     if voice_source == tts_section.VOICE_SOURCE_EDGE:
         chosen.insert(0, ('zh-TW', 'voice_zh_tw'))
     for locale, key in chosen:
-        if candidate[key] not in {voice['id'] for voice in VOICES[locale]}:
+        voice = candidate[key]
+        retained_edge = (voice_source == tts_section.VOICE_SOURCE_EDGE and voice == current[key]
+                         and tts_section.is_edge_voice_for_locale(voice, locale))
+        if voice not in {item['id'] for item in VOICES[locale]} and not retained_edge:
             raise ValueError('聲音與語系不符，請從聲音清單選擇')
     return candidate
 

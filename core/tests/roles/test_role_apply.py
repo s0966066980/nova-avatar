@@ -38,8 +38,9 @@ async def test_missing_specialist_key_rejects_all_changes_to_the_active_composit
     assert field.config_for_session().role_library_snapshot == before
 
 
+@pytest.mark.parametrize("native_tags", [True, False])
 @async_test
-async def test_missing_ollama_model_keeps_the_active_composition(field, monkeypatch):
+async def test_missing_ollama_model_keeps_the_active_composition(field, monkeypatch, native_tags):
     monkeypatch.setattr("nova_render.catalog.avatar_bootable", lambda *_: (True, ""))
     monkeypatch.setattr("nova_render.catalog.avatar_uses_green_screen", lambda *_: True)
     before = deepcopy(field.library)
@@ -49,15 +50,24 @@ async def test_missing_ollama_model_keeps_the_active_composition(field, monkeypa
     specialist = next(p for p in target["profiles"] if p["id"] == "weather")
     specialist["llm"].update(endpoint="venue-ollama", model="not-installed")
 
-    async def tags(_):
+    async def tags(request):
+        if request.headers.get("Authorization") != "Bearer fixture-private-key" or not native_tags:
+            return web.Response(status=401)
         return web.json_response({"models": [{"name": "available:latest"}]})
+
+    async def models(request):
+        if request.headers.get("Authorization") != "Bearer fixture-private-key":
+            return web.Response(status=401)
+        return web.json_response({"data": [{"id": "available:latest"}]})
 
     app = web.Application()
     app.router.add_get("/api/tags", tags)
+    app.router.add_get("/v1/models", models)
     async with TestServer(app) as provider:
         field.state.config.llm.endpoints = {
             "llamacpp": {"provider": "llamacpp", "base_url": field.state.config.llm.base_url},
-            "venue-ollama": {"provider": "ollama", "base_url": str(provider.make_url("/v1"))},
+            "venue-ollama": {"provider": "ollama", "base_url": str(provider.make_url("/v1")),
+                             "api_key": "fixture-private-key"},
         }
         with pytest.raises(ProfileError, match="天氣助手.*not-installed"):
             await field.apply(target)
@@ -88,6 +98,60 @@ async def test_invalid_edge_voice_keeps_the_active_composition(field, monkeypatc
 
     assert field.store.load_active() == before
     assert field.config_for_session().role_library_snapshot == before
+
+
+@async_test
+async def test_startup_and_subsequent_apply_keep_an_existing_unlisted_edge_voice(field, monkeypatch):
+    monkeypatch.setattr("nova_render.catalog.avatar_bootable", lambda *_: (True, ""))
+    monkeypatch.setattr("nova_render.catalog.avatar_uses_green_screen", lambda *_: True)
+    previous = deepcopy(field.library)
+    specialist = next(p for p in previous["profiles"] if p["id"] == "weather")
+    specialist["tts"]["voice_en_us"] = "en-US-AnaNeural"
+    field.store.publish(previous)
+    await field.apply(field.store.load_active(), startup=True)
+    assert field.snapshot()["member_ids"] == ["weather"]
+
+    target = deepcopy(previous)
+    target["revision"] += 1
+    await field.apply(target)
+    assert field.store.load_active() == target
+
+
+@async_test
+async def test_repeated_request_cancellation_waits_for_greeting_publication(field, monkeypatch):
+    from role_fakes import wait_until
+
+    monkeypatch.setattr("nova_render.catalog.avatar_bootable", lambda *_: (True, ""))
+    monkeypatch.setattr("nova_render.catalog.avatar_uses_green_screen", lambda *_: True)
+    before = deepcopy(field.library)
+    await field.apply(before)
+    saved = field.store.load()
+    next(p for p in saved["profiles"] if p["id"] == "main")["greeting"]["scripts"] = ["您好。"]
+    saved = field.store.save_profiles(saved["profiles"], expected_revision=saved["profiles_revision"])
+    started, finish = Event(), Event()
+    publish = field.store.publish
+
+    def delayed_publication(library):
+        started.set()
+        assert finish.wait(3)
+        publish(library)
+
+    monkeypatch.setattr(field.store, "publish", delayed_publication)
+    applying = asyncio.create_task(field.apply_greeting("main", expected_revision=saved["revision"]))
+    try:
+        await wait_until(started.is_set)
+        for _ in range(2):
+            applying.cancel()
+            await asyncio.sleep(0)
+        assert field.snapshot()["applying"]
+        assert not applying.done()
+    finally:
+        finish.set()
+        with pytest.raises(asyncio.CancelledError):
+            await applying
+
+    assert field.store.load_active() == field.config_for_session().role_library_snapshot
+    assert field.config_for_session().greeting.scripts == ["您好。"]
 
 
 @async_test

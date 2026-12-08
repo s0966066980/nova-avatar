@@ -109,6 +109,16 @@ def check_voice(engine: str, ref_file: Any) -> str:
     return voice_catalog.check_reference(engine, ref_file)
 
 
+def is_edge_voice_for_locale(voice_name: object, locale: str) -> bool:
+    """Check the ID shape of a retained voice in this locale (the live list may change)."""
+    try:
+        voice = check_voice("edgetts", voice_name)
+    except ValueError:
+        return False
+    prefix = f"{locale}-"
+    return voice.startswith(prefix) and len(voice) > len(prefix) + len("Neural") and voice.endswith("Neural")
+
+
 def removed_engine_notice() -> str:
     """Why saved settings that named a removed engine now use Edge TTS (console text)."""
     return voice_catalog.removed_engine_notice()

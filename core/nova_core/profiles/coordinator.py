@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import contextmanager
 from copy import deepcopy
 from pathlib import Path
 import time
@@ -23,6 +24,7 @@ from nova_core.profiles.composition import (
 )
 from nova_core.profiles.store import ProfileError, ProfileStore, profile_config
 from nova_tts import config_section as tts_section
+from nova_core.utils.async_work import settle_thread_mutation
 from nova_core.utils.logging import logger
 
 # The plan of a turn the current main role answers itself. It is also the
@@ -554,9 +556,9 @@ class RoleCoordinator:
             if startup:
                 continue
             if llm.provider == "ollama":
-                if llm.base_url not in ollama_catalogs:
-                    ollama_catalogs[llm.base_url] = await fetch_ollama_models(llm.base_url)
-                catalog = ollama_catalogs[llm.base_url]
+                if llm.endpoint not in ollama_catalogs:
+                    ollama_catalogs[llm.endpoint] = await fetch_ollama_models(llm.base_url, api_key=llm.api_key)
+                catalog = ollama_catalogs[llm.endpoint]
                 if not catalog["reachable"]:
                     raise self._apply_error(profile, f"無法連線至 Ollama 端點「{llm.endpoint}」")
                 names = {entry["name"] for entry in catalog["models"]}
@@ -649,16 +651,36 @@ class RoleCoordinator:
     def pending_library(self):
         return self._pending_library
 
-    async def apply(self, library=None, *, startup=False):
+    @contextmanager
+    def _applying_settings(self):
         if self._apply_waiting or getattr(self.state, "switching", False) or getattr(self.state, "settings_applying", False):
             raise ProfileError("設定正在套用，請稍候", 409, reason="settings_busy")
         self._apply_waiting = True
         self._apply_finished.clear()
         try:
-            return await self._apply(library, startup=startup)
+            yield
         finally:
             self._apply_waiting = False
             self._apply_finished.set()
+
+    async def apply(self, library=None, *, startup=False):
+        with self._applying_settings():
+            return await self._apply(library, startup=startup)
+
+    async def _retained_edge_voices(self, target, *, startup):
+        if startup:
+            previous = target
+        elif self.profiles_applied:
+            previous = self.library
+        else:
+            try:
+                previous = await asyncio.to_thread(self.store.load_active)
+            except (ProfileError, UnicodeError):
+                # A corrupted prior version must not prevent repairing role settings.
+                return {}
+        if previous is None:
+            return {}
+        return {p["id"]: p["tts"] for p in enabled_profiles(previous) if p["tts"]["type"] == "edgetts"}
 
     async def _apply(self, library, *, startup):
         from nova_core.server.runtime_settings import SettingsError, validate_role_tts_settings
@@ -680,9 +702,11 @@ class RoleCoordinator:
         config = candidates[0][1]
         local = await self._managed_role(candidates)
         await self._validate_model_endpoints(candidates, startup=startup)
+        retained = await self._retained_edge_voices(target, startup=startup)
         for profile, role_config in candidates:
             try:
-                await asyncio.to_thread(validate_role_tts_settings, role_config, profile["tts"])
+                await asyncio.to_thread(
+                    validate_role_tts_settings, role_config, profile["tts"], retained_edge=retained.get(profile["id"]))
             except SettingsError as exc:
                 raise self._apply_error(profile, exc.message, exc.status, **exc.extra) from exc
 
@@ -722,15 +746,7 @@ class RoleCoordinator:
         # The transaction may outlive the HTTP request; settle it before
         # unlocking, so a published file and its live snapshot advance together.
         previous = self._previous_managed_model() if local is not None else None
-        publish = asyncio.create_task(asyncio.to_thread(
-            self._publish_candidate, target, local, previous, startup=startup))
-        cancelled = None
-        while not publish.done():
-            try:
-                await asyncio.shield(publish)
-            except asyncio.CancelledError as exc:
-                cancelled = exc
-        publish.result()
+        cancelled = await settle_thread_mutation(self._publish_candidate, target, local, previous, startup=startup)
         if prepared_model is not None:
             self.state.model, self.state.avatar = prepared_model, cache[main["avatar_id"]]
             self.state.config.model = config.model
@@ -748,11 +764,14 @@ class RoleCoordinator:
         return dict(self.snapshot(), applying=False)
 
     async def apply_greeting(self, profile_id, *, expected_revision):
-        if self._apply_waiting:
-            raise ProfileError("設定正在套用，請稍候", 409)
+        with self._applying_settings():
+            await self._apply_greeting(profile_id, expected_revision=expected_revision)
+        return self.snapshot()
+
+    async def _apply_greeting(self, profile_id, *, expected_revision):
         if profile_id != self.current_id:
             raise ProfileError("主數位人已變更，請在招呼頁重新載入設定", 409)
-        saved = self.store.load()
+        saved = await asyncio.to_thread(self.store.load)
         if type(expected_revision) is not int or expected_revision != saved["revision"]:
             raise ProfileError("設定已更新，請重新載入招呼設定", 409)
         profile = next((p for p in saved["profiles"] if p["id"] == profile_id), None)
@@ -769,16 +788,10 @@ class RoleCoordinator:
         saved_values.pop("revision", None)
         if active_values == saved_values:
             updated["revision"] = saved["revision"]
-        self._apply_waiting = True
-        self._apply_finished.clear()
-        try:
-            if self.profiles_applied:
-                await asyncio.to_thread(self.store.publish, updated)
-            self.library = updated
-        finally:
-            self._apply_waiting = False
-            self._apply_finished.set()
-        return self.snapshot()
+        cancelled = await settle_thread_mutation(self.store.publish, updated) if self.profiles_applied else None
+        self.library = updated
+        if cancelled is not None:
+            raise cancelled
 
     def config_for_session(self):
         config = (profile_config(self.state.config, self.profiles[self.current_id])

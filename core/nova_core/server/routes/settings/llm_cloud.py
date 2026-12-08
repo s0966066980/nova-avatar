@@ -14,6 +14,7 @@ from nova_core.profiles.composition import enabled_profiles
 from nova_core.profiles.store import profile_config
 from nova_core.server.routes.settings.shared import _json
 from nova_core.server.state import state
+from nova_core.utils.async_work import settle_thread_mutation
 from nova_llm.adapter import (
     CloudModelError,
     cloud_models,
@@ -110,14 +111,10 @@ async def _start_trial_local_model(voice, settings, model):
         choice = next((item for item in catalog.models if model in {item.name, Path(item.path).name}), None)
         if choice is None:
             raise CloudModelError("請選擇伺服器登錄的本機模型")
-        task = asyncio.create_task(asyncio.to_thread(
-            state.llm.start_local_server, local_server_settings(settings, model=choice.name)))
-        try:
-            await asyncio.shield(task)
-        except asyncio.CancelledError:
-            # Keep other publications fenced until the owned server operation ends.
-            await asyncio.gather(task, return_exceptions=True)
-            raise
+        cancelled = await settle_thread_mutation(
+            state.llm.start_local_server, local_server_settings(settings, model=choice.name))
+        if cancelled is not None:
+            raise cancelled
         return choice.name
     finally:
         state.settings_applying = False

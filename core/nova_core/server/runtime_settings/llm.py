@@ -236,16 +236,16 @@ def validate_board_max_items(value) -> int:
     return normalized
 
 
-async def fetch_ollama_models(base_url: str) -> Dict[str, Any]:
+async def fetch_ollama_models(base_url: str, *, api_key: str = "") -> Dict[str, Any]:
     import aiohttp
 
     native = ollama_native_url(base_url)
     timeout = aiohttp.ClientTimeout(total=5)
     try:
         async with aiohttp.ClientSession(timeout=timeout) as session:
-            models = await _fetch_ollama_tags(session, native)
+            models = await _fetch_ollama_tags(session, native, api_key=api_key)
             if models is None:
-                models = await _fetch_openai_models(session, base_url)
+                models = await _fetch_openai_models(session, base_url, api_key=api_key)
             if models is None:
                 return {
                     "reachable": False,
@@ -254,7 +254,7 @@ async def fetch_ollama_models(base_url: str) -> Dict[str, Any]:
                 }
             return {"reachable": True, "models": models, "error": ""}
     except Exception as exc:
-        logger.warning(f"列出 Ollama 模型失敗: {exc}")
+        logger.warning("列出 Ollama 模型失敗：%s", type(exc).__name__)
         return {
             "reachable": False,
             "models": [],
@@ -262,9 +262,10 @@ async def fetch_ollama_models(base_url: str) -> Dict[str, Any]:
         }
 
 
-async def _fetch_ollama_tags(session, native_url: str):
+async def _fetch_ollama_tags(session, native_url: str, *, api_key: str = ""):
+    headers = {"Authorization": f"Bearer {api_key}"} if api_key else None
     try:
-        async with session.get(f"{native_url}/api/tags") as resp:
+        async with session.get(f"{native_url}/api/tags", headers=headers) as resp:
             if resp.status != 200:
                 return None
             payload = await resp.json()
@@ -486,7 +487,7 @@ async def _endpoint_catalog(config, endpoint, llm: LlmService, *, discover: str)
         except CloudModelError as exc:
             return {**block, "reachable": False, "error": str(exc)}
         return {**block, "reachable": True, "models": [{"name": model} for model in models]}
-    found = await fetch_ollama_models(endpoint.base_url)
+    found = await fetch_ollama_models(endpoint.base_url, api_key=endpoint.api_key)
     return {**block, "reachable": found.get("reachable", False),
             "error": found.get("error", ""), "models": found.get("models") or []}
 

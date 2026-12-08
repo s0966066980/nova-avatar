@@ -164,6 +164,53 @@ async def test_console_model_trial_stays_with_the_role_that_started_it(field, mo
 
 
 @async_test
+async def test_repeated_console_trial_cancellation_keeps_the_local_start_fenced(field, monkeypatch):
+    from threading import Event
+
+    from nova_core.server.routes.settings.llm_cloud import set_console_model
+
+    freeze_endpoints(field.state.config.llm)
+    for profile in field.library["profiles"]:
+        profile["llm"].update(endpoint="google-gemini", model="cloud-fixture")
+    field.profiles_applied = True
+    monkeypatch.setattr(state, "config", field.state.config)
+    monkeypatch.setattr(state, "llm", field.state.llm)
+    monkeypatch.setattr(state, "roles", field)
+    monkeypatch.setattr(state, "voice_sessions", field.state.voice_sessions)
+    monkeypatch.setattr(state, "session_roles", {7: "console"})
+    monkeypatch.setattr(state, "settings_applying", False)
+    console, _ = connect(field)
+    started, finish = Event(), Event()
+    start_local_server = field.state.llm.start_local_server
+
+    def delayed_start(settings):
+        started.set()
+        assert finish.wait(3)
+        return start_local_server(settings)
+
+    async def payload():
+        return {"sessionid": 7, "endpoint": "llamacpp", "model": "new-local-model"}
+
+    monkeypatch.setattr(field.state.llm, "start_local_server", delayed_start)
+    selecting = asyncio.create_task(set_console_model(SimpleNamespace(json=payload)))
+    try:
+        await wait_until(started.is_set)
+        for _ in range(2):
+            selecting.cancel()
+            await asyncio.sleep(0)
+        await asyncio.wait({selecting}, timeout=0.05)
+        assert state.settings_applying
+        assert not selecting.done()
+    finally:
+        finish.set()
+        with pytest.raises(asyncio.CancelledError):
+            await selecting
+        await console.close()
+    assert not state.settings_applying
+    assert console.config.llm.endpoint == "google-gemini"
+
+
+@async_test
 async def test_console_trial_cannot_replace_a_local_model_reserved_by_a_stage_specialist(field, monkeypatch):
     freeze_endpoints(field.state.config.llm)
     field.profiles["main"]["llm"].update(endpoint="google-gemini", model="stage-main")
