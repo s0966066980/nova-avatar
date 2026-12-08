@@ -1,0 +1,52 @@
+# Copyright (c) 2026 HongXian0903
+# SPDX-License-Identifier: Apache-2.0
+#
+# Single-container Docker Compose deployment for Nova Avatar on Jetson AGX Orin
+# (ARM64 / L4T R39 / SM 8.7 / CUDA 13).
+#
+# Usage:
+#   cp .env.docker.example .env.docker
+#   docker compose --env-file .env.docker up -d
+
+services:
+  nova-avatar:
+    image: ${NOVA_IMAGE:-nova-avatar:jetson-core}
+    container_name: nova-avatar
+    network_mode: host
+    runtime: nvidia
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 30s
+    environment:
+      NOVA_CONFIG_FILE: ${NOVA_CONFIG_FILE:-config/config_commercial.yaml}
+      NOVA_SKIP_CUDA_CHECK: ${NOVA_SKIP_CUDA_CHECK:-0}
+      NOVA_ADMIN_PASSWORD: ${NOVA_ADMIN_PASSWORD:-}
+      NOVA_AVATAR_STATE_DIR: /app/state
+      NOVA_AVATAR_SECRETS_DIR: /app/secrets
+      NOVA_AVATAR_CACHE_DIR: /app/.cache/jetson
+      NVIDIA_VISIBLE_DEVICES: ${NVIDIA_VISIBLE_DEVICES:-all}
+      NVIDIA_DRIVER_CAPABILITIES: ${NVIDIA_DRIVER_CAPABILITIES:-all}
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      OPENCV_FOR_THREADS_NUM: "1"
+      PYTHONUNBUFFERED: "1"
+      TZ: ${TZ:-Asia/Taipei}
+    volumes:
+      - ${NOVA_HOST_ROOT:-/srv/nova-avatar}/models:/app/models:ro
+      - ${NOVA_HOST_ROOT:-/srv/nova-avatar}/llama:/app/llama:ro
+      - ${NOVA_HOST_ROOT:-/srv/nova-avatar}/cache:/app/.cache/jetson:rw
+      - ${NOVA_HOST_ROOT:-/srv/nova-avatar}/data:/app/data:rw
+      - ${NOVA_HOST_ROOT:-/srv/nova-avatar}/state:/app/state:rw
+      - ${NOVA_HOST_ROOT:-/srv/nova-avatar}/secrets:/app/secrets:ro
+      - ${NOVA_HOST_ROOT:-/srv/nova-avatar}/ssl_certs:/app/ssl_certs:ro
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "curl -fsS -k https://127.0.0.1:8010/health || curl -fsS http://127.0.0.1:8010/health",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s

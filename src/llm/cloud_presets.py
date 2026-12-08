@@ -12,7 +12,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from src.config.env_file import EnvFileError, read_env_values
-from src.utils.paths import get_project_root
+from src.utils.paths import resolve_secret_file
 
 ENV_CONFIG_RELPATH = Path("config/llm.env")
 FALLBACK_API_KEY_ENV = "NOVA_LLM_API_KEY"
@@ -197,13 +197,12 @@ def match_cloud_preset(base_url: str) -> str:
 
 
 def read_llm_env_values(*, project_root: Path | None = None) -> dict[str, str]:
-    """Read server-side config/llm.env values, raising LLMAuthError on symlink."""
-    root = Path(project_root) if project_root is not None else get_project_root()
-    env_path = root / ENV_CONFIG_RELPATH
+    """Read server-side llm.env values, raising LLMAuthError on symlink."""
+    env_path, label, _ = resolve_secret_file(ENV_CONFIG_RELPATH, project_root=project_root)
     try:
         return read_env_values(env_path, label="LLM API")
     except EnvFileError as exc:
-        raise LLMAuthError("config/llm.env 不可為符號連結或無法讀取，請改用一般檔案") from exc
+        raise LLMAuthError(f"{label} 不可為符號連結或無法讀取，請改用一般檔案") from exc
 
 
 def resolve_cloud_key_status(
@@ -232,6 +231,7 @@ def resolve_cloud_key_status(
                 "error": "",
             }
 
+    _, env_label, _ = resolve_secret_file(ENV_CONFIG_RELPATH, project_root=project_root)
     try:
         env_values = read_llm_env_values(project_root=project_root)
     except LLMAuthError as exc:
@@ -249,7 +249,7 @@ def resolve_cloud_key_status(
             return {
                 "api_key": file_val,
                 "configured": True,
-                "source": f"config/llm.env ({var_name})",
+                "source": f"{env_label} ({var_name})",
                 "expected_env_var": expected_var,
                 "error": "",
             }

@@ -31,7 +31,7 @@ from src.knowledge.config import (
 from src.knowledge.schemas import EmbeddingModelInfo, EmbeddingModelsResponse, Outcome
 from src.llm import llamacpp
 from src.utils.logging import logger
-from src.utils.paths import get_config_dir, get_project_root
+from src.utils.paths import get_project_root, get_state_dir
 
 VALID_POOLING_MODES = frozenset({"cls", "mean", "last"})
 MIN_EMBEDDING_DIM = 64
@@ -210,7 +210,7 @@ class EmbeddingSupervisor:
         self._settings_path = (
             Path(settings_path)
             if settings_path is not None
-            else get_config_dir() / "knowledge_settings.yaml"
+            else get_state_dir(getenv=self._getenv) / "knowledge_settings.yaml"
         )
         self._log_path = (
             Path(log_path)

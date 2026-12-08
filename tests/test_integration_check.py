@@ -104,6 +104,16 @@ class IntegrationCheckTests(unittest.TestCase):
                 integration_check.check_no_tracked_secrets(root)
 
             subprocess.run(["git", "rm", "-f", "config/knowledge_settings.yaml"], cwd=root, check=True, capture_output=True)
+            (root / ".env.docker.example").write_text("NOVA_HOST_ROOT=/srv/nova-avatar\n", encoding="utf-8")
+            subprocess.run(["git", "add", ".env.docker.example"], cwd=root, check=True, capture_output=True)
+            integration_check.check_no_tracked_secrets(root)
+
+            (root / ".env.docker").write_text("NOVA_HOST_ROOT=/srv/nova-avatar\n", encoding="utf-8")
+            subprocess.run(["git", "add", ".env.docker"], cwd=root, check=True, capture_output=True)
+            with self.assertRaisesRegex(RuntimeError, r"\.env"):
+                integration_check.check_no_tracked_secrets(root)
+
+            subprocess.run(["git", "rm", "-f", ".env.docker"], cwd=root, check=True, capture_output=True)
             (root / "leaked.py").write_text('KEY = "-----BEGIN PRIVATE KEY-----"\n', encoding="utf-8")
             subprocess.run(["git", "add", "leaked.py"], cwd=root, check=True, capture_output=True)
             with self.assertRaisesRegex(RuntimeError, "API key|私鑰"):

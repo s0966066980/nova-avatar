@@ -4,18 +4,26 @@
 """設定面板寫入的執行時覆蓋，啟動時疊在主配置之上。"""
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Dict
 
 import yaml
 
 from src.utils.files import atomic_write_text
 from src.utils.logging import logger
-from src.utils.paths import get_config_dir
+from src.utils.paths import get_state_dir
 from src.config.stage_composer import snapshot as composer_snapshot
 
-RUNTIME_OVERRIDES_FILE = get_config_dir() / "runtime_overrides.yaml"
+_DEFAULT_RUNTIME_OVERRIDES_FILE = get_state_dir() / "runtime_overrides.yaml"
+RUNTIME_OVERRIDES_FILE = _DEFAULT_RUNTIME_OVERRIDES_FILE
 MAX_STAGE_RECOMMENDED_PROMPTS = 4
 MAX_STAGE_RECOMMENDED_PROMPT_CHARS = 200
+
+
+def _runtime_overrides_file() -> Path:
+    if RUNTIME_OVERRIDES_FILE != _DEFAULT_RUNTIME_OVERRIDES_FILE:
+        return Path(RUNTIME_OVERRIDES_FILE)
+    return get_state_dir() / "runtime_overrides.yaml"
 
 
 def normalize_recommended_prompts(
@@ -51,10 +59,11 @@ def normalize_recommended_prompts(
 
 
 def load_runtime_overrides() -> Dict[str, Any]:
-    if not RUNTIME_OVERRIDES_FILE.exists():
+    target = _runtime_overrides_file()
+    if not target.exists():
         return {}
     try:
-        data = yaml.safe_load(RUNTIME_OVERRIDES_FILE.read_text(encoding="utf-8")) or {}
+        data = yaml.safe_load(target.read_text(encoding="utf-8")) or {}
         if not isinstance(data, dict):
             return {}
         llm_data = data.get("llm")
@@ -235,7 +244,8 @@ def persist_runtime_overrides(config) -> None:
             "county": str(getattr(weather, "county", "") or ""),
             "town": str(getattr(weather, "town", "") or ""),
         }
-    RUNTIME_OVERRIDES_FILE.parent.mkdir(parents=True, exist_ok=True)
+    target = _runtime_overrides_file()
+    target.parent.mkdir(parents=True, exist_ok=True)
     header = (
         "# 由設定面板自動生成，請勿手改關鍵結構。\n"
         "# 會在啟動時覆蓋主配置中的 llm（含 reply_rules）/ model / video / reply_streaming / vad / asr / tts。\n"
@@ -243,4 +253,4 @@ def persist_runtime_overrides(config) -> None:
     text = yaml.safe_dump(payload, allow_unicode=True, sort_keys=False)
     # Write and replace in the same directory so a process restart sees either
     # the previous complete file or the new complete file, never half YAML.
-    atomic_write_text(RUNTIME_OVERRIDES_FILE, header + text)
+    atomic_write_text(target, header + text)

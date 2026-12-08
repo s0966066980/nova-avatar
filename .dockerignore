@@ -1,0 +1,44 @@
+# Copyright (c) 2026 HongXian0903
+# SPDX-License-Identifier: Apache-2.0
+
+# Large external model weights, GGUF files, and runtime data (mounted from host)
+models/
+llama/
+data/
+logs/
+
+# Host-specific toolchains, caches, virtualenvs, and hardware-bound TensorRT engines
+.local/
+.cuda-toolkit/
+.venv*
+*.engine
+
+# Workspace metadata, scratch files, VCS, and test caches
+.scratch/
+.git/
+.pytest_cache/
+__pycache__/
+*.pyc
+*.pyo
+.DS_Store
+
+# Frontend dependencies and prebuilt artifacts (rebuilt cleanly in web-builder)
+web/node_modules/
+web/dist/
+
+# Host certificates, secrets, and mutable runtime override state
+ssl_certs/
+secrets/
+state/
+config/*.env
+config/google-tts-sa.json
+config/runtime_overrides.yaml
+config/knowledge_settings.yaml
+config/.*.lock
+.env
+.env.docker
+
+# Large media assets and offline archives
+*.mp4
+*.tar
+*.tar.gz

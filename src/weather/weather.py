@@ -17,6 +17,8 @@ from zoneinfo import ZoneInfo
 
 import aiohttp
 
+from src.utils.paths import get_secrets_dir
+
 TAIPEI = ZoneInfo("Asia/Taipei")
 # CWA F-D0047 county products: three-day index, one-week index = +2.
 # Source: https://opendata.cwa.gov.tw/apidoc/v1
@@ -35,7 +37,7 @@ def cwa_key():
     value = os.getenv("NOVA_CWA_API_KEY", "") or os.getenv("CWA_API_KEY", "")
     if value:
         return value.strip()
-    path = Path(__file__).resolve().parents[2] / "config/cwa.env"
+    path = get_secrets_dir() / "cwa.env"
     if path.is_symlink():
         return ""
     try:

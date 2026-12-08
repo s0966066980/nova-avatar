@@ -137,7 +137,7 @@ def check_no_tracked_secrets(root: Path = ROOT) -> None:
         name = Path(norm).name
         if norm in forbidden_exact:
             _fail(f"禁止追蹤執行期秘密或覆蓋檔案: {norm}")
-        if (name == ".env" or norm.endswith(".env")) and not norm.endswith(".env.example"):
+        if (name == ".env" or name.startswith(".env.") or norm.endswith(".env")) and not norm.endswith(".example"):
             _fail(f"禁止追蹤 .env 憑證檔案: {norm}")
         if norm.startswith("config/") and norm.endswith(".json"):
             _fail(f"禁止追蹤 config/ 下之憑證 JSON 檔案: {norm}")

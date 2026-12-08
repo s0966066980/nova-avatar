@@ -27,6 +27,7 @@ Nova Avatar 是即時對話數位人系統。瀏覽器透過 WebRTC 雙向傳輸
 
 ## 最近更新紀錄
 
+- **2026-12-08**：確立 Jetson AGX Orin **Docker Compose 單一應用容器**正式部署標準（[ADR-0024](docs/adr/0024-jetson-docker-deployment.md)），移除分支內 x86 依賴與安裝腳本，將**執行期覆蓋設定**、**伺服器端憑證隔離**機密與硬體快取分離至 `/srv/nova-avatar/` 外掛目錄（`NOVA_AVATAR_{STATE,SECRETS,CACHE}_DIR`），並新增 Multi-stage `Dockerfile`（`runtime-core`／`runtime-realtime`）、`compose.yaml`、宿主初始化／離線交付腳本與 [Docker Compose 正式部署指南](docs/docker-deployment.md)，同時將裸機 `systemd` 標示為已棄用。
 - **2026-12-07**：重構 `README.md` 主題架構以對齊主線文件結構，並移除 **Google Cloud TTS** 本機「雲端語音額度護欄」（`google_quota.py`）、BigQuery 帳單對帳（`google_billing.py`）與控制台額度卡片／警戒橫幅，保留 opt-in Google Cloud TTS 伺服器端憑證隔離、動態聲線清單與語速控制（見 [ADR-0021](docs/adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md)）。
 - **2026-12-07**：完成主線同步與多項安全、穩定與延遲優化：強化 MuseTalk UNet 與數位人資產 `weights_only=True` 安全載入並將臉部座標轉為 JSON；導入每日日誌輪替、共用原子寫入與 `scripts/prune-trash.py` 回收清理；知識庫支援動態切塊大小與逐庫忙碌狀態，並為 Vite 前端拆分 vendor chunks；統一為純串流回覆模式（移除 `legacy` 模式），搭配前處理並行、計時語意等待與首句精簡規則降低首音延遲；移除未維護／非商用歷史引擎（`Wav2Lip`、`ER-NeRF`、`TalkingGaussian`、`UltraLight`、`FunASR`）與未使用的 `zh-CN` 語系檔，僅保留 **MuseTalk（含預錄呈現）**、**faster-whisper**、**Edge TTS** 與 **Google Cloud TTS**。
 - **2026-12-02**：新增具備**伺服器端憑證隔離**的 opt-in **雲端 LLM API（OpenAI 相容）** 支援（見 [ADR-0023](docs/adr/0023-allow-credentialed-cloud-llm-via-openai-api.md)），於 `src/llm/cloud_presets.py` 提供多組雲端預設與自訂 Base URL，透過受保護的 `config/llm.env` 或環境變數讀取金鑰，並強化切換探測驗證與錯誤隔離。
@@ -60,12 +61,16 @@ nova-avatar/
 │   ├── weather/                    # 中央氣象署天氣閘門與查詢工具
 │   ├── config/                     # 設定載入、env_file 解析、出廠預設與 runtime_overrides.yaml 持久化
 │   └── utils/                      # 路徑、每日日誌輪替、共用原子寫入／回收站工具與 WebRTC 工具
+├── Dockerfile                      # ARM64 SM 8.7 Multi-stage 建置檔（runtime-core / runtime-realtime）
+├── compose.yaml                    # Jetson 單一應用容器正式部署設定（掛載 /srv/nova-avatar/*）
+├── .env.docker.example             # Docker Compose 環境變數範本（實際 .env.docker 不入 Git）
+├── .dockerignore                   # 排除大型模型權重、狀態、機密與本機遺留目錄
 ├── web/                            # Vue 3 + Vite 前端（控制台 `/` 與獨立舞台 `/stage.html`）
-├── scripts/                        # 環境建置、憑證、啟動、systemd 服務、prune-trash 與驗證腳本
-├── integrations/systemd/           # nova-avatar.service systemd unit 模板
+├── scripts/                        # Docker 宿主初始化與交付、建置、憑證、啟動、prune-trash 與驗證腳本（systemd 腳本已棄用）
+├── integrations/systemd/           # nova-avatar.service systemd unit 模板（已棄用，僅供舊機過渡）
 ├── models/ & llama/                # Whisper／MuseTalk／嵌入 GGUF 與語言模型權重（不入 Git）
 ├── data/                           # 數位人素材、背景、知識庫向量索引與執行期資料（不入 Git）
-├── docs/                           # 系統文件、架構決策紀錄（ADR 0001–0023）與合規稽核清單
+├── docs/                           # 系統文件、Docker 部署指南、架構決策紀錄（ADR 0001–0024）與合規稽核清單
 ├── tests/                          # Python pytest 測試套件
 └── CONTEXT.md                      # 專案共通領域詞彙表
 ```
@@ -193,19 +198,27 @@ uvx --from huggingface_hub hf download google/gemma-4-E2B-it-qat-q4_0-gguf \
 
 ## 啟動與使用
 
-### 方式 A：常駐服務與 `:8010` 單一入口（正式部署）
+### 方式 A：Docker Compose 單一應用容器（Jetson 正式部署標準）
+
+依據 [ADR-0024](docs/adr/0024-jetson-docker-deployment.md)，正式交付採**建置機預建映像、目標機零編譯**流程，完整步驟、離線 tarball／Registry 交付與升級回滾請見 [Docker Compose 正式部署指南](docs/docker-deployment.md)：
 
 ```bash
-bash scripts/jetson-service.sh check
-bash scripts/jetson-service.sh install --start --linger
-bash scripts/jetson-service.sh health
+# 建置機：建置預設商用基線（預錄呈現）映像並選擇性匯出離線壓縮檔
+bash scripts/docker-build-export.sh --target runtime-core --export dist/nova-avatar-jetson-core.tar.gz
+
+# 目標機：初始化宿主單一根目錄 /srv/nova-avatar/（含 secrets/ 700 權限檢查）
+bash scripts/docker-init-host.sh /srv/nova-avatar
+
+# 目標機：準備 .env.docker 並啟動單一容器（:8010 單一入口，保留 Owned llama-server）
+cp .env.docker.example .env.docker
+docker compose --env-file .env.docker up -d
+curl -sk https://127.0.0.1:8010/health
 ```
 
-常用維運：`status`、`logs`、`restart`、`stop`（勿與 `start-jetson.sh` 同時執行）。手動啟動單一入口：
-
-```bash
-NOVA_ADMIN_PASSWORD=<管理者密碼> bash scripts/start-server.sh config/config_commercial.yaml
-```
+> 既有裸機 `systemd --user`（`scripts/jetson-service.sh` 與 `integrations/systemd/nova-avatar.service`）已標示為**棄用（Deprecated）**，僅供既有機器平滑過渡。本機手動啟動單一入口仍可使用：
+> ```bash
+> NOVA_ADMIN_PASSWORD=<管理者密碼> bash scripts/start-server.sh config/config_commercial.yaml
+> ```
 
 | 入口 | 預設位址 | 存取權限 |
 | --- | --- | --- |
@@ -251,6 +264,7 @@ cd web && npm test && npm run build                                     # 前端
 | 主題 | 文件 |
 | --- | --- |
 | 系統架構與原始碼對照 | [architecture.md](docs/architecture.md) |
+| Jetson Docker Compose 正式部署與離線交付 | [docker-deployment.md](docs/docker-deployment.md) |
 | 各項 API 與憑證申請／匯入教學 | [api-setup-guide.md](docs/api-setup-guide.md) |
 | 使用的模型與授權清單 | [models.md](docs/models.md) |
 | 商用交付前合規檢查（Phase A） | [commercial-release-checklist.md](docs/commercial-release-checklist.md) |
