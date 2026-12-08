@@ -27,6 +27,7 @@ Nova Avatar 是即時對話數位人系統。瀏覽器透過 WebRTC 雙向傳輸
 
 ## 最近更新紀錄
 
+- **2026-12-09**：修正 Jetson Docker 映像實機建置與執行期相容性：於 `Dockerfile` 補入 `tzdata`、MuseTalk metadata 前置複製、`--upgrade-package ctranslate2` 及 `llama-server` 複製驗證，並使 `google_auth.py` 在啟用 `NOVA_AVATAR_SECRETS_DIR` 時自動將 `config/google-tts-sa.json` 解析至 `secrets/` 目錄。
 - **2026-12-08**：確立 Jetson AGX Orin **Docker Compose 單一應用容器**正式部署標準（[ADR-0024](docs/adr/0024-jetson-docker-deployment.md)），移除分支內 x86 依賴與安裝腳本，將**執行期覆蓋設定**、**伺服器端憑證隔離**機密與硬體快取分離至 `/srv/nova-avatar/` 外掛目錄（`NOVA_AVATAR_{STATE,SECRETS,CACHE}_DIR`），並新增 Multi-stage `Dockerfile`（`runtime-core`／`runtime-realtime`）、`compose.yaml`、宿主初始化／離線交付腳本與 [Docker Compose 正式部署指南](docs/docker-deployment.md)，同時將裸機 `systemd` 標示為已棄用。
 - **2026-12-07**：重構 `README.md` 主題架構以對齊主線文件結構，並移除 **Google Cloud TTS** 本機「雲端語音額度護欄」（`google_quota.py`）、BigQuery 帳單對帳（`google_billing.py`）與控制台額度卡片／警戒橫幅，保留 opt-in Google Cloud TTS 伺服器端憑證隔離、動態聲線清單與語速控制（見 [ADR-0021](docs/adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md)）。
 - **2026-12-07**：完成主線同步與多項安全、穩定與延遲優化：強化 MuseTalk UNet 與數位人資產 `weights_only=True` 安全載入並將臉部座標轉為 JSON；導入每日日誌輪替、共用原子寫入與 `scripts/prune-trash.py` 回收清理；知識庫支援動態切塊大小與逐庫忙碌狀態，並為 Vite 前端拆分 vendor chunks；統一為純串流回覆模式（移除 `legacy` 模式），搭配前處理並行、計時語意等待與首句精簡規則降低首音延遲；移除未維護／非商用歷史引擎（`Wav2Lip`、`ER-NeRF`、`TalkingGaussian`、`UltraLight`、`FunASR`）與未使用的 `zh-CN` 語系檔，僅保留 **MuseTalk（含預錄呈現）**、**faster-whisper**、**Edge TTS** 與 **Google Cloud TTS**。

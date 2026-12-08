@@ -267,6 +267,27 @@ def test_musetalk_cache_paths_follow_cache_dir_without_breaking_defaults(tmp_pat
     assert cfg_override.model.musetalk.tiny_vae_path == str(cache_dir / "taesd")
 
 
+def test_google_tts_resolves_config_prefixed_sa_path_from_secrets_dir(tmp_path: Path, monkeypatch):
+    from src.tts import google_auth
+
+    monkeypatch.delenv("NOVA_GOOGLE_TTS_CREDENTIALS", raising=False)
+    monkeypatch.delenv("GOOGLE_APPLICATION_CREDENTIALS", raising=False)
+
+    secrets_dir = tmp_path / "secrets"
+    secrets_dir.mkdir()
+    sa_file = secrets_dir / "google-tts-sa.json"
+    sa_file.write_text('{"project_id": "demo-proj"}\n', encoding="utf-8")
+    (secrets_dir / "google_tts.env").write_text(
+        "NOVA_GOOGLE_TTS_CREDENTIALS=config/google-tts-sa.json\n",
+        encoding="utf-8",
+    )
+
+    monkeypatch.setenv("NOVA_AVATAR_SECRETS_DIR", str(secrets_dir))
+    resolved, source = google_auth.resolve_credentials_path()
+    assert resolved == sa_file.resolve()
+    assert source == "secrets/google_tts.env"
+
+
 
 
 

@@ -108,7 +108,8 @@ RUN git clone --depth 1 --branch "${LLAMA_CPP_VERSION}" \
     cmake --build /tmp/llama.cpp/build --target llama-server -j "${NOVA_BUILD_JOBS}" && \
     mkdir -p /opt/llama/bin /opt/llama/lib && \
     cp /tmp/llama.cpp/build/bin/llama-server /opt/llama/bin/llama-server && \
-    cp -a /tmp/llama.cpp/build/bin/*.so* /opt/llama/lib/ 2>/dev/null || true && \
+    { cp -a /tmp/llama.cpp/build/bin/*.so* /opt/llama/lib/ 2>/dev/null || true; } && \
+    test -x /opt/llama/bin/llama-server && \
     rm -rf /tmp/llama.cpp
 
 # Indirection stage allowing reuse of a prebuilt native image via --build-arg NATIVE_STAGE=<image>
@@ -131,7 +132,8 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
         libglib2.0-0 \
         libgomp1 \
         libopenblas0 \
-        libsndfile1
+        libsndfile1 \
+        tzdata
 
 COPY --from=ghcr.io/astral-sh/uv:0.7.12 /uv /uvx /usr/local/bin/
 
@@ -151,10 +153,11 @@ RUN --mount=type=cache,target=/root/.cache/uv uv python install 3.11
 # so editing application code or frontend files never invalidates the uv sync layer.
 COPY --from=native-artifacts /opt/ctranslate2/wheels /app/.local/jetson/wheels/
 COPY pyproject.toml uv.lock README.md LICENSE NOTICE THIRD_PARTY_NOTICES.md ./
+COPY src/avatars/musetalk/pyproject.toml ./src/avatars/musetalk/pyproject.toml
 COPY scripts/fix-jetson-wheel-tags.py ./scripts/
 
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --python 3.11 --no-dev --no-install-project --extra vad && \
+    uv sync --python 3.11 --no-dev --no-install-project --extra vad --upgrade-package ctranslate2 && \
     /app/.venv/bin/python scripts/fix-jetson-wheel-tags.py
 
 # Copy application source, immutable factory configs, scripts, and web/dist last for fast rebuilds

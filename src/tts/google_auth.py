@@ -173,6 +173,10 @@ def resolve_credentials_path(
         secret_candidate = secrets_dir / candidate
         if secret_candidate.is_symlink() or secret_candidate.exists():
             return _resolve_non_symlink_path(raw_value, secrets_dir), source
+        if candidate.parts[:1] == ("config",):
+            basename_candidate = secrets_dir / candidate.name
+            if basename_candidate.is_symlink() or basename_candidate.exists():
+                return _resolve_non_symlink_path(candidate.name, secrets_dir), source
     return _resolve_non_symlink_path(raw_value, root), source
 
 
