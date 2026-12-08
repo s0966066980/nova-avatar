@@ -26,6 +26,7 @@ AREA_BY_FILE = {
     "test_concurrent_preparation.py": "conversation",
     "test_cwa_weather.py": "conversation",
     "test_daily_log.py": "runtime",
+    "test_docker_deployment_contract.py": "governance",
     "test_dockerfile_and_entrypoint.py": "governance",
     "test_edge_connection.py": "speech",
     "test_edge_tts_worker.py": "speech",
