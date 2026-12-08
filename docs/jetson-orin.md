@@ -5,6 +5,10 @@ SPDX-License-Identifier: Apache-2.0
 
 # NVIDIA AGX Orin 建置與 CUDA 驗證
 
+> [!IMPORTANT]
+> **正式部署標準已改採 Docker Compose 單一應用容器**（見 [ADR-0024](adr/0024-jetson-docker-deployment.md) 與 [Docker Compose 正式部署指南](docker-deployment.md)）。
+> 本文記載之本機裸機建置與 `systemd --user` 流程僅供建置機維護、本機開發除錯或既有機器平滑過渡參考。
+
 Jetson 程式碼獨立維護於 `jetson-orin` 分支。取得此版本：
 
 ```bash
@@ -138,9 +142,12 @@ PATH launcher 時直接被偵測。更新程式後需重新啟動後端才會生
 `models/knowledge/` 嵌入模型管理見 [本機知識庫整合（Haystack + Qdrant）](knowledge.md)。
 Wav2Lip、ER-NeRF、TalkingGaussian 等其他 Avatar 尚未驗證 ARM64 相依套件。
 
-## 常駐服務（systemd --user）與背景資源管理
+## 常駐服務（systemd --user，已棄用）與背景資源管理
 
-Jetson Orin 正式單一入口模式（`:8010`）可使用使用者層級 `systemd --user` 常駐執行，unit 模板位於
+> [!WARNING]
+> **已棄用（Deprecated）**：`integrations/systemd/nova-avatar.service` 與 `scripts/jetson-service.sh` 僅保留供既有裸機部署平滑過渡。新機與正式交付請改用 [compose.yaml](../compose.yaml) 與 [Docker Compose 正式部署指南](docker-deployment.md)（[ADR-0024](adr/0024-jetson-docker-deployment.md)）。
+
+Jetson Orin 既有裸機單一入口模式（`:8010`）可使用使用者層級 `systemd --user` 常駐執行，unit 模板位於
 [nova-avatar.service](../integrations/systemd/nova-avatar.service)，並由
 [jetson-service.sh](../scripts/jetson-service.sh) 管理生命週期：
 

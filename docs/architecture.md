@@ -155,16 +155,20 @@ MuseTalk 綠幕角色可在伺服器端做**綠幕色鍵去背**，再放到共�
 | `src/config/` | 設定載入、出廠預設與 `runtime_overrides.yaml` 執行期覆蓋持久化 |
 | `web/` | Vue 3 + Vite 控制台（`App.vue`、`SettingsPanel.vue`、`KnowledgeWorkbench.vue`、`KnowledgeSettings.vue`、`GoogleTtsQuotaCard.vue`）與 `stage.html` 獨立舞台 |
 | `tools/` | `skill-maintenance/` |
-| `config/` | `config_commercial.yaml`、`config_jetson*.yaml` 與 `cwa.env.example` / `google_tts.env.example` |
-| `scripts/` | Jetson 建置、憑證、`:8010` 單一入口（`start-server.sh`）、`systemd` 管理（`jetson-service.sh`）與秘密／整合檢查（`check-integration.py`） |
-| `integrations/` | `systemd/nova-avatar.service` |
-| `data/` | 角色與預錄素材（`avatars/`）、背景（`backgrounds/`）、本機知識庫與 Qdrant 索引（`knowledge/`）及 Google Cloud TTS 用量帳本（`tts_quota/`，不入 Git） |
+| `config/` | 不可變的**出廠預設設定**（`config_commercial.yaml`、`config_jetson*.yaml`）與憑證範本（`cwa.env.example`、`google_tts.env.example`、`llm.env.example`） |
+| `Dockerfile`、`compose.yaml`、`.env.docker.example` | Jetson AGX Orin 單一應用容器 Multi-stage 建置與 Docker Compose 正式部署設定（[ADR-0024](adr/0024-jetson-docker-deployment.md)、[docker-deployment.md](docker-deployment.md)） |
+| `scripts/` | Docker 宿主初始化與建置匯出（`docker-init-host.sh`、`docker-build-export.sh`、`docker-entrypoint.sh`）、憑證、`:8010` 單一入口（`start-server.sh`）、已棄用之 `systemd` 管理（`jetson-service.sh`）與秘密／整合檢查（`check-integration.py`） |
+| `integrations/` | `systemd/nova-avatar.service`（已棄用，正式部署改採 `compose.yaml`） |
+| `data/` | 角色與預錄素材（`avatars/`）、背景（`backgrounds/`）與本機知識庫／Qdrant 索引（`knowledge/`，不入 Git） |
 
-## 設定的層次
+## 正式部署與設定的層次
 
-1. **出廠預設設定**：`config/config_commercial.yaml`（Phase A 商用審查基線）、`config/config_jetson.yaml`（一般）、`config/config_jetson_read_aloud.yaml`、`config/config_jetson_realtime.yaml`。
-2. **執行期覆蓋設定**：控制台保存到 `config/runtime_overrides.yaml`（不入 Git），啟動時覆蓋 `llm`、`model`、`video`、`reply_streaming`、`vad`、`asr`、`tts`、`stage`、`weather`；知識庫與數位人範圍設定則保存於 `config/knowledge_settings.yaml`（不入 Git）。`--read-aloud` 與 `--realtime` 會忽略 `runtime_overrides.yaml`（`NOVA_AVATAR_RUNTIME_OVERRIDES_ENABLED=0`）。
-3. **本機秘密設定檔（不入 Git）**：`config/cwa.env`、`config/google_tts.env`。
+Jetson AGX Orin 正式部署採 **Docker Compose 單一應用容器**（[ADR-0024](adr/0024-jetson-docker-deployment.md)、[docker-deployment.md](docker-deployment.md)）：後端與 `llama-server` 共處單一容器，保留 **Owned llama-server**（`:8080` 對話 LLM 與 `:11437` 按需純 CPU **嵌入模型**），以 `network_mode: host` 與 NVIDIA Container Runtime 執行，並依生命週期將映像與宿主資料根目錄（預設 `/srv/nova-avatar/`）明確分離：
+
+1. **出廠預設設定（映像內不可變）**：`config/config_commercial.yaml`（Phase A 商用審查基線）、`config/config_jetson.yaml`（一般）、`config/config_jetson_read_aloud.yaml`、`config/config_jetson_realtime.yaml`。容器部署時不掛載整個 `/app/config`，避免升級映像時遭舊宿主檔案覆蓋。
+2. **執行期覆蓋設定（宿主 `state/` -> `/app/state`，`rw`）**：透過 `NOVA_AVATAR_STATE_DIR`（未設定時回退至 `config/` 以相容本機開發）將控制台保存的 `runtime_overrides.yaml` 與 `knowledge_settings.yaml`（不入 Git）分離至獨立可寫掛載點。`--read-aloud` 與 `--realtime` 會忽略 `runtime_overrides.yaml`（`NOVA_AVATAR_RUNTIME_OVERRIDES_ENABLED=0`）。
+3. **伺服器端憑證隔離機密（宿主 `secrets/` -> `/app/secrets`，`ro`）**：透過 `NOVA_AVATAR_SECRETS_DIR`（未設定時回退至 `config/`）讀取 `cwa.env`、`google_tts.env`、`google-tts-sa.json`、`llm.env`（不入 Git，且拒絕 symlink）。
+4. **硬體綁定快取（宿主 `cache/` -> `/app/.cache/jetson`，`rw`）**：透過 `NOVA_AVATAR_CACHE_DIR` 外掛 TensorRT `.engine` 與 `taesd/`，不打包進映像。
 
 模型的完整清單見 [models.md](models.md)。
 

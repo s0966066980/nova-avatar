@@ -1,5 +1,9 @@
 # Copyright (c) 2026 HongXian0903
 # SPDX-License-Identifier: Apache-2.0
+#
+# DEPRECATED: Bare-metal systemd --user deployment is deprecated on jetson-orin.
+# Use Docker Compose (compose.yaml) and see docs/docker-deployment.md (ADR-0024).
+# Retained temporarily for smooth transition on existing hosts.
 
 [Unit]
 Description=Nova Avatar Jetson Remote Server (:8010)
