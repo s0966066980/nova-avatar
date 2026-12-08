@@ -248,10 +248,10 @@ class AudioSink(Protocol):
 
 
 class SpeechChannel(Protocol):
-    """One session's synthesis worker, feeding the core's ``AudioSink``.
+    """One session's speech channel, feeding the core's ``AudioSink``.
 
-    In-process only. Fragments queue in order; the worker thread synthesizes
-    them and hands every frame to the sink. Over loopback HTTP the core would
+    In-process only. Fragments queue in order; the selected engine's worker
+    synthesizes them and hands every frame to the sink. Over loopback HTTP the core would
     implement this itself with one ``synthesize`` request per fragment.
     """
 
@@ -261,7 +261,7 @@ class SpeechChannel(Protocol):
         ...
 
     def set_voice(self, voice: TtsVoice) -> None:
-        """Speak the following fragments with ``voice``."""
+        """Speak following fragments with this voice and its engine."""
         ...
 
     def speak(self, text: str, eventpoint: dict) -> None:

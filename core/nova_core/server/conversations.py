@@ -150,6 +150,8 @@ def snapshot(session) -> dict:
     clear_delay = min(getattr(session.config.stage, 'clear_display_seconds', 15), full_delay) if full_delay > 0 else 0
     return {
         'sessionid': session.sessionid, 'role': session._presenter,
+        'active_profile_id': getattr(session.config, 'profile_id', ''),
+        'tts_engine': getattr(getattr(session.config, 'tts', None), 'type', 'edgetts'),
         **settings, 'switching': session._settings_switching,
         'pending_history_max_messages': session._pending_history_limit,
         'idle_reset_seconds': clear_delay,
@@ -180,11 +182,13 @@ async def list_conversations(request):
         capacity = (await asyncio.to_thread(state.llm.context_capacity, ContextCapacityQuery(
             base_url=state.config.llm.base_url))).capacity
     tts_type = getattr(getattr(state.config, 'tts', None), 'type', 'edgetts')
-    voices = await asyncio.to_thread(voices_for_tts, tts_type)
+    sessions = [snapshot(session) for session in state.voice_sessions.values()]
+    engines = {tts_type, *(session['tts_engine'] for session in sessions)}
+    voice_catalogs = await asyncio.to_thread(lambda: {engine: voices_for_tts(engine) for engine in engines})
     return web.json_response({'code': 0, 'data': {
         'model_context': {'model': state.config.llm.model, 'capacity': capacity},
-        'defaults': defaults(state.config), 'voices': voices,
-        'sessions': [snapshot(session) for session in list(state.voice_sessions.values())],
+        'defaults': defaults(state.config), 'voices': voice_catalogs[tts_type],
+        'voice_catalogs': voice_catalogs, 'sessions': sessions,
     }})
 
 
