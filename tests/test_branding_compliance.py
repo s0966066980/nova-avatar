@@ -274,6 +274,32 @@ class BrandingComplianceTests(unittest.TestCase):
         self.assertNotIn("ragflow", pyproject.lower())
         self.assertNotIn("ragflow", conftest.lower())
 
+    def test_jetson_branch_drops_x86_cu124_and_setup_env_script(self):
+        pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+        self.assertNotIn("pytorch-cu124", pyproject)
+        self.assertNotIn("platform_machine != 'aarch64'", pyproject)
+        self.assertNotIn('platform_machine != "aarch64"', pyproject)
+        for required in (
+            "pytorch-cu130",
+            "ctranslate2==4.8.2",
+            "optree>=0.13",
+            "vad =",
+            "musetalk =",
+        ):
+            self.assertIn(required, pyproject)
+
+        setup_env = ROOT / "scripts/setup-env.sh"
+        self.assertFalse(setup_env.exists(), "x86-only scripts/setup-env.sh should be removed")
+        tracked = subprocess.run(
+            ["git", "ls-files", "--", "scripts/setup-env.sh"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if tracked.returncode == 0:
+            self.assertEqual(tracked.stdout.strip(), "")
+
 
 if __name__ == "__main__":
     unittest.main()
