@@ -109,9 +109,9 @@ RUN git clone --depth 1 --branch "${LLAMA_CPP_VERSION}" \
     rm -rf /tmp/llama.cpp
 
 # ---------------------------------------------------------------------------
-# Stage 3: Default production runtime (prerecorded baseline + voice + LLM + RAG)
+# Stage 3: Shared production runtime base (prerecorded baseline + voice + LLM + RAG)
 # ---------------------------------------------------------------------------
-FROM ${CUDA_RUNTIME_IMAGE} AS runtime-core
+FROM ${CUDA_RUNTIME_IMAGE} AS runtime-base
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -174,7 +174,12 @@ ENTRYPOINT ["/app/scripts/docker-entrypoint.sh"]
 # ---------------------------------------------------------------------------
 # Stage 4: Optional realtime runtime (adds MuseTalk lip-sync dependencies)
 # ---------------------------------------------------------------------------
-FROM runtime-core AS runtime-realtime
+FROM runtime-base AS runtime-realtime
 
 RUN uv sync --python 3.11 --no-dev --extra vad --extra musetalk && \
     /app/.venv/bin/python scripts/fix-jetson-wheel-tags.py
+
+# ---------------------------------------------------------------------------
+# Stage 5: Default production runtime target (must remain final stage)
+# ---------------------------------------------------------------------------
+FROM runtime-base AS runtime-core

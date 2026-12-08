@@ -207,16 +207,11 @@ class EmbeddingSupervisor:
         else:
             self._models_dir = DEFAULT_MODELS_DIR
 
-        raw_state_dir = self._getenv("NOVA_AVATAR_STATE_DIR")
-        if settings_path is not None:
-            self._settings_path = Path(settings_path)
-        elif raw_state_dir:
-            state_path = Path(raw_state_dir).expanduser()
-            if not state_path.is_absolute():
-                state_path = (get_project_root() / state_path).resolve()
-            self._settings_path = state_path / "knowledge_settings.yaml"
-        else:
-            self._settings_path = get_state_dir() / "knowledge_settings.yaml"
+        self._settings_path = (
+            Path(settings_path)
+            if settings_path is not None
+            else get_state_dir(getenv=self._getenv) / "knowledge_settings.yaml"
+        )
         self._log_path = (
             Path(log_path)
             if log_path is not None

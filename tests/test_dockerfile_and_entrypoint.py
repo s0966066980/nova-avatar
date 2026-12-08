@@ -41,6 +41,7 @@ def test_dockerignore_excludes_large_runtime_and_secret_paths():
         ".git/",
         "web/node_modules/",
         "ssl_certs/",
+        ".env.docker",
         "config/*.env",
         "config/google-tts-sa.json",
         "config/runtime_overrides.yaml",
@@ -82,12 +83,15 @@ def test_dockerfile_multistage_structure_and_env_contract():
     assert "/home/" not in text
 
     stages = _parse_dockerfile_stages(text)
-    assert list(stages.keys()) == [
+    stage_names = list(stages.keys())
+    assert stage_names == [
         "web-builder",
         "native-builder",
-        "runtime-core",
+        "runtime-base",
         "runtime-realtime",
+        "runtime-core",
     ]
+    assert stage_names[-1] == "runtime-core", "Final Dockerfile stage must be runtime-core so default build targets core"
 
     # web-builder
     _, web_body = stages["web-builder"]
@@ -108,8 +112,8 @@ def test_dockerfile_multistage_structure_and_env_contract():
     ):
         assert token in native_body, f"native-builder missing {token!r}"
 
-    # runtime-core
-    _, core_body = stages["runtime-core"]
+    # runtime-base
+    _, base_body = stages["runtime-base"]
     for token in (
         "ffmpeg",
         "/opt/ctranslate2/lib",
@@ -131,13 +135,17 @@ def test_dockerfile_multistage_structure_and_env_contract():
         "OPENCV_FOR_THREADS_NUM=1",
         "PYTHONUNBUFFERED=1",
     ):
-        assert token in core_body, f"runtime-core missing {token!r}"
+        assert token in base_body, f"runtime-base missing {token!r}"
 
     # runtime-realtime
     realtime_base, realtime_body = stages["runtime-realtime"]
-    assert realtime_base == "runtime-core"
+    assert realtime_base == "runtime-base"
     assert "--extra musetalk" in realtime_body
     assert ".engine" not in realtime_body
+
+    # runtime-core (default final target)
+    core_base, _ = stages["runtime-core"]
+    assert core_base == "runtime-base"
 
 
 def _prepare_fake_app_root(tmp_path: Path, *, with_web_dist: bool = True) -> tuple[Path, Path]:

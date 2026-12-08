@@ -38,42 +38,6 @@ def _normalize_volume(entry: object) -> tuple[str, str, bool]:
 
 
 @pytest.mark.governance
-def test_dockerignore_excludes_weights_state_and_secrets():
-    dockerignore = ROOT / ".dockerignore"
-    assert dockerignore.is_file(), ".dockerignore must exist"
-    entries = {
-        line.strip()
-        for line in dockerignore.read_text(encoding="utf-8").splitlines()
-        if line.strip() and not line.strip().startswith("#")
-    }
-    for required in (
-        "models/",
-        "llama/",
-        "data/",
-        ".local/",
-        ".venv*",
-        "config/*.env",
-        "ssl_certs/",
-        ".env.docker",
-    ):
-        assert required in entries, f".dockerignore missing required entry: {required}"
-
-
-@pytest.mark.governance
-def test_dockerfile_defines_dual_targets_and_decoupled_env_without_home_paths():
-    dockerfile = ROOT / "Dockerfile"
-    assert dockerfile.is_file(), "Dockerfile must exist"
-    text = dockerfile.read_text(encoding="utf-8")
-
-    assert "AS runtime-core" in text
-    assert "AS runtime-realtime" in text
-    assert "NOVA_AVATAR_STATE_DIR" in text
-    assert "NOVA_AVATAR_SECRETS_DIR" in text
-    assert "NOVA_AVATAR_CACHE_DIR" in text
-    assert "/home/" not in text
-
-
-@pytest.mark.governance
 def test_compose_and_env_example_enforce_single_container_and_lifecycle_mounts():
     compose_path = ROOT / "compose.yaml"
     env_example = ROOT / ".env.docker.example"
@@ -99,6 +63,11 @@ def test_compose_and_env_example_enforce_single_container_and_lifecycle_mounts()
     assert svc.get("stop_grace_period") == "30s"
     assert svc.get("init") is True
     assert svc.get("runtime") == "nvidia"
+
+    env_cfg = svc.get("environment")
+    assert isinstance(env_cfg, dict)
+    assert "NOVA_ADMIN_PASSWORD" in env_cfg, "compose.yaml must forward NOVA_ADMIN_PASSWORD"
+    assert "NOVA_ADMIN_PASSWORD" in str(env_cfg["NOVA_ADMIN_PASSWORD"])
 
     healthcheck = svc.get("healthcheck")
     assert isinstance(healthcheck, dict)
@@ -281,6 +250,10 @@ def test_docker_deployment_docs_and_systemd_deprecation_contract():
         ".venv-qwen-speech",
     ):
         assert required_term in doc_text, f"docs/docker-deployment.md missing {required_term!r}"
+    assert "或啟動後由控制台下載" not in doc_text, (
+        "docs/docker-deployment.md must not claim console download works when /app/models is :ro"
+    )
+    assert "/srv/nova-avatar/models/knowledge/" in doc_text
 
     docs_readme = (ROOT / "docs/README.md").read_text(encoding="utf-8")
     assert "docker-deployment.md" in docs_readme
@@ -295,6 +268,8 @@ def test_docker_deployment_docs_and_systemd_deprecation_contract():
     jetson_doc = (ROOT / "docs/jetson-orin.md").read_text(encoding="utf-8")
     assert "docker-deployment.md" in jetson_doc
     assert "adr/0024-jetson-docker-deployment.md" in jetson_doc
+    assert "setup-env.sh" not in jetson_doc, "docs/jetson-orin.md must not reference deleted setup-env.sh"
+    assert "scripts/setup-jetson.sh" in jetson_doc
 
     root_readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "docs/docker-deployment.md" in root_readme

@@ -106,7 +106,7 @@ bash scripts/docker-init-host.sh /srv/nova-avatar
 ### 3.2 同步模型權重、素材與 `.engine` 快取
 
 - **對話 LLM 與視覺投影**：將 `.gguf` 檔案同步至 `/srv/nova-avatar/llama/`。
-- **語音辨識與知識庫嵌入模型**：將 Whisper 模型放至 `/srv/nova-avatar/models/whisper-small/`；選用的**嵌入模型**（如 `bge-m3` GGUF）放至 `/srv/nova-avatar/models/knowledge/`（或啟動後由控制台下載）。
+- **語音辨識與知識庫嵌入模型**：將 Whisper 模型放至 `/srv/nova-avatar/models/whisper-small/`；由於容器內 `/app/models` 以唯讀（`:ro`）掛載，選用的**嵌入模型**（如 `bge-m3` GGUF）必須預先於宿主機同步至 `/srv/nova-avatar/models/knowledge/`，不可於啟動後由控制台下載。
 - **角色與預錄素材**：將角色與背景目錄同步至 `/srv/nova-avatar/data/avatars/` 與 `/srv/nova-avatar/data/backgrounds/`。
 - **MuseTalk 與 TensorRT `.engine`（僅 `runtime-realtime`）**：將 MuseTalk 權重放至 `/srv/nova-avatar/models/musetalk/`；該目標機對應 TensorRT 版本建置的 `musetalk-unet-fp16.engine` 與 `taesd/` 放至 `/srv/nova-avatar/cache/`（避免跨不同 TensorRT／JetPack 版本共用 `.engine`）。
 

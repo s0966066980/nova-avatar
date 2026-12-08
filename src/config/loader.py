@@ -17,7 +17,7 @@ from .schema import (
     ConversationConfig, WeatherConfig,
 )
 from ..utils.logging import logger
-from ..utils.paths import resolve_cache_path
+from ..utils.paths import MUSETALK_CACHE_PATH_FIELDS, resolve_cache_path
 
 # STT engines removed from the product; saved settings naming one load as
 # faster-whisper with the fallback model size.
@@ -81,7 +81,7 @@ def dict_to_config(config_dict: Dict) -> Config:
     # 處理 model 配置
     model_dict = config_dict.get('model', {})
     musetalk_dict = dict(model_dict.get('musetalk', {}) or {})
-    for cache_key in ('vae_engine_path', 'tiny_vae_path', 'unet_engine_path'):
+    for cache_key in MUSETALK_CACHE_PATH_FIELDS:
         if cache_key in musetalk_dict and isinstance(musetalk_dict[cache_key], str):
             musetalk_dict[cache_key] = resolve_cache_path(musetalk_dict[cache_key])
     musetalk_config = MuseTalkQualityConfig(**musetalk_dict)

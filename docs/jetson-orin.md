@@ -60,12 +60,12 @@ R39.2.1、CUDA Toolkit 13.2 和 cuDNN 9。它不是 JetPack 6 的安裝流程；
 export PATH="$HOME/.local/bin:$PATH"
 sudo apt-get update
 sudo apt-get install -y ffmpeg ninja-build cmake build-essential libopenblas-dev pkg-config lsof
-bash scripts/setup-env.sh musetalk
+bash scripts/setup-jetson.sh
 bash scripts/build-jetson-llama.sh
 ```
 
-`setup-env.sh` 在 Jetson 自動轉交 `setup-jetson.sh`，先建置本地
-CTranslate2，再同步核心、VAD、MuseTalk 和 FunASR，最後建置前端。
+`scripts/setup-jetson.sh` 會先建置本地 CTranslate2，再同步核心、VAD 與
+MuseTalk，最後建置前端（正式部署請改用 [Docker Compose 正式部署指南](docker-deployment.md)）。
 舊 Python 環境會移到 `.venv-x86-backup-*`；前端使用 `npm ci` 重建。
 CUDA Toolkit 使用 `/usr/local/cuda`，不使用移植過來的 `.cuda-toolkit`。
 
