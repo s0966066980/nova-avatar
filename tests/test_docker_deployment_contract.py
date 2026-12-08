@@ -259,3 +259,77 @@ def test_docker_build_export_script_builds_targets_and_exports_tarball(tmp_path:
     assert invocations[1] == "save nova-avatar:jetson-realtime-test"
 
 
+@pytest.mark.governance
+def test_docker_deployment_docs_and_systemd_deprecation_contract():
+    doc_path = ROOT / "docs/docker-deployment.md"
+    assert doc_path.is_file(), "docs/docker-deployment.md must exist"
+    doc_text = doc_path.read_text(encoding="utf-8")
+    assert "SPDX-License-Identifier: Apache-2.0" in doc_text
+    for required_term in (
+        "runtime-core",
+        "runtime-realtime",
+        "scripts/docker-init-host.sh",
+        "scripts/docker-build-export.sh",
+        "/srv/nova-avatar",
+        "Owned llama-server",
+        "預錄呈現",
+        "出廠預設設定",
+        "執行期覆蓋設定",
+        "伺服器端憑證隔離",
+        "嵌入模型",
+        ".venv-x86-backup-",
+        ".venv-qwen-speech",
+    ):
+        assert required_term in doc_text, f"docs/docker-deployment.md missing {required_term!r}"
+
+    docs_readme = (ROOT / "docs/README.md").read_text(encoding="utf-8")
+    assert "docker-deployment.md" in docs_readme
+    assert "adr/0024-jetson-docker-deployment.md" in docs_readme
+
+    arch_text = (ROOT / "docs/architecture.md").read_text(encoding="utf-8")
+    assert "docker-deployment.md" in arch_text
+    assert "adr/0024-jetson-docker-deployment.md" in arch_text
+    assert "NOVA_AVATAR_STATE_DIR" in arch_text
+    assert "NOVA_AVATAR_SECRETS_DIR" in arch_text
+
+    jetson_doc = (ROOT / "docs/jetson-orin.md").read_text(encoding="utf-8")
+    assert "docker-deployment.md" in jetson_doc
+    assert "adr/0024-jetson-docker-deployment.md" in jetson_doc
+
+    root_readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "docs/docker-deployment.md" in root_readme
+    assert "docs/adr/0024-jetson-docker-deployment.md" in root_readme
+    assert "2026-12-08" in root_readme
+
+    for deprecated_rel in (
+        "integrations/systemd/nova-avatar.service",
+        "scripts/jetson-service.sh",
+    ):
+        head = "\n".join((ROOT / deprecated_rel).read_text(encoding="utf-8").splitlines()[:15])
+        assert "DEPRECATED" in head.upper(), f"{deprecated_rel} missing DEPRECATED header notice"
+        assert "compose.yaml" in head, f"{deprecated_rel} deprecation notice must mention compose.yaml"
+        assert "docs/docker-deployment.md" in head, (
+            f"{deprecated_rel} deprecation notice must mention docs/docker-deployment.md"
+        )
+
+    # Verify all relative markdown links in updated docs resolve to existing paths
+    link_pattern = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
+    for rel_doc in (
+        "docs/docker-deployment.md",
+        "docs/architecture.md",
+        "docs/jetson-orin.md",
+        "docs/README.md",
+        "README.md",
+    ):
+        doc_file = ROOT / rel_doc
+        for target in link_pattern.findall(doc_file.read_text(encoding="utf-8")):
+            if target.startswith(("http://", "https://", "mailto:", "#")):
+                continue
+            target_path = target.split("#", 1)[0]
+            if not target_path:
+                continue
+            resolved = (doc_file.parent / target_path).resolve()
+            assert resolved.exists(), f"Broken relative link in {rel_doc}: {target!r} -> {resolved}"
+
+
+

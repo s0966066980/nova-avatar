@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Copyright (c) 2026 HongXian0903
 # SPDX-License-Identifier: Apache-2.0
+#
+# DEPRECATED: Bare-metal systemd --user deployment is deprecated on jetson-orin.
+# Use Docker Compose (compose.yaml) and see docs/docker-deployment.md (ADR-0024).
+# Retained temporarily for smooth transition on existing hosts.
 
 # Nova Avatar Jetson systemd --user service manager and resource preflight CLI.
 
