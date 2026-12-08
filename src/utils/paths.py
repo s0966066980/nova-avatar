@@ -47,6 +47,49 @@ def get_config_dir() -> Path:
     return CONFIG_DIR
 
 
+def _resolve_env_dir(env_var: str, default: Path) -> Path:
+    raw = os.getenv(env_var, "").strip()
+    if not raw:
+        return default
+    candidate = Path(raw).expanduser()
+    if candidate.is_absolute():
+        return candidate
+    return (PROJECT_ROOT / candidate).resolve()
+
+
+def get_state_dir() -> Path:
+    """獲取可變執行期覆蓋設定目錄（未設定時回退至 config/）。"""
+    return _resolve_env_dir("NOVA_AVATAR_STATE_DIR", get_config_dir())
+
+
+def get_secrets_dir() -> Path:
+    """獲取伺服器端機密憑證目錄（未設定時回退至 config/）。"""
+    return _resolve_env_dir("NOVA_AVATAR_SECRETS_DIR", get_config_dir())
+
+
+def get_cache_dir() -> Path:
+    """獲取硬體綁定快取目錄（未設定時回退至 .local/jetson/）。"""
+    return _resolve_env_dir("NOVA_AVATAR_CACHE_DIR", PROJECT_ROOT / ".local" / "jetson")
+
+
+def resolve_cache_path(path: str) -> str:
+    """將指向 .local/jetson/ 的預設快取路徑重導向至 NOVA_AVATAR_CACHE_DIR（若已設定）。"""
+    if not path:
+        return ""
+    if not os.getenv("NOVA_AVATAR_CACHE_DIR", "").strip():
+        return path
+    normalized = path.strip()
+    if normalized.startswith("./"):
+        normalized = normalized[2:]
+    prefix = ".local/jetson"
+    if normalized == prefix:
+        return str(get_cache_dir())
+    if normalized.startswith(f"{prefix}/"):
+        rel = normalized[len(prefix) + 1:]
+        return str(get_cache_dir() / rel)
+    return path
+
+
 def resolve_path(path: str) -> Path:
     """
     解析路徑，支援相對路徑和絕對路徑

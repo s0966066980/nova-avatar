@@ -16,12 +16,20 @@ import yaml
 from src.avatars.catalog import is_safe_avatar_id
 from src.utils.files import atomic_write_text
 from src.utils.logging import logger
-from src.utils.paths import get_config_dir
+from src.utils.paths import get_state_dir
 
-_DEFAULT_SETTINGS_FILE = get_config_dir() / "knowledge_settings.yaml"
-_DEFAULT_LEGACY_FILE = get_config_dir() / "ragflow_settings.yaml"
+_DEFAULT_SETTINGS_FILE = get_state_dir() / "knowledge_settings.yaml"
+_DEFAULT_LEGACY_FILE = get_state_dir() / "ragflow_settings.yaml"
 SETTINGS_FILE = _DEFAULT_SETTINGS_FILE
 LEGACY_SETTINGS_FILE = _DEFAULT_LEGACY_FILE
+
+
+def _settings_file(settings_path: Path | None = None) -> Path:
+    if settings_path is not None:
+        return Path(settings_path)
+    if SETTINGS_FILE != _DEFAULT_SETTINGS_FILE:
+        return Path(SETTINGS_FILE)
+    return get_state_dir() / "knowledge_settings.yaml"
 
 _LOCK = RLock()
 _KNOWLEDGE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
@@ -79,18 +87,15 @@ def resolve_refusal_message(settings_snapshot: dict[str, Any] | None, locale: st
 
 
 def _legacy_settings_path(settings_path: Path | None = None) -> Path:
-    target = settings_path or SETTINGS_FILE
-    if target == SETTINGS_FILE:
-        if LEGACY_SETTINGS_FILE != _DEFAULT_LEGACY_FILE:
-            return LEGACY_SETTINGS_FILE
-        if SETTINGS_FILE != _DEFAULT_SETTINGS_FILE:
-            return SETTINGS_FILE.with_name("ragflow_settings.yaml")
-        return LEGACY_SETTINGS_FILE
+    default_target = _settings_file()
+    target = Path(settings_path) if settings_path is not None else default_target
+    if target == default_target and LEGACY_SETTINGS_FILE != _DEFAULT_LEGACY_FILE:
+        return Path(LEGACY_SETTINGS_FILE)
     return target.with_name("ragflow_settings.yaml")
 
 
 def _migrate_legacy_ragflow_settings_unlocked(settings_path: Path | None = None) -> dict[str, Any] | None:
-    target = settings_path or SETTINGS_FILE
+    target = _settings_file(settings_path)
     legacy_path = _legacy_settings_path(target)
     if target.exists() or not legacy_path.is_file():
         return None
@@ -128,7 +133,7 @@ def _migrate_legacy_ragflow_settings_unlocked(settings_path: Path | None = None)
 
 
 def _read_yaml_unlocked(settings_path: Path | None = None) -> dict[str, Any]:
-    target = settings_path or SETTINGS_FILE
+    target = _settings_file(settings_path)
     if not target.exists():
         return {"avatars": {}}
     try:
@@ -145,19 +150,20 @@ def _read_yaml_unlocked(settings_path: Path | None = None) -> dict[str, Any]:
 
 
 def _load() -> dict[str, Any]:
-    if not SETTINGS_FILE.exists() and _legacy_settings_path().is_file():
-        with _settings_file_lock(SETTINGS_FILE):
-            if not SETTINGS_FILE.exists():
-                migrated = _migrate_legacy_ragflow_settings_unlocked()
+    target = _settings_file()
+    if not target.exists() and _legacy_settings_path(target).is_file():
+        with _settings_file_lock(target):
+            if not target.exists():
+                migrated = _migrate_legacy_ragflow_settings_unlocked(target)
                 if migrated is not None:
                     return migrated
-            return _read_yaml_unlocked()
-    return _read_yaml_unlocked()
+            return _read_yaml_unlocked(target)
+    return _read_yaml_unlocked(target)
 
 
 def load_embedding_section(settings_path: Path | None = None) -> dict[str, Any]:
     """Return the persisted ``embedding`` section from ``knowledge_settings.yaml``."""
-    target = Path(settings_path) if settings_path is not None else SETTINGS_FILE
+    target = _settings_file(settings_path)
     with _LOCK:
         doc = _read_yaml_unlocked(target)
     section = doc.get("embedding")
@@ -174,7 +180,7 @@ def save_embedding_section(
     settings_path: Path | None = None,
 ) -> dict[str, Any]:
     """Atomically persist the active embedding model settings while preserving avatar scopes."""
-    target = Path(settings_path) if settings_path is not None else SETTINGS_FILE
+    target = _settings_file(settings_path)
     target.parent.mkdir(parents=True, exist_ok=True)
     with _LOCK, _settings_file_lock(target):
         if not target.exists() and _legacy_settings_path(target).is_file():
@@ -296,15 +302,16 @@ def save_avatar_settings(
         "refusal_message": normalized_refusal,
     }
 
-    with _LOCK, _settings_file_lock(SETTINGS_FILE):
-        if not SETTINGS_FILE.exists() and _legacy_settings_path().is_file():
-            migrated = _migrate_legacy_ragflow_settings_unlocked()
+    target = _settings_file()
+    with _LOCK, _settings_file_lock(target):
+        if not target.exists() and _legacy_settings_path(target).is_file():
+            migrated = _migrate_legacy_ragflow_settings_unlocked(target)
             payload = migrated if migrated is not None else {"avatars": {}}
         else:
-            payload = _read_yaml_unlocked()
+            payload = _read_yaml_unlocked(target)
         payload["avatars"][avatar_id] = entry
         _atomic_write_yaml(
-            SETTINGS_FILE,
+            target,
             payload,
             header="# Per-avatar knowledge retrieval choices.\n",
         )

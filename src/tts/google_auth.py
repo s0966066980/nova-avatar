@@ -19,10 +19,11 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 import requests
 
-from src.utils.paths import get_project_root
+from src.utils.paths import get_project_root, get_secrets_dir
 
 ENV_CREDENTIALS_VARS = ("NOVA_GOOGLE_TTS_CREDENTIALS", "GOOGLE_APPLICATION_CREDENTIALS")
 ENV_CONFIG_RELPATH = Path("config/google_tts.env")
+DEFAULT_CREDENTIALS_FILENAME = "google-tts-sa.json"
 DEFAULT_TOKEN_URI = "https://oauth2.googleapis.com/token"
 CLOUD_PLATFORM_SCOPE = "https://www.googleapis.com/auth/cloud-platform"
 JWT_BEARER_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:jwt-bearer"
@@ -83,13 +84,24 @@ def read_env_values(env_path: Path) -> dict[str, str]:
     return values
 
 
+def _resolve_env_location(
+    project_root: Path | None,
+) -> tuple[Path, str, Path | None]:
+    """Return ``(env_path, source_label, active_secrets_dir)``."""
+    if project_root is not None:
+        return Path(project_root) / ENV_CONFIG_RELPATH, str(ENV_CONFIG_RELPATH), None
+    if os.getenv("NOVA_AVATAR_SECRETS_DIR", "").strip():
+        secrets_dir = get_secrets_dir()
+        return secrets_dir / ENV_CONFIG_RELPATH.name, f"secrets/{ENV_CONFIG_RELPATH.name}", secrets_dir
+    return get_project_root() / ENV_CONFIG_RELPATH, str(ENV_CONFIG_RELPATH), None
+
+
 def read_env_setting(var_name: str, *, project_root: Path | None = None) -> str:
-    """Read an optional setting from OS environment or server-side config/google_tts.env."""
+    """Read an optional setting from OS environment or server-side google_tts.env."""
     env_value = os.getenv(var_name, "").strip()
     if env_value:
         return env_value
-    root = Path(project_root) if project_root is not None else get_project_root()
-    env_path = root / ENV_CONFIG_RELPATH
+    env_path, _, _ = _resolve_env_location(project_root)
     if not env_path.is_symlink() and not env_path.exists():
         return ""
     return read_env_values(env_path).get(var_name, "")
@@ -105,9 +117,8 @@ def _read_env_file_credential(env_path: Path) -> str:
 
 def read_service_account_project_id(*, project_root: Path | None = None) -> str | None:
     """Return the optional ``project_id`` from the configured Service Account JSON."""
-    root = Path(project_root) if project_root is not None else get_project_root()
     try:
-        resolved_path, _ = resolve_credentials_path(project_root=root)
+        resolved_path, _ = resolve_credentials_path(project_root=project_root)
         if resolved_path is None or not resolved_path.is_file():
             return None
         payload = json.loads(resolved_path.read_text(encoding="utf-8"))
@@ -138,20 +149,27 @@ def _resolve_non_symlink_path(raw_path: str, project_root: Path) -> Path:
     return current.resolve()
 
 
-def _detect_raw_credentials(root: Path) -> tuple[str | None, str | None]:
-    """Return ``(raw_path, source)`` before symlink/existence checks."""
+def _detect_raw_credentials(
+    project_root: Path | None,
+) -> tuple[str | None, str | None, Path | None]:
+    """Return ``(raw_path, source, active_secrets_dir)`` before symlink/existence checks."""
+    env_path, env_label, secrets_dir = _resolve_env_location(project_root)
     for var_name in ENV_CREDENTIALS_VARS:
         raw_value = os.getenv(var_name, "").strip()
         if raw_value:
-            return raw_value, f"env:{var_name}"
+            return raw_value, f"env:{var_name}", secrets_dir
 
-    env_path = root / ENV_CONFIG_RELPATH
     if env_path.is_symlink() or env_path.exists():
         raw_file_value = _read_env_file_credential(env_path)
         if raw_file_value:
-            return raw_file_value, str(ENV_CONFIG_RELPATH)
+            return raw_file_value, env_label, secrets_dir
 
-    return None, None
+    if secrets_dir is not None:
+        default_sa = secrets_dir / DEFAULT_CREDENTIALS_FILENAME
+        if default_sa.is_symlink() or default_sa.exists():
+            return DEFAULT_CREDENTIALS_FILENAME, f"secrets/{DEFAULT_CREDENTIALS_FILENAME}", secrets_dir
+
+    return None, None, secrets_dir
 
 
 def resolve_credentials_path(
@@ -159,9 +177,14 @@ def resolve_credentials_path(
 ) -> tuple[Path | None, str | None]:
     """Resolve the server-side Service Account JSON path and its configuration source."""
     root = Path(project_root) if project_root is not None else get_project_root()
-    raw_value, source = _detect_raw_credentials(root)
+    raw_value, source, secrets_dir = _detect_raw_credentials(project_root)
     if not raw_value:
         return None, None
+    candidate = Path(raw_value)
+    if not candidate.is_absolute() and secrets_dir is not None:
+        secret_candidate = secrets_dir / candidate
+        if secret_candidate.is_symlink() or secret_candidate.exists():
+            return _resolve_non_symlink_path(raw_value, secrets_dir), source
     return _resolve_non_symlink_path(raw_value, root), source
 
 
@@ -180,12 +203,12 @@ def load_service_account(
     path: Path | None = None, *, project_root: Path | None = None
 ) -> ServiceAccountCredentials:
     """Load and validate a Google Cloud Service Account JSON file."""
-    root = Path(project_root) if project_root is not None else get_project_root()
     if path is None:
-        resolved_path, _ = resolve_credentials_path(project_root=root)
+        resolved_path, _ = resolve_credentials_path(project_root=project_root)
         if resolved_path is None:
             raise GoogleAuthError("Google TTS credentials are not configured")
     else:
+        root = Path(project_root) if project_root is not None else get_project_root()
         resolved_path = _resolve_non_symlink_path(str(path), root)
 
     try:
@@ -419,22 +442,25 @@ def get_access_token(
     )
 
 
-def _detect_source_for_status(root: Path) -> str | None:
+def _detect_source_for_status(project_root: Path | None) -> str | None:
     for var_name in ENV_CREDENTIALS_VARS:
         if os.getenv(var_name, "").strip():
             return f"env:{var_name}"
-    env_path = root / ENV_CONFIG_RELPATH
+    env_path, env_label, secrets_dir = _resolve_env_location(project_root)
     if env_path.is_symlink() or env_path.exists():
-        return str(ENV_CONFIG_RELPATH)
+        return env_label
+    if secrets_dir is not None:
+        default_sa = secrets_dir / DEFAULT_CREDENTIALS_FILENAME
+        if default_sa.is_symlink() or default_sa.exists():
+            return f"secrets/{DEFAULT_CREDENTIALS_FILENAME}"
     return None
 
 
 def credentials_status(*, project_root: Path | None = None) -> dict[str, Any]:
     """Return safe readiness and source metadata without exposing paths or secrets."""
-    root = Path(project_root) if project_root is not None else get_project_root()
-    source_hint = _detect_source_for_status(root)
+    source_hint = _detect_source_for_status(project_root)
     try:
-        resolved_path, source = resolve_credentials_path(project_root=root)
+        resolved_path, source = resolve_credentials_path(project_root=project_root)
         if resolved_path is None:
             return {
                 "configured": False,
@@ -443,7 +469,7 @@ def credentials_status(*, project_root: Path | None = None) -> dict[str, Any]:
                 "error": None,
                 "message": "Google Cloud TTS server credentials are not configured.",
             }
-        load_service_account(resolved_path, project_root=root)
+        load_service_account(resolved_path, project_root=project_root)
         return {
             "configured": True,
             "ready": True,
