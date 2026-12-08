@@ -230,14 +230,19 @@ def main_profile_id(library: dict) -> str:
 
 def incompatibility(main: dict, profile: dict) -> list[str]:
     """Why ``profile`` cannot join ``main``'s live composition (empty when it can)."""
-    reasons = []
     if main["engine"] != "musetalk" or profile["engine"] != "musetalk":
-        reasons.append("首版即時組合需要兩位 MuseTalk 數位人")
-    if any(main["llm"].get(key) != profile["llm"].get(key) for key in ("endpoint", "model")):
-        reasons.append("即時組合必須共用同一 LLM 服務及模型")
-    if main["tts"]["type"] != profile["tts"]["type"]:
-        reasons.append("即時組合需共用語音合成引擎，可分別設定聲線")
-    return reasons
+        return ["即時角色組合需要 MuseTalk 數位人"]
+    return []
+
+
+def enabled_profiles(library: dict) -> list[dict]:
+    """Return the main avatar followed by the enabled specialists, before compatibility checks."""
+    composition = library["composition"]
+    profiles = {p["id"]: p for p in library["profiles"]}
+    enabled = [profiles[main_profile_id(library)]]
+    if composition["enabled"]:
+        enabled.extend(profiles[m["profile_id"]] for m in composition["members"] if m["enabled"])
+    return enabled
 
 
 def compatibility_report(library: dict) -> dict:
