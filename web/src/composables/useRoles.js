@@ -29,8 +29,17 @@ export function useRoles() {
     if (data.library) roleLibrary.value = data.library
     return data
   }
+  async function applyComposition() {
+    const { library, cloud_roles: cloudRoles = [] } = await request()
+    if (cloudRoles.length) {
+      const roles = cloudRoles.map(({ name, endpoint }) => `「${name}」 → ${endpoint}`).join('\n')
+      if (!window.confirm(`以下角色會將訪客的語音轉寫、相關對話內容與回覆規則送到各自的雲端端點。\n\n${roles}\n\n要套用此版本到舞台嗎？`)) return false
+    }
+    await request('/apply', 'POST', { expected_revision: library.revision, confirm_cloud: Boolean(cloudRoles.length) })
+    return true
+  }
   function event(message) {
     if (message.type === 'role_state') Object.assign(roleRuntime, message)
   }
-  return { roleRuntime, libraryRuntime, roleLibrary, roleCompatibility, roleRequest: request, roleEvent: event }
+  return { roleRuntime, libraryRuntime, roleLibrary, roleCompatibility, roleRequest: request, applyComposition, roleEvent: event }
 }

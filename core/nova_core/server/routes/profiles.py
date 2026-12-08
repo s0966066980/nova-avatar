@@ -8,12 +8,13 @@ from pathlib import Path
 import tempfile
 
 from aiohttp import web
-from nova_core.profiles.composition import compatibility_report, profile_ids, referenced_media
+from nova_core.profiles.composition import compatibility_report, enabled_profiles, profile_ids, referenced_media
 from nova_core.profiles.media import MAX_BYTES
 from nova_core.profiles.routing import candidates, route_question
 from nova_core.profiles.store import ProfileError, validate_profile, profile_config
 from nova_core.greetings.content import prepare_greeting, GreetingError
 from nova_core.server.state import state
+from nova_llm.config_section import configured_endpoints
 
 
 def endpoint(handler):
@@ -31,11 +32,19 @@ def endpoint(handler):
     return wrapped
 
 
+def _cloud_roles(config, saved):
+    endpoints = configured_endpoints(config.llm)
+    return [{"name": profile["name"], "endpoint": endpoint.name}
+            for profile in enabled_profiles(saved)
+            if (endpoint := endpoints.get(profile["llm"]["endpoint"])) is not None and endpoint.cloud]
+
+
 @endpoint
 async def library(request, roles):
     saved = await asyncio.to_thread(roles.store.load)
     return web.json_response({"code": 0, "library": saved, "compatibility": compatibility_report(saved),
                               "runtime": roles.snapshot(), "media": roles.media.list(),
+                              "cloud_roles": _cloud_roles(state.config, saved),
                               "greeting_profile": roles.profiles[roles.current_id]})
 
 
@@ -152,7 +161,18 @@ async def dry_run(request, roles):
 
 @endpoint
 async def apply(request, roles):
-    return web.json_response({"code": 0, "runtime": await roles.apply()})
+    body = await request.json() if request.can_read_body else {}
+    if not isinstance(body, dict):
+        raise ProfileError("角色設定格式不正確")
+    target = await asyncio.to_thread(roles.store.load)
+    expected = body.get("expected_revision")
+    if expected is not None and (type(expected) is not int or expected != target["revision"]):
+        raise ProfileError("角色組合已變更，請重新確認後再套用", 409)
+    cloud_roles = _cloud_roles(state.config, target)
+    if cloud_roles and (expected is None or body.get("confirm_cloud") is not True):
+        raise ProfileError("請確認此版本的角色將資料傳送至雲端回答模型端點", 409,
+                           cloud_roles=cloud_roles)
+    return web.json_response({"code": 0, "runtime": await roles.apply(target)})
 
 
 async def _requester(request):

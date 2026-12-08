@@ -10,13 +10,17 @@ from pathlib import Path
 import time
 from uuid import uuid4
 
-from nova_contracts.llm import SessionProfile, SessionRef, WeatherQuery
+from nova_contracts.common import ServiceError
+from nova_contracts.llm import LocalModelsQuery, SessionProfile, SessionRef, WeatherQuery
+from nova_llm.adapter import CloudModelError, test_cloud_model
 from nova_llm.config_section import is_cloud, local_server_settings, resolve_endpoint
 from nova_core.profiles.media import TransitionMedia
 from nova_core.profiles.routing import route_question, weather_member
 from nova_tts.config_section import TTSConfig
 from nova_core.greetings.content import validate_content
-from nova_core.profiles.composition import MAIN_ANNOUNCEMENTS, live_members, main_profile_id, referenced_media, transition
+from nova_core.profiles.composition import (
+    MAIN_ANNOUNCEMENTS, enabled_profiles, incompatibility, live_members, main_profile_id, referenced_media, transition,
+)
 from nova_core.profiles.store import ProfileError, ProfileStore, profile_config
 from nova_tts import config_section as tts_section
 from nova_core.utils.logging import logger
@@ -529,15 +533,99 @@ class RoleCoordinator:
         return roles.input_allowed(voice) if roles else not self._apply_waiting
 
     @staticmethod
-    def _resource_key(config):
-        return (config.model.type, config.tts.type)
-
-    @staticmethod
     def _shared_model_conflict(target, current):
         if target.llm.provider != "llamacpp" or current.llm.provider != "llamacpp":
             return False
-        return (target.llm.model, target.llm.base_url, target.llm.llamacpp_ctx) != (
-            current.llm.model, current.llm.base_url, current.llm.llamacpp_ctx)
+        return (target.llm.model.removesuffix(".gguf"), target.llm.base_url, target.llm.llamacpp_ctx) != (
+            current.llm.model.removesuffix(".gguf"), current.llm.base_url, current.llm.llamacpp_ctx)
+
+    @staticmethod
+    def _apply_error(profile, message, status=409, **extra):
+        return ProfileError(f"「{profile['name']}」{message}", status,
+                            profile_id=profile["id"], **extra)
+
+    async def _validate_model_endpoints(self, candidates, *, startup):
+        checked = set()
+        for profile, config in candidates:
+            llm = config.llm
+            if llm.endpoint in getattr(self.state, "removing_llm_keys", ()):
+                raise self._apply_error(profile, "此端點的 API Key 正在移除，請稍後再試")
+            if startup or not is_cloud(llm.provider):
+                continue
+            identity = (llm.endpoint, llm.model)
+            if identity in checked:
+                continue
+            endpoint = resolve_endpoint(llm, llm.endpoint)
+            key, _ = await asyncio.to_thread(endpoint.effective)
+            if not key and llm.provider != "openai":
+                raise self._apply_error(profile, "請先設定舞台回答模型的 API Key")
+            try:
+                await test_cloud_model(endpoint, llm.model, api_key=key)
+            except CloudModelError as exc:
+                raise self._apply_error(profile, f"無法使用回答模型 {llm.model}：{exc}") from exc
+            checked.add(identity)
+
+    async def _managed_role(self, candidates):
+        managed = [(p, c) for p, c in candidates if c.llm.provider == "llamacpp"]
+        if not managed:
+            return None
+        model_dir = managed[0][1].llm.llamacpp_dir
+        catalog = await asyncio.to_thread(self.llm.list_local_models, LocalModelsQuery(models_dir=model_dir))
+        names = {model.name for model in catalog.models}
+        for profile, config in managed:
+            model = config.llm.model
+            if model not in names and model.removesuffix(".gguf") not in names:
+                raise self._apply_error(profile, "請選擇本機模型目錄中的 GGUF 模型")
+            if model not in names:
+                config.llm.model = model.removesuffix(".gguf")
+            if self._shared_model_conflict(config, managed[0][1]):
+                raise self._apply_error(profile, f"本機模型需與「{managed[0][0]['name']}」使用同一受管 GGUF")
+        return managed[0]
+
+    def _resources_conflict(self, config, local, voice):
+        if (config.model.type != voice.config.model.type
+                or not hasattr(voice.avatar, "bind_profile") and config.model.avatar_id != voice.config.model.avatar_id):
+            return True
+        if local is None:
+            return False
+        if self._shared_model_conflict(local[1], voice.config):
+            return True
+        # A session may be speaking through the cloud today and hand off to
+        # its snapshotted GGUF before it ends.
+        roles = getattr(voice, "_role_coordinator", None)
+        return roles is not None and any(
+            self._shared_model_conflict(local[1], profile_config(roles.base_config, profile))
+            for profile in enabled_profiles(roles.library))
+
+    def _previous_managed_model(self):
+        base = self.state.config
+        if self.profiles_applied:
+            for profile in enabled_profiles(self.library):
+                config = profile_config(base, profile)
+                if config.llm.provider == "llamacpp":
+                    return local_server_settings(config.llm)
+        return local_server_settings(base.llm) if base.llm.provider == "llamacpp" else None
+
+    def _publish_candidate(self, target, local, previous, *, startup):
+        settings = local_server_settings(local[1].llm) if local is not None else None
+        try:
+            if settings is not None:
+                try:
+                    self.llm.start_local_server(settings)
+                except ServiceError as exc:
+                    raise self._apply_error(local[0], f"無法載入本機回答模型：{exc}", 503) from exc
+            if not startup:
+                self.store.publish(target)
+        except Exception:
+            if settings is not None and settings != previous:
+                try:
+                    if previous is None:
+                        self.llm.stop_local_server()
+                    else:
+                        self.llm.start_local_server(previous)
+                except ServiceError:
+                    logger.exception("Could not restore the previous role composition's local model")
+            raise
 
     @property
     def pending_library(self):
@@ -546,98 +634,97 @@ class RoleCoordinator:
     async def apply(self, library=None, *, startup=False):
         if self._apply_waiting or getattr(self.state, "switching", False) or getattr(self.state, "settings_applying", False):
             raise ProfileError("設定正在套用，請稍候", 409)
-        target = deepcopy(library or self.store.load())
-        profiles = {p["id"]: p for p in target["profiles"]}
-        main = profiles[main_profile_id(target)]
+        self._apply_waiting = True
+        try:
+            return await self._apply(library, startup=startup)
+        finally:
+            self._apply_waiting = False
+
+    async def _apply(self, library, *, startup):
+        from nova_core.server.runtime_settings import SettingsError, validate_role_tts_settings
+
+        target = deepcopy(library if library is not None else await asyncio.to_thread(self.store.load))
+        selected = enabled_profiles(target)
+        main, *members = selected
         if self.state.config.stage.idle_greeting_enabled:
             try:
                 validate_content(main.get("greeting"), required=True)
             except ValueError as exc:
-                raise ProfileError(str(exc)) from exc
-        # Every live member shares the main avatar's engines (composition.incompatibility).
-        members = [profiles[m["profile_id"]] for m in live_members(target)]
-        selected = [main, *members]
-        config = profile_config(self.state.config, main)
-        if config.llm.endpoint in getattr(self.state, "removing_llm_keys", ()):
-            raise ProfileError("此端點的 API Key 正在移除，請稍後再試", 409)
-        # A local model server or shared renderer cannot be replaced underneath
-        # another conversation. Keep the saved library pending until disconnect.
+                raise self._apply_error(main, str(exc)) from exc
+        for member in members:
+            reasons = incompatibility(main, member)
+            if reasons:
+                raise self._apply_error(member, reasons[0])
+
+        candidates = [(profile, profile_config(self.state.config, profile)) for profile in selected]
+        config = candidates[0][1]
+        local = await self._managed_role(candidates)
+        await self._validate_model_endpoints(candidates, startup=startup)
+        for profile, role_config in candidates:
+            try:
+                await asyncio.to_thread(validate_role_tts_settings, role_config, profile["tts"])
+            except SettingsError as exc:
+                raise self._apply_error(profile, exc.message, exc.status, **exc.extra) from exc
+
+        # Keep the saved library pending when publishing would replace a
+        # resource still needed by a connected conversation.
         if any(v is None for v in self.state.avatar_streams.values()) or self.state.avatar_streams and any(
-                self._resource_key(config) != self._resource_key(v.config)
-                or self._shared_model_conflict(config, v.config)
-                or (not hasattr(v.avatar, "bind_profile") and config.model.avatar_id != v.config.model.avatar_id)
-                for v in self.state.voice_sessions.values()):
+                self._resources_conflict(config, local, v) for v in self.state.voice_sessions.values()):
             self._pending_library = target
-            return self.snapshot()
-        self._apply_waiting = True
-        try:
-            if not startup and is_cloud(config.llm.provider) and config.llm.provider != "openai":
-                endpoint = resolve_endpoint(config.llm, config.llm.endpoint)
-                key, _ = await asyncio.to_thread(endpoint.effective)
-                if not key:
-                    raise ProfileError("請先設定舞台回答模型的 API Key", 409)
-            if config.model.type != self.state.config.model.type:
-                from nova_core.server.runtime_settings import apply_avatar
-                await asyncio.to_thread(apply_avatar, self.state.config,
-                    main["engine"], main["avatar_id"], session_count=0,
-                    avatars=self.state.avatar_service)
-                self.assets = {}
-            if config.tts.type != self.state.config.tts.type:
-                from nova_core.server.runtime_settings import SettingsError, apply_tts_settings
-                try:
-                    await asyncio.to_thread(apply_tts_settings, self.state.config,
-                        main["tts"], session_count=0, tts=self.state.tts)
-                except SettingsError as exc:
-                    raise ProfileError(exc.message, exc.status, **exc.extra) from exc
-            elif config.tts.type == "googletts":
-                from nova_core.server.runtime_settings import (
-                    SettingsError,
-                    validate_google_tts_settings,
-                )
-                try:
-                    await asyncio.to_thread(
-                        validate_google_tts_settings, self.state.config, main["tts"]
-                    )
-                except SettingsError as exc:
-                    raise ProfileError(exc.message, exc.status, **exc.extra) from exc
-            config = profile_config(self.state.config, main)
-            # One copy per avatar, shared by every conversation and member;
-            # avatars no longer in the composition go with the old cache.
-            cache = {}
-            for profile in selected:
-                aid = profile["avatar_id"]
-                check = self.state.avatar_service.bootable(profile["engine"], aid)
-                if not check.bootable:
-                    raise ProfileError(check.reason, 409)
-                if members and not self.state.avatar_service.uses_green_screen(aid):
-                    raise ProfileError("人物層轉場需要綠幕 MuseTalk 素材", 409)
-                if aid in cache:
-                    continue
-                if aid in self.assets:
+            return dict(self.snapshot(), applying=False)
+
+        avatars = self.state.avatar_service
+        cache = {}
+        prepared_model = None
+        for profile, role_config in candidates:
+            aid = profile["avatar_id"]
+            check = await asyncio.to_thread(avatars.bootable, profile["engine"], aid)
+            if not check.bootable:
+                raise self._apply_error(profile, check.reason)
+            if members and not await asyncio.to_thread(avatars.uses_green_screen, aid):
+                raise self._apply_error(profile, "人物層轉場需要綠幕 MuseTalk 素材")
+            if aid in cache:
+                continue
+            try:
+                if config.model.type != self.state.config.model.type and profile is main:
+                    prepared_model, cache[aid] = await asyncio.to_thread(avatars.prepare_model, config)
+                elif aid in self.assets:
                     cache[aid] = self.assets[aid]
                 elif aid == self.state.config.model.avatar_id and self.state.avatar is not None:
                     cache[aid] = self.state.avatar
                 else:
-                    cache[aid] = await asyncio.to_thread(self.loader, profile_config(self.state.config, profile))
-            for asset_id in referenced_media(target):
-                self.media.get(asset_id)
-            if config.llm.provider == "llamacpp":
-                # The resource check above ruled out replacing another conversation's model.
-                await asyncio.to_thread(self.llm.start_local_server, local_server_settings(config.llm))
-            if not startup:
-                await asyncio.to_thread(self.store.publish, target)
-            self.assets, self.library = cache, target
-            _adopt_main_voice(self.state.config, target)
-            if not startup:
-                # The admin has chosen voices again since a removed engine fell back.
-                tts_section.clear_removed_engine_notice()
-            self.profiles_applied = True
-            self.phase = "ready" if members else "disabled"
-            self.error = ""
-            self._pending_library = None
-        finally:
-            self._apply_waiting = False
-        return self.snapshot()
+                    cache[aid] = await asyncio.to_thread(self.loader, role_config)
+            except (ServiceError, OSError, RuntimeError) as exc:
+                raise self._apply_error(profile, "無法載入人物素材", 503) from exc
+        for asset_id in referenced_media(target):
+            await asyncio.to_thread(self.media.get, asset_id)
+
+        # The transaction may outlive the HTTP request; settle it before
+        # unlocking, so a published file and its live snapshot advance together.
+        previous = self._previous_managed_model() if local is not None else None
+        publish = asyncio.create_task(asyncio.to_thread(
+            self._publish_candidate, target, local, previous, startup=startup))
+        cancelled = None
+        try:
+            await asyncio.shield(publish)
+        except asyncio.CancelledError as exc:
+            cancelled = exc
+            await publish
+        if prepared_model is not None:
+            self.state.model, self.state.avatar = prepared_model, cache[main["avatar_id"]]
+            self.state.config.model = config.model
+            self.state.model_ready = self.state.avatar is not None
+        self.assets, self.library = cache, target
+        _adopt_main_voice(self.state.config, target)
+        if not startup:
+            tts_section.clear_removed_engine_notice()
+        self.profiles_applied = True
+        self.phase = "ready" if members else "disabled"
+        self.error = ""
+        self._pending_library = None
+        if cancelled is not None:
+            raise cancelled
+        return dict(self.snapshot(), applying=False)
 
     async def apply_greeting(self, profile_id, *, expected_revision):
         if self._apply_waiting:
@@ -699,8 +786,13 @@ class RoleCoordinator:
         if not self.state.avatar_streams and self._pending_library is not None:
             try:
                 await self.apply(self._pending_library)
+            except ProfileError as exc:
+                self.error = str(exc)
+                self._pending_library = None
+                logger.warning("Deferred role settings could not be applied: %s", exc)
             except Exception:
-                self.error = "設定待套用：請檢查引擎與模型後重試"
+                self.error = "角色組合無法套用，請檢查引擎與模型後重試"
+                self._pending_library = None
                 logger.exception("Deferred role settings could not be applied")
 
     async def restart_conversation(self, voice, previous):

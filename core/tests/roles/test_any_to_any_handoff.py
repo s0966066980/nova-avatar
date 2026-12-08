@@ -195,8 +195,6 @@ async def test_apply_loads_each_live_member_avatar_once_and_releases_unused_ones
     add_member(field, 'service', avatar_id='musetalk_angela')           # shares the main avatar
     add_member(field, 'guide', '展覽導覽', avatar_id='guide_avatar')
     add_member(field, 'tour', '導覽員', avatar_id='tour_avatar', enabled=False)
-    odd = add_member(field, 'odd', '不相容', avatar_id='odd_avatar')
-    odd['tts'] = dict(odd['tts'], type='edgetts' if odd['tts']['type'] != 'edgetts' else 'cosyvoice')
     target = deepcopy(field.library)
     field.assets = {'stale_avatar': object()}
     loaded = []

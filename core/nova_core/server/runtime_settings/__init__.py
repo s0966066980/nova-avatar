@@ -123,7 +123,7 @@ from nova_core.server.runtime_settings.speech import (  # noqa: F401
     _resolve_google_voice_default,
     _validate_google_voice_choice,
     _resolve_google_tts_settings,
-    validate_google_tts_settings,
+    validate_role_tts_settings,
     apply_tts_settings,
     _preview_tts,
     PREVIEW_SECONDS,

@@ -537,8 +537,8 @@ def _resolve_google_tts_settings(
     )
 
 
-def validate_google_tts_settings(config, params: Dict[str, Any]) -> None:
-    """Validate Google Cloud TTS profile settings (voices, rate, credentials, quota) without preview."""
+def validate_role_tts_settings(config, params: Dict[str, Any]) -> None:
+    """Validate a role voice without synthesis or changing runtime defaults."""
     sources = validate_tts_sources(config, params)
     engine = sources["type"]
     meta = TTS_ENGINE_META[engine]

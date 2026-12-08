@@ -61,7 +61,7 @@
       <p id="role-model-status" role="status">{{ modelStatus }}</p>
       <p v-if="selectedEndpoint">服務網址：{{ selectedEndpoint.base_url }}</p>
       <p v-else-if="endpoints.length" role="alert">此設定檔的原服務網址不在伺服器設定檔的 LLM 端點清單中，請改選端點後再儲存套用。</p>
-      <p>自訂端點的網址由部署者在伺服器的 <code>llm.endpoints</code> 登錄。當次角色組合的成員共用主數位人的回答模型端點與模型。</p>
+      <p>自訂端點的網址由部署者在伺服器的 <code>llm.endpoints</code> 登錄。</p>
       <CloudModelSettings v-if="selectedEndpoint" :endpoint="selectedEndpoint" :model="profile.llm.model"
         :session-id="sessionId" :disabled="disabled" @models="useDetectedModels" @credentials="credentialsChanged" />
       <div class="profile-grid">
@@ -86,7 +86,7 @@
       <p>搜尋來源由服務端決定。設定 Brave Search API 金鑰（<code>config/brave.env</code>）後，只使用該付費 API，可用於商用；未設定時改用免金鑰搜尋（先查 DuckDuckGo，沒有可用結果時再查 Brave），<strong>僅限開發與研究，不得商用</strong>。來源會另外顯示；實際回答時間另含模型處理與語音合成。</p>
     </section>
     <section v-show="section === 'voice'" class="profile-section">
-      <h3>聲音</h3><p>每位角色可選擇自己的聲線；當次角色組合共用同一語音合成引擎。主數位人的聲音也是尚未套用設定檔時的預設聲音。天氣等工具改在「角色組合與交接」中指定給一位成員。</p>
+      <h3>聲音</h3><p>請為這位數位人選擇語音合成引擎和聲線。主數位人的聲音也是尚未套用設定檔時的預設聲音。天氣等工具改在「角色組合與交接」中指定給一位成員。</p>
       <!-- A saved role named a removed engine; the server switched it to Edge TTS. -->
       <p v-if="speech.tts.notice" class="profile-alert" role="status">{{ speech.tts.notice }}</p>
       <div class="profile-grid">

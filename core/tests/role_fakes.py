@@ -78,6 +78,11 @@ def field(tmp_path, monkeypatch):
     config = Config()
     config.model.type = 'musetalk'
     config.model.avatar_id = 'musetalk_angela'
+    models = tmp_path / 'models'
+    models.mkdir()
+    for name in (config.llm.model, 'new-local-model', 'alternate-local-model'):
+        (models / f'{name}.gguf').touch()
+    config.llm.llamacpp_dir = str(models)
     store = ProfileStore(tmp_path / 'profiles.yaml')
     library = store.initialize(config)
     library['composition']['enabled'] = True

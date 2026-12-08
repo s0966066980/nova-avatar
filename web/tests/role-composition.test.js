@@ -37,7 +37,7 @@ function server(t, setup = () => {}) {
       transitions: { revision: 2, default: { kind: 'effect', effect: 'fade', duration: 0.6, asset_id: '' }, overrides: [] }
     }
   }
-  const compatibility = { weather: [], guide: [], transit: ['即時組合需共用語音合成引擎，可分別設定聲線'], shop: [] }
+  const compatibility = { weather: [], guide: [], transit: ['即時角色組合需要 MuseTalk 數位人'], shop: [] }
   const requests = []
   const fail = { next: null }
   const dryRun = { next: { target: 'guide', target_name: '展覽導覽員', handoff: true, clarification: '', reason: '展品問題屬於導覽員', decided_by: 'model' } }
@@ -92,7 +92,7 @@ test('名單列出主數位人、啟用／不相容成員與空位，不相容�
   assert.match(text, /已啟用 3／5/)
   assert.match(textContent(slot(view.root, '接待員')), /開場／兜底/)
   assert.match(textContent(slot(view.root, '氣象員')), /已啟用.*天氣/)
-  assert.match(textContent(slot(view.root, '交通導覽')), /不相容.*即時組合需共用語音合成引擎/)
+  assert.match(textContent(slot(view.root, '交通導覽')), /不相容.*需要 MuseTalk/)
   assert.equal(all(view.root, n => n.type === 'button' && textContent(n).includes('空位')).length, 2)
   await open(view.root, '交通導覽')
   assert.match(textContent(view.root), /無法啟用：與主數位人不相容/)

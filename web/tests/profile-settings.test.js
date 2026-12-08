@@ -137,3 +137,41 @@ test('Google Cloud TTS 設定檔未選聲線時阻擋儲存並提示，不送出
   await settle()
   assert.deepEqual(requests, [])
 })
+
+test('主角色使用本機模型時，套用仍需確認雲端專門角色與設定版本', async t => {
+  const previousFetch = globalThis.fetch
+  const previousWindow = globalThis.window
+  const makeProfile = (id, name, endpoint) => ({
+    id, name, avatar_id: 'shared_visual', engine: 'musetalk', llm: { endpoint, model: 'fixture-model' },
+    tts: { type: 'edgetts', ref_file: 'zh-TW-HsiaoChenNeural' },
+    rag: { enabled: false, dataset_ids: [], document_scope: 'all', document_ids: [] }
+  })
+  const library = { version: 2, revision: 4, profiles_revision: 1, composition,
+    profiles: [makeProfile('main', '接待員', 'local'), makeProfile('weather', '氣象員', 'google-gemini')] }
+  const confirmations = [], applied = []
+  let consent = false
+  globalThis.window = { confirm: message => { confirmations.push(message); return consent } }
+  globalThis.fetch = async (url, options = {}) => {
+    const result = data => ({ ok: true, json: async () => data })
+    if (url === '/api/profiles') return result({
+      code: 0, library: structuredClone(library), runtime: { profiles_applied: true, active_revision: 1 },
+      cloud_roles: [{ name: '氣象員', endpoint: 'google-gemini' }]
+    })
+    if (url === '/api/profiles/apply') {
+      applied.push(options.body ? JSON.parse(options.body) : null)
+      return result({ code: 0, runtime: { profiles_applied: true, active_revision: 4 } })
+    }
+    return result({ code: 0, data: {} })
+  }
+  const view = mount(Component, {})
+  t.after(() => { view.unmount(); globalThis.fetch = previousFetch; globalThis.window = previousWindow })
+  await settle()
+  button(view.root, '儲存並套用').props.onClick()
+  await settle()
+  assert.match(confirmations[0], /氣象員.*google-gemini/)
+  assert.deepEqual(applied, [])
+  consent = true
+  button(view.root, '儲存並套用').props.onClick()
+  await settle()
+  assert.deepEqual(applied, [{ expected_revision: 4, confirm_cloud: true }])
+})

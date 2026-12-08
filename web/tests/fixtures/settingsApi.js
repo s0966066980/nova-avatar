@@ -46,7 +46,7 @@ function profile(id, name) {
 }
 
 // One main avatar and four specialists: enabled, enabled but incompatible
-// (another TTS engine) and disabled, plus one profile outside the composition.
+// (another renderer) and disabled, plus one profile outside the composition.
 const member = (profileId, extra = {}) => ({
   profile_id: profileId, revision: 2, enabled: true, description: longText('專長介紹。', 3), rules: longText('交接規則。', 5),
   announcement: '稍等，我請專門數位人回答。', announcement_en: '', tools: { weather: { enabled: false, county: '', town: '' } }, ...extra
@@ -70,7 +70,7 @@ const library = {
     }
   }
 }
-const compatibility = { weather: [], guide: [], transit: ['即時組合需共用語音合成引擎，可分別設定聲線'], shop: [], english: [] }
+const compatibility = { weather: [], guide: [], transit: ['即時角色組合需要 MuseTalk 數位人'], shop: [], english: [] }
 
 const session = (sessionid, role) => ({
   sessionid, role, locale: 'zh-TW', history_max_messages: 20, voice_zh_tw: 'zh-TW-HsiaoChenNeural',

@@ -16,7 +16,6 @@
           <option v-for="p in library.profiles" :key="p.id" :value="p.id" :disabled="memberIds.includes(p.id)">{{ p.name }}{{ memberIds.includes(p.id) ? '（已是專門數位人）' : '' }}</option>
         </select>
         <span class="rc-count">已啟用 <span class="num">{{ enabled }}</span>／{{ MAX_ENABLED }}</span>
-        <span class="rc-meta rc-wide">共用：{{ ttsLabel(mainProfile) }} · {{ llmLabel(mainProfile) }}</span>
         <button v-if="dirtyKeys.length" type="button" class="rc-chip warn" @click="select(dirtyKeys[0])">
           <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>{{ dirtyKeys.length }} 處未儲存：{{ dirtyKeys.map(labelOf).join('、') }}
         </button>
@@ -25,7 +24,7 @@
         <button v-if="pendingApply" type="button" class="rc-btn sm" :disabled="applying" @click="applyNow"><i class="bi bi-play-circle" aria-hidden="true"></i>{{ applying ? '套用中…' : '套用組合' }}</button>
         <button type="button" class="rc-btn sm primary" :disabled="!candidates.length || memberCount >= MAX_MEMBERS" :title="addTitle" @click="select('add')"><i class="bi bi-plus-lg" aria-hidden="true"></i>加入專門數位人</button>
       </div>
-      <p v-if="barError" class="rc-banner danger rc-bar-error" role="alert"><i class="bi bi-exclamation-octagon" aria-hidden="true"></i><span>{{ barError }}</span><button type="button" class="rc-btn sm ghost" aria-label="關閉訊息" @click="barError = ''"><i class="bi bi-x-lg" aria-hidden="true"></i></button></p>
+      <p v-if="barError || roleRuntime.error" class="rc-banner danger rc-bar-error" role="alert"><i class="bi bi-exclamation-octagon" aria-hidden="true"></i><span>{{ barError || roleRuntime.error }}</span><button v-if="barError" type="button" class="rc-btn sm ghost" aria-label="關閉訊息" @click="barError = ''"><i class="bi bi-x-lg" aria-hidden="true"></i></button></p>
 
       <div class="rc-work">
         <!-- 成員名單 -->
@@ -37,7 +36,7 @@
               <li><button type="button" class="rc-slot" :aria-current="selected === 'main' ? 'true' : undefined" @click="select('main')">
                 <span class="rc-av" :style="{ background: colorOf(mainId) }" aria-hidden="true">{{ initialOf(mainId) }}</span>
                 <span class="rc-slot-text"><span class="rc-top"><b>{{ nameOf(mainId) }}</b><span v-if="dirty(scopes.main)" class="rc-mini dirty">未儲存</span><span v-else class="rc-mini main">開場／兜底</span></span>
-                  <span class="rc-sub"><small>相容基準：{{ ttsLabel(mainProfile) }} · {{ mainProfile?.llm?.model }}</small></span></span>
+                  <span class="rc-sub"><small>{{ llmLabel(mainProfile) }} · {{ ttsLabel(mainProfile) }}</small></span></span>
               </button></li>
             </ul>
             <div class="rc-slot-group"><span>專門數位人</span><span class="num">啟用 {{ enabled }}／{{ MAX_ENABLED }}</span></div>
@@ -52,13 +51,13 @@
                   <span class="rc-slot-text">
                     <span class="rc-top"><b>{{ nameOf(row.id) }}</b><span v-if="row.dirty" class="rc-mini dirty">未儲存</span></span>
                     <span class="rc-sub"><span :class="['rc-chip', row.chip.tone]"><i v-if="row.chip.icon" :class="row.chip.icon" aria-hidden="true"></i><span v-else class="rc-dot" aria-hidden="true"></span>{{ row.chip.text }}</span>
-                      <span v-if="row.weather" class="rc-mini tool"><i class="bi bi-cloud-sun" aria-hidden="true"></i> 天氣</span><small>{{ ttsLabel(profileOf(row.id)) }}</small></span>
+                      <span v-if="row.weather" class="rc-mini tool"><i class="bi bi-cloud-sun" aria-hidden="true"></i> 天氣</span><small>{{ llmLabel(profileOf(row.id)) }} · {{ ttsLabel(profileOf(row.id)) }}</small></span>
                     <span v-if="row.reasons.length" class="rc-why">{{ row.reasons.join('；') }}</span>
                   </span>
                 </button>
               </li>
             </ul>
-            <p class="rc-hint">任一位可直接交給任一位（含主數位人）。組合成員共用同一套語音合成引擎與回答模型服務；不相容者保留設定但無法啟用。</p>
+            <p class="rc-hint">任一位可直接交給任一位（含主數位人）。每位成員使用各自設定檔的回答模型與語音。</p>
           </div>
         </article>
 
@@ -97,9 +96,8 @@
                     <li><i class="bi bi-arrow-left" aria-hidden="true"></i><span><b>反向角色交接</b>：問題不屬於組合中任何一位專門數位人時，自動交回{{ nameOf(mainId) }}接續回答原問題。</span></li>
                     <li><i class="bi bi-arrow-left" aria-hidden="true"></i><span>訪客選擇返回，或訪客對話重置時，回到{{ nameOf(mainId) }}。</span></li>
                   </ul></div>
-                <div class="rc-block"><div class="rc-sub-title"><i class="bi bi-lock" aria-hidden="true"></i>組合共用服務（相容基準）</div>
-                  <dl class="rc-kv"><dt>語音合成引擎</dt><dd>{{ ttsLabel(mainProfile) }}</dd><dt>回答模型服務</dt><dd class="mono">{{ llmLabel(mainProfile) }}</dd><dt>唇形引擎</dt><dd>{{ engineLabel(mainProfile) }}</dd></dl>
-                  <p class="rc-hint">專門數位人必須與這三項相同才能啟用。要改基準，請到「數位人設定檔」修改{{ nameOf(mainId) }}。</p></div>
+                <div class="rc-block"><div class="rc-sub-title">主數位人設定</div>
+                  <dl class="rc-kv"><dt>回答模型</dt><dd class="mono">{{ llmLabel(mainProfile) }}</dd><dt>唇形引擎</dt><dd>{{ engineLabel(mainProfile) }}</dd></dl></div>
                 <div class="rc-block"><div class="rc-sub-title"><i class="bi bi-soundwave" aria-hidden="true"></i>預設聲音</div>
                   <p class="rc-hint rc-strong">尚未套用任何數位人設定檔時，數位人也使用{{ nameOf(mainId) }}的聲音：<span class="mono">{{ voiceLabel(mainProfile) }}</span>。</p>
                   <button type="button" class="rc-btn link" @click="$emit('edit-profile', mainId, 'voice')">到數位人設定檔編輯聲音</button></div>
@@ -128,7 +126,7 @@
           <template v-else-if="current">
             <div class="rc-ed-head">
               <div class="rc-who"><span :class="['rc-av', 'lg', memberAvatarState(current)]" :style="{ background: memberAvatarState(current) ? undefined : colorOf(current.draft.profile_id) }" aria-hidden="true">{{ initialOf(current.draft.profile_id) }}</span>
-                <div><h3>{{ nameOf(current.draft.profile_id) }}<span class="rc-mini">專門 #{{ seatOf(selected) }}</span></h3><p>設定檔 <span class="mono">{{ current.draft.profile_id }}</span> · {{ voiceLabel(profileOf(current.draft.profile_id)) }}</p></div></div>
+                <div><h3>{{ nameOf(current.draft.profile_id) }}<span class="rc-mini">專門 #{{ seatOf(selected) }}</span></h3><p>設定檔 <span class="mono">{{ current.draft.profile_id }}</span></p></div></div>
               <div class="rc-acts"><RoleSaveState :scope="current" /><button type="button" class="rc-btn sm ghost" :disabled="current.kind === 'new' || !dirty(current) || current.status === 'saving'" @click="revert(selected)"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>還原</button><button type="button" class="rc-btn sm primary" :disabled="!dirty(current) || current.status === 'saving'" @click="save(selected)"><i class="bi bi-check-lg" aria-hidden="true"></i>儲存這位</button></div>
             </div>
             <div class="rc-ed-alerts">
@@ -151,9 +149,11 @@
                     <select id="rc-member-profile" v-model="current.draft.profile_id" class="rc-input" :aria-invalid="Boolean(fieldError(current, 'profile_id'))">
                       <option v-for="p in profileChoices" :key="p.id" :value="p.id">{{ p.name }}</option></select>
                     <span v-if="fieldError(current, 'profile_id')" class="rc-field-error">{{ fieldError(current, 'profile_id') }}</span></div>
-                  <ul class="rc-compat" aria-label="與主數位人的相容性">
-                    <li v-for="row in compatRows" :key="row.label" :class="row.ok ? 'ok' : 'bad'"><i :class="row.ok ? 'bi bi-check-circle' : 'bi bi-x-circle'" aria-hidden="true"></i><div><b>{{ row.label }}</b> <span>{{ row.text }}</span></div></li>
-                  </ul>
+                  <dl class="rc-kv">
+                    <dt>回答模型</dt><dd class="mono">{{ llmLabel(profileOf(current.draft.profile_id)) }}</dd>
+                    <dt>語音</dt><dd>{{ voiceLabel(profileOf(current.draft.profile_id)) }}</dd>
+                    <dt>唇形引擎</dt><dd>{{ engineLabel(profileOf(current.draft.profile_id)) }}</dd>
+                  </dl>
                 </div>
                 <div class="rc-block">
                   <span class="rc-sub-title"><i class="bi bi-cloud-sun" aria-hidden="true"></i>工具</span>
@@ -232,7 +232,7 @@ import RoleTopology from './RoleTopology.vue'
 import RoleTransitions from './RoleTransitions.vue'
 
 const emit = defineEmits(['edit-profile', 'notification'])
-const { roleRequest, roleLibrary, roleCompatibility, libraryRuntime: roleRuntime } = useRoles()
+const { roleRequest, roleLibrary, roleCompatibility, applyComposition, libraryRuntime: roleRuntime } = useRoles()
 const { speech } = useRuntimeSettings()
 
 // Save state of one scope, shown in its header.
@@ -346,7 +346,7 @@ const enabledLabel = computed(() => {
 const enableHint = computed(() => {
   const item = current.value
   if (fieldError(item, 'enabled')) return fieldError(item, 'enabled')
-  if (currentReasons.value.length) return `先讓這份設定檔改用 ${ttsLabel(mainProfile.value)} 與相同回答模型服務（${llmLabel(mainProfile.value)}）。`
+  if (currentReasons.value.length) return ''
   if (enableLocked.value) return `已啟用 ${MAX_ENABLED} 位專門數位人；先停用一位才能啟用這位。`
   return item.draft.enabled ? '' : '未啟用：保留全部設定，但不參與交接。'
 })
@@ -354,16 +354,6 @@ const profileChoices = computed(() => {
   const item = current.value
   if (!item) return []
   return profiles.value.filter(p => p.id === item.draft.profile_id || p.id === item.base.profile_id || !inUse.value.has(p.id))
-})
-const compatRows = computed(() => {
-  const p = profileOf(current.value?.draft.profile_id), m = mainProfile.value
-  if (!p || !m) return []
-  const same = (a, b) => a === b ? `（與${nameOf(m.id)}相同）` : `，組合使用 ${b}`
-  return [
-    { label: '唇形引擎', ok: p.engine === 'musetalk' && m.engine === 'musetalk', text: `${engineLabel(p)}${p.engine === 'musetalk' && m.engine === 'musetalk' ? '' : '；即時組合需要 MuseTalk'}` },
-    { label: '回答模型服務', ok: llmLabel(p) === llmLabel(m), text: `${llmLabel(p)}${same(llmLabel(p), llmLabel(m))}` },
-    { label: '語音合成引擎', ok: p.tts?.type === m.tts?.type, text: `${ttsLabel(p)}${same(ttsLabel(p), ttsLabel(m))}` }
-  ]
 })
 const weatherLocked = computed(() => {
   const item = current.value
@@ -396,7 +386,7 @@ const applyText = computed(() => roleRuntime.pending ? '已排定套用，控制
 async function applyNow() {
   applying.value = true; barError.value = ''
   try {
-    await roleRequest('/apply', 'POST')
+    if (!await applyComposition()) return
     emit('notification', roleRuntime.pending ? '組合已排定套用，控制台與舞台皆斷線後更新。' : '組合已套用，下一場對話採用；目前對話繼續使用原設定。', 'success')
   } catch (e) { barError.value = e.message } finally { applying.value = false }
 }
