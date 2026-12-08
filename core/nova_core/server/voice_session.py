@@ -175,6 +175,7 @@ class VoiceTurnSession:
         self._closed = False
         from nova_core.server.conversations import defaults, configure_avatar
         self._conversation = defaults(self.config)
+        self._console_answer_models: dict[str, tuple[str, str]] = {}
         self._voice_overrides = {}
         self._composer_has_draft = False
         self._settings_switching = False
@@ -279,16 +280,18 @@ class VoiceTurnSession:
     def set_console_answer_model(self, endpoint, model):
         if self.config.llm.endpoint != endpoint:
             self.reset_conversation(return_to_main=False)
-        self._console_answer_model = (endpoint, model)
-        self._apply_console_answer_model(self.config)
+        self._console_answer_models[getattr(self.config, "profile_id", "")] = (endpoint, model)
+        self.apply_console_answer_model(self.config)
 
-    def _apply_console_answer_model(self, config):
-        selection = getattr(self, "_console_answer_model", None)
+    def apply_console_answer_model(self, config):
+        """Apply only the trial selection for the role named by this config."""
+        selection = self._console_answer_models.get(getattr(config, "profile_id", ""))
         if selection is not None:
             from nova_llm.config_section import apply_endpoint
 
-            endpoint, config.llm.model = selection
+            endpoint, model = selection
             apply_endpoint(config.llm, endpoint)
+            config.llm.model = model
 
     def _voice_identity(self) -> tuple[str, str]:
         return (
@@ -317,7 +320,7 @@ class VoiceTurnSession:
         self._conversation.update(voices)
         configure_avatar(self.avatar, self._conversation)
         self.config = self.avatar.config
-        self._apply_console_answer_model(self.config)
+        self.apply_console_answer_model(self.config)
 
     async def prepare(self) -> None:
         """Prewarm Silero and STT before the session may announce listening."""

@@ -10,9 +10,12 @@ from unittest.mock import Mock
 
 import pytest
 
+from access_helpers import access_client, same_origin
 from nova_contracts.llm import SessionRef
 from nova_core.profiles.coordinator import RoleCoordinator
 from nova_core.profiles.routing import route_question
+from nova_core.server.state import state
+from nova_llm.config_section import freeze_endpoints
 from llm_fakes import FakeLlm
 from role_fakes import async_test, connect, field, wait_until  # noqa: F401
 
@@ -103,6 +106,84 @@ async def test_stage_role_switch_does_not_cancel_console_answer(field):
     finally:
         await console.close()
         await stage.close()
+
+
+@async_test
+async def test_console_model_trial_stays_with_the_role_that_started_it(field, monkeypatch):
+    field.profiles["weather"]["llm"].update(endpoint="anthropic-claude", model="weather-model")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(state, "config", field.state.config)
+    monkeypatch.setattr(state, "llm", field.state.llm)
+    monkeypatch.setattr(state, "roles", field)
+    monkeypatch.setattr(state, "voice_sessions", field.state.voice_sessions)
+    monkeypatch.setattr(state, "session_roles", {7: "console", 8: "stage"})
+    console, _ = connect(field, 7, "console")
+    stage, _ = connect(field, 8, "stage")
+    routed = []
+    router = field.router
+
+    def route(config, *args):
+        routed.append((config.llm.endpoint, config.llm.model))
+        return router(config, *args)
+
+    console.role_coordinator.router = route
+    field.state.llm.script, field.state.llm.speak = "天氣回覆", False
+
+    async def query(_):
+        return {"status": "available", "series": {}}
+
+    field.weather.query = query
+    runtime = console.role_coordinator
+    try:
+        async with access_client() as client:
+            response = await client.post("/api/llm/console-model", headers=same_origin(client),
+                                         json={"sessionid": 7, "endpoint": "google-gemini",
+                                               "model": "trial-model"})
+            assert response.status == 200
+            assert stage.config.llm.endpoint == "llamacpp"
+            await console.start_text_turn("臺北市中正區明天的天氣")
+            await console._turn_task
+            assert routed == [("google-gemini", "trial-model")]
+            _, audio = console.avatar.messages[-1]
+            console.on_output_audio_frame({**audio, "fragment_end": True}, True)
+            console.on_output_audio(True)
+            for _ in range(3):
+                console.on_output_audio(False)
+            await wait_until(lambda: runtime.phase == "transition")
+            runtime.video_committed(console.sessionid, {"role_transition_id": runtime._transition_id,
+                                                        "role_transition_end": True})
+            await console._tail_task
+            await wait_until(lambda: console._turn_task is None)
+            assert runtime.snapshot()["active_profile_id"] == "weather"
+            settings = field.state.llm.requests[-1].session.settings
+            assert (settings.endpoint, settings.model) == ("anthropic-claude", "weather-model")
+            assert stage.config.llm.endpoint == "llamacpp"
+    finally:
+        await console.close()
+        await stage.close()
+
+
+@async_test
+async def test_console_trial_cannot_replace_a_local_model_reserved_by_a_stage_specialist(field, monkeypatch):
+    freeze_endpoints(field.state.config.llm)
+    field.profiles["main"]["llm"].update(endpoint="google-gemini", model="stage-main")
+    field.profiles_applied = True
+    monkeypatch.setattr(state, "config", field.state.config)
+    monkeypatch.setattr(state, "llm", field.state.llm)
+    monkeypatch.setattr(state, "roles", field)
+    monkeypatch.setattr(state, "voice_sessions", field.state.voice_sessions)
+    monkeypatch.setattr(state, "session_roles", {7: "console"})
+    console, _ = connect(field, 7, "console")
+    try:
+        async with access_client() as client:
+            response = await client.post("/api/llm/console-model", headers=same_origin(client),
+                                         json={"sessionid": 7, "endpoint": "llamacpp", "model": "new-local"})
+            assert response.status == 400
+            assert "本機模型" in (await response.json())["msg"]
+            assert console.config.llm.model == "stage-main"
+            assert field.state.llm.local_servers == []
+    finally:
+        await console.close()
 
 
 @pytest.mark.parametrize('apply_waiting', [False, True])
