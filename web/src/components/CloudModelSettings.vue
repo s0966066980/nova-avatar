@@ -138,12 +138,12 @@ function findModelsForKey() {
 }
 
 function tryModel() {
-  if (!window.confirm('要套用到目前控制台對話嗎？更換端點會開始新的控制台對話。')) return
+  if (!window.confirm('要讓控制台目前的角色試用此回答模型嗎？更換端點會開始新的控制台對話。')) return
   run(async () => {
     await request('/api/llm/console-model', 'POST', {
       endpoint: props.endpoint.name, model: props.model, sessionid: props.sessionId
     })
-    return { msg: '已更新目前控制台對話的回答模型。' }
+    return { msg: '控制台目前的角色已開始試用此回答模型。' }
   })
 }
 </script>

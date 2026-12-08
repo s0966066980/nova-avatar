@@ -119,6 +119,40 @@ def test_key_rotation_is_validated_and_the_old_key_survives_failure(credential_f
     assert relocated.effective()[0] == ""
 
 
+@pytest.mark.parametrize("selection", ("published", "pending", "previous-stage"))
+def test_cannot_remove_key_used_by_enabled_specialist(credential_file, monkeypatch, tmp_path, selection):
+    monkeypatch.setattr("nova_core.profiles.store.avatar_settings",
+                        lambda _: {"enabled": False, "dataset_ids": []})
+    config = Config()
+    config.model.avatar_id = "musetalk_angela"
+    library = ProfileStore(tmp_path / "profiles.yaml").initialize(config)
+    library["profiles"][1]["llm"].update(endpoint="anthropic-claude", model="claude-fixture")
+    library["composition"]["enabled"] = True
+    endpoint = managed_endpoint(config.llm, "anthropic-claude")
+    update_cloud_endpoint(endpoint, api_key="fixture-key")
+    async def close():
+        pass
+
+    roles = SimpleNamespace(enabled=True, profiles_applied=selection == "published",
+                            library=library,
+                            pending_library=library if selection == "pending" else None,
+                            snapshot=lambda: {"applying": False}, close=close)
+    voice = SimpleNamespace(config=config, role_coordinator=SimpleNamespace(library=library), close=close)
+    monkeypatch.setattr(state, "config", config)
+    monkeypatch.setattr(state, "roles", roles)
+    monkeypatch.setattr(state, "voice_sessions", {7: voice} if selection == "previous-stage" else {})
+    monkeypatch.setattr(state, "session_roles", {7: "stage"} if selection == "previous-stage" else {})
+
+    async def run():
+        async with access_client() as client:
+            response = await client.delete("/api/llm/endpoints/anthropic-claude/credentials",
+                                           headers=same_origin(client))
+            assert response.status == 409
+
+    asyncio.run(run())
+    assert endpoint.effective()[0] == "fixture-key"
+
+
 def test_revoking_knowledge_keeps_safe_history_and_omits_attachments(credential_file, monkeypatch):
     config = Config()
     endpoint = apply_endpoint(config.llm, "anthropic-claude")
