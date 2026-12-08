@@ -62,6 +62,7 @@ AREA_BY_FILE = {
     "test_reply_streaming.py": "conversation",
     "test_reply_latency.py": "conversation",
     "test_response_protocol.py": "conversation",
+    "test_runtime_path_separation.py": "runtime",
     "test_runtime_settings.py": "runtime",
     "test_scene_background.py": "avatar",
     "test_single_origin_server.py": "runtime",

@@ -6,6 +6,7 @@
 from typing import Any
 from copy import deepcopy
 from .base import BaseAvatar
+from ..utils.paths import resolve_cache_path
 
 
 def create_avatar(config: Any, model: Any, avatar: Any, sessionid: int) -> BaseAvatar:
@@ -55,11 +56,11 @@ def prepare_avatar_model(config: Any):
     
     if model_type == 'musetalk':
         from .musetalk.avatar import load_model, load_avatar, warm_up
-        engine_path = getattr(config.model.musetalk, "vae_engine_path", "")
+        engine_path = resolve_cache_path(getattr(config.model.musetalk, "vae_engine_path", ""))
         options = {
             "vae_engine_path": engine_path,
-            "tiny_vae_path": getattr(config.model.musetalk, "tiny_vae_path", ""),
-            "unet_engine_path": getattr(config.model.musetalk, "unet_engine_path", ""),
+            "tiny_vae_path": resolve_cache_path(getattr(config.model.musetalk, "tiny_vae_path", "")),
+            "unet_engine_path": resolve_cache_path(getattr(config.model.musetalk, "unet_engine_path", "")),
         }
         options = {name: value for name, value in options.items() if value}
         model = load_model(**options) if options else load_model()

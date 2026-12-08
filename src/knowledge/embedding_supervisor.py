@@ -31,7 +31,7 @@ from src.knowledge.config import (
 from src.knowledge.schemas import EmbeddingModelInfo, EmbeddingModelsResponse, Outcome
 from src.llm import llamacpp
 from src.utils.logging import logger
-from src.utils.paths import get_config_dir, get_project_root
+from src.utils.paths import get_project_root, get_state_dir
 
 VALID_POOLING_MODES = frozenset({"cls", "mean", "last"})
 MIN_EMBEDDING_DIM = 64
@@ -207,11 +207,16 @@ class EmbeddingSupervisor:
         else:
             self._models_dir = DEFAULT_MODELS_DIR
 
-        self._settings_path = (
-            Path(settings_path)
-            if settings_path is not None
-            else get_config_dir() / "knowledge_settings.yaml"
-        )
+        raw_state_dir = self._getenv("NOVA_AVATAR_STATE_DIR")
+        if settings_path is not None:
+            self._settings_path = Path(settings_path)
+        elif raw_state_dir:
+            state_path = Path(raw_state_dir).expanduser()
+            if not state_path.is_absolute():
+                state_path = (get_project_root() / state_path).resolve()
+            self._settings_path = state_path / "knowledge_settings.yaml"
+        else:
+            self._settings_path = get_state_dir() / "knowledge_settings.yaml"
         self._log_path = (
             Path(log_path)
             if log_path is not None
