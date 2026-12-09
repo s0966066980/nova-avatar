@@ -17,6 +17,7 @@ from src.config.locale import (
     SUPPORTED_LOCALES,
     is_supported_locale,
     voice_field_for_locale,
+    whisper_language_for_locale,
 )
 from src.config.schema import ConversationConfig
 from src.config.overrides import persist_runtime_overrides
@@ -109,6 +110,19 @@ def validate(values: dict, current: dict, *, tts_type: str | None = None, config
         if candidate[spec.voice_field] not in {voice['id'] for voice in VOICES[spec.code]}:
             raise ValueError('聲音與語系不符，請從聲音清單選擇')
     return candidate
+
+
+def resolve_asr_language(config, locale: str | None = None) -> str:
+    """Resolve the Whisper ASR language code for a session locale.
+
+    Maps supported stage locales (zh-TW/en-US/ja-JP/ko-KR) to Whisper language
+    codes (zh/en/ja/ko) while preserving configured ``asr.language`` (such as
+    ``auto``) when no session locale is specified.
+    """
+    if isinstance(locale, str) and locale.strip() and is_supported_locale(locale):
+        return whisper_language_for_locale(locale)
+    asr_cfg = getattr(config, 'asr', None)
+    return str(getattr(asr_cfg, 'language', 'auto') or 'auto')
 
 
 def check_language_support(config, locale: str) -> None:
