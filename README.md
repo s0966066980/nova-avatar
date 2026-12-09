@@ -69,8 +69,7 @@ nova-avatar/
 ├── .env.docker.example             # Docker Compose 環境變數範本（實際 .env.docker 不入 Git）
 ├── .dockerignore                   # 排除大型模型權重、狀態、機密與本機遺留目錄
 ├── web/                            # Vue 3 + Vite 前端（控制台 `/` 與獨立舞台 `/stage.html`）
-├── scripts/                        # Docker 宿主初始化與交付、建置、憑證、啟動、prune-trash 與驗證腳本（systemd 腳本已棄用）
-├── integrations/systemd/           # nova-avatar.service systemd unit 模板（已棄用，僅供舊機過渡）
+├── scripts/                        # Docker 宿主初始化與交付、建置、憑證、啟動、prune-trash 與驗證腳本
 ├── models/ & llama/                # Whisper／MuseTalk／嵌入 GGUF 與語言模型權重（不入 Git）
 ├── data/                           # 數位人素材、背景、知識庫向量索引與執行期資料（不入 Git）
 ├── docs/                           # 系統文件、Docker 部署指南、架構決策紀錄（ADR 0001–0024）與合規稽核清單
@@ -256,7 +255,7 @@ docker compose --env-file .env.docker down
 - 在控制台修改設定、切換模型或上傳知識庫文件會直接寫入 `/srv/nova-avatar/state/` 與 `data/`，**不需要重新 build**。
 - 若需將映像離線交付到另一台 Orin，建置時加上 `--export dist/nova-avatar-jetson-core.tar.gz`，目標機以 `gunzip -c <檔名> | docker load` 匯入即可。
 
-> 既有裸機 `systemd --user`（`scripts/jetson-service.sh` 與 `integrations/systemd/nova-avatar.service`）已標示為**棄用（Deprecated）**，僅供既有機器平滑過渡。本機手動啟動單一入口仍可使用：
+> 既有裸機 `systemd --user` 層已移除，正式常駐部署請使用上方 Docker Compose 流程。本機手動啟動單一入口仍可使用：
 > ```bash
 > bash scripts/start-server.sh config/config_commercial.yaml
 > ```

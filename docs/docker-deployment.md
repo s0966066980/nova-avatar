@@ -9,7 +9,7 @@ SPDX-License-Identifier: Apache-2.0
 
 > [!IMPORTANT]
 > 本文件確立 **Docker Compose 單一應用容器**為 `jetson-orin` 分支的正式部署標準。
-> 既有裸機 `systemd --user`（`integrations/systemd/nova-avatar.service` 與 `scripts/jetson-service.sh`）已標示為棄用（Deprecated），僅留供既有機器平滑過渡。
+> 既有裸機 `systemd --user` 層已移除，正式部署請直接使用 Docker Compose。
 
 ---
 
@@ -192,9 +192,10 @@ du -sh .venv-x86-backup-* .venv-qwen-speech .cuda-toolkit 2>/dev/null || true
 rm -rf .venv-x86-backup-* .venv-qwen-speech .cuda-toolkit
 ```
 
-若機器原本透過已棄用的 `systemd --user` 常駐執行，切換至 Docker Compose 前請先停用舊服務避免 `:8010` 埠口衝突：
+若機器原本透過舊版 `systemd --user` 常駐執行，切換至 Docker Compose 前請先停用舊服務避免 `:8010` 埠口衝突：
 
 ```bash
-bash scripts/jetson-service.sh stop
-bash scripts/jetson-service.sh uninstall
+systemctl --user disable --now nova-avatar.service
+rm -f ~/.config/systemd/user/nova-avatar.service
+systemctl --user daemon-reload
 ```

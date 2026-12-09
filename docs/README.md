@@ -27,7 +27,6 @@ SPDX-License-Identifier: Apache-2.0
 | [conversation-attachments.md](conversation-attachments.md) | 對話附件與舞台文字輸入 |
 | [prerecorded-avatars.md](prerecorded-avatars.md) | 預錄數位人與說話素材製作 |
 | [knowledge.md](knowledge.md) | 內嵌 Haystack + Qdrant 本機知識庫與嵌入管理 |
-| [reports/ragflow-arm64.md](reports/ragflow-arm64.md) | 原生 ARM64 RAGFlow 建置與驗證報告（歷史報告） |
 
 ## 效能與診斷
 
@@ -35,9 +34,7 @@ SPDX-License-Identifier: Apache-2.0
 | --- | --- |
 | [realtime-avatar.md](realtime-avatar.md) | 數位人即時生成與 TensorRT UNet 診斷 |
 | [fixed-read-aloud.md](fixed-read-aloud.md) | 固定文字朗讀與音畫同步 |
-| [lfm-resolution.md](lfm-resolution.md) | LFM 與 720p／1080p 實測 |
 | [avatar-performance.md](avatar-performance.md) | 播放效能實驗 |
-| [reports/Nova-Avatar-Stutter-Causes-and-Fixes.pdf](reports/Nova-Avatar-Stutter-Causes-and-Fixes.pdf) | 卡頓成因與修正報告 |
 
 ## 專案狀態與維護
 
