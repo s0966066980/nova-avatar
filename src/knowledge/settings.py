@@ -14,6 +14,7 @@ from typing import Any, Iterator
 import yaml
 
 from src.avatars.catalog import is_safe_avatar_id
+from src.config.locale import normalize_locale
 from src.utils.files import atomic_write_text
 from src.utils.logging import logger
 from src.utils.paths import get_state_dir
@@ -42,6 +43,20 @@ DEFAULT_ENGLISH_REFUSAL_MESSAGE = (
     "Sorry, I couldn't find enough relevant information in the knowledge base to confirm this question. "
     "Please contact on-site or customer support staff."
 )
+DEFAULT_JAPANESE_REFUSAL_MESSAGE = (
+    "申し訳ありませんが、現在のナレッジベースに関連情報が十分に見つからないため、このご質問にはお答えできません。"
+    "現地スタッフまたはサポート窓口までお問い合わせください。"
+)
+DEFAULT_KOREAN_REFUSAL_MESSAGE = (
+    "죄송합니다. 현재 지식 베이스에서 충분한 관련 정보를 찾을 수 없어 이 질문에 대해 확인해 드릴 수 없습니다. "
+    "현장 직원이나 고객 지원팀에 문의해 주세요."
+)
+DEFAULT_REFUSAL_MESSAGES: dict[str, str] = {
+    "zh-TW": DEFAULT_REFUSAL_MESSAGE,
+    "en-US": DEFAULT_ENGLISH_REFUSAL_MESSAGE,
+    "ja-JP": DEFAULT_JAPANESE_REFUSAL_MESSAGE,
+    "ko-KR": DEFAULT_KOREAN_REFUSAL_MESSAGE,
+}
 
 
 @contextmanager
@@ -78,11 +93,11 @@ def _normalize_refusal_message(value: Any, *, strict: bool = False) -> str:
 
 
 def resolve_refusal_message(settings_snapshot: dict[str, Any] | None, locale: str = "zh-TW") -> str:
-    """Return the configured refusal message, localizing the default copy for en-US."""
+    """Return the configured refusal message, localizing the default copy for the session locale."""
     raw = settings_snapshot.get("refusal_message") if isinstance(settings_snapshot, dict) else None
     message = _normalize_refusal_message(raw)
-    if locale == "en-US" and message == DEFAULT_REFUSAL_MESSAGE:
-        return DEFAULT_ENGLISH_REFUSAL_MESSAGE
+    if message == DEFAULT_REFUSAL_MESSAGE:
+        return DEFAULT_REFUSAL_MESSAGES[normalize_locale(locale)]
     return message
 
 

@@ -271,7 +271,9 @@ class VoiceTurnSession:
             model_size=self.config.asr.model_size,
             config=self.config,
         )
-        self._asr.set_language(self.config.asr.language)
+        from src.server.conversations import resolve_asr_language
+        initial_locale = self._conversation.get("locale") if isinstance(self._conversation, dict) else None
+        self._asr.set_language(resolve_asr_language(self.config, initial_locale))
         self._asr.ensure_ready()
 
     def attach_event_sink(self, sink: EventSink) -> None:
@@ -375,7 +377,13 @@ class VoiceTurnSession:
 
     async def apply_conversation(self, values: dict) -> None:
         from src.config.locale import LOCALE_SPECS, VOICE_FIELDS
-        from src.server.conversations import validate, check_language_support, configure_avatar, warm_voice
+        from src.server.conversations import (
+            check_language_support,
+            configure_avatar,
+            resolve_asr_language,
+            validate,
+            warm_voice,
+        )
         from src.llm.service import set_session_history_limit
         async with self._settings_lock:
             candidate = validate(values, self._conversation, config=self.config)
@@ -426,6 +434,8 @@ class VoiceTurnSession:
                 set_session_history_limit(self.sessionid, limit)
             self._conversation = candidate
             configure_avatar(self.avatar, candidate)
+            if language_change and self._asr is not None and getattr(self._asr, 'supports_language_options', False) is True:
+                self._asr.set_language(resolve_asr_language(self.config, candidate.get('locale')))
             self._emit('conversation_settings', **self._conversation)
 
     async def _consume_track(self, track) -> None:
@@ -653,9 +663,11 @@ class VoiceTurnSession:
             sf.write(wav, audio, sample_rate, format="WAV", subtype="PCM_16")
             self.mark_stage_start("asr")
             if getattr(self._asr, 'supports_language_options', False) is True:
-                asr_lang = getattr(self.config.asr, 'language', 'auto') or 'auto'
-                if self._conversation.get('locale') == 'en-US' and asr_lang == 'zh':
-                    asr_lang = 'auto'
+                from src.server.conversations import resolve_asr_language
+                asr_lang = resolve_asr_language(
+                    self.config,
+                    self._conversation.get('locale') if isinstance(self._conversation, dict) else None,
+                )
                 result = await loop.run_in_executor(None, partial(
                     self._asr.transcribe, wav.getvalue(), language=asr_lang))
             else:
