@@ -66,8 +66,7 @@ def test_compose_and_env_example_enforce_single_container_and_lifecycle_mounts()
 
     env_cfg = svc.get("environment")
     assert isinstance(env_cfg, dict)
-    assert "NOVA_ADMIN_PASSWORD" in env_cfg, "compose.yaml must forward NOVA_ADMIN_PASSWORD"
-    assert "NOVA_ADMIN_PASSWORD" in str(env_cfg["NOVA_ADMIN_PASSWORD"])
+    assert "NOVA_AVATAR_STATE_DIR" in env_cfg
 
     healthcheck = svc.get("healthcheck")
     assert isinstance(healthcheck, dict)

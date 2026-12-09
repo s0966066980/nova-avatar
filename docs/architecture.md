@@ -66,7 +66,7 @@ flowchart LR
 3. **發話狀態事件**：數位人開始或停止輸出回覆語音時，由伺服器主動推送，
    作為**收音暫停**與恢復的依據（[ADR-0001](adr/0001-push-avatar-speaking-state-over-webrtc.md)）。
 4. **預設不保留麥克風原始音訊**：對話麥克風串流僅作即時辨識使用（[ADR-0004](adr/0004-do-not-retain-microphone-audio-by-default.md)）。
-5. **`:8010` 單一入口、單一活躍舞台與管理者邊界**：正式 Server 模式僅透過 `:8010` 提供靜態 `web/dist`、HTTP API 與 WebRTC；`max_session: 1` 搭配跨裝置接管通知防止搶線，管理端路由由 `admin_auth_middleware` 與 `session_guard` 保護（[ADR-0020](adr/0020-single-active-stage-takeover-and-session-guard.md)）。
+5. **`:8010` 單一入口與單一活躍舞台**：正式 Server 模式僅透過 `:8010` 提供靜態 `web/dist`、HTTP API 與 WebRTC；`max_session: 1` 搭配跨裝置接管通知防止搶線，會話由 `session_guard` 保護（[ADR-0020](adr/0020-single-active-stage-takeover-and-session-guard.md)）。
 
 ## 對話輪次的生命週期
 
@@ -142,7 +142,7 @@ MuseTalk 綠幕角色可在伺服器端做**綠幕色鍵去背**，再放到共�
 
 | 路徑 | 職責 |
 | --- | --- |
-| `src/server/` | aiohttp 服務、`admin_auth.py`、`session_guard.py`、`voice_session.py`（單輪次會話）、`routes/`（WebRTC、聊天、設定／Google 額度、知識庫、附件、預錄、天氣、語音驗證、健康檢查） |
+| `src/server/` | aiohttp 服務、`session_guard.py`、`voice_session.py`（單輪次會話）、`routes/`（WebRTC、聊天、設定、知識庫、附件、預錄、天氣、語音驗證、健康檢查） |
 | `src/server/reply_streaming/` | 回覆語音串流：片段切分、有界通道、媒體債務、重試、輪次與電路斷路器 |
 | `src/vad/` | Silero 串流端點偵測與切句 |
 | `src/asr/` | 語音轉文字引擎：`whisper.py`（faster-whisper）、`funasr.py` |

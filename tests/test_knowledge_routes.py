@@ -206,8 +206,6 @@ def isolated_env(tmp_path, monkeypatch):
         session_clients={},
     ).items():
         monkeypatch.setattr(state, name, value, raising=False)
-    monkeypatch.delenv("NOVA_ADMIN_PASSWORD", raising=False)
-    monkeypatch.delenv("NOVA_ADMIN_SESSION_SECRET", raising=False)
     return tmp_path
 
 
@@ -714,44 +712,6 @@ async def test_knowledge_retrieval_test_and_embedding_models_routes(isolated_env
 
             service.delete_embedding_weight.side_effect = KnowledgeError("disk io failure")
             assert (await client.delete("/api/knowledge/models/bge-m3")).status == 503
-
-
-@pytest.mark.anyio
-async def test_knowledge_routes_require_admin_auth_when_enabled(isolated_env, monkeypatch):
-    monkeypatch.setenv("NOVA_ADMIN_PASSWORD", "pin-2026")
-    service = _mock_service()
-    with patch("src.server.routes.knowledge.get_knowledge_service", return_value=service):
-        app = create_app()
-        async with TestClient(TestServer(app)) as client:
-            for method, path, body in (
-                ("GET", "/api/knowledge/status", None),
-                ("GET", "/api/knowledge/settings?avatar_id=alpha", None),
-                ("PUT", "/api/knowledge/settings", {"avatar_id": "alpha", "enabled": False, "dataset_ids": []}),
-                ("GET", "/api/knowledge/datasets", None),
-                ("POST", "/api/knowledge/datasets", {"name": "KB"}),
-                ("PATCH", "/api/knowledge/datasets/kb_alpha", {"name": "KB2"}),
-                ("DELETE", "/api/knowledge/datasets/kb_alpha", None),
-                ("POST", "/api/knowledge/datasets/kb_alpha/reindex", {}),
-                ("POST", "/api/knowledge/reindex-all", {}),
-                ("GET", "/api/knowledge/datasets/kb_alpha/documents", None),
-                ("POST", "/api/knowledge/datasets/kb_alpha/documents", {"filename": "a.txt", "content_b64": ""}),
-                ("POST", "/api/knowledge/datasets/kb_alpha/notes", {"name": "a.md", "content": "x"}),
-                ("GET", "/api/knowledge/datasets/kb_alpha/documents/doc_1/content", None),
-                ("PUT", "/api/knowledge/datasets/kb_alpha/documents/doc_1", {"name": "b.txt"}),
-                ("GET", "/api/knowledge/datasets/kb_alpha/documents/doc_1/chunks", None),
-                ("DELETE", "/api/knowledge/datasets/kb_alpha/documents/doc_1", None),
-                ("POST", "/api/knowledge/test", {"question": "hi", "dataset_ids": ["kb_alpha"]}),
-                ("GET", "/api/knowledge/models", None),
-                ("POST", "/api/knowledge/models/download", {"model_id": "bge-m3"}),
-                ("POST", "/api/knowledge/models/activate", {"model_id": "bge-m3"}),
-                ("DELETE", "/api/knowledge/models/bge-m3", None),
-            ):
-                resp = (
-                    await client.request(method, path, json=body)
-                    if body is not None
-                    else await client.request(method, path)
-                )
-                assert resp.status == 401, f"{method} {path} returned {resp.status}"
 
 
 @pytest.mark.anyio

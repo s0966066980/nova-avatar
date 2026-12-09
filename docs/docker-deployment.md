@@ -144,7 +144,6 @@ docker compose --env-file .env.docker logs -f nova-avatar
 curl -sk https://127.0.0.1:8010/health
 ```
 
-> 若需保護控制台（**管理者驗證邊界**），請於 `.env.docker` 或啟動環境提供 `NOVA_ADMIN_PASSWORD`。
 > 容器啟動時 `scripts/docker-entrypoint.sh` 會驗證必要掛載目錄、`web/dist` 與 CUDA 推論自檢（除錯時可暫設 `NOVA_SKIP_CUDA_CHECK=1` 跳過），確認就緒後 `healthcheck` 會回報 `healthy`。
 
 ---

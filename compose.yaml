@@ -20,7 +20,6 @@ services:
     environment:
       NOVA_CONFIG_FILE: ${NOVA_CONFIG_FILE:-config/config_commercial.yaml}
       NOVA_SKIP_CUDA_CHECK: ${NOVA_SKIP_CUDA_CHECK:-0}
-      NOVA_ADMIN_PASSWORD: ${NOVA_ADMIN_PASSWORD:-}
       NOVA_AVATAR_STATE_DIR: /app/state
       NOVA_AVATAR_SECRETS_DIR: /app/secrets
       NOVA_AVATAR_CACHE_DIR: /app/.cache/jetson

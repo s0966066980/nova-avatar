@@ -193,7 +193,7 @@ test('App.vue 將 VoiceTestPanel 與 DebugPanel 保留於原本位置，不放�
   assert.doesNotMatch(app, /id="maintenanceDrawer"/)
   assert.doesNotMatch(app, /id="btnMaintenanceDrawer"/)
   assert.match(app, /<VoiceTestPanel\s+v-if="showTestPanel"/)
-  assert.match(app, /<DebugPanel\s+v-if="canRenderConsole && appSettings\.showDebugPanel"/)
+  assert.match(app, /<DebugPanel\s+v-if="appSettings\.showDebugPanel"/)
   assert.doesNotMatch(settingsPanel, /開啟維護診斷抽屜/)
 })
 

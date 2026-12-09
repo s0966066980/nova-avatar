@@ -18,9 +18,6 @@ async def humanaudio(request):
     try:
         form = await request.post()
         sessionid = int(form.get('sessionid', 0))
-        from src.server.admin_auth import enforce_console_session_auth
-        if (denied := enforce_console_session_auth(request, sessionid)) is not None:
-            return denied
         if (forbidden := guard_session_request(request, sessionid, payload=form)) is not None:
             return forbidden
         fileobj = form["file"]

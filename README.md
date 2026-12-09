@@ -51,7 +51,7 @@ nova-avatar/
 │   ├── google_tts.env.example      # Google Cloud TTS Service Account 路徑範本
 │   └── llm.env.example             # 雲端 OpenAI 相容 LLM API 金鑰範本
 ├── src/                            # 後端核心原始碼
-│   ├── server/                     # aiohttp / WebRTC 服務、admin_auth.py、對話會話、routes/ 與 reply_streaming/
+│   ├── server/                     # aiohttp / WebRTC 服務、對話會話、routes/ 與 reply_streaming/
 │   ├── vad/                        # Silero 串流語音端點偵測
 │   ├── asr/                        # 語音轉文字（faster-whisper）
 │   ├── llm/                        # LLM 路由、雲端預設與憑證解析 (cloud_presets.py)、Owned llama-server、回覆規則與看板協定
@@ -193,7 +193,7 @@ uvx --from huggingface_hub hf download google/gemma-4-E2B-it-qat-q4_0-gguf \
    # bash scripts/create_ssl_certs.sh --host orin.tailnet.ts.net
    ```
 2. **客戶端裝置匯入 Root CA**：僅傳送 `ssl_certs/rootCA.crt`（切勿傳送 `*.key`）並完成系統信任（步驟見 [https-device-trust.md](docs/https-device-trust.md)）。
-3. **設定管理者密碼與選用 API 金鑰**：正式對外建議設定環境變數 `NOVA_ADMIN_PASSWORD` 保護控制台；選用 Google Cloud TTS（`config/google_tts.env`）、CWA 天氣（`config/cwa.env`）或雲端 LLM（`config/llm.env`）請參考 [api-setup-guide.md](docs/api-setup-guide.md)。
+3. **設定選用 API 金鑰**：選用 Google Cloud TTS（`config/google_tts.env`）、CWA 天氣（`config/cwa.env`）或雲端 LLM（`config/llm.env`）請參考 [api-setup-guide.md](docs/api-setup-guide.md)。
 
 ---
 
@@ -223,7 +223,7 @@ cp -a config/cwa.env config/google_tts.env config/google-tts-sa.json config/llm.
 chmod 600 /srv/nova-avatar/secrets/* 2>/dev/null || true
 
 # ④ 設定環境檔並啟動（:8010 單一入口，保留 Owned llama-server）
-cp .env.docker.example .env.docker   # 依需要修改 NOVA_IMAGE、NOVA_CONFIG_FILE、NOVA_ADMIN_PASSWORD
+cp .env.docker.example .env.docker   # 依需要修改 NOVA_IMAGE、NOVA_CONFIG_FILE
 docker compose --env-file .env.docker up -d
 ```
 
@@ -233,7 +233,7 @@ docker compose --env-file .env.docker up -d
 
 | 入口 | 預設位址 | 說明與存取權限 |
 | --- | --- | --- |
-| **後台（Web 控制台）** | `https://<orin-host>:8010/` | 管理模型、角色、聲音、知識庫與回覆規則（設 `NOVA_ADMIN_PASSWORD` 時需登入） |
+| **後台（Web 控制台）** | `https://<orin-host>:8010/` | 管理模型、角色、聲音、知識庫與回覆規則 |
 | **前台（數位人舞台）** | `https://<orin-host>:8010/stage.html` | 訪客免登入直接語音／文字互動（受單一活躍舞台接管保護） |
 | **健康檢查** | `https://<orin-host>:8010/health` | 公開，可用 `curl -sk https://127.0.0.1:8010/health` 驗證 |
 
@@ -256,7 +256,7 @@ docker compose --env-file .env.docker down
 
 > 既有裸機 `systemd --user`（`scripts/jetson-service.sh` 與 `integrations/systemd/nova-avatar.service`）已標示為**棄用（Deprecated）**，僅供既有機器平滑過渡。本機手動啟動單一入口仍可使用：
 > ```bash
-> NOVA_ADMIN_PASSWORD=<管理者密碼> bash scripts/start-server.sh config/config_commercial.yaml
+> bash scripts/start-server.sh config/config_commercial.yaml
 > ```
 
 ### 方式 B：前景開發與診斷模式

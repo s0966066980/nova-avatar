@@ -19,7 +19,6 @@ from src.utils.logging import logger
 from src.utils.paths import get_project_root
 from src.server.state import state
 from src.server import routes
-from src.server.admin_auth import admin_auth_middleware, register_admin_auth
 from src.llm.llamacpp import shutdown_llama_server
 from src.knowledge.service import close_knowledge_service
 from src.scene.service import scene_service
@@ -147,9 +146,8 @@ def create_app():
     # Leave space for multipart headers around the 100 MB background asset.
     app = web.Application(
         client_max_size=1024**2*513,
-        middlewares=[_gzip_middleware, admin_auth_middleware],
+        middlewares=[_gzip_middleware],
     )
-    register_admin_auth(app)
     from src.server.routes.presentation import register as register_presentation
     register_presentation(app)
     from src.server.routes.attachments import register as register_attachments

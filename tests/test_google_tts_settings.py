@@ -221,7 +221,6 @@ def test_google_voices_refresh_endpoint_and_quota_route_removed(monkeypatch) -> 
     monkeypatch.setattr(state, "voice_sessions", {}, raising=False)
     monkeypatch.setattr(state, "session_roles", {}, raising=False)
     monkeypatch.setattr(state, "session_clients", {}, raising=False)
-    monkeypatch.setenv("NOVA_ADMIN_PASSWORD", "admin-secret")
     monkeypatch.setattr(google_auth, "credentials_status", lambda: _READY_CREDS)
     monkeypatch.setattr(google_auth, "get_access_token", lambda **_kw: "tok-voices")
 
@@ -247,11 +246,6 @@ def test_google_voices_refresh_endpoint_and_quota_route_removed(monkeypatch) -> 
     async def run() -> None:
         app = create_app()
         async with TestClient(TestServer(app)) as client:
-            assert (await client.post("/api/tts/google/voices/refresh")).status == 401
-
-            login_resp = await client.post("/api/admin/login", json={"password": "admin-secret"})
-            assert login_resp.status == 200
-
             assert (await client.get("/api/tts/google/quota")).status == 404
 
             refresh_resp = await client.post("/api/tts/google/voices/refresh")
