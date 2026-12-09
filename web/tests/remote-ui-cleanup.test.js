@@ -11,7 +11,7 @@ import {
 } from '../src/remoteAccess.js'
 
 const remoteAccessSrc = readFileSync(new URL('../src/remoteAccess.js', import.meta.url), 'utf8')
-const panel = readFileSync(new URL('../src/components/SettingsPanel.vue', import.meta.url), 'utf8')
+const panel = readFileSync(new URL('../src/components/settings/SpeechSettingsTab.vue', import.meta.url), 'utf8')
 const speechFieldUrl = new URL('../src/components/SpeechPathField.vue', import.meta.url)
 
 test('isLoopbackHost accurately distinguishes loopback vs LAN and Tailscale hosts', () => {

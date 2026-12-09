@@ -377,7 +377,10 @@ test('範圍檢索試測使用目前草稿，顯示相似度並捨棄過時測�
 })
 
 test('SettingsPanel 知識庫同頁整合（無跳轉按鈕且不壓縮）、CSS token 完整性及 App.vue 檢索呈現無 RAGFlow 殘留', () => {
-  const panel = readFileSync(new URL('../src/components/SettingsPanel.vue', import.meta.url), 'utf8')
+  const panel = [
+    readFileSync(new URL('../src/components/SettingsPanel.vue', import.meta.url), 'utf8'),
+    readFileSync(new URL('../src/components/settings/SystemPrefsTab.vue', import.meta.url), 'utf8')
+  ].join('\n')
   const knowledge = readFileSync(new URL('../src/components/KnowledgeSettings.vue', import.meta.url), 'utf8')
   const workbench = readFileSync(new URL('../src/components/KnowledgeWorkbench.vue', import.meta.url), 'utf8')
   const app = readFileSync(new URL('../src/App.vue', import.meta.url), 'utf8')
@@ -403,7 +406,7 @@ test('SettingsPanel 知識庫同頁整合（無跳轉按鈕且不壓縮）、CSS
   assert.match(knowledgePanel, /id="knowledgeSubPanel-retrieval"[\s\S]*<KnowledgeSettings[\s\S]*:active="activeSettingsTab === 'knowledge' && activeKnowledgeSubTab === 'retrieval'"/)
   assert.match(knowledgePanel, /id="knowledgeSubPanel-workbench"[\s\S]*<KnowledgeWorkbench[\s\S]*:active="activeSettingsTab === 'knowledge' && activeKnowledgeSubTab === 'workbench'"[\s\S]*@catalog-updated=/)
   assert.doesNotMatch(knowledgePanel, /<WeatherSettings/)
-  assert.match(experiencePanel, /<WeatherSettings[\s\S]*:active="activeSettingsTab === 'experience'"/)
+  assert.match(experiencePanel, /<WeatherSettings[\s\S]*:active="active"/)
   assert.doesNotMatch(panel, /ragflow/i)
 
   assert.doesNotMatch(knowledge, /open-workbench/)
