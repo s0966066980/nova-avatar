@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
 const panel = readFileSync(
-  new URL('../src/components/SettingsPanel.vue', import.meta.url),
+  new URL('../src/components/settings/AvatarSettingsTab.vue', import.meta.url),
   'utf8'
 )
 

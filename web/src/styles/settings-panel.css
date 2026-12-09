@@ -1,0 +1,25 @@
+/* Copyright (c) 2026 HongXian0903
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+.settings-page-layout .confirm-dialog-overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.75); backdrop-filter: blur(8px); z-index: 9999; display: flex; align-items: center; justify-content: center; }
+.settings-page-layout .confirm-dialog { background: var(--bg-surface); border: 1px solid var(--border-default); border-radius: var(--radius-lg); padding: 24px; max-width: 440px; width: 90%; box-shadow: var(--shadow-lg); }
+.settings-page-layout .confirm-header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; color: var(--warning); font-size: 18px; }
+.settings-page-layout .confirm-header h4 { margin: 0; font-size: 16px; font-weight: 700; color: var(--text-primary); }
+.settings-page-layout .confirm-body { font-size: 13.5px; color: var(--text-secondary); line-height: 1.5; margin-bottom: 20px; }
+.settings-page-layout .confirm-footer { display: flex; justify-content: flex-end; gap: 10px; }
+.settings-page-layout .runtime-state-banner { min-height: 44px; margin-bottom: 16px; padding: 10px 14px; display: flex; align-items: center; gap: 10px; color: var(--text-secondary); background: var(--bg-surface-elevated); border: 1px solid var(--border-default); border-radius: var(--radius-md); }
+.settings-page-layout .runtime-state-banner.error { color: var(--warning); background: var(--warning-surface); border-color: color-mix(in srgb, var(--warning) 45%, transparent); }
+.settings-page-layout .btn-retry { margin-left: auto; flex-shrink: 0; padding: 6px 12px; color: var(--text-primary); background: var(--bg-surface); border: 1px solid var(--border-default); border-radius: var(--radius-sm); font-weight: 600; }
+.settings-page-layout .unified-role-panel { display: block; }
+.settings-page-layout .knowledge-hub-panel { display: flex; flex-direction: column; gap: 16px; width: 100%; min-width: 0; }
+.settings-page-layout .knowledge-subtabs { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 4px; border-radius: 10px; background: var(--bg-sunken, rgba(255, 255, 255, 0.04)); border: 1px solid var(--border-subtle); }
+.settings-page-layout .knowledge-subtab-btn { display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px; border: 0; border-radius: 8px; background: transparent; color: var(--text-secondary); font-size: 13.5px; font-weight: 600; cursor: pointer; transition: background-color 0.15s ease, color 0.15s ease; }
+.settings-page-layout .knowledge-subtab-btn:hover { color: var(--text-primary); background: var(--bg-hover, rgba(255, 255, 255, 0.06)); }
+.settings-page-layout .knowledge-subtab-btn.active { background: var(--brand-ink, var(--brand, #4f7cff)); color: var(--on-brand, #ffffff); }
+.settings-page-layout .knowledge-subpanel { width: 100%; min-width: 0; }
+.settings-page-layout .btn-secondary { padding: 6px 14px; border-radius: var(--radius-sm); background: var(--bg-surface-elevated); border: 1px solid var(--border-default); color: var(--text-primary); font-size: 13px; }
+.settings-page-layout .btn-danger { padding: 6px 14px; border-radius: var(--radius-sm); background: var(--danger); color: #fff; border: none; font-size: 13px; font-weight: 600; }
+.settings-page-layout .empty-state-card { min-height: 150px; padding: 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; text-align: center; color: var(--text-tertiary); background: var(--bg-input); border: 1px dashed var(--border-default); border-radius: var(--radius-md); }
+.settings-page-layout .empty-state-card i { font-size: 30px; color: var(--brand-light); }
+.settings-page-layout .empty-state-card strong { color: var(--text-primary); }

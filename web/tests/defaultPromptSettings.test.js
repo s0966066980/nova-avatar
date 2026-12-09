@@ -2,14 +2,21 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
-const panel = readFileSync(
-  new URL('../src/components/SettingsPanel.vue', import.meta.url),
-  'utf8'
-)
-const settings = readFileSync(
-  new URL('../src/composables/useRuntimeSettings.js', import.meta.url),
-  'utf8'
-)
+const panel = [
+  readFileSync(new URL('../src/components/SettingsPanel.vue', import.meta.url), 'utf8'),
+  readFileSync(new URL('../src/components/settings/LlmSettingsTab.vue', import.meta.url), 'utf8'),
+  readFileSync(new URL('../src/components/settings/AvatarSettingsTab.vue', import.meta.url), 'utf8'),
+  readFileSync(new URL('../src/components/settings/StageSettingsTab.vue', import.meta.url), 'utf8'),
+  readFileSync(new URL('../src/components/settings/SpeechSettingsTab.vue', import.meta.url), 'utf8'),
+  readFileSync(new URL('../src/components/settings/SystemPrefsTab.vue', import.meta.url), 'utf8')
+].join('\n')
+const settings = [
+  readFileSync(new URL('../src/composables/useRuntimeSettings.js', import.meta.url), 'utf8'),
+  readFileSync(new URL('../src/composables/settings/useLlmSettings.js', import.meta.url), 'utf8'),
+  readFileSync(new URL('../src/composables/settings/useAvatarSettings.js', import.meta.url), 'utf8'),
+  readFileSync(new URL('../src/composables/settings/useStageSettings.js', import.meta.url), 'utf8'),
+  readFileSync(new URL('../src/composables/settings/useSpeechSettings.js', import.meta.url), 'utf8')
+].join('\n')
 const app = readFileSync(
   new URL('../src/App.vue', import.meta.url),
   'utf8'

@@ -11,10 +11,10 @@ const startup = readFileSync(
   new URL('../../scripts/dev/start-all.sh', import.meta.url),
   'utf8'
 )
-const settingsPanel = readFileSync(
-  new URL('../src/components/SettingsPanel.vue', import.meta.url),
-  'utf8'
-)
+const settingsPanel = [
+  readFileSync(new URL('../src/components/SettingsPanel.vue', import.meta.url), 'utf8'),
+  readFileSync(new URL('../src/components/settings/StageSettingsTab.vue', import.meta.url), 'utf8')
+].join('\n')
 
 test('控制台與舞台 offer 帶有不同 client role', () => {
   assert.match(consoleWebRTC, /client_role:\s*['"]console['"]/) // console offer
