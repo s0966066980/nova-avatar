@@ -557,6 +557,12 @@ class SpeechSettingsTests(unittest.TestCase):
                 "en-US-JennyNeural",
                 "en-US-AriaNeural",
                 "en-US-GuyNeural",
+                "ja-JP-NanamiNeural",
+                "ja-JP-AoiNeural",
+                "ja-JP-KeitaNeural",
+                "ko-KR-SunHiNeural",
+                "ko-KR-JiMinNeural",
+                "ko-KR-InJoonNeural",
             },
         )
         self.assertEqual(
@@ -565,7 +571,7 @@ class SpeechSettingsTests(unittest.TestCase):
         )
         self.assertEqual(
             {voice["locale"] for voice in voices},
-            {"zh-TW", "en-US"},
+            {"zh-TW", "en-US", "ja-JP", "ko-KR"},
         )
 
     def test_apply_edge_tts_english_voice_updates_conversation_locale(self):

@@ -299,6 +299,8 @@ class ConversationConfig:
     history_max_messages: int = 20
     voice_zh_tw: str = "zh-TW-HsiaoChenNeural"
     voice_en_us: str = "en-US-JennyNeural"
+    voice_ja_jp: str = "ja-JP-NanamiNeural"
+    voice_ko_kr: str = "ko-KR-SunHiNeural"
 
 
 @dataclass

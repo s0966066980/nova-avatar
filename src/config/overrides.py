@@ -12,6 +12,7 @@ import yaml
 from src.utils.files import atomic_write_text
 from src.utils.logging import logger
 from src.utils.paths import get_state_dir
+from src.config.locale import VOICE_FIELDS
 from src.config.stage_composer import snapshot as composer_snapshot
 
 _DEFAULT_RUNTIME_OVERRIDES_FILE = get_state_dir() / "runtime_overrides.yaml"
@@ -87,7 +88,7 @@ def persist_runtime_overrides(config) -> None:
     payload = {
         "conversation": {
             key: getattr(conversation, key)
-            for key in ("locale", "history_max_messages", "voice_zh_tw", "voice_en_us")
+            for key in ("locale", "history_max_messages", *VOICE_FIELDS)
         },
         "llm": {
             "model": config.llm.model,

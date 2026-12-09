@@ -374,17 +374,18 @@ class VoiceTurnSession:
             self._emit('conversation_settings_error', error=str(exc), **self._conversation)
 
     async def apply_conversation(self, values: dict) -> None:
+        from src.config.locale import LOCALE_SPECS, VOICE_FIELDS
         from src.server.conversations import validate, check_language_support, configure_avatar, warm_voice
         from src.llm.service import set_session_history_limit
         async with self._settings_lock:
             candidate = validate(values, self._conversation, config=self.config)
             language_change = any(candidate[key] != self._conversation[key]
-                                  for key in ('locale', 'voice_zh_tw', 'voice_en_us'))
+                                  for key in ('locale', *VOICE_FIELDS))
             if language_change:
                 tts_type = getattr(self.config.tts, 'type', '')
                 if (tts_type not in {'edgetts', 'googletts'}
                         and any(candidate[key] != self._conversation[key]
-                                for key in ('voice_zh_tw', 'voice_en_us'))):
+                                for key in VOICE_FIELDS)):
                     raise ValueError('voice_controls_require_edge_tts')
                 check_language_support(self.config, candidate['locale'])
                 capture, paused = self._capture_requested, self._manual_pause
@@ -397,9 +398,9 @@ class VoiceTurnSession:
                         raise RuntimeError('對話已結束')
                     await warm_voice(self.config, candidate)
                     if tts_type == 'googletts':
-                        for locale_key, voice_key in (('zh-TW', 'voice_zh_tw'), ('en-US', 'voice_en_us')):
-                            if locale_key != candidate['locale'] and candidate[voice_key] != self._conversation[voice_key]:
-                                await warm_voice(self.config, {**candidate, 'locale': locale_key})
+                        for spec in LOCALE_SPECS:
+                            if spec.code != candidate['locale'] and candidate[spec.voice_field] != self._conversation[spec.voice_field]:
+                                await warm_voice(self.config, {**candidate, 'locale': spec.code})
                     if self._closed:
                         raise RuntimeError('對話已結束')
                     # Old media is fenced before changing the per-avatar config.
