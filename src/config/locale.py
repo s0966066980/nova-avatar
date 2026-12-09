@@ -1,0 +1,188 @@
+# Copyright (c) 2026 HongXian0903
+# SPDX-License-Identifier: Apache-2.0
+
+"""Canonical 4-locale registry and table-driven helpers for Nova Avatar."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class LocaleSpec:
+    """Metadata and voice/STT defaults for one supported stage locale."""
+
+    code: str
+    label: str
+    zh_label: str
+    whisper_language: str
+    voice_field: str
+    edge_prefix: str
+    google_prefix: str
+    google_language_code: str
+    default_edge_voice: str
+    default_google_voice: str
+    prewarm_text: str
+    preview_text: str
+
+
+DEFAULT_LOCALE = "zh-TW"
+
+LOCALE_SPECS: tuple[LocaleSpec, ...] = (
+    LocaleSpec(
+        code="zh-TW",
+        label="繁體中文",
+        zh_label="台灣華語",
+        whisper_language="zh",
+        voice_field="voice_zh_tw",
+        edge_prefix="zh-TW-",
+        google_prefix="cmn-TW-",
+        google_language_code="cmn-TW",
+        default_edge_voice="zh-TW-HsiaoChenNeural",
+        default_google_voice="cmn-TW-Standard-A",
+        prewarm_text="語音連線準備完成。",
+        preview_text="語音設定完成",
+    ),
+    LocaleSpec(
+        code="en-US",
+        label="English",
+        zh_label="美式英語",
+        whisper_language="en",
+        voice_field="voice_en_us",
+        edge_prefix="en-US-",
+        google_prefix="en-US-",
+        google_language_code="en-US",
+        default_edge_voice="en-US-JennyNeural",
+        default_google_voice="en-US-Standard-C",
+        prewarm_text="Speech connection is ready.",
+        preview_text="Voice configuration complete",
+    ),
+    LocaleSpec(
+        code="ja-JP",
+        label="日本語",
+        zh_label="日語",
+        whisper_language="ja",
+        voice_field="voice_ja_jp",
+        edge_prefix="ja-JP-",
+        google_prefix="ja-JP-",
+        google_language_code="ja-JP",
+        default_edge_voice="ja-JP-NanamiNeural",
+        default_google_voice="ja-JP-Standard-A",
+        prewarm_text="音声接続の準備が整いました。",
+        preview_text="音声設定が完了しました",
+    ),
+    LocaleSpec(
+        code="ko-KR",
+        label="한국어",
+        zh_label="韓語",
+        whisper_language="ko",
+        voice_field="voice_ko_kr",
+        edge_prefix="ko-KR-",
+        google_prefix="ko-KR-",
+        google_language_code="ko-KR",
+        default_edge_voice="ko-KR-SunHiNeural",
+        default_google_voice="ko-KR-Standard-A",
+        prewarm_text="음성 연결이 준비되었습니다.",
+        preview_text="음성 설정이 완료되었습니다",
+    ),
+)
+
+SUPPORTED_LOCALES: tuple[str, ...] = tuple(spec.code for spec in LOCALE_SPECS)
+LOCALE_REGISTRY: dict[str, LocaleSpec] = {spec.code: spec for spec in LOCALE_SPECS}
+_LOCALE_BY_CASEFOLD: dict[str, str] = {spec.code.lower(): spec.code for spec in LOCALE_SPECS}
+VOICE_FIELDS: tuple[str, ...] = tuple(spec.voice_field for spec in LOCALE_SPECS)
+
+
+def is_supported_locale(value: object) -> bool:
+    """Return True if value matches one of SUPPORTED_LOCALES (case/underscore tolerant)."""
+    if not isinstance(value, str):
+        return False
+    cleaned = value.strip().replace("_", "-").lower()
+    return cleaned in _LOCALE_BY_CASEFOLD
+
+
+def normalize_locale(value: object, *, default: str = DEFAULT_LOCALE) -> str:
+    """Normalize a locale string to its canonical code, or return default."""
+    if isinstance(value, str):
+        cleaned = value.strip().replace("_", "-").lower()
+        if cleaned in _LOCALE_BY_CASEFOLD:
+            return _LOCALE_BY_CASEFOLD[cleaned]
+    return default
+
+
+def validate_locale(value: object) -> str:
+    """Validate and normalize a locale string, raising ValueError if unsupported."""
+    if isinstance(value, str):
+        cleaned = value.strip().replace("_", "-").lower()
+        if cleaned in _LOCALE_BY_CASEFOLD:
+            return _LOCALE_BY_CASEFOLD[cleaned]
+    raise ValueError("不支援的語系")
+
+
+def get_locale_spec(locale: object) -> LocaleSpec:
+    """Return the LocaleSpec for a supported locale (or raise ValueError)."""
+    return LOCALE_REGISTRY[validate_locale(locale)]
+
+
+def voice_field_for_locale(locale: object) -> str:
+    """Return the ConversationConfig voice field name for a locale."""
+    return LOCALE_REGISTRY[normalize_locale(locale)].voice_field
+
+
+def whisper_language_for_locale(locale: object) -> str:
+    """Return the faster-whisper language code for a locale."""
+    return LOCALE_REGISTRY[normalize_locale(locale)].whisper_language
+
+
+def locale_for_google_voice(voice_name: object) -> str | None:
+    """Infer canonical locale from a Google Cloud TTS voice name prefix."""
+    name = str(voice_name or "").strip()
+    for spec in LOCALE_SPECS:
+        if name.startswith(spec.google_prefix):
+            return spec.code
+    return None
+
+
+def locale_for_edge_voice(voice_name: object) -> str | None:
+    """Infer canonical locale from an Edge TTS voice name prefix."""
+    name = str(voice_name or "").strip()
+    for spec in LOCALE_SPECS:
+        if name.startswith(spec.edge_prefix):
+            return spec.code
+    return None
+
+
+def prewarm_text_for_voice(voice_name: object) -> str:
+    """Return a short locale-appropriate prewarm phrase for an Edge/Google voice."""
+    name = str(voice_name or "").strip()
+    for spec in LOCALE_SPECS:
+        if name.startswith(spec.edge_prefix) or name.startswith(spec.google_prefix):
+            return spec.prewarm_text
+    if name.startswith("zh-"):
+        return LOCALE_REGISTRY["zh-TW"].prewarm_text
+    return LOCALE_REGISTRY["en-US"].prewarm_text
+
+
+def preview_text_for_voice(voice_name: object) -> str:
+    """Return a short locale-appropriate preview phrase for a voice."""
+    name = str(voice_name or "").strip()
+    for spec in LOCALE_SPECS:
+        if name.startswith(spec.edge_prefix) or name.startswith(spec.google_prefix):
+            return spec.preview_text
+    return LOCALE_REGISTRY["zh-TW"].preview_text
+
+
+def supported_locales_payload() -> list[dict[str, str]]:
+    """Return UI/API metadata list for all supported stage locales."""
+    return [
+        {
+            "code": spec.code,
+            "label": spec.label,
+            "zh_label": spec.zh_label,
+            "whisper_language": spec.whisper_language,
+            "voice_field": spec.voice_field,
+            "default_edge_voice": spec.default_edge_voice,
+            "default_google_voice": spec.default_google_voice,
+        }
+        for spec in LOCALE_SPECS
+    ]
