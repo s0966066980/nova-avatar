@@ -46,7 +46,7 @@ Run the relevant focused tests while editing, then complete the rebranding
 audit and full validation before handoff:
 
 ```bash
-uv run python scripts/check-integration.py
+uv run python scripts/ops/check-integration.py
 uv run pytest
 cd web
 npm test

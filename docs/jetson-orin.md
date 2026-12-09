@@ -57,15 +57,10 @@ R39.2.1、CUDA Toolkit 13.2 和 cuDNN 9。它不是 JetPack 6 的安裝流程；
 `.local/toolchains/`。新主機可先依官方流程安裝這兩個工具，再執行：
 
 ```bash
-export PATH="$HOME/.local/bin:$PATH"
-sudo apt-get update
-sudo apt-get install -y ffmpeg ninja-build cmake build-essential libopenblas-dev pkg-config lsof
-bash scripts/setup-jetson.sh
-bash scripts/build-jetson-llama.sh
+bash scripts/docker/docker-build-export.sh --target runtime-core --tag nova-avatar:jetson-core
 ```
 
-`scripts/setup-jetson.sh` 會先建置本地 CTranslate2，再同步核心、VAD 與
-MuseTalk，最後建置前端（正式部署請改用 [Docker Compose 正式部署指南](docker-deployment.md)）。
+`Dockerfile` 的 `native-builder` 階段會自動建置 SM 8.7 `CTranslate2` 與 `llama.cpp` `llama-server`，再建置前端與 Python 環境（完整部署步驟見 [Docker Compose 正式部署指南](docker-deployment.md)）。
 舊 Python 環境會移到 `.venv-x86-backup-*`；前端使用 `npm ci` 重建。
 CUDA Toolkit 使用 `/usr/local/cuda`，不使用移植過來的 `.cuda-toolkit`。
 
@@ -89,7 +84,7 @@ uv sync --extra vad --extra musetalk --extra funasr
 ## 啟動
 
 ```bash
-bash scripts/start-jetson.sh
+bash scripts/dev/start-jetson.sh
 ```
 
 腳本先執行真實 CUDA 矩陣運算、FP16 卷積與 CTranslate2 能力檢查；CUDA
@@ -156,8 +151,8 @@ Wav2Lip、ER-NeRF、TalkingGaussian 等其他 Avatar 尚未驗證 ARM64 相依�
 ## 驗證
 
 ```bash
-uv run python scripts/check-cuda.py --models --output logs/jetson-cuda-verification.json
-uv run python scripts/check-integration.py
+uv run python scripts/ops/check-cuda.py --models --output logs/jetson-cuda-verification.json
+uv run python scripts/ops/check-integration.py
 uv run pytest
 cd web
 npm test
@@ -180,7 +175,7 @@ Phase A 商用交付基線採用**預錄呈現**（`Gemma-4-E2B` + `faster-whisp
 
 ```bash
 SERVER_PID=$(pgrep -f "src/app.py" | head -n1)
-uv run python scripts/run_voice_soak.py \
+uv run python scripts/ops/run_voice_soak.py \
   --base-url https://localhost:8010 \
   --turns 50 \
   --presentation prerecorded \

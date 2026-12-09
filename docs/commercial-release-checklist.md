@@ -62,7 +62,7 @@ SPDX-License-Identifier: Apache-2.0
 
 在建置或交付對外商業版本前，請逐項打勾並保留紀錄：
 
-- [ ] **驗證商業審查設定檔與合約測試**：執行 `uv run python scripts/check-integration.py config/config_commercial.yaml`，確認 `model.type == "musetalk"`、`presentation_modes` 為 `prerecorded`、`asr.model_size == "small"`、`llm.provider == "llamacpp"` 且 `llm.model == "gemma-4-E2B_q4_0-it"`，並確認無 `wav2lip`、`LFM2.5`、`qwen3.5`。
+- [ ] **驗證商業審查設定檔與合約測試**：執行 `uv run python scripts/ops/check-integration.py config/config_commercial.yaml`，確認 `model.type == "musetalk"`、`presentation_modes` 為 `prerecorded`、`asr.model_size == "small"`、`llm.provider == "llamacpp"` 且 `llm.model == "gemma-4-E2B_q4_0-it"`，並確認無 `wav2lip`、`LFM2.5`、`qwen3.5`。
 - [ ] **確認已解除 `Edge TTS` Blocking**：`config/config_commercial.yaml` 與執行期 `config/runtime_overrides.yaml` 之 `tts.type` 已替換為通過商用授權審查與音質驗收之引擎，並已移除 POC 暫用設定。
 - [ ] **確認已解除人物素材 Blocking**：`data/avatars/` 內僅包含客戶／公司擁有完整書面肖像與聲音授權之預錄角色（待機影片 + 說話影片），已移除開發測試角色 `musetalk_1`（`user_upload`）及所有 `wav2lip*` 範例角色。
 - [ ] **確認發行版無非商用程式碼與未授權權重**：已排除 `src/avatars/wav2lip/`（及依賴環境未保留研究用權重）、確認未打包 `LFM2.5*` / `Qwen3.5*` 權重；若僅提供預錄呈現且不開放現場重錄，確認未誤附不必要之未稽核即時權重。
@@ -70,7 +70,7 @@ SPDX-License-Identifier: Apache-2.0
 - [ ] **保留授權聲明與管理端安全邊界**：發行版保留根目錄 `LICENSE`、`NOTICE`、`THIRD_PARTY_NOTICES.md`、`third_party/licenses/`，且已設定管理者驗證邊界（密碼／PIN）與正式 HTTPS 憑證。
 - [ ] **執行完整回歸測試**：
   ```bash
-  uv run python scripts/check-integration.py
+  uv run python scripts/ops/check-integration.py
   uv run pytest
   cd web && npm test && npm run build
   ```

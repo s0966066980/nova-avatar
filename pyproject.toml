@@ -74,7 +74,7 @@ environments = ["sys_platform == 'linux' and platform_machine == 'aarch64'"]
 
 [tool.uv.sources]
 nova-avatar-musetalk = { path = "src/avatars/musetalk", editable = true }
-# Built by setup-jetson.sh before uv sync; pin the source to prevent uv run
+# Built by Dockerfile native-builder before uv sync; pin the source to prevent uv run
 # replacing the CUDA build with PyPI's CPU-only ARM64 wheel.
 ctranslate2 = [
     { path = ".local/jetson/wheels/ctranslate2-4.8.2-cp311-cp311-linux_aarch64.whl", marker = "platform_machine == 'aarch64' and python_version == '3.11'" },

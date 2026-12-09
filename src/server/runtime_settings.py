@@ -1566,7 +1566,7 @@ TTS_ENGINE_META = {
         "label": "MeloTTS（本機離線）",
         "module": "melotts_worker",
         "description": "MIT 授權本機離線多語 TTS（中／英／日／韓）；獨立 .venv-melotts",
-        "setup": "執行 bash scripts/setup-melotts.sh 安裝獨立 MeloTTS 環境",
+        "setup": "執行 bash scripts/docker/setup-melotts.sh 安裝獨立 MeloTTS 環境",
     },
 }
 

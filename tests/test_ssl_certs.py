@@ -9,7 +9,7 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "scripts" / "create_ssl_certs.sh"
+SCRIPT = ROOT / "scripts" / "ops" / "create_ssl_certs.sh"
 
 
 def _run_ssl_script(

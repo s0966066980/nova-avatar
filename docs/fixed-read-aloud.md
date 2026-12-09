@@ -5,7 +5,7 @@
 Jetson 上先使用以下入口，驗證固定回答的畫面與聲音連續性：
 
 ```bash
-bash scripts/start-jetson.sh --read-aloud
+bash scripts/dev/start-jetson.sh --read-aloud
 ```
 
 開啟 <https://localhost:3000>，選擇「朗讀模式」，啟動連線後輸入固定
@@ -21,7 +21,7 @@ bash scripts/start-jetson.sh --read-aloud
 並保留已保存的 LLM、語音輸入與舞台設定，可供對話和朗讀共用：
 
 ```bash
-bash scripts/start-jetson.sh
+bash scripts/dev/start-jetson.sh
 ```
 
 Jetson 入口把小型 CPU 運算的執行緒池預設為 1，避免 FFT、BLAS 與

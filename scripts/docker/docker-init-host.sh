@@ -9,7 +9,7 @@ set -euo pipefail
 
 usage() {
     cat <<'EOF'
-Usage: scripts/docker-init-host.sh [HOST_ROOT]
+Usage: scripts/docker/docker-init-host.sh [HOST_ROOT]
 
 Creates the Nova Avatar host directory layout under HOST_ROOT (defaults to
 NOVA_HOST_ROOT or /srv/nova-avatar), locks down secrets/ permissions (700),

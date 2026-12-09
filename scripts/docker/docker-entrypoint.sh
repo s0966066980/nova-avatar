@@ -9,7 +9,7 @@
 
 set -euo pipefail
 
-PROJECT_ROOT="${NOVA_APP_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+PROJECT_ROOT="${NOVA_APP_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 
 if [ -n "${NOVA_PYTHON_BIN:-}" ]; then
     PYTHON_BIN="$NOVA_PYTHON_BIN"
@@ -72,7 +72,7 @@ fi
 SKIP_CUDA="${NOVA_SKIP_CUDA_CHECK:-0}"
 if [ "$SKIP_CUDA" != "1" ] && [ "$SKIP_CUDA" != "true" ]; then
     echo "[nova-entrypoint] Running CUDA verification (set NOVA_SKIP_CUDA_CHECK=1 to skip)..."
-    "$PYTHON_BIN" "$PROJECT_ROOT/scripts/check-cuda.py"
+    "$PYTHON_BIN" "$PROJECT_ROOT/scripts/ops/check-cuda.py"
 fi
 
 cd "$PROJECT_ROOT"

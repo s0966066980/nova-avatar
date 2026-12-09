@@ -223,7 +223,7 @@ export NOVA_EMBEDDING_API_KEY="your-embedding-api-key"
 export NOVA_ADMIN_PASSWORD="your-strong-password"
 # 選用：固定重啟後仍有效的 session 簽章密鑰
 export NOVA_ADMIN_SESSION_SECRET="your-random-hex-secret"
-bash scripts/start-server.sh config/config_commercial.yaml
+bash scripts/dev/start-server.sh config/config_commercial.yaml
 ```
 
 ---
@@ -235,7 +235,7 @@ bash scripts/start-server.sh config/config_commercial.yaml
 1. **檢查 Git 追蹤檔案無任何憑證或金鑰外洩**：
 
 ```bash
-uv run python scripts/check-integration.py
+uv run python scripts/ops/check-integration.py
 ```
 
 2. **檢查各 `.env` 與金鑰檔權限皆為僅擁有者可讀寫（`600`）**：

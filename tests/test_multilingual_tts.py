@@ -392,7 +392,7 @@ def _load_melotts_worker_module():
     import importlib.util
     from pathlib import Path
 
-    worker_path = Path(__file__).resolve().parents[1] / "scripts" / "melotts_worker.py"
+    worker_path = Path(__file__).resolve().parents[1] / "scripts" / "workers" / "melotts_worker.py"
     spec = importlib.util.spec_from_file_location("melotts_worker", worker_path)
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)

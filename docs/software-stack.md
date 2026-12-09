@@ -61,9 +61,9 @@ Revenue-capped (`LFM2.5`), unaudited (`qwen3.5`), and non-commercial (`Wav2Lip`)
 components are excluded. Start it with:
 
 ```bash
-bash scripts/start-server.sh config/config_commercial.yaml
+bash scripts/dev/start-server.sh config/config_commercial.yaml
 # Or for dual-port development mode:
-# bash scripts/start-all.sh config/config_commercial.yaml
+# bash scripts/dev/start-all.sh config/config_commercial.yaml
 ```
 
 Distinguish **內部 POC 試用 (Internal POC)** from **對外商業銷售 (External Commercial Sale)**:

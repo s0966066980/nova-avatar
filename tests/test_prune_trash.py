@@ -1,10 +1,10 @@
 # Copyright (c) 2026 HongXian0903
 # SPDX-License-Identifier: Apache-2.0
-"""scripts/prune-trash.py lists by default and deletes only with --yes."""
+"""scripts/ops/prune-trash.py lists by default and deletes only with --yes."""
 import importlib.util
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "prune-trash.py"
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "ops" / "prune-trash.py"
 
 
 def _module():
