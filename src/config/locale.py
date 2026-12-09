@@ -92,6 +92,37 @@ LOCALE_REGISTRY: dict[str, LocaleSpec] = {spec.code: spec for spec in LOCALE_SPE
 _LOCALE_BY_CASEFOLD: dict[str, str] = {spec.code.lower(): spec.code for spec in LOCALE_SPECS}
 VOICE_FIELDS: tuple[str, ...] = tuple(spec.voice_field for spec in LOCALE_SPECS)
 
+EDGE_TTS_VOICES_BY_LOCALE: dict[str, tuple[dict[str, str], ...]] = {
+    "zh-TW": (
+        {"id": "zh-TW-HsiaoChenNeural", "name": "HsiaoChen", "label": "曉臻 HsiaoChen（女聲）", "gender": "female", "locale": "zh-TW"},
+        {"id": "zh-TW-HsiaoYuNeural", "name": "HsiaoYu", "label": "曉雨 HsiaoYu（女聲）", "gender": "female", "locale": "zh-TW"},
+        {"id": "zh-TW-YunJheNeural", "name": "YunJhe", "label": "雲哲 YunJhe（男聲）", "gender": "male", "locale": "zh-TW"},
+    ),
+    "en-US": (
+        {"id": "en-US-JennyNeural", "name": "Jenny", "label": "Jenny（美式女聲）", "gender": "female", "locale": "en-US"},
+        {"id": "en-US-AriaNeural", "name": "Aria", "label": "Aria（美式女聲）", "gender": "female", "locale": "en-US"},
+        {"id": "en-US-GuyNeural", "name": "Guy", "label": "Guy（美式男聲）", "gender": "male", "locale": "en-US"},
+    ),
+    "ja-JP": (
+        {"id": "ja-JP-NanamiNeural", "name": "Nanami", "label": "Nanami（日語女聲）", "gender": "female", "locale": "ja-JP"},
+        {"id": "ja-JP-AoiNeural", "name": "Aoi", "label": "Aoi（日語女聲）", "gender": "female", "locale": "ja-JP"},
+        {"id": "ja-JP-KeitaNeural", "name": "Keita", "label": "Keita（日語男聲）", "gender": "male", "locale": "ja-JP"},
+    ),
+    "ko-KR": (
+        {"id": "ko-KR-SunHiNeural", "name": "SunHi", "label": "SunHi（韓語女聲）", "gender": "female", "locale": "ko-KR"},
+        {"id": "ko-KR-JiMinNeural", "name": "JiMin", "label": "JiMin（韓語女聲）", "gender": "female", "locale": "ko-KR"},
+        {"id": "ko-KR-InJoonNeural", "name": "InJoon", "label": "InJoon（韓語男聲）", "gender": "male", "locale": "ko-KR"},
+    ),
+}
+EDGE_TTS_VOICES: tuple[dict[str, str], ...] = tuple(
+    voice for locale in SUPPORTED_LOCALES for voice in EDGE_TTS_VOICES_BY_LOCALE[locale]
+)
+EDGE_TTS_VOICE_IDS_BY_LOCALE: dict[str, frozenset[str]] = {
+    locale: frozenset(voice["id"] for voice in items)
+    for locale, items in EDGE_TTS_VOICES_BY_LOCALE.items()
+}
+EDGE_TTS_VOICE_IDS: frozenset[str] = frozenset().union(*EDGE_TTS_VOICE_IDS_BY_LOCALE.values())
+
 
 def is_supported_locale(value: object) -> bool:
     """Return True if value matches one of SUPPORTED_LOCALES (case/underscore tolerant)."""
@@ -134,22 +165,22 @@ def whisper_language_for_locale(locale: object) -> str:
     return LOCALE_REGISTRY[normalize_locale(locale)].whisper_language
 
 
-def locale_for_google_voice(voice_name: object) -> str | None:
-    """Infer canonical locale from a Google Cloud TTS voice name prefix."""
+def _locale_for_voice_prefix(voice_name: object, prefix_attr: str) -> str | None:
     name = str(voice_name or "").strip()
     for spec in LOCALE_SPECS:
-        if name.startswith(spec.google_prefix):
+        if name.startswith(getattr(spec, prefix_attr)):
             return spec.code
     return None
+
+
+def locale_for_google_voice(voice_name: object) -> str | None:
+    """Infer canonical locale from a Google Cloud TTS voice name prefix."""
+    return _locale_for_voice_prefix(voice_name, "google_prefix")
 
 
 def locale_for_edge_voice(voice_name: object) -> str | None:
     """Infer canonical locale from an Edge TTS voice name prefix."""
-    name = str(voice_name or "").strip()
-    for spec in LOCALE_SPECS:
-        if name.startswith(spec.edge_prefix):
-            return spec.code
-    return None
+    return _locale_for_voice_prefix(voice_name, "edge_prefix")
 
 
 def prewarm_text_for_voice(voice_name: object) -> str:

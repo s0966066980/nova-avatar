@@ -296,3 +296,33 @@ def test_edge_tts_synthesizes_and_prewarms_ja_and_ko_voices() -> None:
         edge.txt_to_audio(("안녕하세요", {"welcome": True}))
 
     assert seen_synth == [("ko-KR-InJoonNeural", "안녕하세요")]
+
+
+def test_apply_tts_settings_preview_only_preserves_conversation_locale(monkeypatch, tmp_path) -> None:
+    cfg = Config()
+    cfg.tts.type = "edgetts"
+    cfg.tts.ref_file = "zh-TW-HsiaoChenNeural"
+    cfg.conversation.locale = "zh-TW"
+    cfg.conversation.voice_ja_jp = "ja-JP-NanamiNeural"
+    cfg.llm.assistant_profile.output_locale = "zh-TW"
+    monkeypatch.setenv("NOVA_AVATAR_RUNTIME_OVERRIDES_ENABLED", "1")
+    monkeypatch.setenv("NOVA_AVATAR_RUNTIME_OVERRIDES_PATH", str(tmp_path / "overrides.json"))
+
+    with patch("src.server.runtime_settings._preview_tts", return_value="data:audio/wav;base64,PREVIEW") as preview_mock:
+        result = apply_tts_settings(
+            cfg,
+            {
+                "type": "edgetts",
+                "ref_file": "ja-JP-KeitaNeural",
+                "preview_only": True,
+            },
+            session_count=0,
+        )
+
+    assert result["preview_audio"] == "data:audio/wav;base64,PREVIEW"
+    assert preview_mock.call_args.kwargs["ref_file"] == "ja-JP-KeitaNeural"
+    assert cfg.conversation.locale == "zh-TW"
+    assert cfg.llm.assistant_profile.output_locale == "zh-TW"
+    assert cfg.tts.ref_file == "zh-TW-HsiaoChenNeural"
+    assert cfg.conversation.voice_ja_jp == "ja-JP-NanamiNeural"
+    assert not (tmp_path / "overrides.json").exists()

@@ -70,34 +70,181 @@ let epoch = 0, operation = 0, retry = null, timer = null, poll = null, observer 
 let selectionRevision = 0, preserveSelection = false, selectionWrites = Promise.resolve()
 const selectionPending = new Set()
 let editing = false
-const tr = (zh, en) => props.locale === 'en-US' ? en : zh
-const placeholder = computed(() => props.locale === 'en-US' ? props.settings.composer_placeholder_en : props.settings.composer_placeholder_zh)
+const COMPOSER_UI_TEXT = {
+  'ja-JP': {
+    '問題與附件': '質問と添付ファイル',
+    '未送出附件': '未送信の添付ファイル',
+    '移除': '削除',
+    '本輪參考附件': 'この質問の添付ファイル',
+    '頁碼': 'ページ',
+    '刪除附件': '添付ファイルを削除',
+    '附件分析尚未就緒：請載入相容的本機視覺模型。仍可文字對話。': '添付解析の準備ができていません：対応するローカル視覚モデルを読み込んでください。テキスト会話は利用できます。',
+    '每輪最多 4 個、單檔 20 MB；每場最多 20 個／200 MB。PDF 每輪最多 40 頁，可選頁碼。': '1回につき最大4件・各20 MB、セッション合計20件／200 MBまで。PDFは1回最大40ページ（範囲指定可）。',
+    '連線後可使用文字與附件。': '接続後にテキストと添付ファイルを利用できます。',
+    '分析來源：': '解析ソース：',
+    '重新選取檔案': '別のファイルを選択',
+    '關閉提示': '閉じる',
+    '附加 PDF／圖片': 'PDF／画像を添付',
+    '取消': 'キャンセル',
+    '送出': '送信'
+  },
+  'ko-KR': {
+    '問題與附件': '질문 및 첨부 파일',
+    '未送出附件': '전송 전 첨부 파일',
+    '移除': '제거',
+    '本輪參考附件': '이번 질문 첨부 파일',
+    '頁碼': '페이지',
+    '刪除附件': '첨부 파일 삭제',
+    '附件分析尚未就緒：請載入相容的本機視覺模型。仍可文字對話。': '첨부 분석이 준비되지 않았습니다: 호환되는 로컬 비전 모델을 불러오세요. 텍스트 대화는 가능합니다.',
+    '每輪最多 4 個、單檔 20 MB；每場最多 20 個／200 MB。PDF 每輪最多 40 頁，可選頁碼。': '질문당 최대 4개·파일당 20 MB, 세션당 최대 20개 / 200 MB. PDF는 질문당 최대 40페이지(범위 지정 가능).',
+    '連線後可使用文字與附件。': '연결 후 텍스트와 첨부 파일을 사용할 수 있습니다.',
+    '分析來源：': '분석 출처: ',
+    '重新選取檔案': '다른 파일 선택',
+    '關閉提示': '닫기',
+    '附加 PDF／圖片': 'PDF / 이미지 첨부',
+    '取消': '취소',
+    '送出': '전송'
+  }
+}
+const DEFAULT_PLACEHOLDERS = {
+  'ja-JP': '質問を入力するか、PDF／画像を添付してください',
+  'ko-KR': '질문을 입력하거나 PDF/이미지를 첨부하세요'
+}
+const tr = (zh, en) => props.locale === 'en-US' ? en : (COMPOSER_UI_TEXT[props.locale]?.[zh] ?? zh)
+const placeholder = computed(() => {
+  if (props.locale === 'en-US') return props.settings.composer_placeholder_en
+  if (props.locale === 'zh-TW') return props.settings.composer_placeholder_zh
+  return DEFAULT_PLACEHOLDERS[props.locale] || props.settings.composer_placeholder_zh
+})
 const path = () => `/api/conversations/${props.sessionId}`
 const headers = (extra = {}) => props.clientId ? { ...extra, 'X-Client-Id': props.clientId } : extra
 const json = (body) => ({ method: 'POST', headers: headers({ 'Content-Type': 'application/json' }), body: JSON.stringify(body) })
 const messages = {
-  reference_limit: ['每輪最多四個附件（包含已選附件）。', 'Choose at most four attachments, including existing files.'],
-  file_size: ['單檔須為 1 byte–20 MB。', 'Each file must be between 1 byte and 20 MB.'],
-  unsupported_file: ['支援 PDF、JPG、PNG、WebP。', 'Supported formats: PDF, JPG, PNG, WebP.'],
-  invalid_file: ['檔案無法讀取，請更換檔案。', 'Unable to read this file. Choose another file.'],
-  encrypted_pdf: ['請先解密 PDF 再上傳。', 'Decrypt the PDF before uploading.'],
-  session_quota: ['本場已達 20 個附件或 200 MB，請先刪除舊檔。', 'Session limit reached (20 files / 200 MB). Delete an earlier file.'],
-  invalid_pages: ['頁碼無效，請使用例如 1-3,5。', 'Invalid pages. Use a range such as 1-3,5.'],
-  page_limit: ['每輪最多 40 頁，請選擇較小的頁碼範圍。', 'Choose a smaller range (up to 40 pages per question).'],
-  pixel_limit: ['圖片超過 2400 萬像素，請先縮小。', 'Resize the image to at most 24 megapixels.'],
-  missing_attachment: ['附件已移除或場次已變更，請重新上傳。', 'Attachment removed or session changed. Upload it again.'],
-  session_reset: ['對話已清空，請重新選取附件。', 'Conversation cleared. Select your files again.'],
-  composer_disabled: ['舞台文字與附件輸入已關閉。', 'Stage text and attachment input is disabled.'],
-  vision_unavailable: ['本機視覺分析尚未就緒，請稍後重試。', 'Local vision is not ready. Try again later.'],
-  analysis_capacity: ['分析內容超過模型容量，請縮小頁碼範圍。', 'Analysis exceeds model capacity. Choose fewer pages.'],
-  analysis_unreadable: ['未能取得可靠的頁面分析，請指定較小頁碼範圍或重試。', 'Unable to read the page reliably. Choose a smaller page range or retry.'],
-  context_capacity: ['對話內容超過模型容量，請減少參考頁面、縮短問題或清空對話。', 'Context is full. Select fewer pages, shorten the question or clear the conversation.'],
-  llm_rate_limit: ['雲端 LLM 免費額度或請求頻率已達上限（429），請稍候再試。', 'Cloud LLM rate limit or free-tier quota reached (429). Please retry shortly.'],
-  llm_auth_error: ['雲端 LLM API 金鑰無效或未就緒（401/403），請聯絡管理員檢查 config/llm.env。', 'Cloud LLM authentication failed (401/403). Check server config/llm.env.'],
-  llm_model_not_found: ['找不到指定的雲端 LLM 模型（404），請聯絡管理員檢查模型設定。', 'Cloud LLM model or endpoint not found (404). Check model settings.'],
-  pipeline_error: ['分析或回覆失敗，已保留問題與附件，可修改後重試。', 'Analysis or reply failed. Your question and attachments are available for retry.']
+  reference_limit: {
+    'zh-TW': '每輪最多四個附件（包含已選附件）。',
+    'en-US': 'Choose at most four attachments, including existing files.',
+    'ja-JP': '1回の質問につき添付ファイルは最大4件（選択済みを含む）です。',
+    'ko-KR': '질문당 최대 4개의 첨부 파일(기존 선택 포함)만 선택할 수 있습니다.'
+  },
+  file_size: {
+    'zh-TW': '單檔須為 1 byte–20 MB。',
+    'en-US': 'Each file must be between 1 byte and 20 MB.',
+    'ja-JP': '1ファイルあたり 1 byte 〜 20 MB にしてください。',
+    'ko-KR': '파일 크기는 1 byte ~ 20 MB여야 합니다.'
+  },
+  unsupported_file: {
+    'zh-TW': '支援 PDF、JPG、PNG、WebP。',
+    'en-US': 'Supported formats: PDF, JPG, PNG, WebP.',
+    'ja-JP': '対応形式：PDF、JPG、PNG、WebP。',
+    'ko-KR': '지원 형식: PDF, JPG, PNG, WebP.'
+  },
+  invalid_file: {
+    'zh-TW': '檔案無法讀取，請更換檔案。',
+    'en-US': 'Unable to read this file. Choose another file.',
+    'ja-JP': 'このファイルを読み込めません。別のファイルを選択してください。',
+    'ko-KR': '이 파일을 읽을 수 없습니다. 다른 파일을 선택하세요.'
+  },
+  encrypted_pdf: {
+    'zh-TW': '請先解密 PDF 再上傳。',
+    'en-US': 'Decrypt the PDF before uploading.',
+    'ja-JP': 'PDF の暗号化を解除してからアップロードしてください。',
+    'ko-KR': 'PDF 암호를 해제한 후 업로드하세요.'
+  },
+  session_quota: {
+    'zh-TW': '本場已達 20 個附件或 200 MB，請先刪除舊檔。',
+    'en-US': 'Session limit reached (20 files / 200 MB). Delete an earlier file.',
+    'ja-JP': 'セッションの添付上限（20件 / 200 MB）に達しました。古いファイルを削除してください。',
+    'ko-KR': '세션 첨부 한도(20개 / 200 MB)에 도달했습니다. 이전 파일을 먼저 삭제하세요.'
+  },
+  invalid_pages: {
+    'zh-TW': '頁碼無效，請使用例如 1-3,5。',
+    'en-US': 'Invalid pages. Use a range such as 1-3,5.',
+    'ja-JP': 'ページ範囲が無効です。1-3,5 のように指定してください。',
+    'ko-KR': '페이지 범위가 올바르지 않습니다. 예: 1-3,5'
+  },
+  page_limit: {
+    'zh-TW': '每輪最多 40 頁，請選擇較小的頁碼範圍。',
+    'en-US': 'Choose a smaller range (up to 40 pages per question).',
+    'ja-JP': '1回の質問につき最大40ページです。より狭い範囲を選択してください。',
+    'ko-KR': '질문당 최대 40페이지입니다. 더 작은 범위를 선택하세요.'
+  },
+  pixel_limit: {
+    'zh-TW': '圖片超過 2400 萬像素，請先縮小。',
+    'en-US': 'Resize the image to at most 24 megapixels.',
+    'ja-JP': '画像が2400万画素を超えています。サイズを小さくしてください。',
+    'ko-KR': '이미지가 2400만 화소를 초과합니다. 크기를 줄여 주세요.'
+  },
+  missing_attachment: {
+    'zh-TW': '附件已移除或場次已變更，請重新上傳。',
+    'en-US': 'Attachment removed or session changed. Upload it again.',
+    'ja-JP': '添付ファイルが削除されたかセッションが変更されました。再度アップロードしてください。',
+    'ko-KR': '첨부 파일이 제거되었거나 세션이 변경되었습니다. 다시 업로드하세요.'
+  },
+  session_reset: {
+    'zh-TW': '對話已清空，請重新選取附件。',
+    'en-US': 'Conversation cleared. Select your files again.',
+    'ja-JP': '会話がリセットされました。ファイルを再度選択してください。',
+    'ko-KR': '대화가 초기화되었습니다. 파일을 다시 선택하세요.'
+  },
+  composer_disabled: {
+    'zh-TW': '舞台文字與附件輸入已關閉。',
+    'en-US': 'Stage text and attachment input is disabled.',
+    'ja-JP': 'ステージのテキストおよび添付入力は無効です。',
+    'ko-KR': '스테이지 텍스트 및 첨부 입력이 비활성화되었습니다.'
+  },
+  vision_unavailable: {
+    'zh-TW': '本機視覺分析尚未就緒，請稍後重試。',
+    'en-US': 'Local vision is not ready. Try again later.',
+    'ja-JP': 'ローカル画像解析の準備ができていません。しばらくしてから再試行してください。',
+    'ko-KR': '로컬 비전 분석이 아직 준비되지 않았습니다. 잠시 후 다시 시도하세요.'
+  },
+  analysis_capacity: {
+    'zh-TW': '分析內容超過模型容量，請縮小頁碼範圍。',
+    'en-US': 'Analysis exceeds model capacity. Choose fewer pages.',
+    'ja-JP': '解析内容がモデル容量を超えました。ページ範囲を絞ってください。',
+    'ko-KR': '분석 내용이 모델 용량을 초과했습니다. 페이지 범위를 줄여 주세요.'
+  },
+  analysis_unreadable: {
+    'zh-TW': '未能取得可靠的頁面分析，請指定較小頁碼範圍或重試。',
+    'en-US': 'Unable to read the page reliably. Choose a smaller page range or retry.',
+    'ja-JP': 'ページを正しく解析できませんでした。ページ数を減らすか再試行してください。',
+    'ko-KR': '페이지를 안정적으로 읽지 못했습니다. 페이지 범위를 줄이거나 다시 시도하세요.'
+  },
+  context_capacity: {
+    'zh-TW': '對話內容超過模型容量，請減少參考頁面、縮短問題或清空對話。',
+    'en-US': 'Context is full. Select fewer pages, shorten the question or clear the conversation.',
+    'ja-JP': '会話コンテキストが上限に達しました。ページ数を減らすか質問を短くするか会話をリセットしてください。',
+    'ko-KR': '대화 컨텍스트가 가득 찼습니다. 페이지를 줄이거나 질문을 짧게 하거나 대화를 초기화하세요.'
+  },
+  llm_rate_limit: {
+    'zh-TW': '雲端 LLM 免費額度或請求頻率已達上限（429），請稍候再試。',
+    'en-US': 'Cloud LLM rate limit or free-tier quota reached (429). Please retry shortly.',
+    'ja-JP': 'クラウド LLM のリクエスト上限または無料枠（429）に達しました。しばらくしてから再試行してください。',
+    'ko-KR': '클라우드 LLM 요청 한도 또는 무료 할당량(429)에 도달했습니다. 잠시 후 다시 시도하세요.'
+  },
+  llm_auth_error: {
+    'zh-TW': '雲端 LLM API 金鑰無效或未就緒（401/403），請聯絡管理員檢查 config/llm.env。',
+    'en-US': 'Cloud LLM authentication failed (401/403). Check server config/llm.env.',
+    'ja-JP': 'クラウド LLM の認証に失敗しました（401/403）。管理者に config/llm.env の確認を依頼してください。',
+    'ko-KR': '클라우드 LLM 인증에 실패했습니다(401/403). 관리자에게 config/llm.env 확인을 요청하세요.'
+  },
+  llm_model_not_found: {
+    'zh-TW': '找不到指定的雲端 LLM 模型（404），請聯絡管理員檢查模型設定。',
+    'en-US': 'Cloud LLM model or endpoint not found (404). Check model settings.',
+    'ja-JP': '指定されたクラウド LLM モデルが見つかりません（404）。モデル設定を確認してください。',
+    'ko-KR': '지정한 클라우드 LLM 모델을 찾을 수 없습니다(404). 모델 설정을 확인하세요.'
+  },
+  pipeline_error: {
+    'zh-TW': '分析或回覆失敗，已保留問題與附件，可修改後重試。',
+    'en-US': 'Analysis or reply failed. Your question and attachments are available for retry.',
+    'ja-JP': '解析または応答に失敗しました。質問と添付ファイルは保持されているため再試行できます。',
+    'ko-KR': '분석 또는 응답에 실패했습니다. 질문과 첨부 파일이 유지되었으니 수정 후 다시 시도하세요.'
+  }
 }
-function fail(value) { error.value = messages[value]?.[props.locale === 'en-US' ? 1 : 0] || value }
+function fail(value) {
+  const entry = messages[value]
+  error.value = entry ? (entry[props.locale] || entry['zh-TW']) : value
+}
 let lastLayout = ''
 function layout() {
   if (!props.stage || !root.value?.parentElement) return

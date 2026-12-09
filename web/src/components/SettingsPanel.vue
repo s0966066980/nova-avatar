@@ -1412,7 +1412,7 @@
               <div class="field-control-area">
                 <select class="std-select" v-model="ttsDraft.type">
                   <option value="edgetts">Edge-TTS (雲端免顯存 · 低延遲)</option>
-                  <option value="googletts">Google Cloud TTS (四語雲端 · 雲端額度護欄)</option>
+                  <option value="googletts">Google Cloud TTS (四語雲端)</option>
                 </select>
               </div>
             </div>

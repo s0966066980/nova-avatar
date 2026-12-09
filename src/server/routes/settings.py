@@ -40,6 +40,7 @@ from src.server.runtime_settings import (
 )
 from src.server.state import state
 from src.server.request_origin import has_local_display, is_loopback_request
+from src.config.locale import LOCALE_SPECS, SUPPORTED_LOCALES
 from src.tts import google_auth
 from src.tts.engines.google import list_google_voices
 from src.scene.service import (
@@ -380,20 +381,19 @@ async def refresh_google_tts_voices(request):
     try:
         loop = asyncio.get_running_loop()
         voices = await loop.run_in_executor(None, lambda: list_google_voices(refresh=True))
-        return _json(
+        data = {
+            spec.code.lower().replace("-", "_"): voices[spec.code]
+            for spec in LOCALE_SPECS
+        }
+        data.update(
             {
-                "code": 0,
-                "msg": "ok",
-                "data": {
-                    "zh_tw": voices["zh-TW"],
-                    "en_us": voices["en-US"],
-                    "voices": {"zh-TW": voices["zh-TW"], "en-US": voices["en-US"]},
-                    "source": voices["source"],
-                    "cached": voices["cached"],
-                    "credentials": google_auth.credentials_status(),
-                },
+                "voices": {locale: voices[locale] for locale in SUPPORTED_LOCALES},
+                "source": voices["source"],
+                "cached": voices["cached"],
+                "credentials": google_auth.credentials_status(),
             }
         )
+        return _json({"code": 0, "msg": "ok", "data": data})
     except Exception as exc:
         logger.exception("刷新 Google Cloud TTS 聲線清單失敗")
         return _json({"code": -1, "msg": str(exc)}, status=500)

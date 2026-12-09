@@ -547,3 +547,17 @@ def test_non_edge_tts_rejects_voice_controls_require_edge_tts(env):
         await session.close()
 
     asyncio.run(run())
+
+
+def test_check_language_support_uses_locale_accurate_errors_for_non_default_locales():
+    cfg = Config()
+    for locale in ('en-US', 'ja-JP', 'ko-KR'):
+        cfg.asr.type = 'custom'
+        cfg.tts.type = 'edgetts'
+        with pytest.raises(ValueError, match='locale_requires_whisper'):
+            conversations.check_language_support(cfg, locale)
+
+        cfg.asr.type = 'whisper'
+        cfg.tts.type = 'custom'
+        with pytest.raises(ValueError, match='locale_requires_edge_tts'):
+            conversations.check_language_support(cfg, locale)

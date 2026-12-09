@@ -12,6 +12,7 @@ from aiohttp import web
 
 from src.config.locale import (
     DEFAULT_LOCALE,
+    EDGE_TTS_VOICES_BY_LOCALE,
     LOCALE_REGISTRY,
     LOCALE_SPECS,
     SUPPORTED_LOCALES,
@@ -27,26 +28,8 @@ from src.server.state import state
 
 
 VOICES = {
-    'zh-TW': [
-        {'id': 'zh-TW-HsiaoChenNeural', 'label': '曉臻（女聲）'},
-        {'id': 'zh-TW-HsiaoYuNeural', 'label': '曉雨（女聲）'},
-        {'id': 'zh-TW-YunJheNeural', 'label': '雲哲（男聲）'},
-    ],
-    'en-US': [
-        {'id': 'en-US-JennyNeural', 'label': 'Jenny（美式女聲）'},
-        {'id': 'en-US-AriaNeural', 'label': 'Aria（美式女聲）'},
-        {'id': 'en-US-GuyNeural', 'label': 'Guy（美式男聲）'},
-    ],
-    'ja-JP': [
-        {'id': 'ja-JP-NanamiNeural', 'label': 'Nanami（日語女聲）'},
-        {'id': 'ja-JP-AoiNeural', 'label': 'Aoi（日語女聲）'},
-        {'id': 'ja-JP-KeitaNeural', 'label': 'Keita（日語男聲）'},
-    ],
-    'ko-KR': [
-        {'id': 'ko-KR-SunHiNeural', 'label': 'SunHi（韓語女聲）'},
-        {'id': 'ko-KR-JiMinNeural', 'label': 'JiMin（韓語女聲）'},
-        {'id': 'ko-KR-InJoonNeural', 'label': 'InJoon（韓語男聲）'},
-    ],
+    locale: [dict(voice) for voice in items]
+    for locale, items in EDGE_TTS_VOICES_BY_LOCALE.items()
 }
 
 
@@ -127,9 +110,9 @@ def resolve_asr_language(config, locale: str | None = None) -> str:
 
 def check_language_support(config, locale: str) -> None:
     if locale != DEFAULT_LOCALE and getattr(config.asr, 'type', '') != 'whisper':
-        raise ValueError('english_requires_whisper')
+        raise ValueError('locale_requires_whisper')
     if locale != DEFAULT_LOCALE and getattr(config.tts, 'type', '') not in {'edgetts', 'googletts'}:
-        raise ValueError('english_requires_edge_tts')
+        raise ValueError('locale_requires_edge_tts')
 
 
 def configure_avatar(avatar, values: dict) -> None:
