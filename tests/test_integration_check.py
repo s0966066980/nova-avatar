@@ -9,7 +9,7 @@ from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "scripts/check-integration.py"
+SCRIPT = ROOT / "scripts/ops/check-integration.py"
 SPEC = importlib.util.spec_from_file_location("integration_check", SCRIPT)
 integration_check = importlib.util.module_from_spec(SPEC)
 assert SPEC and SPEC.loader

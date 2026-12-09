@@ -30,7 +30,7 @@ SPDX-License-Identifier: Apache-2.0
 
 ## A. 出廠預設的模型鏈路
 
-`bash scripts/start-jetson.sh` 使用 [config_jetson.yaml](../config/config_jetson.yaml)。
+`bash scripts/dev/start-jetson.sh` 使用 [config_jetson.yaml](../config/config_jetson.yaml)。
 
 | 環節 | 模型／元件 | 預設值與位置 | 授權依據 |
 | --- | --- | --- | --- |
@@ -92,8 +92,7 @@ SPDX-License-Identifier: Apache-2.0
 | Ministral-3-3B-Instruct-2512 Q4_K_M | `Ministral-3-3B-Instruct-2512-Q4_K_M.gguf` | 固定 revision README 標示 Apache-2.0，上游快照沒有獨立 LICENSE 檔，見 `llama/metadata/ministral3-3b/` |
 | Qwen3.5-4B／2B UD-Q4_K_XL | `Qwen3.5-4B-UD-Q4_K_XL.gguf`、`Qwen3.5-2B-UD-Q4_K_XL.gguf` | **來源與授權未稽核**：沒有來源或授權紀錄 |
 
-另有 `models/llm/Qwen3.5-4B-Q4_K_M.gguf`，同樣未稽核。`scripts/build-jetson-llama.sh --download-model`
-會以固定 revision 下載 Qwen 模型並驗證 SHA-256，驗證檔案完整性不等於稽核授權。
+另有 `models/llm/Qwen3.5-4B-Q4_K_M.gguf`，同樣未稽核。`Qwen3.5-4B-UD-Q4_K_XL.gguf` 若手動下載，需自行驗證 SHA-256，且驗證檔案完整性不等於稽核授權。
 
 Gemma-4-E2B 與其 mmproj 也用於**對話附件**的圖片與 PDF 頁面分析，見
 [對話附件](conversation-attachments.md)。Ollama 也可作為相容的本機 LLM 服務。
@@ -139,7 +138,7 @@ FunASR 只保留作比較基準：正式採用的語音模型需要「可本機�
 回答品質、回應速度、播放連續性及資源表現。只確認模型載得動不算通過。建議流程：
 
 1. 先執行真實推論，不要只用 `torch.cuda.is_available()` 判斷：
-   `uv run python scripts/check-cuda.py --models`。
+   `uv run python scripts/ops/check-cuda.py --models`。
 2. LLM 更換後，用問候、隱含多步驟、差異比較、指定三項看板與純口述五種問題驗證，
    見 [對話模型、角色與回覆規則](llm-reply-rules.md)。
 3. 在控制台以「語音驗證」跑真實語音鏈路。

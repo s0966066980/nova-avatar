@@ -61,7 +61,7 @@ override that profile.
 The repository handoff gate remains:
 
 ```bash
-uv run python scripts/check-integration.py
+uv run python scripts/ops/check-integration.py
 uv run pytest
 cd web
 npm test

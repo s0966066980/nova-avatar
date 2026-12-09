@@ -39,29 +39,29 @@ SPDX-License-Identifier: Apache-2.0
 | `runtime-core`（預設） | `nova-avatar:jetson-core` | Phase A 商用基線（**預錄呈現**） | 包含前端 `web/dist/`、CUDA `CTranslate2`（`faster-whisper`）、Silero VAD、`Owned llama-server`、Haystack + Qdrant 知識庫與完整舞台／控制台 |
 | `runtime-realtime`（選用） | `nova-avatar:jetson-realtime` | MuseTalk 即時嘴型 | 基於 `runtime-core` 追加 `--extra musetalk` 依賴；強綁定硬體與 TensorRT 版本的 `.engine` 快取一律外掛於 `cache/`，不打包進映像 |
 
-### 使用 `scripts/docker-build-export.sh` 建置
+### 使用 `scripts/docker/docker-build-export.sh` 建置
 
 ```bash
 # 1. 建置預設商用基線（預錄呈現）
-bash scripts/docker-build-export.sh --target runtime-core --tag nova-avatar:jetson-core-v1.0.0
+bash scripts/docker/docker-build-export.sh --target runtime-core --tag nova-avatar:jetson-core-v1.0.0
 
 # 2. 若需 MuseTalk 即時嘴型，改建置 runtime-realtime
-bash scripts/docker-build-export.sh --target runtime-realtime --tag nova-avatar:jetson-realtime-v1.0.0
+bash scripts/docker/docker-build-export.sh --target runtime-realtime --tag nova-avatar:jetson-realtime-v1.0.0
 
 # 可用 --jobs 控制 native-builder 編譯並行數（預設 8）
-bash scripts/docker-build-export.sh --target runtime-core --jobs 4
+bash scripts/docker/docker-build-export.sh --target runtime-core --jobs 4
 ```
 
 ### 交付方式 A：離線 Tarball（無網路／隔離機房）
 
 ```bash
 # 建置機：建置並匯出壓縮檔
-bash scripts/docker-build-export.sh \
+bash scripts/docker/docker-build-export.sh \
   --target runtime-core \
   --tag nova-avatar:jetson-core-v1.0.0 \
   --export dist/nova-avatar-jetson-core-v1.0.0.tar.gz
 
-# 將 .tar.gz、compose.yaml、.env.docker.example、scripts/docker-init-host.sh 複製至目標機
+# 將 .tar.gz、compose.yaml、.env.docker.example、scripts/docker/docker-init-host.sh 複製至目標機
 
 # 目標機：匯入映像
 gunzip -c nova-avatar-jetson-core-v1.0.0.tar.gz | docker load
@@ -84,11 +84,11 @@ docker pull registry.example.com/nova/nova-avatar:jetson-core-v1.0.0
 
 ### 3.1 初始化 `/srv/nova-avatar/`
 
-在目標機執行 [scripts/docker-init-host.sh](../scripts/docker-init-host.sh)（可傳入自訂根目錄路徑，預設為 `/srv/nova-avatar`）：
+在目標機執行 [scripts/docker/docker-init-host.sh](../scripts/docker/docker-init-host.sh)（可傳入自訂根目錄路徑，預設為 `/srv/nova-avatar`）：
 
 ```bash
 sudo mkdir -p /srv/nova-avatar && sudo chown "$USER:$USER" /srv/nova-avatar
-bash scripts/docker-init-host.sh /srv/nova-avatar
+bash scripts/docker/docker-init-host.sh /srv/nova-avatar
 ```
 
 腳本會建立七個子目錄、將 `secrets/` 權限鎖定為 `700`，並輸出資產與憑證檢查清單：
@@ -122,7 +122,7 @@ bash scripts/docker-init-host.sh /srv/nova-avatar
 
 ### 3.4 準備單機 HTTPS 憑證
 
-跨裝置開啟麥克風與 WebRTC 需使用受信任的 HTTPS 憑證。可在目標機或交付環境以 [scripts/create_ssl_certs.sh](../scripts/create_ssl_certs.sh) 產生多 SAN 憑證後放入 `/srv/nova-avatar/ssl_certs/`，並依 [https-device-trust.md](https-device-trust.md) 在客戶端裝置匯入 `rootCA.crt`。
+跨裝置開啟麥克風與 WebRTC 需使用受信任的 HTTPS 憑證。可在目標機或交付環境以 [scripts/ops/create_ssl_certs.sh](../scripts/ops/create_ssl_certs.sh) 產生多 SAN 憑證後放入 `/srv/nova-avatar/ssl_certs/`，並依 [https-device-trust.md](https-device-trust.md) 在客戶端裝置匯入 `rootCA.crt`。
 
 ---
 
@@ -144,7 +144,7 @@ docker compose --env-file .env.docker logs -f nova-avatar
 curl -sk https://127.0.0.1:8010/health
 ```
 
-> 容器啟動時 `scripts/docker-entrypoint.sh` 會驗證必要掛載目錄、`web/dist` 與 CUDA 推論自檢（除錯時可暫設 `NOVA_SKIP_CUDA_CHECK=1` 跳過），確認就緒後 `healthcheck` 會回報 `healthy`。
+> 容器啟動時 `scripts/docker/docker-entrypoint.sh` 會驗證必要掛載目錄、`web/dist` 與 CUDA 推論自檢（除錯時可暫設 `NOVA_SKIP_CUDA_CHECK=1` 跳過），確認就緒後 `healthcheck` 會回報 `healthy`。
 
 ---
 

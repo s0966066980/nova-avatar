@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 
@@ -47,7 +47,7 @@ def main() -> None:
             raise RuntimeError("CUDA matrix multiplication / FP16 convolution failed")
     report["torch_cuda_kernels"] = "passed"
     if ctranslate2.get_cuda_device_count() < 1:
-        raise RuntimeError("CTranslate2 has no CUDA device; run scripts/build-jetson-ctranslate2.sh")
+        raise RuntimeError("CTranslate2 has no CUDA device; rebuild via Dockerfile or CTranslate2 CUDA wheel")
     report["ctranslate2_compute_types"] = sorted(ctranslate2.get_supported_compute_types("cuda"))
     if "float16" not in report["ctranslate2_compute_types"]:
         raise RuntimeError("CTranslate2 CUDA FP16 is unavailable")

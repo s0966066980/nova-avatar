@@ -7,7 +7,7 @@
 
 set -euo pipefail
 
-PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 TARGET="runtime-core"
 TAG=""
@@ -17,7 +17,7 @@ NATIVE_IMAGE=""
 
 usage() {
     cat <<'EOF'
-Usage: scripts/docker-build-export.sh [OPTIONS]
+Usage: scripts/docker/docker-build-export.sh [OPTIONS]
 
 Options:
   --target <runtime-core|runtime-realtime|native-builder>

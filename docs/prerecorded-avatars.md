@@ -4,7 +4,7 @@
 
 在控制台的「設定 → 數位人與畫質 → 數位人呈現方式」選擇
 MuseTalk 即時嘴型或預錄呈現。每位角色會分別保存選擇，重新啟動
-`bash scripts/start-jetson.sh` 後沿用。既有角色預設 MuseTalk。
+`bash scripts/dev/start-jetson.sh` 後沿用。既有角色預設 MuseTalk。
 
 預錄呈現使用待機與說話兩支循環影片；回覆語音有聲時播放說話動作，
 靜音超過 300 ms、回答結束或中斷後回待機。嘴型是通用動作，

@@ -32,14 +32,14 @@ belong in `.scratch/` under the repository's issue-tracker convention.
 3. Run the offline project check:
 
    ```bash
-   uv run python scripts/check-integration.py
+   uv run python scripts/ops/check-integration.py
    ```
 
 4. Only when the configured LLM and TTS services are intentionally available,
    run their smoke check; it writes no audio unless an output path is supplied:
 
    ```bash
-   uv run python scripts/check-integration.py --smoke
+   uv run python scripts/ops/check-integration.py --smoke
    ```
 
 5. Before handoff, run Python tests, frontend tests, and the production build.

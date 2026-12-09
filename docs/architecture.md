@@ -157,7 +157,7 @@ MuseTalk 綠幕角色可在伺服器端做**綠幕色鍵去背**，再放到共�
 | `tools/` | `skill-maintenance/` |
 | `config/` | 不可變的**出廠預設設定**（`config_commercial.yaml`、`config_jetson*.yaml`）與憑證範本（`cwa.env.example`、`google_tts.env.example`、`llm.env.example`） |
 | `Dockerfile`、`compose.yaml`、`.env.docker.example` | Jetson AGX Orin 單一應用容器 Multi-stage 建置與 Docker Compose 正式部署設定（[ADR-0024](adr/0024-jetson-docker-deployment.md)、[docker-deployment.md](docker-deployment.md)） |
-| `scripts/` | Docker 宿主初始化與建置匯出（`docker-init-host.sh`、`docker-build-export.sh`、`docker-entrypoint.sh`）、憑證、`:8010` 單一入口（`start-server.sh`）與秘密／整合檢查（`check-integration.py`） |
+| `scripts/` | 依生命週期分組：`docker/`（`docker-init-host.sh`、`docker-build-export.sh`、`docker-entrypoint.sh`）、`dev/`（`start-server.sh`、`start-jetson.sh`、`start-all.sh`）、`ops/`（`create_ssl_certs.sh`、`check-integration.py`、`check-cuda.py`）與 `workers/`（`melotts_worker.py`） |
 | `data/` | 角色與預錄素材（`avatars/`）、背景（`backgrounds/`）與本機知識庫／Qdrant 索引（`knowledge/`，不入 Git） |
 
 ## 正式部署與設定的層次
@@ -180,12 +180,12 @@ Jetson AGX Orin 正式部署採 **Docker Compose 單一應用容器**（[ADR-002
 | llama.cpp（對話 LLM） | `http://127.0.0.1:8080/v1` | 由後端以 `Popen` 啟動並持有（**Owned llama-server**），正常關閉時一併停止 |
 | llama.cpp（CPU 嵌入服務） | `http://127.0.0.1:11437/v1` | 選用，按需啟動之純 CPU `Owned llama-server --embedding`（`-ngl 0`），正常關閉時一併停止 |
 
-HTTPS 是瀏覽器取得麥克風權限所需，憑證由 `scripts/create_ssl_certs.sh` 產生。
+HTTPS 是瀏覽器取得麥克風權限所需，憑證由 `scripts/ops/create_ssl_certs.sh` 產生。
 
 ## Jetson 資源邊界
 
 - AGX Orin 的 CPU 與 GPU 共用記憶體；系統、WebRTC 媒體排程、解碼與推論共用同一批 CPU。
-  `scripts/start-jetson.sh` 預設把 OpenMP／OpenBLAS／MKL／OpenCV 執行緒限制為 1
+  `scripts/dev/start-jetson.sh` 預設把 OpenMP／OpenBLAS／MKL／OpenCV 執行緒限制為 1
   （可用 `NOVA_AVATAR_CPU_THREADS` 調整），避免小型運算爭用 CPU。
 - Orin 的 `nvidia-smi` 無法回報可用顯存，llama.cpp 的 GPU 層數規劃以
   `torch.cuda.mem_get_info()` 作為 fallback。

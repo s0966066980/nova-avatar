@@ -21,7 +21,7 @@ EXTRA_HOSTS=()
 
 usage() {
     cat <<'EOF'
-Usage: scripts/create_ssl_certs.sh [options] [HOST_OR_IP ...]
+Usage: scripts/ops/create_ssl_certs.sh [options] [HOST_OR_IP ...]
 
 Options:
   --cert PATH         Output server certificate path (default: ssl_certs/localhost.crt)

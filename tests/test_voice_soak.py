@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from scripts.run_voice_soak import (
+from scripts.ops.run_voice_soak import (
     EventBroker,
     SoakPeer,
     fetch_presentation_mode,
@@ -325,10 +325,10 @@ class ReconnectAndEndToEndSoakTests(unittest.IsolatedAsyncioTestCase):
         )
 
         with (
-            patch("scripts.run_voice_soak.SoakPeer", FakeSoakPeer),
-            patch("scripts.run_voice_soak.synthesize_fixture", side_effect=fake_synth),
-            patch("scripts.run_voice_soak.fetch_health", side_effect=fake_health),
-            patch("scripts.run_voice_soak.fetch_presentation_mode", return_value="prerecorded"),
+            patch("scripts.ops.run_voice_soak.SoakPeer", FakeSoakPeer),
+            patch("scripts.ops.run_voice_soak.synthesize_fixture", side_effect=fake_synth),
+            patch("scripts.ops.run_voice_soak.fetch_health", side_effect=fake_health),
+            patch("scripts.ops.run_voice_soak.fetch_presentation_mode", return_value="prerecorded"),
         ):
             report = await run_soak(args)
 
@@ -378,10 +378,10 @@ class ReconnectAndEndToEndSoakTests(unittest.IsolatedAsyncioTestCase):
 
         strict_args = parse_args(["--turns", "1", "--presentation", "prerecorded"])
         with (
-            patch("scripts.run_voice_soak.SoakPeer", UnusedPeer),
-            patch("scripts.run_voice_soak.synthesize_fixture", side_effect=fake_synth),
-            patch("scripts.run_voice_soak.fetch_health", side_effect=fake_health),
-            patch("scripts.run_voice_soak.fetch_presentation_mode", return_value="realtime"),
+            patch("scripts.ops.run_voice_soak.SoakPeer", UnusedPeer),
+            patch("scripts.ops.run_voice_soak.synthesize_fixture", side_effect=fake_synth),
+            patch("scripts.ops.run_voice_soak.fetch_health", side_effect=fake_health),
+            patch("scripts.ops.run_voice_soak.fetch_presentation_mode", return_value="realtime"),
         ):
             with self.assertRaises(RuntimeError):
                 await run_soak(strict_args)
@@ -403,10 +403,10 @@ class ReconnectAndEndToEndSoakTests(unittest.IsolatedAsyncioTestCase):
             ["--turns", "1", "--presentation", "prerecorded", "--allow-presentation-mismatch"]
         )
         with (
-            patch("scripts.run_voice_soak.SoakPeer", MinimalPeer),
-            patch("scripts.run_voice_soak.synthesize_fixture", side_effect=fake_synth),
-            patch("scripts.run_voice_soak.fetch_health", side_effect=fake_health),
-            patch("scripts.run_voice_soak.fetch_presentation_mode", return_value="realtime"),
+            patch("scripts.ops.run_voice_soak.SoakPeer", MinimalPeer),
+            patch("scripts.ops.run_voice_soak.synthesize_fixture", side_effect=fake_synth),
+            patch("scripts.ops.run_voice_soak.fetch_health", side_effect=fake_health),
+            patch("scripts.ops.run_voice_soak.fetch_presentation_mode", return_value="realtime"),
         ):
             report = await run_soak(override_args)
         self.assertEqual(report["environment"]["presentation"], "prerecorded")

@@ -16,7 +16,7 @@ YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 NC='\033[0m'
 
-PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 FRONTEND_DIR="$PROJECT_ROOT/web"
 CONFIG_FILE="config/config.yaml"
 PROD_MODE=0
@@ -31,7 +31,7 @@ for arg in "$@"; do
     esac
 done
 if [ "$PROD_MODE" -eq 1 ]; then
-    exec bash "$PROJECT_ROOT/scripts/start-server.sh" "$CONFIG_FILE"
+    exec bash "$PROJECT_ROOT/scripts/dev/start-server.sh" "$CONFIG_FILE"
 fi
 BACKEND_PID=""
 

@@ -7,7 +7,7 @@
 
 set -euo pipefail
 
-PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 MELO_VENV="${1:-$PROJECT_ROOT/.venv-melotts}"
 ARCH="$(uname -m)"
 
@@ -37,6 +37,6 @@ uv pip install --python "$MELO_VENV/bin/python" \
     "librosa==0.9.1" "pydub==0.25.1" "eng_to_ipa==0.0.2" "inflect==7.0.0" \
     "unidecode==1.3.7" "pypinyin==0.50.0" "cn2an==0.5.22" "jieba==0.42.1" \
     "langid==1.1.6" "loguru==0.7.2" tqdm scipy
-"$MELO_VENV/bin/python" "$PROJECT_ROOT/scripts/fix-jetson-wheel-tags.py" || true
+"$MELO_VENV/bin/python" "$PROJECT_ROOT/scripts/docker/fix-jetson-wheel-tags.py" || true
 uv pip install --python "$MELO_VENV/bin/python" --no-deps \
     "git+https://github.com/myshell-ai/MeloTTS.git@209145371cff8fc3bd60d7be902ea69cbdb7965a"

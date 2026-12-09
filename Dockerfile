@@ -155,21 +155,23 @@ RUN --mount=type=cache,target=/root/.cache/uv uv python install 3.11
 COPY --from=native-artifacts /opt/ctranslate2/wheels /app/.local/jetson/wheels/
 COPY pyproject.toml uv.lock README.md LICENSE NOTICE THIRD_PARTY_NOTICES.md ./
 COPY src/avatars/musetalk/pyproject.toml ./src/avatars/musetalk/pyproject.toml
-COPY scripts/fix-jetson-wheel-tags.py scripts/setup-melotts.sh ./scripts/
+COPY scripts/docker/fix-jetson-wheel-tags.py scripts/docker/setup-melotts.sh ./scripts/docker/
 
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --python 3.11 --no-dev --no-install-project --extra vad --upgrade-package ctranslate2 && \
-    /app/.venv/bin/python scripts/fix-jetson-wheel-tags.py && \
-    bash scripts/setup-melotts.sh /app/.venv-melotts
+    /app/.venv/bin/python scripts/docker/fix-jetson-wheel-tags.py && \
+    bash scripts/docker/setup-melotts.sh /app/.venv-melotts
 
 # Copy application source, immutable factory configs, scripts, and web/dist last for fast rebuilds
 COPY src/ ./src/
 COPY config/config.yaml config/config_*.yaml config/prompt_en.txt config/*.env.example ./config/
-COPY scripts/check-cuda.py scripts/docker-entrypoint.sh scripts/melotts_worker.py ./scripts/
-COPY scripts/lib/server-config.sh ./scripts/lib/server-config.sh
+COPY scripts/ops/check-cuda.py ./scripts/ops/check-cuda.py
+COPY scripts/docker/docker-entrypoint.sh ./scripts/docker/docker-entrypoint.sh
+COPY scripts/workers/melotts_worker.py ./scripts/workers/melotts_worker.py
+COPY scripts/dev/lib/server-config.sh ./scripts/dev/lib/server-config.sh
 COPY --from=web-builder /src/web/dist /app/web/dist
 
-RUN chmod +x /app/scripts/docker-entrypoint.sh && \
+RUN chmod +x /app/scripts/docker/docker-entrypoint.sh && \
     mkdir -p /app/models /app/llama /app/data /app/state /app/secrets /app/ssl_certs /app/.cache/jetson /app/logs
 
 ENV PYTHONPATH=/app \
@@ -186,7 +188,7 @@ ENV PYTHONPATH=/app \
 
 EXPOSE 8010
 
-ENTRYPOINT ["/app/scripts/docker-entrypoint.sh"]
+ENTRYPOINT ["/app/scripts/docker/docker-entrypoint.sh"]
 
 # ---------------------------------------------------------------------------
 # Stage 4: Optional realtime runtime (adds MuseTalk lip-sync dependencies)
@@ -195,7 +197,7 @@ FROM runtime-base AS runtime-realtime
 
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --python 3.11 --no-dev --extra vad --extra musetalk && \
-    /app/.venv/bin/python scripts/fix-jetson-wheel-tags.py
+    /app/.venv/bin/python scripts/docker/fix-jetson-wheel-tags.py
 
 # ---------------------------------------------------------------------------
 # Stage 5: Default production runtime target (must remain final stage)

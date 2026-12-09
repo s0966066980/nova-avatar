@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 set -euo pipefail
-PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$PROJECT_ROOT"
 export PATH="$HOME/.local/bin:$PATH"
 # GPU inference shares the Orin CPU with RTP and browser rendering. Avoid
@@ -18,7 +18,7 @@ PROD_MODE=0
 for arg in "$@"; do
     case "$arg" in
         --help|-h)
-            echo "Usage: bash scripts/start-jetson.sh [--prod | --server] [--read-aloud | --realtime | config/file.yaml]"
+            echo "Usage: bash scripts/dev/start-jetson.sh [--prod | --server] [--read-aloud | --realtime | config/file.yaml]"
             echo "Default: portrait 720p (720x1280) accelerated conversation and read-aloud, with saved dialogue preferences."
             echo "--prod, --server: single-origin :8010 production mode serving web/dist without Vite :3000."
             echo "--read-aloud: portrait 720p accelerated fixed read-aloud; no LLM or microphone processing."
@@ -51,8 +51,8 @@ if [[ "$MODE_FLAG" == --realtime || "$MODE_FLAG" == --read-aloud ]]; then
     echo "加速朗讀：輸出高度 ${OUTPUT_HEIGHT}、TensorRT UNet、輕量嘴型解碼；不載入 LLM、VAD 或 ASR。"
     echo "輕量解碼會略柔化牙齒與唇部細節；目前只測試朗讀模式。"
 fi
-uv run python scripts/check-cuda.py
+uv run python scripts/ops/check-cuda.py
 if [[ "$PROD_MODE" -eq 1 ]]; then
-    exec bash scripts/start-server.sh "$CONFIG_FILE"
+    exec bash scripts/dev/start-server.sh "$CONFIG_FILE"
 fi
-exec bash scripts/start-all.sh "$CONFIG_FILE"
+exec bash scripts/dev/start-all.sh "$CONFIG_FILE"

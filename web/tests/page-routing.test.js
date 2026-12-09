@@ -8,7 +8,7 @@ const consoleWebRTC = readFileSync(
 )
 const stage = readFileSync(new URL('../stage.html', import.meta.url), 'utf8')
 const startup = readFileSync(
-  new URL('../../scripts/start-all.sh', import.meta.url),
+  new URL('../../scripts/dev/start-all.sh', import.meta.url),
   'utf8'
 )
 const settingsPanel = readFileSync(

@@ -20,12 +20,12 @@ import sys
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from src.config.loader import load_config
 
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 OK, FAIL = "\033[32m✓\033[0m", "\033[31m✗\033[0m"
 REQUIRED_FILES = {
     "LICENSE": ("Apache License",),

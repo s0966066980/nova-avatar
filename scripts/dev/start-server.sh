@@ -15,7 +15,7 @@ YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 NC='\033[0m'
 
-PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 FRONTEND_DIR="$PROJECT_ROOT/web"
 CONFIG_FILE="config/config.yaml"
 AUTO_BUILD="${NOVA_AUTO_BUILD_WEB:-0}"
@@ -23,7 +23,7 @@ SYSTEMD_MODE=0
 BACKEND_PID=""
 
 # shellcheck source=lib/server-config.sh
-. "$PROJECT_ROOT/scripts/lib/server-config.sh"
+. "$PROJECT_ROOT/scripts/dev/lib/server-config.sh"
 
 show_usage() {
     echo -e "${YELLOW}使用方法:${NC}"
