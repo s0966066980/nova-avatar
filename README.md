@@ -27,7 +27,7 @@ Nova Avatar 是即時對話數位人系統。瀏覽器透過 WebRTC 雙向傳輸
 
 ## 最近更新紀錄
 
-- **2026-12-09**：完成專案瘦身與前後端模組化重整：移除歷史未接線檔案與測試固定夾具，將 `scripts/` 依生命週期整理為 `docker/`、`dev/`、`ops/`、`workers/` 四個子目錄；將後端 `runtime_settings.py` 拆分為 `src/server/runtime_settings/` 領域子模組，並將前端 `SettingsPanel.vue` 與 `useRuntimeSettings.js` 依設定分頁與領域拆分為 `web/src/components/settings/` 與 `web/src/composables/settings/`。
+- **2026-12-09**：完成專案瘦身與前後端模組化重整：移除歷史未接線檔案與測試固定夾具，將 `scripts/` 依生命週期整理為 `docker/`、`dev/`、`ops/`、`workers/` 四個子目錄；將後端 `runtime_settings.py` 與 `voice_session.py` 拆分為 `src/server/settings/` 與 `src/server/voice/` 領域子模組，並將前端 `SettingsPanel.vue` 與 `useRuntimeSettings.js` 依設定分頁與領域拆分為 `web/src/components/settings/` 與 `web/src/composables/settings/`。
 
 - **2026-12-09**：最佳化 **MeloTTS** 多段延遲與跨語系穩定性：將 Jetson `.venv-melotts` 切換至 CUDA GPU 推論並實作子句串流、跨段預合成（Lookahead Prefetch）、真預熱與 LRU 快取；補齊 `zh-TW` 近端語系提示、切換語系自動重設該場舊對話歷史、非中文模式移除衝突中文規則與 `MeloTTS` 書寫系統保底路由，並於 `melotts_worker.py` 新增日／韓文內嵌英文單字與縮寫之片假名／諺文轉寫。
 - **2026-12-09**：擴充**舞台語系**為繁體中文（`zh-TW`）、English（`en-US`）、日本語（`ja-JP`）與 한국어（`ko-KR`）四語系（[ADR-0017](docs/adr/0017-session-owned-stage-language.md)）：建立統一語系註冊表 `src/config/locale.py`，升級 `edge-tts>=7.4.2` 並清理下架聲線、新增本機離線 **MeloTTS**（MIT，隔離 `.venv-melotts` Worker）與 `Google Cloud TTS` 依舞台語系自動切換，同步更新 `faster-whisper` 目標語言（`zh` / `en` / `ja` / `ko`）、LLM 與**嚴格依據拒答模式**四語輸出，以及獨立舞台與控制台四語 UI。
@@ -55,7 +55,7 @@ nova-avatar/
 │   ├── google_tts.env.example      # Google Cloud TTS Service Account 路徑範本
 │   └── llm.env.example             # 雲端 OpenAI 相容 LLM API 金鑰範本
 ├── src/                            # 後端核心原始碼
-│   ├── server/                     # aiohttp / WebRTC 服務、對話會話、routes/、runtime_settings/ 與 reply_streaming/
+│   ├── server/                     # aiohttp / WebRTC 服務、對話會話、routes/、settings/、voice/ 與 reply_streaming/
 │   ├── vad/                        # Silero 串流語音端點偵測
 │   ├── asr/                        # 語音轉文字（faster-whisper）
 │   ├── llm/                        # LLM 路由、雲端預設與憑證解析 (cloud_presets.py)、Owned llama-server、回覆規則與看板協定
