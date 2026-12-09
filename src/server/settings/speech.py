@@ -1,0 +1,408 @@
+# Copyright (c) 2026 HongXian0903
+# SPDX-License-Identifier: Apache-2.0
+
+"""ASR/STT (Whisper), Silero VAD, and TTS (Edge / Google Cloud / MeloTTS) settings."""
+from __future__ import annotations
+
+from copy import deepcopy
+from typing import Any, Dict
+
+from src.asr.factory import activate_asr_engine, create_asr_engine
+from src.config.locale import (
+    EDGE_TTS_VOICES,
+    EDGE_TTS_VOICES_BY_LOCALE,
+    EDGE_TTS_VOICE_IDS,
+    EDGE_TTS_VOICE_IDS_BY_LOCALE,
+    LOCALE_REGISTRY,
+    LOCALE_SPECS,
+    MELOTTS_VOICES,
+    MELOTTS_VOICES_BY_LOCALE,
+    MELOTTS_VOICE_IDS,
+    MELOTTS_VOICE_IDS_BY_LOCALE,
+    SUPPORTED_LOCALES,
+    VOICE_FIELDS,
+    locale_for_edge_voice,
+    locale_for_google_voice,
+    locale_for_melotts_voice,
+    normalize_locale,
+    supported_locales_payload,
+)
+from src.server.settings.common import (
+    SettingsError,
+    persist_overrides,
+    register_dep,
+    resolve_dep,
+)
+from src.server.settings.tts_preview import (
+    _google_credentials_hint,
+    _parse_google_speaking_rate,
+    _pick_preview_voice,
+    _preview_tts,
+    _resolve_edge_voice_default,
+    _resolve_google_tts_settings,
+    _resolve_google_voice_default,
+    _resolve_melotts_voice_default,
+    _validate_google_voice_choice,
+)
+from src.server.settings.vad import (  # noqa: F401
+    VAD_ENGINE_META,
+    VAD_RANGES,
+    _clamp_number,
+    _module_installed,
+    apply_vad_settings,
+    list_vad_engines,
+    vad_snapshot,
+)
+from src.tts import google_auth
+from src.tts.engines.google import list_google_voices
+
+STT_ENGINE_META = {
+    "whisper": {
+        "label": "faster-whisper",
+        "module": "faster_whisper",
+        "install": 'uv pip install "faster-whisper>=1.1"',
+        "description": "CTranslate2 Whisper，GPU FP16 / CPU INT8",
+    },
+}
+
+TTS_ENGINE_META = {
+    "edgetts": {
+        "label": "Edge TTS",
+        "module": "edge_tts",
+        "description": "免金鑰雲端語音；預設繁體中文女聲",
+        "setup": "",
+    },
+    "googletts": {
+        "label": "Google Cloud TTS",
+        "module": "cryptography",
+        "description": "Google Cloud 多語雲端語音（中／英／日／韓）",
+        "setup": "在伺服器端設定 config/google_tts.env 或環境變數 NOVA_GOOGLE_TTS_CREDENTIALS",
+    },
+    "melotts": {
+        "label": "MeloTTS（本機離線）",
+        "module": "melotts_worker",
+        "description": "MIT 授權本機離線多語 TTS（中／英／日／韓）；獨立 .venv-melotts",
+        "setup": "執行 bash scripts/docker/setup-melotts.sh 安裝獨立 MeloTTS 環境",
+    },
+}
+
+STT_MODEL_SIZES = ("tiny", "base", "small", "medium", "large-v3", "turbo")
+STT_MODELS_BY_ENGINE = {"whisper": STT_MODEL_SIZES}
+STT_LANGUAGES = ("zh", "en", "auto")
+STT_DEVICES = ("auto", "cpu", "cuda")
+
+
+def _engine_available(item: Dict[str, str]) -> bool:
+    if item["module"] == "melotts_worker":
+        from src.tts.engines.melo import resolve_melotts_python
+
+        return resolve_melotts_python() is not None
+    return resolve_dep("_module_installed", _module_installed)(item["module"])
+
+
+register_dep("_engine_available", _engine_available)
+register_dep("create_asr_engine", create_asr_engine)
+register_dep("activate_asr_engine", activate_asr_engine)
+
+
+def _catalog(meta: Dict[str, Dict[str, str]]) -> list:
+    check_engine = resolve_dep("_engine_available", _engine_available)
+    items = []
+    for engine_id, item in meta.items():
+        deps_ready = check_engine(item)
+        available = deps_ready
+        message = "" if deps_ready else f"缺少依賴：{item['module']}"
+        entry: Dict[str, Any] = {
+            "id": engine_id,
+            "label": item["label"],
+            "description": item.get("description", ""),
+            "setup": item.get("setup", ""),
+            "available": available,
+            "message": message,
+            "install": item.get("install", ""),
+        }
+        if engine_id == "googletts":
+            cred = google_auth.credentials_status()
+            cred_ready = bool(cred.get("ready"))
+            entry["credentials_ready"] = cred_ready
+            entry["available"] = deps_ready and cred_ready
+            if deps_ready and not cred_ready:
+                entry["message"] = _google_credentials_hint(cred)
+        items.append(entry)
+    return items
+
+
+def speech_snapshot(config) -> Dict[str, Any]:
+    asr = config.asr
+    tts = config.tts
+    conv = getattr(config, "conversation", None)
+    tts_type = str(getattr(tts, "type", "edgetts") or "edgetts").strip().lower()
+    ref_file = str(getattr(tts, "ref_file", "") or "").strip()
+    if tts_type == "googletts":
+        resolver = _resolve_google_voice_default
+    elif tts_type == "melotts":
+        resolver = _resolve_melotts_voice_default
+    else:
+        resolver = _resolve_edge_voice_default
+    voices_by_field = {
+        spec.voice_field: resolver(getattr(conv, spec.voice_field, None), ref_file, locale=spec.code)
+        for spec in LOCALE_SPECS
+    }
+    cred_status = google_auth.credentials_status()
+    google_voices = list_google_voices(refresh=False)
+    raw_speaking_rate = getattr(tts, "speaking_rate", 1.0)
+    speaking_rate = float(1.0 if raw_speaking_rate is None else raw_speaking_rate)
+    return {
+        "stt": {
+            "type": asr.type,
+            "model_size": asr.model_size,
+            "language": asr.language,
+            "device": asr.device,
+            "mode": "server",
+            "engines": _catalog(STT_ENGINE_META),
+            "model_sizes": list(STT_MODEL_SIZES),
+            "models_by_engine": {key: list(values) for key, values in STT_MODELS_BY_ENGINE.items()},
+            "languages": list(STT_LANGUAGES),
+            "devices": list(STT_DEVICES),
+        },
+        "tts": {
+            "type": tts.type,
+            "mode": getattr(tts, "mode", "auto"),
+            "ref_file": tts.ref_file,
+            **voices_by_field,
+            "ref_text": tts.ref_text or "",
+            "tts_server": tts.tts_server,
+            "model": tts.model,
+            "language": tts.language,
+            "speaker": tts.speaker,
+            "instruct": tts.instruct,
+            "device": tts.device,
+            "speaking_rate": speaking_rate,
+            "supported_locales": supported_locales_payload(),
+            "engines": _catalog(TTS_ENGINE_META),
+            "models": [],
+            "models_by_engine": {"edgetts": [], "googletts": [], "melotts": []},
+            "languages": [],
+            "speakers": [],
+            "edge_voices": [dict(voice) for voice in EDGE_TTS_VOICES],
+            "edge_voices_by_locale": {
+                locale: [dict(voice) for voice in items]
+                for locale, items in EDGE_TTS_VOICES_BY_LOCALE.items()
+            },
+            "melotts_voices": [dict(voice) for voice in MELOTTS_VOICES],
+            "melotts_voices_by_locale": {
+                locale: [dict(voice) for voice in items]
+                for locale, items in MELOTTS_VOICES_BY_LOCALE.items()
+            },
+            "edge_voices_zh_tw": [dict(voice) for voice in EDGE_TTS_VOICES_BY_LOCALE["zh-TW"]],
+            "edge_voices_en_us": [dict(voice) for voice in EDGE_TTS_VOICES_BY_LOCALE["en-US"]],
+            "edge_voices_ja_jp": [dict(voice) for voice in EDGE_TTS_VOICES_BY_LOCALE["ja-JP"]],
+            "edge_voices_ko_kr": [dict(voice) for voice in EDGE_TTS_VOICES_BY_LOCALE["ko-KR"]],
+            "google_credentials_ready": bool(cred_status.get("ready", False)),
+            "google_credentials_hint": _google_credentials_hint(cred_status),
+            "google_credentials": cred_status,
+            "google_voices": {locale: google_voices[locale] for locale in SUPPORTED_LOCALES},
+            "google_voices_zh_tw": google_voices["zh-TW"],
+            "google_voices_en_us": google_voices["en-US"],
+            "google_voices_ja_jp": google_voices["ja-JP"],
+            "google_voices_ko_kr": google_voices["ko-KR"],
+            "google_voices_source": google_voices["source"],
+            "devices": list(STT_DEVICES),
+        },
+    }
+
+
+def _require_no_sessions(session_count: int) -> None:
+    if session_count:
+        raise SettingsError(
+            "請先斷開當前連線，再套用語音引擎",
+            status=409,
+            extra={"sessions": session_count, "need_disconnect": True},
+        )
+
+
+def apply_stt_settings(config, params: Dict[str, Any], *, session_count: int) -> Dict[str, Any]:
+    """Validate and prewarm a keyless STT engine before committing it."""
+    _require_no_sessions(session_count)
+    engine = str(params.get("type", config.asr.type)).strip().lower()
+    model_size = str(params.get("model_size", config.asr.model_size)).strip()
+    language = str(params.get("language", config.asr.language)).strip().lower()
+    device = str(params.get("device", config.asr.device)).strip().lower()
+    if engine not in STT_ENGINE_META:
+        raise SettingsError(f"不支援的 STT 引擎: {engine}")
+    if not resolve_dep("_engine_available", _engine_available)(STT_ENGINE_META[engine]):
+        raise SettingsError(
+            f"{STT_ENGINE_META[engine]['label']} 依賴未安裝",
+            extra={"missing_package": STT_ENGINE_META[engine]["module"]},
+        )
+    if engine == "whisper" and model_size not in STT_MODEL_SIZES:
+        raise SettingsError(f"不支援的 faster-whisper 模型: {model_size}")
+    if language not in STT_LANGUAGES:
+        raise SettingsError(f"不支援的識別語言: {language}")
+    if device not in STT_DEVICES:
+        raise SettingsError(f"不支援的運算裝置: {device}")
+
+    pending = deepcopy(config)
+    pending.asr.mode = "server"
+    pending.asr.type = engine
+    pending.asr.model_size = model_size
+    pending.asr.language = language
+    pending.asr.device = device
+    candidate = resolve_dep("create_asr_engine", create_asr_engine)(
+        engine, config=pending, model_size=model_size
+    )
+    candidate.set_language(language)
+    try:
+        candidate.ensure_ready()
+    except Exception as exc:
+        raise SettingsError(f"STT 預熱失敗: {exc}", status=500) from exc
+
+    config.asr.mode = "server"
+    config.asr.type = engine
+    config.asr.model_size = model_size
+    config.asr.language = language
+    config.asr.device = device
+    candidate.config = config
+    resolve_dep("activate_asr_engine", activate_asr_engine)(
+        candidate,
+        asr_type=engine,
+        model_size=model_size,
+        config=config,
+    )
+    persist_overrides(config)
+    return speech_snapshot(config)["stt"]
+
+
+def apply_tts_settings(config, params: Dict[str, Any], *, session_count: int) -> Dict[str, Any]:
+    """Validate reference/connectivity and synthesize a short preview before commit."""
+    _require_no_sessions(session_count)
+    engine = str(params.get("type", config.tts.type)).strip().lower()
+    if engine not in TTS_ENGINE_META:
+        raise SettingsError(f"不支援的 TTS 引擎: {engine}")
+    meta = TTS_ENGINE_META[engine]
+    if not resolve_dep("_engine_available", _engine_available)(meta):
+        raise SettingsError(
+            f"{meta['label']} 依賴未安裝",
+            extra={"missing_package": meta["module"]},
+        )
+    ref_file = str(params.get("ref_file", config.tts.ref_file) or "").strip()
+    ref_text = str(params.get("ref_text", config.tts.ref_text) or "").strip()
+    tts_server = str(params.get("tts_server", config.tts.tts_server) or "").strip()
+    model = str(params.get("model", config.tts.model) or "").strip()
+    mode = str(params.get("mode", getattr(config.tts, "mode", "auto")) or "auto").strip().lower()
+    language = str(params.get("language", config.tts.language) or "Auto").strip()
+    speaker = str(params.get("speaker", config.tts.speaker) or "").strip()
+    instruct = str(params.get("instruct", config.tts.instruct) or "").strip()
+    device = str(params.get("device", config.tts.device) or "auto").strip().lower()
+    raw_speaking_rate = getattr(config.tts, "speaking_rate", 1.0)
+    speaking_rate = float(1.0 if raw_speaking_rate is None else raw_speaking_rate)
+    conv = getattr(config, "conversation", None)
+    active_locale = normalize_locale(getattr(conv, "locale", None))
+    has_voice_params = any(field in params for field in VOICE_FIELDS)
+    prev_voices = {
+        spec.voice_field: str(getattr(conv, spec.voice_field, spec.default_edge_voice) or spec.default_edge_voice).strip()
+        for spec in LOCALE_SPECS
+    }
+    voices_by_field = {
+        spec.voice_field: str(params.get(spec.voice_field) or prev_voices[spec.voice_field]).strip()
+        for spec in LOCALE_SPECS
+    }
+    preview_ref_file = ref_file
+    if engine == "edgetts":
+        if has_voice_params:
+            for spec in LOCALE_SPECS:
+                if (
+                    spec.voice_field in params
+                    and voices_by_field[spec.voice_field] not in EDGE_TTS_VOICE_IDS_BY_LOCALE[spec.code]
+                ):
+                    raise SettingsError(f"請選擇可用的 Edge TTS {spec.zh_label}聲線")
+            if ref_file in EDGE_TTS_VOICE_IDS_BY_LOCALE["zh-TW"] and "voice_zh_tw" not in params:
+                voices_by_field["voice_zh_tw"] = ref_file
+            preview_ref_file = _pick_preview_voice(voices_by_field, prev_voices, active_locale=active_locale)
+            ref_file = voices_by_field[LOCALE_REGISTRY[active_locale].voice_field]
+        else:
+            if ref_file not in EDGE_TTS_VOICE_IDS:
+                raise SettingsError("請選擇可用的 Edge TTS 台灣華語聲線、美式英語、日語或韓語聲線")
+            preview_ref_file = ref_file
+            detected_locale = locale_for_edge_voice(ref_file)
+            if detected_locale is not None:
+                voices_by_field[LOCALE_REGISTRY[detected_locale].voice_field] = ref_file
+    elif engine == "googletts":
+        ref_file, preview_ref_file, voices_by_field, speaking_rate = _resolve_google_tts_settings(
+            config, params, ref_file=ref_file
+        )
+    elif engine == "melotts":
+        speaking_rate = _parse_google_speaking_rate(
+            params.get("speaking_rate", getattr(config.tts, "speaking_rate", 1.0))
+        )
+        melo_prev = {
+            spec.voice_field: _resolve_melotts_voice_default(getattr(conv, spec.voice_field, None), "", locale=spec.code)
+            for spec in LOCALE_SPECS
+        }
+        if has_voice_params:
+            voices_by_field = dict(melo_prev)
+            for spec in LOCALE_SPECS:
+                if spec.voice_field in params:
+                    candidate = str(params.get(spec.voice_field) or "").strip()
+                    if candidate not in MELOTTS_VOICE_IDS_BY_LOCALE[spec.code]:
+                        raise SettingsError(f"請選擇可用的 MeloTTS {spec.zh_label}聲線")
+                    voices_by_field[spec.voice_field] = candidate
+            preview_ref_file = _pick_preview_voice(voices_by_field, melo_prev, active_locale=active_locale)
+            ref_file = voices_by_field[LOCALE_REGISTRY[active_locale].voice_field]
+        else:
+            if ref_file not in MELOTTS_VOICE_IDS:
+                raise SettingsError("請選擇可用的 MeloTTS 聲線（ZH / EN-US / JP / KR）")
+            preview_ref_file = ref_file
+            voices_by_field = dict(melo_prev)
+            detected_locale = locale_for_melotts_voice(ref_file)
+            if detected_locale is not None:
+                voices_by_field[LOCALE_REGISTRY[detected_locale].voice_field] = ref_file
+
+    preview_audio = resolve_dep("_preview_tts", _preview_tts)(
+        config,
+        engine=engine,
+        ref_file=preview_ref_file if engine in {"edgetts", "googletts", "melotts"} else ref_file,
+        ref_text=ref_text,
+        tts_server=tts_server,
+        model=model,
+        mode=mode,
+        language=language,
+        speaker=speaker,
+        instruct=instruct,
+        device=device,
+        speaking_rate=speaking_rate,
+    )
+
+    if bool(params.get("preview_only")):
+        result = speech_snapshot(config)["tts"]
+        result["preview_audio"] = preview_audio
+        return result
+
+    config.tts.type = engine
+    config.tts.ref_file = ref_file
+    config.tts.ref_text = ref_text or None
+    config.tts.tts_server = tts_server
+    config.tts.model = model
+    config.tts.mode = mode
+    config.tts.language = language
+    config.tts.speaker = speaker
+    config.tts.instruct = instruct
+    config.tts.device = device
+    config.tts.speaking_rate = speaking_rate
+    if engine in {"edgetts", "googletts", "melotts"} and hasattr(config, "conversation"):
+        for field, voice in voices_by_field.items():
+            setattr(config.conversation, field, voice)
+        if not has_voice_params:
+            if engine == "edgetts":
+                detected_locale = locale_for_edge_voice(ref_file)
+            elif engine == "melotts":
+                detected_locale = locale_for_melotts_voice(ref_file)
+            else:
+                detected_locale = locale_for_google_voice(ref_file) if "ref_file" in params else None
+            if detected_locale is not None:
+                config.conversation.locale = detected_locale
+                config.llm.assistant_profile.output_locale = detected_locale
+    persist_overrides(config)
+    result = speech_snapshot(config)["tts"]
+    result["preview_audio"] = preview_audio
+    return result

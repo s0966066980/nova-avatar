@@ -68,6 +68,7 @@ AREA_BY_FILE = {
     "test_runtime_path_separation.py": "runtime",
     "test_runtime_settings.py": "runtime",
     "test_scene_background.py": "avatar",
+    "test_settings_split.py": "runtime",
     "test_single_origin_server.py": "runtime",
     "test_skill_update.py": "governance",
     "test_speech_timing.py": "conversation",
