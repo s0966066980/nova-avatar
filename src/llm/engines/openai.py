@@ -11,6 +11,7 @@ from typing import Generator, Optional
 
 from openai import OpenAI, OpenAIError
 
+from src.config.locale import normalize_locale
 from src.llm.base import (
     BaseLLM,
     DEFAULT_RESPONSE_MAX_CHARS,
@@ -191,11 +192,17 @@ class OpenAILLM(BaseLLM):
             if hasattr(request_message, 'parts'):
                 messages[-1] = {**messages[-1], 'content': list(request_message.parts)}
             profile = getattr(llm_cfg, 'assistant_profile', None)
-            if getattr(profile, 'output_locale', 'zh-TW') == 'en-US':
+            request_locale = normalize_locale(getattr(profile, 'output_locale', 'zh-TW'))
+            hint = {
+                'zh-TW': '\n\n[本輪互動語系：繁體中文（臺灣用語）。請一律以繁體中文作答。]',
+                'en-US': '\n\n[Session language: English. Answer in English.]',
+                'ja-JP': '\n\n[Session language: Japanese (日本語). Answer in Japanese.]',
+                'ko-KR': '\n\n[Session language: Korean (한국어). Answer in Korean.]',
+            }.get(request_locale)
+            if hint:
                 # Reinforce the session policy beside the current question. This
                 # is a request-only copy; never rewrite retained user messages.
                 content = messages[-1]['content']
-                hint = '\n\n[Session language: English. Answer in English.]'
                 messages[-1] = {**messages[-1], 'content': (
                     [*content, {'type': 'text', 'text': hint}] if isinstance(content, list) else content + hint)}
             

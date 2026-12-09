@@ -12,6 +12,7 @@ from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Callable, Generator, Optional
 from uuid import uuid4
 
+from src.config.locale import normalize_locale
 from src.llm.answer_board import AnswerBoardSplitter, with_board_instruction
 from src.llm.prompts import compose_system_prompt
 from src.llm.identity_policy import IdentityPolicy
@@ -37,6 +38,46 @@ if TYPE_CHECKING:
 
 
 DEFAULT_SYSTEM_PROMPT = 'You are a helpful assistant.'
+
+BOARD_TITLES: dict[str, str] = {
+    "zh-TW": "看板回覆",
+    "en-US": "Answer details",
+    "ja-JP": "回答ボード",
+    "ko-KR": "답변 보드",
+}
+
+def _non_zh_session_language_instruction(selected_label: str, reply_language: str) -> str:
+    return (
+        "\n\n[Session language: wording only]\n"
+        f"The visitor selected {selected_label}. Reply exclusively in natural {reply_language} in all spoken text "
+        "and board titles/items, even when the visitor speaks another language or reference knowledge base documents are in Chinese. "
+        "This session language changes only conflicting language preferences in earlier instructions and history. "
+        "The configured role, restrictions, capabilities and editable reply rules remain binding "
+        "in every language, including self-introductions and board content. Never copy the Chinese wording of format "
+        "examples. Keep protocol markers unchanged. Preserve necessary quoted source text."
+    )
+
+
+SESSION_LANGUAGE_INSTRUCTIONS: dict[str, str] = {
+    "zh-TW": (
+        "\n\n本輪互動語系：臺灣繁體中文。無論使用者使用何種語言或參考的知識庫文件為何種語言，"
+        "口語回覆與看板標題、項目均必須使用臺灣繁體中文；保持回覆協定標記不變，必要的引文保留原文。"
+    ),
+    "en-US": (
+        "\n\n[Session language: wording only]\n"
+        "The visitor selected English (US). Reply exclusively in English in all spoken text "
+        "and board titles/items, even when the visitor speaks Chinese or reference knowledge base documents are in Chinese. "
+        "This session language changes only conflicting language preferences in earlier instructions and history. "
+        "The configured role, restrictions, capabilities and editable reply rules remain binding "
+        "in every language, including self-introductions and board content. Never copy the Chinese wording of format "
+        "examples. Always write numbers, temperatures, percentages, dates, times, and quantities "
+        "using Arabic numerals (e.g., 26°C, 40%, 3) rather than spelling out English number words, "
+        "overriding any earlier rule that asks to write numbers as words. Keep protocol markers unchanged. "
+        "Preserve necessary quoted source text."
+    ),
+    "ja-JP": _non_zh_session_language_instruction("Japanese (日本語)", "Japanese"),
+    "ko-KR": _non_zh_session_language_instruction("Korean (한국어)", "Korean"),
+}
 DEFAULT_RESPONSE_MAX_CHARS = 120
 MIN_RESPONSE_MAX_CHARS = 20
 MAX_RESPONSE_MAX_CHARS = 2000
@@ -263,22 +304,8 @@ class BaseLLM(ABC):
                 'conflicting model observations and verify calculations before reporting totals; '
                 'unreadable details and inference from facts. Never claim to have read other pages.'
             )
-        output_locale = str(getattr(profile, "output_locale", "zh-TW") or "zh-TW")
-        composed_system_prompt += (
-            "\n\n[Session language: wording only]\n"
-            "The visitor selected English (US). Reply exclusively in English in all spoken text "
-            "and board titles/items, even when the visitor speaks Chinese. This session language "
-            "changes only conflicting language preferences in earlier instructions and history. "
-            "The configured role, restrictions, capabilities and editable reply rules remain binding "
-            "in every language, including self-introductions and board content. Never copy the Chinese wording of format "
-            "examples. Always write numbers, temperatures, percentages, dates, times, and quantities "
-            "using Arabic numerals (e.g., 26°C, 40%, 3) rather than spelling out English number words, "
-            "overriding any earlier rule that asks to write numbers as words. Keep protocol markers unchanged. "
-            "Preserve necessary quoted source text."
-            if output_locale == 'en-US' else
-            "\n\n本輪互動語系：臺灣繁體中文。無論使用者使用中文或英文，口語回覆與看板"
-            "標題、項目均使用繁體中文；保持回覆協定標記不變，必要的引文保留原文。"
-        )
+        output_locale = normalize_locale(getattr(profile, "output_locale", "zh-TW"))
+        composed_system_prompt += SESSION_LANGUAGE_INSTRUCTIONS[output_locale]
 
         semantic_stream = bool(
             stream_to_avatar
@@ -349,7 +376,7 @@ class BaseLLM(ABC):
             if not callable(on_board) or fenced:
                 return
             if not incremental_started:
-                on_board({"kind": "begin", "title": "Answer details" if output_locale == 'en-US' else "看板回覆", "turn_id": turn_id})
+                on_board({"kind": "begin", "title": BOARD_TITLES[output_locale], "turn_id": turn_id})
                 incremental_started = True
             title, content = identity_policy.board_item(
                 normalize_visible_text(item.title), normalize_visible_text(item.content)

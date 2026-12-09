@@ -20,6 +20,7 @@ import av
 import edge_tts
 import numpy as np
 
+from src.config.locale import prewarm_text_for_voice
 from src.tts.base import BaseTTS, State
 from src.tts.edge_connection import EdgeConnectionPool, configure_edge_endpoint
 from src.tts.pcm_emitter import (
@@ -248,7 +249,7 @@ async def _prewarm_edge_tts(
             parent=SimpleNamespace(put_audio_frame=lambda *_: True),
         )
         emitter = _EdgePCMEmitter(owner, "", {})
-    text = "語音連線準備完成。" if voicename.startswith('zh-') else "Speech connection is ready."
+    text = prewarm_text_for_voice(voicename)
     stream = (
         _edge_communicate(text, voicename).stream()
         if stream_factory is None else stream_factory(text, voicename)

@@ -54,6 +54,8 @@ AREA_BY_FILE = {
     "test_media_fencing.py": "conversation",
     "test_mouth_continuity.py": "avatar",
     "test_mouth_quality.py": "avatar",
+    "test_multilingual_llm_stt.py": "llm",
+    "test_multilingual_tts.py": "speech",
     "test_musetalk_preprocessing.py": "avatar",
     "test_optional_runtime_extras.py": "runtime",
     "test_playback_commit.py": "conversation",

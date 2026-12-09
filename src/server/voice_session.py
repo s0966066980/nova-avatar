@@ -247,7 +247,7 @@ class VoiceTurnSession:
         loop = asyncio.get_running_loop()
         try:
             await loop.run_in_executor(None, self._prepare_sync)
-            if self._conversation['locale'] == 'en-US':
+            if self._conversation['locale'] != 'zh-TW':
                 from src.server.conversations import warm_voice
                 await warm_voice(self.config, self._conversation)
             await self._warm_knowledge_embedding()
@@ -271,7 +271,9 @@ class VoiceTurnSession:
             model_size=self.config.asr.model_size,
             config=self.config,
         )
-        self._asr.set_language(self.config.asr.language)
+        from src.server.conversations import resolve_asr_language
+        initial_locale = self._conversation.get("locale") if isinstance(self._conversation, dict) else None
+        self._asr.set_language(resolve_asr_language(self.config, initial_locale))
         self._asr.ensure_ready()
 
     def attach_event_sink(self, sink: EventSink) -> None:
@@ -374,17 +376,25 @@ class VoiceTurnSession:
             self._emit('conversation_settings_error', error=str(exc), **self._conversation)
 
     async def apply_conversation(self, values: dict) -> None:
-        from src.server.conversations import validate, check_language_support, configure_avatar, warm_voice
-        from src.llm.service import set_session_history_limit
+        from src.config.locale import LOCALE_SPECS, VOICE_FIELDS
+        from src.server.conversations import (
+            check_language_support,
+            configure_avatar,
+            resolve_asr_language,
+            validate,
+            warm_voice,
+        )
+        from src.llm.service import clear_session_history, set_session_history_limit
         async with self._settings_lock:
             candidate = validate(values, self._conversation, config=self.config)
+            locale_changed = candidate['locale'] != self._conversation['locale']
             language_change = any(candidate[key] != self._conversation[key]
-                                  for key in ('locale', 'voice_zh_tw', 'voice_en_us'))
+                                  for key in ('locale', *VOICE_FIELDS))
             if language_change:
                 tts_type = getattr(self.config.tts, 'type', '')
-                if (tts_type not in {'edgetts', 'googletts'}
+                if (tts_type not in {'edgetts', 'googletts', 'melotts'}
                         and any(candidate[key] != self._conversation[key]
-                                for key in ('voice_zh_tw', 'voice_en_us'))):
+                                for key in VOICE_FIELDS)):
                     raise ValueError('voice_controls_require_edge_tts')
                 check_language_support(self.config, candidate['locale'])
                 capture, paused = self._capture_requested, self._manual_pause
@@ -397,9 +407,9 @@ class VoiceTurnSession:
                         raise RuntimeError('對話已結束')
                     await warm_voice(self.config, candidate)
                     if tts_type == 'googletts':
-                        for locale_key, voice_key in (('zh-TW', 'voice_zh_tw'), ('en-US', 'voice_en_us')):
-                            if locale_key != candidate['locale'] and candidate[voice_key] != self._conversation[voice_key]:
-                                await warm_voice(self.config, {**candidate, 'locale': locale_key})
+                        for spec in LOCALE_SPECS:
+                            if spec.code != candidate['locale'] and candidate[spec.voice_field] != self._conversation[spec.voice_field]:
+                                await warm_voice(self.config, {**candidate, 'locale': spec.code})
                     if self._closed:
                         raise RuntimeError('對話已結束')
                     # Old media is fenced before changing the per-avatar config.
@@ -425,6 +435,12 @@ class VoiceTurnSession:
                 set_session_history_limit(self.sessionid, limit)
             self._conversation = candidate
             configure_avatar(self.avatar, candidate)
+            if locale_changed:
+                clear_session_history(self.sessionid)
+                self._board_display_receipts.clear()
+                self._emit('board_clear')
+            if language_change and self._asr is not None and getattr(self._asr, 'supports_language_options', False) is True:
+                self._asr.set_language(resolve_asr_language(self.config, candidate.get('locale')))
             self._emit('conversation_settings', **self._conversation)
 
     async def _consume_track(self, track) -> None:
@@ -652,9 +668,11 @@ class VoiceTurnSession:
             sf.write(wav, audio, sample_rate, format="WAV", subtype="PCM_16")
             self.mark_stage_start("asr")
             if getattr(self._asr, 'supports_language_options', False) is True:
-                asr_lang = getattr(self.config.asr, 'language', 'auto') or 'auto'
-                if self._conversation.get('locale') == 'en-US' and asr_lang == 'zh':
-                    asr_lang = 'auto'
+                from src.server.conversations import resolve_asr_language
+                asr_lang = resolve_asr_language(
+                    self.config,
+                    self._conversation.get('locale') if isinstance(self._conversation, dict) else None,
+                )
                 result = await loop.run_in_executor(None, partial(
                     self._asr.transcribe, wav.getvalue(), language=asr_lang))
             else:

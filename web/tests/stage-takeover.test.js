@@ -10,7 +10,7 @@ import test from 'node:test'
 import { computed, effectScope, nextTick, reactive, ref, watch } from 'vue'
 import * as attachments from '../src/conversationAttachments.js'
 import { useWebRTC } from '../src/composables/useWebRTC.js'
-import { stageText, stageItemCount } from '../src/stageLocale.js'
+import { normalizeStageLocale, stageText, stageItemCount, stageExportProgress } from '../src/stageLocale.js'
 import { configureReplyPlayout } from '../src/replyPlayout.js'
 import { mountPresentation, presentationPlayer, exportSceneRecording } from '../src/prerecordedPlayer.js'
 
@@ -58,7 +58,7 @@ function stageTakeoverHarness({ offerHandler } = {}) {
     close() { this.connectionState = 'closed' }
   }
   const context = {
-    stageText, stageItemCount,
+    normalizeStageLocale, stageText, stageItemCount, stageExportProgress,
     newClientId: () => 'stage-device-1',
     releaseSession: async (sid, cid) => { releases.push({ sid, cid }) },
     avatarIsReady: async () => true,

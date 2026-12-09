@@ -11,6 +11,7 @@ from typing import Dict, Any
 
 from src.utils.logging import logger
 from src.asr.base import BaseASR
+from src.config.locale import is_supported_locale, whisper_language_for_locale
 
 
 class WhisperASR(BaseASR):
@@ -81,7 +82,12 @@ class WhisperASR(BaseASR):
             識別結果字典
         """
         selected_language = self.language if language is None else language
-        language = None if selected_language == "auto" else selected_language
+        if selected_language == "auto" or not selected_language:
+            language = None
+        elif is_supported_locale(selected_language):
+            language = whisper_language_for_locale(selected_language)
+        else:
+            language = selected_language
         segments, info = self.model.transcribe(
             audio_path,
             language=language,

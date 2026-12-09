@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable, Generator, Optional
 
+from src.config.locale import normalize_locale
 from src.llm.router import ReplyMode
 
 logger = logging.getLogger(__name__)
@@ -48,6 +49,17 @@ BOARD_TAG_RE = re.compile(
     re.IGNORECASE,
 )
 FORMAT_RECOVERY_MESSAGE = "抱歉，剛剛的回覆格式異常，請再說一次。"
+FORMAT_RECOVERY_MESSAGES: dict[str, str] = {
+    "zh-TW": FORMAT_RECOVERY_MESSAGE,
+    "en-US": "Sorry, the reply could not be formatted. Please try again.",
+    "ja-JP": "申し訳ありませんが、回答の形式に問題が発生しました。もう一度お試しください。",
+    "ko-KR": "죄송합니다. 응답 형식에 오류가 발생했습니다. 다시 한 번 말씀해 주세요.",
+}
+
+
+def format_recovery_message(locale: str = "zh-TW") -> str:
+    """Return the localized format-recovery spoken fallback."""
+    return FORMAT_RECOVERY_MESSAGES[normalize_locale(locale)]
 THINK_OPEN = "<think>"
 THINK_CLOSE = "</think>"
 THINK_TAG_PAIRS = (
@@ -390,8 +402,7 @@ class ResponseProtocolParser:
         # Empty/reasoning-only completions are a failed spoken reply too.
         # Give the user feedback without treating recovery as a real answer.
         if not self._speech_accumulator:
-            recovery = ("Sorry, the reply could not be formatted. Please try again."
-                        if self._output_locale == 'en-US' else FORMAT_RECOVERY_MESSAGE)
+            recovery = format_recovery_message(self._output_locale)
             self._speech_accumulator = recovery
             if self.on_speech:
                 self.on_speech(recovery)

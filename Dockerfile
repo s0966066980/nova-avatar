@@ -128,6 +128,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
         ca-certificates \
         curl \
         ffmpeg \
+        git \
         libgl1 \
         libglib2.0-0 \
         libgomp1 \
@@ -154,16 +155,17 @@ RUN --mount=type=cache,target=/root/.cache/uv uv python install 3.11
 COPY --from=native-artifacts /opt/ctranslate2/wheels /app/.local/jetson/wheels/
 COPY pyproject.toml uv.lock README.md LICENSE NOTICE THIRD_PARTY_NOTICES.md ./
 COPY src/avatars/musetalk/pyproject.toml ./src/avatars/musetalk/pyproject.toml
-COPY scripts/fix-jetson-wheel-tags.py ./scripts/
+COPY scripts/fix-jetson-wheel-tags.py scripts/setup-melotts.sh ./scripts/
 
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --python 3.11 --no-dev --no-install-project --extra vad --upgrade-package ctranslate2 && \
-    /app/.venv/bin/python scripts/fix-jetson-wheel-tags.py
+    /app/.venv/bin/python scripts/fix-jetson-wheel-tags.py && \
+    bash scripts/setup-melotts.sh /app/.venv-melotts
 
 # Copy application source, immutable factory configs, scripts, and web/dist last for fast rebuilds
 COPY src/ ./src/
 COPY config/config.yaml config/config_*.yaml config/prompt_en.txt config/*.env.example ./config/
-COPY scripts/check-cuda.py scripts/docker-entrypoint.sh ./scripts/
+COPY scripts/check-cuda.py scripts/docker-entrypoint.sh scripts/melotts_worker.py ./scripts/
 COPY scripts/lib/server-config.sh ./scripts/lib/server-config.sh
 COPY --from=web-builder /src/web/dist /app/web/dist
 

@@ -55,7 +55,7 @@ def test_history_limit_defers_and_never_restores_evicted_messages():
     assert history.info()['evicted_messages'] == 0
 
 
-def test_language_switch_preserves_played_history_and_other_sessions(env):
+def test_language_switch_clears_session_history_and_isolates_other_sessions(env):
     _, create = env
     async def run():
         first, llm = create(1)
@@ -64,14 +64,39 @@ def test_language_switch_preserves_played_history_and_other_sessions(env):
         first._start_turn_context('old')
         llm.begin_history_turn('question', turn_id='old')
         first._played_fragments.append('already heard')
+        llm.set_last_board({'title': 'T', 'items': [{'title': 'A', 'content': 'B'}]})
         other_llm.add_to_history('user', 'unaffected')
+        events = []
+        first._emit = lambda kind, **kw: events.append(kind)
         await first.apply_conversation({'locale': 'en-US'})
         assert first.avatar.config.llm.assistant_profile.output_locale == 'en-US'
         assert first.avatar.config.tts.ref_file == 'en-US-JennyNeural'
-        assert [m['content'] for m in llm.conversation_history] == ['question', 'already heard']
+        assert llm.conversation_history == []
+        assert llm.get_last_board() is None
+        assert 'board_clear' in events
         assert other.avatar.config.llm.assistant_profile.output_locale == 'zh-TW'
         assert other_llm.conversation_history[0]['content'] == 'unaffected'
         assert state.config.conversation.locale == 'zh-TW'
+
+        # Changing voice within the same locale preserves conversation history.
+        llm.add_to_history('user', 'hello in english')
+        llm.add_to_history('assistant', 'hi there')
+        await first.apply_conversation({'voice_en_us': 'en-US-AriaNeural'})
+        assert first.avatar.config.tts.ref_file == 'en-US-AriaNeural'
+        assert [m['content'] for m in llm.conversation_history] == ['hello in english', 'hi there']
+
+        # Voice controls are also allowed when TTS engine is melotts.
+        first.config.tts.type = 'melotts'
+        first.avatar.config.tts.type = 'melotts'
+        first._conversation['voice_zh_tw'] = 'ZH'
+        first._conversation['voice_en_us'] = 'EN-US'
+        first._conversation['voice_ja_jp'] = 'JP'
+        first._conversation['voice_ko_kr'] = 'KR'
+        await first.apply_conversation({'locale': 'ja-JP', 'voice_ja_jp': 'JP'})
+        assert first.avatar.config.llm.assistant_profile.output_locale == 'ja-JP'
+        assert first.avatar.config.tts.ref_file == 'JP'
+        assert llm.conversation_history == []
+
         await first.close(); await other.close()
     asyncio.run(run())
 
@@ -547,3 +572,17 @@ def test_non_edge_tts_rejects_voice_controls_require_edge_tts(env):
         await session.close()
 
     asyncio.run(run())
+
+
+def test_check_language_support_uses_locale_accurate_errors_for_non_default_locales():
+    cfg = Config()
+    for locale in ('en-US', 'ja-JP', 'ko-KR'):
+        cfg.asr.type = 'custom'
+        cfg.tts.type = 'edgetts'
+        with pytest.raises(ValueError, match='locale_requires_whisper'):
+            conversations.check_language_support(cfg, locale)
+
+        cfg.asr.type = 'whisper'
+        cfg.tts.type = 'custom'
+        with pytest.raises(ValueError, match='locale_requires_edge_tts'):
+            conversations.check_language_support(cfg, locale)

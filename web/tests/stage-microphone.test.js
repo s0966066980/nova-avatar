@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import test from 'node:test'
-import { stageText, stageItemCount } from '../src/stageLocale.js'
+import { normalizeStageLocale, stageText, stageItemCount, stageExportProgress } from '../src/stageLocale.js'
 import { configureReplyPlayout } from '../src/replyPlayout.js'
 import { mountPresentation, presentationPlayer, exportSceneRecording } from '../src/prerecordedPlayer.js'
 
@@ -68,7 +68,7 @@ function stageHarness() {
     close() {}
   }
   const context = {
-    stageText, stageItemCount,
+    normalizeStageLocale, stageText, stageItemCount, stageExportProgress,
     newClientId: () => 'stage-test',
     releaseSession: async () => {},
     avatarIsReady: async () => true,

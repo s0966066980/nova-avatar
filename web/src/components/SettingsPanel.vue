@@ -1349,14 +1349,16 @@
             <!-- STT 辨識語言 -->
             <div class="setting-form-row">
               <div class="field-label-group">
-                <label for="stt-language" class="field-main-label">語音辨識語言（中／英設定）</label>
-                <span class="field-sub-hint">設定 STT 對中文與英文語音輸入的辨識模式</span>
+                <label for="stt-language" class="field-main-label">語音辨識語言（中／英／日／韓設定）</label>
+                <span class="field-sub-hint">設定 STT 對中、英、日、韓語音輸入的辨識模式</span>
               </div>
               <div class="field-control-area">
                 <select id="stt-language" class="std-select" v-model="sttDraft.language">
-                  <option value="auto">自動偵測 (中 / 英)</option>
+                  <option value="auto">自動偵測 (auto)</option>
                   <option value="zh">繁體中文 (zh)</option>
                   <option value="en">English (en)</option>
+                  <option value="ja">日本語 (ja)</option>
+                  <option value="ko">한국어 (ko)</option>
                 </select>
               </div>
             </div>
@@ -1382,6 +1384,26 @@
               </p>
             </div>
 
+            <!-- 新對話預設語系 -->
+            <div class="setting-form-row">
+              <div class="field-label-group">
+                <label for="conversation-default-locale" class="field-main-label">新對話預設語系</label>
+                <span class="field-sub-hint">新建立舞台或控制台對話時使用的預設語系</span>
+              </div>
+              <div class="field-control-area">
+                <select
+                  id="conversation-default-locale"
+                  class="std-select"
+                  :value="defaultLocale"
+                  @change="handleDefaultLocaleChange($event.target.value)"
+                >
+                  <option v-for="loc in localeOptions" :key="loc.code" :value="loc.code">
+                    {{ loc.label }}
+                  </option>
+                </select>
+              </div>
+            </div>
+
             <!-- TTS 引擎 -->
             <div class="setting-form-row">
               <div class="field-label-group">
@@ -1390,103 +1412,71 @@
               <div class="field-control-area">
                 <select class="std-select" v-model="ttsDraft.type">
                   <option value="edgetts">Edge-TTS (雲端免顯存 · 低延遲)</option>
-                  <option value="googletts">Google Cloud TTS (雙語雲端 · 雲端額度護欄)</option>
+                  <option value="googletts">Google Cloud TTS (四語雲端)</option>
+                  <option value="melotts">MeloTTS (本機離線 · 四語 MIT)</option>
                 </select>
               </div>
             </div>
 
-            <!-- Edge TTS 中文語音設定與英文語音設定 -->
-            <template v-if="ttsDraft.type === 'edgetts'">
-              <div class="setting-form-row">
-                <div class="field-label-group">
-                  <label for="tts-voice-zh-tw" class="field-main-label">中文語音設定 (zh-TW)</label>
-                  <span class="field-sub-hint">當前繁體中文模式使用的播音聲線</span>
-                </div>
-                <div class="field-control-area">
-                  <select id="tts-voice-zh-tw" class="std-select" v-model="ttsDraft.ref_file">
-                    <option v-for="voice in edgeVoiceOptions" :key="voice.id" :value="voice.id">
-                      {{ voice.label || `${voice.name || voice.id}${voice.gender ? `（${voice.gender === 'female' ? '女聲' : '男聲'}）` : ''}` }}
-                    </option>
-                  </select>
-                </div>
+            <!-- Google Cloud TTS 伺服器端憑證狀態 -->
+            <div
+              v-if="ttsDraft.type === 'googletts'"
+              class="google-credential-status"
+              :class="speech.tts.google_credentials_ready ? 'ready' : 'pending'"
+              role="status"
+            >
+              <i :class="speech.tts.google_credentials_ready ? 'bi bi-check-circle-fill' : 'bi bi-exclamation-triangle-fill'" aria-hidden="true"></i>
+              <div>
+                <strong>{{ speech.tts.google_credentials_ready ? '伺服器端憑證已就緒' : '伺服器端憑證尚未就緒' }}</strong>
+                <p>
+                  {{ speech.tts.google_credentials_hint || '請於伺服器端設定 config/google_tts.env（參考 config/google_tts.env.example）或環境變數 NOVA_GOOGLE_TTS_CREDENTIALS。' }}
+                </p>
               </div>
+            </div>
 
-              <div class="setting-form-row">
-                <div class="field-label-group">
-                  <label for="tts-voice-en-us" class="field-main-label">英文語音設定 (en-US)</label>
-                  <span class="field-sub-hint">當前英文模式使用的播音聲線</span>
-                </div>
-                <div class="field-control-area">
-                  <select id="tts-voice-en-us" class="std-select" v-model="ttsDraft.voice_en_us">
-                    <option v-for="voice in edgeEnVoiceOptions" :key="voice.id" :value="voice.id">
-                      {{ voice.label || `${voice.name || voice.id}${voice.gender ? `（${voice.gender === 'female' ? '美式女聲' : '美式男聲'}）` : ''}` }}
-                    </option>
-                  </select>
-                </div>
+            <!-- 資料驅動四語預設聲線選單與試聽按鈕 -->
+            <div
+              v-for="row in ttsLocaleVoiceRows"
+              :key="`${ttsDraft.type}-${row.code}`"
+              class="setting-form-row"
+            >
+              <div class="field-label-group">
+                <label :for="`tts-voice-${row.code.toLowerCase()}`" class="field-main-label">{{ row.label }}</label>
+                <span class="field-sub-hint">{{ row.hint }}</span>
               </div>
-            </template>
-
-            <!-- Google Cloud TTS 雙語動態聲線與語速設定 -->
-            <template v-else-if="ttsDraft.type === 'googletts'">
-              <div
-                class="google-credential-status"
-                :class="speech.tts.google_credentials_ready ? 'ready' : 'pending'"
-                role="status"
-              >
-                <i :class="speech.tts.google_credentials_ready ? 'bi bi-check-circle-fill' : 'bi bi-exclamation-triangle-fill'" aria-hidden="true"></i>
-                <div>
-                  <strong>{{ speech.tts.google_credentials_ready ? '伺服器端憑證已就緒' : '伺服器端憑證尚未就緒' }}</strong>
-                  <p>
-                    {{ speech.tts.google_credentials_hint || '請於伺服器端設定 config/google_tts.env（參考 config/google_tts.env.example）或環境變數 NOVA_GOOGLE_TTS_CREDENTIALS。' }}
-                  </p>
-                </div>
+              <div class="field-control-area google-voice-control">
+                <select
+                  :id="`tts-voice-${row.code.toLowerCase()}`"
+                  class="std-select"
+                  v-model="ttsDraft[row.draftModelField]"
+                >
+                  <option v-for="voice in row.options" :key="voice.id" :value="voice.id">
+                    {{ voice.label || `${voice.name || voice.id}${voice.gender ? `（${voice.gender === 'female' ? '女聲' : '男聲'}）` : ''}` }}
+                  </option>
+                </select>
+                <button
+                  type="button"
+                  class="btn-secondary"
+                  :disabled="previewingLocale === row.code"
+                  @click="handlePreviewLocaleVoice(row.code)"
+                >
+                  <i class="bi bi-volume-up" aria-hidden="true"></i> 試聽
+                </button>
+                <button
+                  v-if="row.isPrimaryRefresh"
+                  type="button"
+                  id="btn-refresh-google-voices"
+                  class="btn-secondary"
+                  :disabled="refreshingGoogleVoices"
+                  @click="handleRefreshGoogleVoices"
+                >
+                  <i class="bi bi-arrow-clockwise" :class="{ spin: refreshingGoogleVoices }"></i> 重新載入聲線
+                </button>
               </div>
+            </div>
 
-              <div class="setting-form-row">
-                <div class="field-label-group">
-                  <label for="tts-voice-zh-tw" class="field-main-label">中文語音設定 (cmn-TW)</label>
-                  <span class="field-sub-hint">依目前額度狀態顯示模型階級與剩餘免費百分比；停用階級無法選用。</span>
-                </div>
-                <div class="field-control-area google-voice-control">
-                  <select id="tts-voice-zh-tw" class="std-select" v-model="ttsDraft.ref_file">
-                    <option
-                      v-for="voice in googleZhVoiceOptions"
-                      :key="voice.id"
-                      :value="voice.id"
-                    >
-                      {{ voice.label || voice.id }}
-                    </option>
-                  </select>
-                  <button
-                    type="button"
-                    id="btn-refresh-google-voices"
-                    class="btn-secondary"
-                    :disabled="refreshingGoogleVoices"
-                    @click="handleRefreshGoogleVoices"
-                  >
-                    <i class="bi bi-arrow-clockwise" :class="{ spin: refreshingGoogleVoices }"></i> 重新載入聲線
-                  </button>
-                </div>
-              </div>
-
-              <div class="setting-form-row">
-                <div class="field-label-group">
-                  <label for="tts-voice-en-us" class="field-main-label">英文語音設定 (en-US)</label>
-                  <span class="field-sub-hint">英文對話模式使用之 Google Cloud TTS 聲線</span>
-                </div>
-                <div class="field-control-area">
-                  <select id="tts-voice-en-us" class="std-select" v-model="ttsDraft.voice_en_us">
-                    <option
-                      v-for="voice in googleEnVoiceOptions"
-                      :key="voice.id"
-                      :value="voice.id"
-                    >
-                      {{ voice.label || voice.id }}
-                    </option>
-                  </select>
-                </div>
-              </div>
-
+            <!-- Google Cloud TTS / MeloTTS 語速設定 -->
+            <template v-if="ttsDraft.type === 'googletts' || ttsDraft.type === 'melotts'">
               <div class="setting-form-row">
                 <div class="field-label-group">
                   <label for="tts-google-speaking-rate" class="field-main-label">語速倍率 (speaking_rate)</label>
@@ -1992,6 +1982,9 @@ const {
   applyingVad,
   applyVadSettings,
   speech,
+  defaultLocale,
+  localeOptions,
+  previewingLocale,
   sttDraft,
   ttsDraft,
   sttDirty,
@@ -2002,6 +1995,7 @@ const {
   edgeEnVoiceOptions,
   googleZhVoiceOptions,
   googleEnVoiceOptions,
+  ttsLocaleVoiceRows,
   applyingStt,
   applyingTts,
   refreshingGoogleVoices,
@@ -2010,8 +2004,27 @@ const {
   loadSpeechSettings,
   applySttSettings,
   applyTtsSettings,
+  saveDefaultLocale,
+  previewLocaleVoice,
   refreshGoogleTtsVoices
 } = useRuntimeSettings()
+
+const handleDefaultLocaleChange = async (locale) => {
+  try {
+    await saveDefaultLocale(locale)
+    emit('notification', '已更新新對話預設語系', 'success')
+  } catch (error) {
+    emit('notification', error.message, 'error')
+  }
+}
+
+const handlePreviewLocaleVoice = async (locale) => {
+  try {
+    await previewLocaleVoice(locale)
+  } catch (error) {
+    emit('notification', error.message, 'error')
+  }
+}
 
 const handleRefreshGoogleVoices = async () => {
   try {

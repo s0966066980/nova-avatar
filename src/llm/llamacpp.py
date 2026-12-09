@@ -67,7 +67,12 @@ def has_cuda_backend(binary: Optional[Path] = None) -> bool:
     path = binary or find_llama_server()
     if path is None:
         return False
-    return (path.parent / "libggml-cuda.so").is_file() or (path.parent / "libggml-cuda.so.0").is_file()
+    lib_dirs = (path.parent, path.parent.parent / "lib", Path("/usr/local/lib"))
+    return any(
+        (lib_dir / name).is_file()
+        for lib_dir in lib_dirs
+        for name in ("libggml-cuda.so", "libggml-cuda.so.0")
+    )
 
 
 def cuda_library_dirs(extra_roots: Optional[Iterable[Path]] = None) -> List[Path]:

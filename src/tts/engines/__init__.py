@@ -12,10 +12,12 @@
 from src.tts.base import BaseTTS, State
 from .edge import EdgeTTS
 from .google import GoogleCloudTTS
+from .melo import MeloTTS
 
 __all__ = [
     "BaseTTS",
     "State",
     "EdgeTTS",
     "GoogleCloudTTS",
+    "MeloTTS",
 ]
