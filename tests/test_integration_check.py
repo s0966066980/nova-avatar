@@ -29,15 +29,16 @@ class IntegrationCheckTests(unittest.TestCase):
         for forbidden in ("wav2lip", "lfm2.5", "qwen3.5"):
             self.assertNotIn(forbidden, raw)
 
-        cfg = integration_check.load_config(str(profile))
-        self.assertEqual(cfg.model.type, "musetalk")
-        self.assertNotEqual(cfg.model.type, "wav2lip")
-        self.assertEqual(cfg.model.presentation_modes.get(cfg.model.avatar_id), "prerecorded")
-        self.assertEqual(cfg.asr.type, "whisper")
-        self.assertEqual(cfg.asr.model_size, "small")
-        self.assertEqual(cfg.llm.provider, "llamacpp")
-        self.assertEqual(cfg.llm.model, "gemma-4-E2B_q4_0-it")
-        integration_check.check_commercial_profile()
+        with mock.patch.dict("os.environ", {"NOVA_AVATAR_RUNTIME_OVERRIDES_ENABLED": "0"}):
+            cfg = integration_check.load_config(str(profile))
+            self.assertEqual(cfg.model.type, "musetalk")
+            self.assertNotEqual(cfg.model.type, "wav2lip")
+            self.assertEqual(cfg.model.presentation_modes.get(cfg.model.avatar_id), "prerecorded")
+            self.assertEqual(cfg.asr.type, "whisper")
+            self.assertEqual(cfg.asr.model_size, "small")
+            self.assertEqual(cfg.llm.provider, "llamacpp")
+            self.assertEqual(cfg.llm.model, "gemma-4-E2B_q4_0-it")
+            integration_check.check_commercial_profile()
 
     def test_required_project_contract_includes_legal_and_audit_artifacts(self):
         self.assertIn("NOTICE", integration_check.REQUIRED_FILES)

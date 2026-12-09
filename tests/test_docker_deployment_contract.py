@@ -275,16 +275,11 @@ def test_docker_deployment_docs_and_systemd_deprecation_contract():
     assert "docs/adr/0024-jetson-docker-deployment.md" in root_readme
     assert "2026-12-08" in root_readme
 
-    for deprecated_rel in (
+    for removed_rel in (
         "integrations/systemd/nova-avatar.service",
         "scripts/jetson-service.sh",
     ):
-        head = "\n".join((ROOT / deprecated_rel).read_text(encoding="utf-8").splitlines()[:15])
-        assert "DEPRECATED" in head.upper(), f"{deprecated_rel} missing DEPRECATED header notice"
-        assert "compose.yaml" in head, f"{deprecated_rel} deprecation notice must mention compose.yaml"
-        assert "docs/docker-deployment.md" in head, (
-            f"{deprecated_rel} deprecation notice must mention docs/docker-deployment.md"
-        )
+        assert not (ROOT / removed_rel).exists(), f"Deprecated systemd file should be removed: {removed_rel}"
 
     # Verify all relative markdown links in updated docs resolve to existing paths
     link_pattern = re.compile(r"\[[^\]]+\]\(([^)]+)\)")

@@ -11,7 +11,6 @@ import test from 'node:test'
 const repoRoot = path.resolve(new URL('../..', import.meta.url).pathname)
 const startServerPath = path.join(repoRoot, 'scripts/start-server.sh')
 const serverConfigLibPath = path.join(repoRoot, 'scripts/lib/server-config.sh')
-const jetsonServicePath = path.join(repoRoot, 'scripts/jetson-service.sh')
 const startJetsonPath = path.join(repoRoot, 'scripts/start-jetson.sh')
 const startAllPath = path.join(repoRoot, 'scripts/start-all.sh')
 
@@ -22,15 +21,12 @@ test('start-server.sh provides single-origin :8010 startup without Vite dev serv
   execFileSync('bash', ['-n', startServerPath])
 
   const content = readFileSync(startServerPath, 'utf8')
-  const serviceContent = readFileSync(jetsonServicePath, 'utf8')
   assert.match(content, /dist\/index\.html/)
   assert.match(content, /dist\/stage\.html/)
   assert.match(content, /-newer/)
   assert.match(content, /src\/server\/app\.py/)
   assert.match(content, /scripts\/lib\/server-config\.sh/)
-  assert.match(serviceContent, /scripts\/lib\/server-config\.sh/)
   assert.doesNotMatch(content, /^read_protocol\(\)/m)
-  assert.doesNotMatch(serviceContent, /^read_protocol\(\)/m)
   assert.doesNotMatch(content, /npm .*run dev|clear_port 3000/)
 })
 

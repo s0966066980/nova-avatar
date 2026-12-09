@@ -41,8 +41,7 @@ TAESD 是近似解碼，牙齒與唇部細節較柔；提高輸出解析度不�
 2026-10-02 實測包含有畫面的 Chromium、原舞台背景、三輪完整固定回答。
 結果與限制見 [錄影卡頓診斷](../.scratch/recording-stutter/report.md)。
 
-目前最低解析度與 LFM 模型測試見 [720p／1080p 實測報告](lfm-resolution.md)。
-上述較低解析度的測試不代表現在的 720p 已通過流暢標準。
+過去較低解析度與 LFM 模型的歷史測試不代表現在的 720p 已通過流暢標準。
 
 ## 播放修正與重測
 
@@ -85,9 +84,7 @@ uv run --with playwright python .scratch/recording-stutter/browser_probe.py
 2026-10-02 在所有音訊修正保留的條件下，逐項恢復原解析度、完整
 VAE 與 PyTorch UNet。三項都重新出現音訊拉長或缺音補償，因此一般
 當時入口保留 450 高度、TAESD 與 TensorRT UNet；這是歷史測試設定。播放設定從未調降，
-仍為原本的 25fps。完整數據、失敗結果與前後試聽已整理為
-[HTML 報告](../web/public/reports/avatar-smoothness-report.html)；服務啟動後
-可開啟 <https://localhost:3000/reports/avatar-smoothness-report.html>。
+仍為原本的 25fps。
 
 本次基準畫面取樣低於前次測試，報告明確分列音訊與畫面驗收；
 不以先前通過結果代替本次未過關項目。原始對照位於

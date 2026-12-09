@@ -118,12 +118,13 @@ def test_secret_isolation_never_writes_key_to_overrides_or_snapshot(tmp_path: Pa
 
 
 def test_apply_llm_model_cloud_validation_and_error_mapping(tmp_path: Path, monkeypatch):
+    monkeypatch.delenv("NOVA_AVATAR_SECRETS_DIR", raising=False)
     monkeypatch.delenv("NOVA_GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("NOVA_LLM_API_KEY", raising=False)
     config = Config()
 
     # Missing credential for hosted preset fails cleanly before switching
-    with patch("src.llm.cloud_presets.get_project_root", return_value=tmp_path):
+    with patch("src.utils.paths.get_project_root", return_value=tmp_path):
         with pytest.raises(SettingsError) as exc_info:
             apply_llm_model(
                 config,
@@ -286,11 +287,12 @@ def test_llm_service_resolves_cloud_key_without_config_api_key(monkeypatch):
 
 
 def test_custom_keyless_endpoint_uses_placeholder_token(tmp_path: Path, monkeypatch):
+    monkeypatch.delenv("NOVA_AVATAR_SECRETS_DIR", raising=False)
     monkeypatch.delenv("NOVA_LLM_API_KEY", raising=False)
     config = Config()
     config.llm.provider = "openai"
     config.llm.base_url = "http://127.0.0.1:8001/v1"
-    with patch("src.llm.cloud_presets.get_project_root", return_value=tmp_path):
+    with patch("src.utils.paths.get_project_root", return_value=tmp_path):
         assert resolve_llm_api_key(config) == DEFAULT_KEYLESS_TOKEN
 
 
