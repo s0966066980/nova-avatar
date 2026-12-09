@@ -384,14 +384,15 @@ class VoiceTurnSession:
             validate,
             warm_voice,
         )
-        from src.llm.service import set_session_history_limit
+        from src.llm.service import clear_session_history, set_session_history_limit
         async with self._settings_lock:
             candidate = validate(values, self._conversation, config=self.config)
+            locale_changed = candidate['locale'] != self._conversation['locale']
             language_change = any(candidate[key] != self._conversation[key]
                                   for key in ('locale', *VOICE_FIELDS))
             if language_change:
                 tts_type = getattr(self.config.tts, 'type', '')
-                if (tts_type not in {'edgetts', 'googletts'}
+                if (tts_type not in {'edgetts', 'googletts', 'melotts'}
                         and any(candidate[key] != self._conversation[key]
                                 for key in VOICE_FIELDS)):
                     raise ValueError('voice_controls_require_edge_tts')
@@ -434,6 +435,10 @@ class VoiceTurnSession:
                 set_session_history_limit(self.sessionid, limit)
             self._conversation = candidate
             configure_avatar(self.avatar, candidate)
+            if locale_changed:
+                clear_session_history(self.sessionid)
+                self._board_display_receipts.clear()
+                self._emit('board_clear')
             if language_change and self._asr is not None and getattr(self._asr, 'supports_language_options', False) is True:
                 self._asr.set_language(resolve_asr_language(self.config, candidate.get('locale')))
             self._emit('conversation_settings', **self._conversation)

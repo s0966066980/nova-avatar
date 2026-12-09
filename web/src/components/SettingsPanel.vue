@@ -1413,6 +1413,7 @@
                 <select class="std-select" v-model="ttsDraft.type">
                   <option value="edgetts">Edge-TTS (雲端免顯存 · 低延遲)</option>
                   <option value="googletts">Google Cloud TTS (四語雲端)</option>
+                  <option value="melotts">MeloTTS (本機離線 · 四語 MIT)</option>
                 </select>
               </div>
             </div>
@@ -1474,8 +1475,8 @@
               </div>
             </div>
 
-            <!-- Google Cloud TTS 語速設定 -->
-            <template v-if="ttsDraft.type === 'googletts'">
+            <!-- Google Cloud TTS / MeloTTS 語速設定 -->
+            <template v-if="ttsDraft.type === 'googletts' || ttsDraft.type === 'melotts'">
               <div class="setting-form-row">
                 <div class="field-label-group">
                   <label for="tts-google-speaking-rate" class="field-main-label">語速倍率 (speaking_rate)</label>

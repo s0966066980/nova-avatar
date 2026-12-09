@@ -36,10 +36,15 @@ from src.config.locale import (
     EDGE_TTS_VOICE_IDS_BY_LOCALE,
     LOCALE_REGISTRY,
     LOCALE_SPECS,
+    MELOTTS_VOICES,
+    MELOTTS_VOICES_BY_LOCALE,
+    MELOTTS_VOICE_IDS,
+    MELOTTS_VOICE_IDS_BY_LOCALE,
     SUPPORTED_LOCALES,
     VOICE_FIELDS,
     locale_for_edge_voice,
     locale_for_google_voice,
+    locale_for_melotts_voice,
     normalize_locale,
     preview_text_for_voice,
     supported_locales_payload,
@@ -1554,8 +1559,14 @@ TTS_ENGINE_META = {
     "googletts": {
         "label": "Google Cloud TTS",
         "module": "cryptography",
-        "description": "Google Cloud 雙語雲端語音（cmn-TW / en-US）；含額度護欄",
+        "description": "Google Cloud 多語雲端語音（中／英／日／韓）",
         "setup": "在伺服器端設定 config/google_tts.env 或環境變數 NOVA_GOOGLE_TTS_CREDENTIALS",
+    },
+    "melotts": {
+        "label": "MeloTTS（本機離線）",
+        "module": "melotts_worker",
+        "description": "MIT 授權本機離線多語 TTS（中／英／日／韓）；獨立 .venv-melotts",
+        "setup": "執行 bash scripts/setup-melotts.sh 安裝獨立 MeloTTS 環境",
     },
 }
 
@@ -1568,6 +1579,9 @@ STT_DEVICES = ("auto", "cpu", "cuda")
 
 
 def _engine_available(item: Dict[str, str]) -> bool:
+    if item["module"] == "melotts_worker":
+        from src.tts.engines.melo import resolve_melotts_python
+        return resolve_melotts_python() is not None
     return _module_installed(item["module"])
 
 
@@ -1630,13 +1644,29 @@ def _resolve_edge_voice_default(raw_voice: object, ref_file: str, *, locale: str
     return spec.default_edge_voice
 
 
+def _resolve_melotts_voice_default(raw_voice: object, ref_file: str, *, locale: str) -> str:
+    spec = LOCALE_REGISTRY[normalize_locale(locale)]
+    allowed = MELOTTS_VOICE_IDS_BY_LOCALE[spec.code]
+    candidate = str(raw_voice or "").strip()
+    if candidate in allowed:
+        return candidate
+    if ref_file in allowed:
+        return ref_file
+    return spec.default_melotts_voice
+
+
 def speech_snapshot(config) -> Dict[str, Any]:
     asr = config.asr
     tts = config.tts
     conv = getattr(config, "conversation", None)
     tts_type = str(getattr(tts, "type", "edgetts") or "edgetts").strip().lower()
     ref_file = str(getattr(tts, "ref_file", "") or "").strip()
-    resolver = _resolve_google_voice_default if tts_type == "googletts" else _resolve_edge_voice_default
+    if tts_type == "googletts":
+        resolver = _resolve_google_voice_default
+    elif tts_type == "melotts":
+        resolver = _resolve_melotts_voice_default
+    else:
+        resolver = _resolve_edge_voice_default
     voices_by_field = {
         spec.voice_field: resolver(getattr(conv, spec.voice_field, None), ref_file, locale=spec.code)
         for spec in LOCALE_SPECS
@@ -1679,6 +1709,7 @@ def speech_snapshot(config) -> Dict[str, Any]:
             "models_by_engine": {
                 "edgetts": [],
                 "googletts": [],
+                "melotts": [],
             },
             "languages": [],
             "speakers": [],
@@ -1686,6 +1717,11 @@ def speech_snapshot(config) -> Dict[str, Any]:
             "edge_voices_by_locale": {
                 locale: [dict(voice) for voice in items]
                 for locale, items in EDGE_TTS_VOICES_BY_LOCALE.items()
+            },
+            "melotts_voices": [dict(voice) for voice in MELOTTS_VOICES],
+            "melotts_voices_by_locale": {
+                locale: [dict(voice) for voice in items]
+                for locale, items in MELOTTS_VOICES_BY_LOCALE.items()
             },
             "edge_voices_zh_tw": [dict(voice) for voice in EDGE_TTS_VOICES_BY_LOCALE["zh-TW"]],
             "edge_voices_en_us": [dict(voice) for voice in EDGE_TTS_VOICES_BY_LOCALE["en-US"]],
@@ -1942,11 +1978,41 @@ def apply_tts_settings(config, params: Dict[str, Any], *, session_count: int) ->
         ref_file, preview_ref_file, voices_by_field, speaking_rate = (
             _resolve_google_tts_settings(config, params, ref_file=ref_file)
         )
+    elif engine == "melotts":
+        speaking_rate = _parse_google_speaking_rate(
+            params.get("speaking_rate", getattr(config.tts, "speaking_rate", 1.0))
+        )
+        melo_prev = {
+            spec.voice_field: _resolve_melotts_voice_default(
+                getattr(conv, spec.voice_field, None), "", locale=spec.code
+            )
+            for spec in LOCALE_SPECS
+        }
+        if has_voice_params:
+            voices_by_field = dict(melo_prev)
+            for spec in LOCALE_SPECS:
+                if spec.voice_field in params:
+                    candidate = str(params.get(spec.voice_field) or "").strip()
+                    if candidate not in MELOTTS_VOICE_IDS_BY_LOCALE[spec.code]:
+                        raise SettingsError(f"請選擇可用的 MeloTTS {spec.zh_label}聲線")
+                    voices_by_field[spec.voice_field] = candidate
+            preview_ref_file = _pick_preview_voice(
+                voices_by_field, melo_prev, active_locale=active_locale
+            )
+            ref_file = voices_by_field[LOCALE_REGISTRY[active_locale].voice_field]
+        else:
+            if ref_file not in MELOTTS_VOICE_IDS:
+                raise SettingsError("請選擇可用的 MeloTTS 聲線（ZH / EN-US / JP / KR）")
+            preview_ref_file = ref_file
+            voices_by_field = dict(melo_prev)
+            detected_locale = locale_for_melotts_voice(ref_file)
+            if detected_locale is not None:
+                voices_by_field[LOCALE_REGISTRY[detected_locale].voice_field] = ref_file
 
     preview_audio = _preview_tts(
         config,
         engine=engine,
-        ref_file=preview_ref_file if engine in {"edgetts", "googletts"} else ref_file,
+        ref_file=preview_ref_file if engine in {"edgetts", "googletts", "melotts"} else ref_file,
         ref_text=ref_text,
         tts_server=tts_server,
         model=model,
@@ -1974,15 +2040,16 @@ def apply_tts_settings(config, params: Dict[str, Any], *, session_count: int) ->
     config.tts.instruct = instruct
     config.tts.device = device
     config.tts.speaking_rate = speaking_rate
-    if engine in {"edgetts", "googletts"} and hasattr(config, "conversation"):
+    if engine in {"edgetts", "googletts", "melotts"} and hasattr(config, "conversation"):
         for field, voice in voices_by_field.items():
             setattr(config.conversation, field, voice)
         if not has_voice_params:
-            detected_locale = (
-                locale_for_edge_voice(ref_file)
-                if engine == "edgetts"
-                else (locale_for_google_voice(ref_file) if "ref_file" in params else None)
-            )
+            if engine == "edgetts":
+                detected_locale = locale_for_edge_voice(ref_file)
+            elif engine == "melotts":
+                detected_locale = locale_for_melotts_voice(ref_file)
+            else:
+                detected_locale = locale_for_google_voice(ref_file) if "ref_file" in params else None
             if detected_locale is not None:
                 config.conversation.locale = detected_locale
                 config.llm.assistant_profile.output_locale = detected_locale

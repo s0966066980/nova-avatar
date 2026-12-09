@@ -26,6 +26,7 @@ status: accepted
 
 本次擴充維持既有「各場對話獨立擁有語系、控制台保存新對話預設與各語系預設聲音」之架構邊界，並同步涵蓋以下行為：
 
-1. **TTS 雙引擎四語系自動切換**：`edgetts` 與 `googletts` 依當前**舞台語系**自動選用對應預設聲線；`ConversationConfig` 與 `runtime_overrides.yaml` 持久化保存 `voice_zh_tw`、`voice_en_us`、`voice_ja_jp`、`voice_ko_kr`，同時補齊 Edge TTS 與 Google Cloud TTS 之日／韓精選與備援聲線清單。
+1. **TTS 雙引擎四語系自動切換**：`edgetts` 與 `googletts` 依當前**舞台語系**自動選用對應預設聲線；`ConversationConfig` 與 `runtime_overrides.yaml` 持久化保存 `voice_zh_tw`、`voice_en_us`、`voice_ja_jp`、`voice_ko_kr`，同時補齊 Edge TTS 與 Google Cloud TTS 之日／韓精選與備援聲線清單（後續新增本機離線 `melotts` 亦同享各場聲音控制與自動切換）。
 2. **Whisper STT 目標語言同步**：切換**舞台語系**時同步設定 `faster-whisper` 目標語言（`zh` / `en` / `ja` / `ko`），提升四語短句辨識率。
 3. **LLM、知識庫與舞台 UI 四語支援**：依當前**舞台語系**注入語言指令、首句短句限制、看板標題、格式恢復語句、看板口語護欄與**嚴格依據拒答模式**預設話術（即使檢索到中文知識庫文件仍以舞台語系作答，管理者自訂**舞台歡迎詞**維持原樣輸出）；`web/stage.html`、`web/src/stageLocale.js` 與控制台 `SettingsPanel.vue` 以資料驅動清單完整支援四語選擇與試聽。
+4. **語系切換重設該場對話歷史與看板快照**：實際切換**舞台語系**成功後，會重設該場對話的 LLM 對話歷史與已顯示看板快照（保留其他場對話及檔案附件不受影響），避免本地小模型被先前他語系上下文拉回舊語言；僅調整同一語系的聲音設定或切換失敗時不清除歷史。

@@ -558,11 +558,10 @@ class SpeechSettingsTests(unittest.TestCase):
                 "en-US-AriaNeural",
                 "en-US-GuyNeural",
                 "ja-JP-NanamiNeural",
-                "ja-JP-AoiNeural",
                 "ja-JP-KeitaNeural",
                 "ko-KR-SunHiNeural",
-                "ko-KR-JiMinNeural",
                 "ko-KR-InJoonNeural",
+                "ko-KR-HyunsuMultilingualNeural",
             },
         )
         self.assertEqual(

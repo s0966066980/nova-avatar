@@ -84,7 +84,7 @@ def test_speech_snapshot_includes_googletts_metadata_and_voices() -> None:
         snap = speech_snapshot(cfg)["tts"]
 
     engines = {item["id"]: item for item in snap["engines"]}
-    assert set(engines) == {"edgetts", "googletts"}
+    assert set(engines) == {"edgetts", "googletts", "melotts"}
     assert engines["googletts"]["available"] is False
     assert engines["googletts"]["credentials_ready"] is False
 

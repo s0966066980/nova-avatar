@@ -243,5 +243,47 @@ def test_voice_session_syncs_whisper_language_on_locale_switch_and_turn():
     asyncio.run(_run())
 
 
+def test_openai_llm_appends_zh_tw_per_turn_hint_without_polluting_history():
+    from unittest.mock import Mock
+    from src.config.schema import Config
+    from src.llm.engines.openai import OpenAILLM
+
+    config = Config()
+    config.llm.assistant_profile.output_locale = "zh-TW"
+    engine = OpenAILLM(config=config, api_key="test")
+    engine.observe_context = False
+    client = Mock()
+    client.chat.completions.create.return_value = []
+    engine._client = client
+
+    transaction = engine.begin_history_turn("Tell me about Taipei", turn_id="zh-1")
+    list(engine.chat_stream("Tell me about Taipei", "system", history_transaction=transaction))
+    sent = client.chat.completions.create.call_args.kwargs["messages"][-1]["content"]
+    assert sent.endswith("[本輪互動語系：繁體中文（臺灣用語）。請一律以繁體中文作答。]")
+    engine.commit_history_turn(transaction, assistant_text="台北是臺灣的首都。", terminal_reason="completed")
+    assert engine.conversation_history[0]["content"] == "Tell me about Taipei"
+
+
+def test_compose_system_prompt_strips_conflicting_zh_lines_for_non_zh_locales():
+    from src.llm.prompts import compose_system_prompt
+
+    base_prompt = (
+        "你是一位親切的導覽員。\n"
+        "10. 一律使用「繁體中文」（臺灣用語）回答，語音為臺灣口音，請勿使用簡體字\n"
+        "請一律使用中文。\n"
+        "保持專業且有禮貌。"
+    )
+
+    zh_composed = compose_system_prompt(base_prompt, output_locale="zh-TW")
+    assert "一律使用「繁體中文」" in zh_composed
+    assert "請一律使用中文。" in zh_composed
+
+    for locale in ("en-US", "ja-JP", "ko-KR"):
+        non_zh = compose_system_prompt(base_prompt, output_locale=locale)
+        assert "一律使用「繁體中文」" not in non_zh
+        assert "請一律使用中文。" not in non_zh
+        assert "保持專業且有禮貌。" in non_zh
+
+
 
 

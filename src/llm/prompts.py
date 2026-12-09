@@ -5,8 +5,10 @@
 
 from __future__ import annotations
 
+import re
 from typing import Optional, Any
 
+from src.config.locale import normalize_locale
 from src.llm.router import ReplyMode
 from src.llm.rules import default_rules
 from src.llm.reply_contract import (
@@ -17,6 +19,23 @@ from src.llm.reply_contract import (
 )
 
 DEFAULT_BASE_PROMPT = "You are a helpful assistant."
+_CONFLICTING_ZH_LANGUAGE_LINE_RE = re.compile(
+    r"(?:一律|務必|必須|只|僅|請)\s*(?:使用|用|以)\s*[「『\"']?"
+    r"(?:繁體中文|正體中文|簡體中文|中文|臺灣繁體中文)[」』\"']?"
+)
+
+
+def _strip_conflicting_zh_language_lines(base_prompt: str, output_locale: str) -> str:
+    """Drop hardcoded Chinese-only reply lines when the active session locale is non-Chinese."""
+    if normalize_locale(output_locale) == "zh-TW":
+        return base_prompt
+    kept = [
+        line
+        for line in base_prompt.splitlines()
+        if not _CONFLICTING_ZH_LANGUAGE_LINE_RE.search(line)
+    ]
+    cleaned = re.sub(r"\n{3,}", "\n\n", "\n".join(kept)).strip()
+    return cleaned or DEFAULT_BASE_PROMPT
 
 SIMPLE_MODE_PROMPT = (
     "You are answering in SIMPLE mode.\n\n"
@@ -87,7 +106,10 @@ def compose_system_prompt(
     policy. The shared contract owns syntax and spoken/board boundaries.
     Displayed context is reference data, and length is a speech-only ceiling.
     """
-    base = (base_prompt or DEFAULT_BASE_PROMPT).strip()
+    base = _strip_conflicting_zh_language_lines(
+        (base_prompt or DEFAULT_BASE_PROMPT).strip(),
+        output_locale,
+    )
     if reply_mode == ReplyMode.BOARD:
         mode_instruction = BOARD_MODE_PROMPT
     elif reply_mode == ReplyMode.AUTO or reply_mode is None:

@@ -15,6 +15,8 @@ from src.config.locale import (
     EDGE_TTS_VOICES_BY_LOCALE,
     LOCALE_REGISTRY,
     LOCALE_SPECS,
+    MELOTTS_VOICES_BY_LOCALE,
+    MELOTTS_VOICE_IDS_BY_LOCALE,
     SUPPORTED_LOCALES,
     is_supported_locale,
     voice_field_for_locale,
@@ -39,13 +41,16 @@ def voices_for_tts(tts_type: str | None = None, *, refresh: bool = False) -> dic
         from src.tts.engines.google import list_google_voices
         catalog = list_google_voices(refresh=refresh)
         return {locale: catalog[locale] for locale in SUPPORTED_LOCALES}
+    if engine == 'melotts':
+        return {locale: [dict(voice) for voice in items] for locale, items in MELOTTS_VOICES_BY_LOCALE.items()}
     return {locale: [dict(voice) for voice in items] for locale, items in VOICES.items()}
 
 
 def defaults(config) -> dict:
     base = asdict(getattr(config, 'conversation', ConversationConfig()))
     tts_cfg = getattr(config, 'tts', None)
-    if str(getattr(tts_cfg, 'type', '') or '').strip().lower() == 'googletts':
+    tts_type = str(getattr(tts_cfg, 'type', '') or '').strip().lower()
+    if tts_type == 'googletts':
         from src.tts.engines.google import _is_usable_google_voice
         ref_file = str(getattr(tts_cfg, 'ref_file', '') or '').strip()
         for spec in LOCALE_SPECS:
@@ -55,6 +60,15 @@ def defaults(config) -> dict:
                     ref_file
                     if _is_usable_google_voice(ref_file) and ref_file.startswith(spec.google_prefix)
                     else spec.default_google_voice
+                )
+    elif tts_type == 'melotts':
+        ref_file = str(getattr(tts_cfg, 'ref_file', '') or '').strip()
+        for spec in LOCALE_SPECS:
+            allowed = MELOTTS_VOICE_IDS_BY_LOCALE[spec.code]
+            current_voice = str(base.get(spec.voice_field, '') or '').strip()
+            if current_voice not in allowed:
+                base[spec.voice_field] = (
+                    ref_file if ref_file in allowed else spec.default_melotts_voice
                 )
     return base
 
@@ -89,6 +103,11 @@ def validate(values: dict, current: dict, *, tts_type: str | None = None, config
             if voice not in known_ids and not valid_fallback:
                 raise ValueError('聲音與語系不符，請從聲音清單選擇')
         return candidate
+    if engine == 'melotts':
+        for spec in LOCALE_SPECS:
+            if candidate[spec.voice_field] not in MELOTTS_VOICE_IDS_BY_LOCALE[spec.code]:
+                raise ValueError('聲音與語系不符，請從聲音清單選擇')
+        return candidate
     for spec in LOCALE_SPECS:
         if candidate[spec.voice_field] not in {voice['id'] for voice in VOICES[spec.code]}:
             raise ValueError('聲音與語系不符，請從聲音清單選擇')
@@ -111,7 +130,7 @@ def resolve_asr_language(config, locale: str | None = None) -> str:
 def check_language_support(config, locale: str) -> None:
     if locale != DEFAULT_LOCALE and getattr(config.asr, 'type', '') != 'whisper':
         raise ValueError('locale_requires_whisper')
-    if locale != DEFAULT_LOCALE and getattr(config.tts, 'type', '') not in {'edgetts', 'googletts'}:
+    if locale != DEFAULT_LOCALE and getattr(config.tts, 'type', '') not in {'edgetts', 'googletts', 'melotts'}:
         raise ValueError('locale_requires_edge_tts')
 
 
@@ -123,12 +142,17 @@ def configure_avatar(avatar, values: dict) -> None:
     profile = deepcopy(config.llm.assistant_profile)
     profile.output_locale = values['locale']
     config.llm.assistant_profile = profile
-    if config.tts.type in {'edgetts', 'googletts'}:
+    if config.tts.type in {'edgetts', 'googletts', 'melotts'}:
         config.tts.ref_file = values[voice_field_for_locale(values['locale'])]
 
 
 async def warm_voice(config, values: dict) -> None:
     tts_type = getattr(config.tts, 'type', '')
+    if tts_type == 'melotts':
+        from src.tts.engines.melo import prewarm_melotts
+        voice = values[voice_field_for_locale(values['locale'])]
+        await asyncio.to_thread(prewarm_melotts, voice, config=config)
+        return
     if tts_type == 'edgetts':
         from src.tts.engines.edge import prewarm_edge_tts
         voice = values[voice_field_for_locale(values['locale'])]

@@ -506,6 +506,7 @@ test('SettingsPanel.vue 以資料驅動清單渲染新對話預設語系與四�
   assert.match(panel, /handlePreviewLocaleVoice\(row\.code\)/)
   assert.match(panel, /<option value="ja">/)
   assert.match(panel, /<option value="ko">/)
+  assert.match(panel, /<option value="melotts">/)
   assert.doesNotMatch(panel, /id="tts-voice-ja-jp"/)
   assert.doesNotMatch(panel, /id="tts-voice-ko-kr"/)
 })

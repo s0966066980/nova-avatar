@@ -145,15 +145,18 @@ controlling for those files.
 
 ## Optional TTS backends
 
-Edge TTS and Google Cloud TTS are the integrated TTS backends. Verify the exact
+Edge TTS, Google Cloud TTS, and MeloTTS are the integrated TTS backends. Verify the exact
 code, service, voice, model, and contract terms before redistribution or
 commercial packaging.
 
-- **Edge TTS (`edge-tts` 7.2.8)**: package metadata classifier declares
+- **Edge TTS (`edge-tts` >=7.4.2)**: package metadata classifier declares
   **LGPLv3**. It connects to Microsoft's online Edge read-aloud endpoint; online
   service and voice terms are **not cleared for external commercial sale**.
   Retain only for internal POC evaluation and replace before customer delivery
   (see [`docs/commercial-release-checklist.md`](docs/commercial-release-checklist.md)).
+- **MeloTTS (`myshell-ai/MeloTTS`)**: **MIT License**. Runs inside an isolated
+  `.venv-melotts` subprocess worker (`scripts/melotts_worker.py`) for local
+  offline ZH / EN / JP / KR speech synthesis.
 
 ## External open data APIs
 

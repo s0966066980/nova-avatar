@@ -22,6 +22,7 @@ class LocaleSpec:
     google_language_code: str
     default_edge_voice: str
     default_google_voice: str
+    default_melotts_voice: str
     prewarm_text: str
     preview_text: str
 
@@ -40,6 +41,7 @@ LOCALE_SPECS: tuple[LocaleSpec, ...] = (
         google_language_code="cmn-TW",
         default_edge_voice="zh-TW-HsiaoChenNeural",
         default_google_voice="cmn-TW-Standard-A",
+        default_melotts_voice="ZH",
         prewarm_text="語音連線準備完成。",
         preview_text="語音設定完成",
     ),
@@ -54,6 +56,7 @@ LOCALE_SPECS: tuple[LocaleSpec, ...] = (
         google_language_code="en-US",
         default_edge_voice="en-US-JennyNeural",
         default_google_voice="en-US-Standard-C",
+        default_melotts_voice="EN-US",
         prewarm_text="Speech connection is ready.",
         preview_text="Voice configuration complete",
     ),
@@ -68,6 +71,7 @@ LOCALE_SPECS: tuple[LocaleSpec, ...] = (
         google_language_code="ja-JP",
         default_edge_voice="ja-JP-NanamiNeural",
         default_google_voice="ja-JP-Standard-A",
+        default_melotts_voice="JP",
         prewarm_text="音声接続の準備が整いました。",
         preview_text="音声設定が完了しました",
     ),
@@ -82,6 +86,7 @@ LOCALE_SPECS: tuple[LocaleSpec, ...] = (
         google_language_code="ko-KR",
         default_edge_voice="ko-KR-SunHiNeural",
         default_google_voice="ko-KR-Standard-A",
+        default_melotts_voice="KR",
         prewarm_text="음성 연결이 준비되었습니다.",
         preview_text="음성 설정이 완료되었습니다",
     ),
@@ -105,13 +110,12 @@ EDGE_TTS_VOICES_BY_LOCALE: dict[str, tuple[dict[str, str], ...]] = {
     ),
     "ja-JP": (
         {"id": "ja-JP-NanamiNeural", "name": "Nanami", "label": "Nanami（日語女聲）", "gender": "female", "locale": "ja-JP"},
-        {"id": "ja-JP-AoiNeural", "name": "Aoi", "label": "Aoi（日語女聲）", "gender": "female", "locale": "ja-JP"},
         {"id": "ja-JP-KeitaNeural", "name": "Keita", "label": "Keita（日語男聲）", "gender": "male", "locale": "ja-JP"},
     ),
     "ko-KR": (
         {"id": "ko-KR-SunHiNeural", "name": "SunHi", "label": "SunHi（韓語女聲）", "gender": "female", "locale": "ko-KR"},
-        {"id": "ko-KR-JiMinNeural", "name": "JiMin", "label": "JiMin（韓語女聲）", "gender": "female", "locale": "ko-KR"},
         {"id": "ko-KR-InJoonNeural", "name": "InJoon", "label": "InJoon（韓語男聲）", "gender": "male", "locale": "ko-KR"},
+        {"id": "ko-KR-HyunsuMultilingualNeural", "name": "HyunsuMultilingual", "label": "Hyunsu（韓語多語男聲）", "gender": "male", "locale": "ko-KR"},
     ),
 }
 EDGE_TTS_VOICES: tuple[dict[str, str], ...] = tuple(
@@ -122,6 +126,37 @@ EDGE_TTS_VOICE_IDS_BY_LOCALE: dict[str, frozenset[str]] = {
     for locale, items in EDGE_TTS_VOICES_BY_LOCALE.items()
 }
 EDGE_TTS_VOICE_IDS: frozenset[str] = frozenset().union(*EDGE_TTS_VOICE_IDS_BY_LOCALE.values())
+
+MELOTTS_VOICES_BY_LOCALE: dict[str, tuple[dict[str, str], ...]] = {
+    "zh-TW": (
+        {"id": "ZH", "name": "ZH", "label": "MeloTTS 中文（ZH）", "gender": "female", "locale": "zh-TW"},
+    ),
+    "en-US": (
+        {"id": "EN-US", "name": "EN-US", "label": "MeloTTS 美式英語（EN-US）", "gender": "female", "locale": "en-US"},
+        {"id": "EN-BR", "name": "EN-BR", "label": "MeloTTS 英式英語（EN-BR）", "gender": "female", "locale": "en-US"},
+        {"id": "EN-AU", "name": "EN-AU", "label": "MeloTTS 澳式英語（EN-AU）", "gender": "female", "locale": "en-US"},
+        {"id": "EN-Default", "name": "EN-Default", "label": "MeloTTS 預設英語（EN-Default）", "gender": "female", "locale": "en-US"},
+    ),
+    "ja-JP": (
+        {"id": "JP", "name": "JP", "label": "MeloTTS 日語（JP）", "gender": "female", "locale": "ja-JP"},
+    ),
+    "ko-KR": (
+        {"id": "KR", "name": "KR", "label": "MeloTTS 韓語（KR）", "gender": "female", "locale": "ko-KR"},
+    ),
+}
+MELOTTS_VOICES: tuple[dict[str, str], ...] = tuple(
+    voice for locale in SUPPORTED_LOCALES for voice in MELOTTS_VOICES_BY_LOCALE[locale]
+)
+MELOTTS_VOICE_IDS_BY_LOCALE: dict[str, frozenset[str]] = {
+    locale: frozenset(voice["id"] for voice in items)
+    for locale, items in MELOTTS_VOICES_BY_LOCALE.items()
+}
+MELOTTS_VOICE_IDS: frozenset[str] = frozenset().union(*MELOTTS_VOICE_IDS_BY_LOCALE.values())
+_MELOTTS_LOCALE_BY_VOICE: dict[str, str] = {
+    voice["id"]: locale
+    for locale, items in MELOTTS_VOICES_BY_LOCALE.items()
+    for voice in items
+}
 
 
 def is_supported_locale(value: object) -> bool:
@@ -183,9 +218,17 @@ def locale_for_edge_voice(voice_name: object) -> str | None:
     return _locale_for_voice_prefix(voice_name, "edge_prefix")
 
 
+def locale_for_melotts_voice(voice_name: object) -> str | None:
+    """Infer canonical locale from a MeloTTS voice/speaker identifier."""
+    return _MELOTTS_LOCALE_BY_VOICE.get(str(voice_name or "").strip())
+
+
 def prewarm_text_for_voice(voice_name: object) -> str:
-    """Return a short locale-appropriate prewarm phrase for an Edge/Google voice."""
+    """Return a short locale-appropriate prewarm phrase for an Edge/Google/MeloTTS voice."""
     name = str(voice_name or "").strip()
+    melo_locale = locale_for_melotts_voice(name)
+    if melo_locale is not None:
+        return LOCALE_REGISTRY[melo_locale].prewarm_text
     for spec in LOCALE_SPECS:
         if name.startswith(spec.edge_prefix) or name.startswith(spec.google_prefix):
             return spec.prewarm_text
@@ -197,6 +240,9 @@ def prewarm_text_for_voice(voice_name: object) -> str:
 def preview_text_for_voice(voice_name: object) -> str:
     """Return a short locale-appropriate preview phrase for a voice."""
     name = str(voice_name or "").strip()
+    melo_locale = locale_for_melotts_voice(name)
+    if melo_locale is not None:
+        return LOCALE_REGISTRY[melo_locale].preview_text
     for spec in LOCALE_SPECS:
         if name.startswith(spec.edge_prefix) or name.startswith(spec.google_prefix):
             return spec.preview_text
@@ -214,6 +260,7 @@ def supported_locales_payload() -> list[dict[str, str]]:
             "voice_field": spec.voice_field,
             "default_edge_voice": spec.default_edge_voice,
             "default_google_voice": spec.default_google_voice,
+            "default_melotts_voice": spec.default_melotts_voice,
         }
         for spec in LOCALE_SPECS
     ]

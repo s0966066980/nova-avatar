@@ -194,6 +194,7 @@ class OpenAILLM(BaseLLM):
             profile = getattr(llm_cfg, 'assistant_profile', None)
             request_locale = normalize_locale(getattr(profile, 'output_locale', 'zh-TW'))
             hint = {
+                'zh-TW': '\n\n[本輪互動語系：繁體中文（臺灣用語）。請一律以繁體中文作答。]',
                 'en-US': '\n\n[Session language: English. Answer in English.]',
                 'ja-JP': '\n\n[Session language: Japanese (日本語). Answer in Japanese.]',
                 'ko-KR': '\n\n[Session language: Korean (한국어). Answer in Korean.]',

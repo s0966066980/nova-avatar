@@ -19,7 +19,7 @@ from xml.sax.saxutils import escape
 
 import aiohttp
 from edge_tts import communicate as transport
-from edge_tts.data_classes import TTSConfig
+from edge_tts.config import TTSConfig
 from edge_tts.drm import DRM
 
 from src.utils.logging import logger
@@ -122,7 +122,7 @@ class EdgeConnectionPool:
                 self._session.ws_connect(
                     self._url_factory(), compress=15,
                     headers=DRM.headers_with_muid(transport.WSS_HEADERS),
-                    ssl=transport._SSL_CTX,
+                    ssl=getattr(transport, "SSL_CTX", getattr(transport, "_SSL_CTX", None)),
                 ), timeout=CONNECT_TIMEOUT_SECONDS,
             )
         except aiohttp.WSServerHandshakeError as exc:

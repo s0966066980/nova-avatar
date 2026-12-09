@@ -520,13 +520,12 @@ const EDGE_VOICES_FALLBACK = {
   ],
   'ja-JP': [
     { id: 'ja-JP-NanamiNeural', name: 'Nanami', label: 'Nanami（日語女聲）', gender: 'female', locale: 'ja-JP' },
-    { id: 'ja-JP-AoiNeural', name: 'Aoi', label: 'Aoi（日語女聲）', gender: 'female', locale: 'ja-JP' },
     { id: 'ja-JP-KeitaNeural', name: 'Keita', label: 'Keita（日語男聲）', gender: 'male', locale: 'ja-JP' }
   ],
   'ko-KR': [
     { id: 'ko-KR-SunHiNeural', name: 'SunHi', label: 'SunHi（韓語女聲）', gender: 'female', locale: 'ko-KR' },
-    { id: 'ko-KR-JiMinNeural', name: 'JiMin', label: 'JiMin（韓語女聲）', gender: 'female', locale: 'ko-KR' },
-    { id: 'ko-KR-InJoonNeural', name: 'InJoon', label: 'InJoon（韓語男聲）', gender: 'male', locale: 'ko-KR' }
+    { id: 'ko-KR-InJoonNeural', name: 'InJoon', label: 'InJoon（韓語男聲）', gender: 'male', locale: 'ko-KR' },
+    { id: 'ko-KR-HyunsuMultilingualNeural', name: 'HyunsuMultilingual', label: 'Hyunsu（韓語多語男聲）', gender: 'male', locale: 'ko-KR' }
   ]
 }
 
@@ -553,14 +552,34 @@ const GOOGLE_VOICES_FALLBACK = {
   ]
 }
 
+const MELOTTS_VOICES_FALLBACK = {
+  'zh-TW': [
+    { id: 'ZH', name: 'ZH', label: 'MeloTTS 中文（ZH）', gender: 'female', locale: 'zh-TW' }
+  ],
+  'en-US': [
+    { id: 'EN-US', name: 'EN-US', label: 'MeloTTS 美式英語（EN-US）', gender: 'female', locale: 'en-US' },
+    { id: 'EN-BR', name: 'EN-BR', label: 'MeloTTS 英式英語（EN-BR）', gender: 'female', locale: 'en-US' },
+    { id: 'EN-AU', name: 'EN-AU', label: 'MeloTTS 澳式英語（EN-AU）', gender: 'female', locale: 'en-US' },
+    { id: 'EN-Default', name: 'EN-Default', label: 'MeloTTS 預設英語（EN-Default）', gender: 'female', locale: 'en-US' }
+  ],
+  'ja-JP': [
+    { id: 'JP', name: 'JP', label: 'MeloTTS 日語（JP）', gender: 'female', locale: 'ja-JP' }
+  ],
+  'ko-KR': [
+    { id: 'KR', name: 'KR', label: 'MeloTTS 韓語（KR）', gender: 'female', locale: 'ko-KR' }
+  ]
+}
+
 const LOCALE_VOICE_CONFIGS = [
   {
     code: 'zh-TW',
     label: '繁體中文',
     edgeLabel: '中文語音設定 (zh-TW)',
     googleLabel: '中文語音設定 (cmn-TW)',
+    meloLabel: '中文語音設定 (MeloTTS ZH)',
     edgeHint: '當前繁體中文模式使用的播音聲線',
     googleHint: '依目前額度狀態顯示模型階級與剩餘免費百分比；停用階級無法選用。',
+    meloHint: '本機離線繁中語音（自動轉簡體分詞合成）',
     voiceField: 'voice_zh_tw',
     draftModelField: 'ref_file',
     edgePrefix: 'zh-TW-',
@@ -569,15 +588,18 @@ const LOCALE_VOICE_CONFIGS = [
     googleKey: 'google_voices_zh_tw',
     refreshKey: 'zh_tw',
     defaultEdgeVoice: 'zh-TW-HsiaoChenNeural',
-    defaultGoogleVoice: 'cmn-TW-Standard-A'
+    defaultGoogleVoice: 'cmn-TW-Standard-A',
+    defaultMeloVoice: 'ZH'
   },
   {
     code: 'en-US',
     label: 'English',
     edgeLabel: '英文語音設定 (en-US)',
     googleLabel: '英文語音設定 (en-US)',
+    meloLabel: '英文語音設定 (MeloTTS EN)',
     edgeHint: '當前英文模式使用的播音聲線',
     googleHint: '英文對話模式使用之 Google Cloud TTS 聲線',
+    meloHint: '本機離線英語語音（支援美/英/澳口音）',
     voiceField: 'voice_en_us',
     draftModelField: 'voice_en_us',
     edgePrefix: 'en-US-',
@@ -586,15 +608,18 @@ const LOCALE_VOICE_CONFIGS = [
     googleKey: 'google_voices_en_us',
     refreshKey: 'en_us',
     defaultEdgeVoice: 'en-US-JennyNeural',
-    defaultGoogleVoice: 'en-US-Standard-C'
+    defaultGoogleVoice: 'en-US-Standard-C',
+    defaultMeloVoice: 'EN-US'
   },
   {
     code: 'ja-JP',
     label: '日本語',
     edgeLabel: '日文語音設定 (ja-JP)',
     googleLabel: '日文語音設定 (ja-JP)',
+    meloLabel: '日文語音設定 (MeloTTS JP)',
     edgeHint: '當前日文模式使用的播音聲線',
     googleHint: '日文對話模式使用之 Google Cloud TTS 聲線',
+    meloHint: '本機離線日語語音',
     voiceField: 'voice_ja_jp',
     draftModelField: 'voice_ja_jp',
     edgePrefix: 'ja-JP-',
@@ -603,15 +628,18 @@ const LOCALE_VOICE_CONFIGS = [
     googleKey: 'google_voices_ja_jp',
     refreshKey: 'ja_jp',
     defaultEdgeVoice: 'ja-JP-NanamiNeural',
-    defaultGoogleVoice: 'ja-JP-Standard-A'
+    defaultGoogleVoice: 'ja-JP-Standard-A',
+    defaultMeloVoice: 'JP'
   },
   {
     code: 'ko-KR',
     label: '한국어',
     edgeLabel: '韓文語音設定 (ko-KR)',
     googleLabel: '韓文語音設定 (ko-KR)',
+    meloLabel: '韓文語音設定 (MeloTTS KR)',
     edgeHint: '當前韓文模式使用的播音聲線',
     googleHint: '韓文對話模式使用之 Google Cloud TTS 聲線',
+    meloHint: '本機離線韓語語音',
     voiceField: 'voice_ko_kr',
     draftModelField: 'voice_ko_kr',
     edgePrefix: 'ko-KR-',
@@ -620,7 +648,8 @@ const LOCALE_VOICE_CONFIGS = [
     googleKey: 'google_voices_ko_kr',
     refreshKey: 'ko_kr',
     defaultEdgeVoice: 'ko-KR-SunHiNeural',
-    defaultGoogleVoice: 'ko-KR-Standard-A'
+    defaultGoogleVoice: 'ko-KR-Standard-A',
+    defaultMeloVoice: 'KR'
   }
 ]
 
@@ -676,6 +705,15 @@ const googleOptionsByLocale = computed(() => Object.fromEntries(
   ])
 ))
 
+const meloOptionsByLocale = computed(() => Object.fromEntries(
+  LOCALE_VOICE_CONFIGS.map((cfg) => [
+    cfg.code,
+    (speech.tts.melotts_voices_by_locale?.[cfg.code]?.length
+      ? speech.tts.melotts_voices_by_locale[cfg.code]
+      : MELOTTS_VOICES_FALLBACK[cfg.code] || [])
+  ])
+))
+
 const edgeVoiceOptions = computed(() => edgeOptionsByLocale.value['zh-TW'])
 const edgeEnVoiceOptions = computed(() => edgeOptionsByLocale.value['en-US'])
 const googleZhVoiceOptions = computed(() => googleOptionsByLocale.value['zh-TW'])
@@ -683,11 +721,14 @@ const googleEnVoiceOptions = computed(() => googleOptionsByLocale.value['en-US']
 
 const ttsLocaleVoiceRows = computed(() => {
   const isGoogle = ttsDraft.type === 'googletts'
-  const optionsMap = isGoogle ? googleOptionsByLocale.value : edgeOptionsByLocale.value
+  const isMelo = ttsDraft.type === 'melotts'
+  const optionsMap = isGoogle
+    ? googleOptionsByLocale.value
+    : (isMelo ? meloOptionsByLocale.value : edgeOptionsByLocale.value)
   return LOCALE_VOICE_CONFIGS.map((cfg) => ({
     code: cfg.code,
-    label: isGoogle ? cfg.googleLabel : cfg.edgeLabel,
-    hint: isGoogle ? cfg.googleHint : cfg.edgeHint,
+    label: isGoogle ? cfg.googleLabel : (isMelo ? cfg.meloLabel : cfg.edgeLabel),
+    hint: isGoogle ? cfg.googleHint : (isMelo ? cfg.meloHint : cfg.edgeHint),
     voiceField: cfg.voiceField,
     draftModelField: cfg.draftModelField,
     options: optionsMap[cfg.code] || [],
@@ -709,13 +750,24 @@ watch(() => ttsDraft.type, (type) => {
   if (type === speech.tts.type && ttsDraft.ref_file === speech.tts.ref_file) {
     return
   }
-  if (type !== 'edgetts' && type !== 'googletts') return
+  if (type !== 'edgetts' && type !== 'googletts' && type !== 'melotts') return
   const isGoogle = type === 'googletts'
-  const optionsMap = isGoogle ? googleOptionsByLocale.value : edgeOptionsByLocale.value
+  const isMelo = type === 'melotts'
+  const optionsMap = isGoogle
+    ? googleOptionsByLocale.value
+    : (isMelo ? meloOptionsByLocale.value : edgeOptionsByLocale.value)
   for (const cfg of LOCALE_VOICE_CONFIGS) {
-    const prefix = isGoogle ? cfg.googlePrefix : cfg.edgePrefix
     const list = optionsMap[cfg.code] || []
     const current = ttsDraft[cfg.draftModelField]
+    if (isMelo) {
+      if (list.length && !list.some((voice) => voice.id === current)) {
+        const picked = pickDefaultVoice(list)
+        ttsDraft[cfg.draftModelField] = picked
+        ttsDraft[cfg.voiceField] = picked
+      }
+      continue
+    }
+    const prefix = isGoogle ? cfg.googlePrefix : cfg.edgePrefix
     if (list.length && !list.some((voice) => voice.id === current && String(voice.id).startsWith(prefix))) {
       const picked = pickDefaultVoice(list)
       ttsDraft[cfg.draftModelField] = picked
@@ -846,13 +898,14 @@ function applySpeechSnapshot(data) {
   if (data.tts) {
     Object.assign(speech.tts, data.tts)
     const isGoogle = data.tts.type === 'googletts'
+    const isMelo = data.tts.type === 'melotts'
     const resolvedVoices = {}
     for (const cfg of LOCALE_VOICE_CONFIGS) {
       const prefix = isGoogle ? cfg.googlePrefix : cfg.edgePrefix
-      const fallback = isGoogle ? cfg.defaultGoogleVoice : cfg.defaultEdgeVoice
+      const fallback = isGoogle ? cfg.defaultGoogleVoice : (isMelo ? cfg.defaultMeloVoice : cfg.defaultEdgeVoice)
       const fromData = data.tts[cfg.voiceField]
-      const fromRef = String(data.tts.ref_file || '').startsWith(prefix) ? data.tts.ref_file : ''
-      const fromPrev = String(speech.tts[cfg.voiceField] || '').startsWith(prefix) ? speech.tts[cfg.voiceField] : ''
+      const fromRef = !isMelo && String(data.tts.ref_file || '').startsWith(prefix) ? data.tts.ref_file : ''
+      const fromPrev = !isMelo && String(speech.tts[cfg.voiceField] || '').startsWith(prefix) ? speech.tts[cfg.voiceField] : ''
       const voice = fromData || fromRef || fromPrev || fallback
       resolvedVoices[cfg.voiceField] = voice
       speech.tts[cfg.voiceField] = voice
@@ -939,7 +992,7 @@ async function syncConversationVoiceDefaults() {
         if (!val) continue
         speech.tts[cfg.voiceField] = val
         ttsDraft[cfg.voiceField] = val
-        if (cfg.code === 'zh-TW' && (ttsDraft.type === 'edgetts' || ttsDraft.type === 'googletts')) {
+        if (cfg.code === 'zh-TW' && (ttsDraft.type === 'edgetts' || ttsDraft.type === 'googletts' || ttsDraft.type === 'melotts')) {
           speech.tts.ref_file = val
           ttsDraft.ref_file = val
         }
@@ -1032,6 +1085,9 @@ async function applyTtsSettings() {
     if (ttsDraft.type === 'googletts' && String(ttsDraft.ref_file || '').startsWith('cmn-TW-')) {
       ttsDraft.voice_zh_tw = ttsDraft.ref_file
     }
+    if (ttsDraft.type === 'melotts' && MELOTTS_VOICES_FALLBACK['zh-TW'].some((v) => v.id === ttsDraft.ref_file)) {
+      ttsDraft.voice_zh_tw = ttsDraft.ref_file
+    }
     const data = await parseJson(await fetch('/api/speech/tts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1043,7 +1099,7 @@ async function applyTtsSettings() {
       voice_ja_jp: ttsDraft.voice_ja_jp,
       voice_ko_kr: ttsDraft.voice_ko_kr
     }
-    if (ttsDraft.type === 'edgetts' || ttsDraft.type === 'googletts') {
+    if (ttsDraft.type === 'edgetts' || ttsDraft.type === 'googletts' || ttsDraft.type === 'melotts') {
       try {
         await fetch('/api/conversations/defaults', {
           method: 'POST',

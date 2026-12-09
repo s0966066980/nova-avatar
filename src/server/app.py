@@ -103,6 +103,34 @@ def _await_edge_tts_prewarm(worker: Thread | None) -> bool:
     return bool(getattr(worker, "prewarm_ready", False))
 
 
+def _start_melotts_prewarm(config) -> Thread | None:
+    """Overlap local MeloTTS model/BERT/CUDA warmup with server startup."""
+    if str(getattr(config.tts, "type", "")).strip().lower() != "melotts":
+        return None
+    from src.tts.engines.melo import prewarm_melotts, resolve_melotts_python
+
+    if resolve_melotts_python() is None:
+        return None
+
+    def warm():
+        worker.prewarm_ready = prewarm_melotts(config=config)
+
+    worker = Thread(target=warm, name="melotts-startup-prewarm", daemon=True)
+    worker.prewarm_ready = False
+    worker.start()
+    return worker
+
+
+def _await_melotts_prewarm(worker: Thread | None) -> bool:
+    if worker is None:
+        return True
+    worker.join(timeout=30.0)
+    if worker.is_alive():
+        logger.warning("MeloTTS prewarm still running; first reply will finish warming")
+        return False
+    return bool(getattr(worker, "prewarm_ready", False))
+
+
 def _start_google_voices_prewarm() -> Thread | None:
     """Pre-warm the Google Cloud TTS voice catalog cache in the background."""
     def warm():
@@ -182,6 +210,7 @@ def main():
         logger.warning("未能載入已選舞台背景：%s", exc)
         state.config.stage.background_id = ""
     edge_tts_prewarm = _start_edge_tts_prewarm(state.config)
+    melotts_prewarm = _start_melotts_prewarm(state.config)
     asr_prewarm = _start_asr_prewarm(state.config)
 
     # The llama.cpp child belongs to this backend when ensure_server starts it;
@@ -243,6 +272,7 @@ def main():
     from src.llm.prewarm import prewarm_local_llm
 
     llm_ready = prewarm_local_llm(state.config)
+    _await_melotts_prewarm(melotts_prewarm)
     _await_asr_prewarm(asr_prewarm)
     state.reply_prewarm_ready = edge_ready and llm_ready
     if not state.reply_prewarm_ready:
