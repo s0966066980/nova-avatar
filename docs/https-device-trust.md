@@ -12,7 +12,7 @@ SPDX-License-Identifier: Apache-2.0
 在 Nova Avatar 專案根目錄執行：
 
 ```bash
-bash scripts/create_ssl_certs.sh
+bash scripts/ops/create_ssl_certs.sh
 ```
 
 腳本行為說明：
@@ -22,7 +22,7 @@ bash scripts/create_ssl_certs.sh
 
 ```bash
 NOVA_SSL_HOSTS="192.168.1.50,orin.local,orin.tailnet.ts.net" \
-  bash scripts/create_ssl_certs.sh --cert ssl_certs/localhost.crt --key ssl_certs/localhost.key
+  bash scripts/ops/create_ssl_certs.sh --cert ssl_certs/localhost.crt --key ssl_certs/localhost.key
 ```
 
 產出檔案預設位於 `ssl_certs/`（已由 `.gitignore` 排除，不進版控）：

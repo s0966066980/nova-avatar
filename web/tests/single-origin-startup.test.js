@@ -9,43 +9,39 @@ import path from 'node:path'
 import test from 'node:test'
 
 const repoRoot = path.resolve(new URL('../..', import.meta.url).pathname)
-const startServerPath = path.join(repoRoot, 'scripts/start-server.sh')
-const serverConfigLibPath = path.join(repoRoot, 'scripts/lib/server-config.sh')
-const jetsonServicePath = path.join(repoRoot, 'scripts/jetson-service.sh')
-const startJetsonPath = path.join(repoRoot, 'scripts/start-jetson.sh')
-const startAllPath = path.join(repoRoot, 'scripts/start-all.sh')
+const startServerPath = path.join(repoRoot, 'scripts/dev/start-server.sh')
+const serverConfigLibPath = path.join(repoRoot, 'scripts/dev/lib/server-config.sh')
+const startJetsonPath = path.join(repoRoot, 'scripts/dev/start-jetson.sh')
+const startAllPath = path.join(repoRoot, 'scripts/dev/start-all.sh')
 
 test('start-server.sh provides single-origin :8010 startup without Vite dev server', () => {
-  assert.equal(existsSync(startServerPath), true, 'scripts/start-server.sh must exist')
-  assert.equal(existsSync(serverConfigLibPath), true, 'scripts/lib/server-config.sh must exist')
+  assert.equal(existsSync(startServerPath), true, 'scripts/dev/start-server.sh must exist')
+  assert.equal(existsSync(serverConfigLibPath), true, 'scripts/dev/lib/server-config.sh must exist')
   execFileSync('bash', ['-n', serverConfigLibPath])
   execFileSync('bash', ['-n', startServerPath])
 
   const content = readFileSync(startServerPath, 'utf8')
-  const serviceContent = readFileSync(jetsonServicePath, 'utf8')
   assert.match(content, /dist\/index\.html/)
   assert.match(content, /dist\/stage\.html/)
   assert.match(content, /-newer/)
   assert.match(content, /src\/server\/app\.py/)
-  assert.match(content, /scripts\/lib\/server-config\.sh/)
-  assert.match(serviceContent, /scripts\/lib\/server-config\.sh/)
+  assert.match(content, /scripts\/dev\/lib\/server-config\.sh/)
   assert.doesNotMatch(content, /^read_protocol\(\)/m)
-  assert.doesNotMatch(serviceContent, /^read_protocol\(\)/m)
   assert.doesNotMatch(content, /npm .*run dev|clear_port 3000/)
 })
 
 test('start-server.sh refuses to auto-build missing web/dist without --build and explains how to proceed', () => {
   const scratch = mkdtempSync(path.join(tmpdir(), 'nova-start-server-'))
   try {
-    mkdirSync(path.join(scratch, 'scripts/lib'), { recursive: true })
+    mkdirSync(path.join(scratch, 'scripts/dev/lib'), { recursive: true })
     mkdirSync(path.join(scratch, 'config'), { recursive: true })
     mkdirSync(path.join(scratch, 'web/node_modules'), { recursive: true })
     mkdirSync(path.join(scratch, '.venv'), { recursive: true })
     writeFileSync(path.join(scratch, 'config/config.yaml'), 'app:\n  listenport: 8010\n')
-    const copiedScript = path.join(scratch, 'scripts/start-server.sh')
+    const copiedScript = path.join(scratch, 'scripts/dev/start-server.sh')
     writeFileSync(copiedScript, readFileSync(startServerPath, 'utf8'))
     if (existsSync(serverConfigLibPath)) {
-      writeFileSync(path.join(scratch, 'scripts/lib/server-config.sh'), readFileSync(serverConfigLibPath, 'utf8'))
+      writeFileSync(path.join(scratch, 'scripts/dev/lib/server-config.sh'), readFileSync(serverConfigLibPath, 'utf8'))
     }
 
     const fakeBin = path.join(scratch, 'bin')
@@ -77,9 +73,9 @@ test('start-jetson.sh and start-all.sh support --prod single-origin mode cleanly
   assert.match(jetsonHelp, /--prod/)
 
   const jetsonContent = readFileSync(startJetsonPath, 'utf8')
-  assert.match(jetsonContent, /scripts\/start-server\.sh/)
+  assert.match(jetsonContent, /scripts\/dev\/start-server\.sh/)
 
   const allContent = readFileSync(startAllPath, 'utf8')
   assert.match(allContent, /--prod/)
-  assert.match(allContent, /scripts\/start-server\.sh/)
+  assert.match(allContent, /scripts\/dev\/start-server\.sh/)
 })

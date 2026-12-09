@@ -2,18 +2,18 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import test from 'node:test'
 
-const panel = readFileSync(
-  new URL('../src/components/SettingsPanel.vue', import.meta.url),
-  'utf8'
-)
+const panel = [
+  readFileSync(new URL('../src/components/SettingsPanel.vue', import.meta.url), 'utf8'),
+  readFileSync(new URL('../src/components/settings/SpeechSettingsTab.vue', import.meta.url), 'utf8')
+].join('\n')
 const app = readFileSync(
   new URL('../src/App.vue', import.meta.url),
   'utf8'
 )
-const runtimeSettings = readFileSync(
-  new URL('../src/composables/useRuntimeSettings.js', import.meta.url),
-  'utf8'
-)
+const runtimeSettings = [
+  readFileSync(new URL('../src/composables/useRuntimeSettings.js', import.meta.url), 'utf8'),
+  readFileSync(new URL('../src/composables/settings/useSpeechSettings.js', import.meta.url), 'utf8')
+].join('\n')
 
 test('STT 預熱期間顯示可存取的不確定進度條', () => {
   assert.match(panel, /v-if="applyingStt"[\s\S]*class="stt-prewarm-progress"/)
@@ -41,7 +41,6 @@ test('已移除 Wav2Lip、FunASR 與 zh-CN 語系檔', () => {
 })
 
 test('語音活動與辨識提供四語 STT 辨識語言與資料驅動四語 TTS 聲線設定', () => {
-  const runtimeSettings = readFileSync(new URL('../src/composables/useRuntimeSettings.js', import.meta.url), 'utf8')
   assert.match(panel, /id="stt-language"[\s\S]*v-model="sttDraft\.language"/)
   assert.match(panel, /<option value="auto">/)
   assert.match(panel, /<option value="en">English \(en\)<\/option>/)

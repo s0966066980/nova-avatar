@@ -116,9 +116,9 @@ def test_docker_compose_config_validates_with_env_example():
 
 @pytest.mark.governance
 def test_docker_init_host_script_creates_layout_and_secrets_permissions(tmp_path: Path):
-    script = ROOT / "scripts/docker-init-host.sh"
-    assert script.is_file(), "scripts/docker-init-host.sh must exist"
-    assert os.access(script, os.X_OK), "scripts/docker-init-host.sh must be executable"
+    script = ROOT / "scripts/docker/docker-init-host.sh"
+    assert script.is_file(), "scripts/docker/docker-init-host.sh must exist"
+    assert os.access(script, os.X_OK), "scripts/docker/docker-init-host.sh must be executable"
 
     text = script.read_text(encoding="utf-8")
     assert "SPDX-License-Identifier: Apache-2.0" in text
@@ -151,9 +151,9 @@ def test_docker_init_host_script_creates_layout_and_secrets_permissions(tmp_path
 @pytest.mark.parametrize(
     "relative_path",
     [
-        "scripts/docker-entrypoint.sh",
-        "scripts/docker-init-host.sh",
-        "scripts/docker-build-export.sh",
+        "scripts/docker/docker-entrypoint.sh",
+        "scripts/docker/docker-init-host.sh",
+        "scripts/docker/docker-build-export.sh",
     ],
 )
 def test_docker_shell_scripts_pass_bash_syntax_and_header_checks(relative_path: str):
@@ -171,8 +171,8 @@ def test_docker_shell_scripts_pass_bash_syntax_and_header_checks(relative_path: 
 
 @pytest.mark.governance
 def test_docker_build_export_script_builds_targets_and_exports_tarball(tmp_path: Path):
-    script = ROOT / "scripts/docker-build-export.sh"
-    assert script.is_file(), "scripts/docker-build-export.sh must exist"
+    script = ROOT / "scripts/docker/docker-build-export.sh"
+    assert script.is_file(), "scripts/docker/docker-build-export.sh must exist"
 
     # Unknown target must fail cleanly before invoking docker
     bad = subprocess.run(
@@ -236,8 +236,8 @@ def test_docker_deployment_docs_and_systemd_deprecation_contract():
     for required_term in (
         "runtime-core",
         "runtime-realtime",
-        "scripts/docker-init-host.sh",
-        "scripts/docker-build-export.sh",
+        "scripts/docker/docker-init-host.sh",
+        "scripts/docker/docker-build-export.sh",
         "/srv/nova-avatar",
         "Owned llama-server",
         "預錄呈現",
@@ -268,23 +268,18 @@ def test_docker_deployment_docs_and_systemd_deprecation_contract():
     assert "docker-deployment.md" in jetson_doc
     assert "adr/0024-jetson-docker-deployment.md" in jetson_doc
     assert "setup-env.sh" not in jetson_doc, "docs/jetson-orin.md must not reference deleted setup-env.sh"
-    assert "scripts/setup-jetson.sh" in jetson_doc
+    assert "scripts/setup-jetson.sh" not in jetson_doc, "docs/jetson-orin.md must not reference deleted setup-jetson.sh"
 
     root_readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "docs/docker-deployment.md" in root_readme
     assert "docs/adr/0024-jetson-docker-deployment.md" in root_readme
     assert "2026-12-08" in root_readme
 
-    for deprecated_rel in (
+    for removed_rel in (
         "integrations/systemd/nova-avatar.service",
         "scripts/jetson-service.sh",
     ):
-        head = "\n".join((ROOT / deprecated_rel).read_text(encoding="utf-8").splitlines()[:15])
-        assert "DEPRECATED" in head.upper(), f"{deprecated_rel} missing DEPRECATED header notice"
-        assert "compose.yaml" in head, f"{deprecated_rel} deprecation notice must mention compose.yaml"
-        assert "docs/docker-deployment.md" in head, (
-            f"{deprecated_rel} deprecation notice must mention docs/docker-deployment.md"
-        )
+        assert not (ROOT / removed_rel).exists(), f"Deprecated systemd file should be removed: {removed_rel}"
 
     # Verify all relative markdown links in updated docs resolve to existing paths
     link_pattern = re.compile(r"\[[^\]]+\]\(([^)]+)\)")

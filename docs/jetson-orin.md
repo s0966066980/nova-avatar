@@ -7,7 +7,7 @@ SPDX-License-Identifier: Apache-2.0
 
 > [!IMPORTANT]
 > **正式部署標準已改採 Docker Compose 單一應用容器**（見 [ADR-0024](adr/0024-jetson-docker-deployment.md) 與 [Docker Compose 正式部署指南](docker-deployment.md)）。
-> 本文記載之本機裸機建置與 `systemd --user` 流程僅供建置機維護、本機開發除錯或既有機器平滑過渡參考。
+> 本文記載之本機裸機建置流程僅供建置機維護或本機開發除錯參考。
 
 Jetson 程式碼獨立維護於 `jetson-orin` 分支。取得此版本：
 
@@ -57,15 +57,10 @@ R39.2.1、CUDA Toolkit 13.2 和 cuDNN 9。它不是 JetPack 6 的安裝流程；
 `.local/toolchains/`。新主機可先依官方流程安裝這兩個工具，再執行：
 
 ```bash
-export PATH="$HOME/.local/bin:$PATH"
-sudo apt-get update
-sudo apt-get install -y ffmpeg ninja-build cmake build-essential libopenblas-dev pkg-config lsof
-bash scripts/setup-jetson.sh
-bash scripts/build-jetson-llama.sh
+bash scripts/docker/docker-build-export.sh --target runtime-core --tag nova-avatar:jetson-core
 ```
 
-`scripts/setup-jetson.sh` 會先建置本地 CTranslate2，再同步核心、VAD 與
-MuseTalk，最後建置前端（正式部署請改用 [Docker Compose 正式部署指南](docker-deployment.md)）。
+`Dockerfile` 的 `native-builder` 階段會自動建置 SM 8.7 `CTranslate2` 與 `llama.cpp` `llama-server`，再建置前端與 Python 環境（完整部署步驟見 [Docker Compose 正式部署指南](docker-deployment.md)）。
 舊 Python 環境會移到 `.venv-x86-backup-*`；前端使用 `npm ci` 重建。
 CUDA Toolkit 使用 `/usr/local/cuda`，不使用移植過來的 `.cuda-toolkit`。
 
@@ -89,7 +84,7 @@ uv sync --extra vad --extra musetalk --extra funasr
 ## 啟動
 
 ```bash
-bash scripts/start-jetson.sh
+bash scripts/dev/start-jetson.sh
 ```
 
 腳本先執行真實 CUDA 矩陣運算、FP16 卷積與 CTranslate2 能力檢查；CUDA
@@ -142,40 +137,22 @@ PATH launcher 時直接被偵測。更新程式後需重新啟動後端才會生
 `models/knowledge/` 嵌入模型管理見 [本機知識庫整合（Haystack + Qdrant）](knowledge.md)。
 Wav2Lip、ER-NeRF、TalkingGaussian 等其他 Avatar 尚未驗證 ARM64 相依套件。
 
-## 常駐服務（systemd --user，已棄用）與背景資源管理
+## 背景資源管理
 
-> [!WARNING]
-> **已棄用（Deprecated）**：`integrations/systemd/nova-avatar.service` 與 `scripts/jetson-service.sh` 僅保留供既有裸機部署平滑過渡。新機與正式交付請改用 [compose.yaml](../compose.yaml) 與 [Docker Compose 正式部署指南](docker-deployment.md)（[ADR-0024](adr/0024-jetson-docker-deployment.md)）。
+> [!NOTE]
+> 舊版裸機 `systemd --user` 層已移除。新機與正式交付請使用 [compose.yaml](../compose.yaml) 與 [Docker Compose 正式部署指南](docker-deployment.md)（[ADR-0024](adr/0024-jetson-docker-deployment.md)）。
 
-Jetson Orin 既有裸機單一入口模式（`:8010`）可使用使用者層級 `systemd --user` 常駐執行，unit 模板位於
-[nova-avatar.service](../integrations/systemd/nova-avatar.service)，並由
-[jetson-service.sh](../scripts/jetson-service.sh) 管理生命週期：
-
-```bash
-bash scripts/jetson-service.sh check      # 前置檢查（設定、憑證、web/dist、linger、外部 ollama）
-bash scripts/jetson-service.sh install    # 安裝並啟用 ~/.config/systemd/user/nova-avatar.service
-sudo loginctl enable-linger "$USER"       # 允許未登入桌面時開機自動拉起 user systemd 服務
-bash scripts/jetson-service.sh start      # 啟動常駐服務（ExecStartPre 會先跑 check-cuda.py）
-bash scripts/jetson-service.sh status     # 檢視服務狀態、/health 與外部 ollama 記憶體提示
-bash scripts/jetson-service.sh logs       # 檢視 journalctl --user -u nova-avatar.service
-bash scripts/jetson-service.sh stop       # 優雅停止（SIGTERM -> 關閉 WebRTC 會話與 owned llama-server）
-```
-
-- **資源基線與按需嵌入**：unit 預設設定單執行緒限制（`OMP_NUM_THREADS=1`、`OPENBLAS_NUM_THREADS=1`、`MKL_NUM_THREADS=1`、`OPENCV_FOR_THREADS_NUM=1`）；知識庫改採內嵌 Haystack + Qdrant 搭配按需啟動之純 CPU `Owned llama-server --embedding`（`-ngl 0`），不常駐額外 Docker／容器服務。
-- **外部 `ollama` 記憶體控管**：Orin 上若另有系統級 `ollama.service` 常駐（可能佔用約 1.7 GB 統一記憶體）且未使用外部 Ollama 作為對話 LLM，請依 `check`／`status` 提示手動停止並停用：
+- **資源基線與按需嵌入**：知識庫採內嵌 Haystack + Qdrant 搭配按需啟動之純 CPU `Owned llama-server --embedding`（`-ngl 0`），不常駐額外容器服務。
+- **外部 `ollama` 記憶體控管**：Orin 上若另有系統級 `ollama.service` 常駐（可能佔用約 1.7 GB 統一記憶體）且未使用外部 Ollama 作為對話 LLM，請手動停止並停用：
   ```bash
   sudo systemctl disable --now ollama
-  # 或執行：bash scripts/jetson-service.sh stop-ollama
   ```
-  腳本的 `check`、`status` 與 `install` 僅檢查並顯示建議，不會在未經授權下自動停止外部系統服務。
-- **健康檢查監控**：外部監控腳本可執行 `bash scripts/jetson-service.sh health`（或查詢 `https://<orin-ip>:8010/health`），服務完全就緒後會回傳 `"ready": true`。
-- **日誌與輪替**：`StandardOutput=journal`／`StandardError=journal` 會寫入 `journald`（可透過 `journalctl --user -u nova-avatar.service` 檢視與由系統 `journald` 上限控制大小）；Python 後端與 `llama-server` 亦各自寫入 `logs/nova-avatar_*.log` 與 `logs/llama-server.log`，長期運作可定期清理過舊的 `logs/nova-avatar_*.log`（例如保留最近 14 天：`find logs -name 'nova-avatar_*.log' -mtime +14 -delete`）。
 
 ## 驗證
 
 ```bash
-uv run python scripts/check-cuda.py --models --output logs/jetson-cuda-verification.json
-uv run python scripts/check-integration.py
+uv run python scripts/ops/check-cuda.py --models --output logs/jetson-cuda-verification.json
+uv run python scripts/ops/check-integration.py
 uv run pytest
 cd web
 npm test
@@ -198,7 +175,7 @@ Phase A 商用交付基線採用**預錄呈現**（`Gemma-4-E2B` + `faster-whisp
 
 ```bash
 SERVER_PID=$(pgrep -f "src/app.py" | head -n1)
-uv run python scripts/run_voice_soak.py \
+uv run python scripts/ops/run_voice_soak.py \
   --base-url https://localhost:8010 \
   --turns 50 \
   --presentation prerecorded \
@@ -261,7 +238,6 @@ Entertainment Group attribution 和 Wav2Lip **Research / Non-commercial**
   `test_chroma_composite_fits_the_render_frame_budget_on_a_portrait_avatar`；
   1080×1920 背景合成中位數 35.3ms，超過原有 30ms 門檻，未放寬門檻。
 - 前端：93 項測試通過，production build 成功。
-- 原生 ARM64 RAGFlow v0.27.2 的建置、健康檢查、中文文字檢索與
-  掃描 PDF OCR 驗證見 [ARM64 建置報告](reports/ragflow-arm64.md)。
+- 原生 ARM64 RAGFlow v0.27.2 曾完成建置、健康檢查、中文文字檢索與掃描 PDF OCR 驗證（後續知識庫架構已改採內嵌 Haystack + Qdrant）。
 
 此提交保存目前可運行的 Jetson 版本；高解析度背景合成仍有上述效能限制。

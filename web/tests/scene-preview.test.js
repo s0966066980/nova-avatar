@@ -7,8 +7,14 @@ import test from 'node:test'
 import { avatarScenePreviewUrl } from '../src/scenePreview.js'
 
 const app = readFileSync(new URL('../src/App.vue', import.meta.url), 'utf8')
-const panel = readFileSync(new URL('../src/components/SettingsPanel.vue', import.meta.url), 'utf8')
-const settings = readFileSync(new URL('../src/composables/useRuntimeSettings.js', import.meta.url), 'utf8')
+const panel = [
+  readFileSync(new URL('../src/components/settings/AvatarSettingsTab.vue', import.meta.url), 'utf8'),
+  readFileSync(new URL('../src/components/settings/StageSettingsTab.vue', import.meta.url), 'utf8')
+].join('\n')
+const settings = [
+  readFileSync(new URL('../src/composables/settings/useAvatarSettings.js', import.meta.url), 'utf8'),
+  readFileSync(new URL('../src/composables/settings/useStageSettings.js', import.meta.url), 'utf8')
+].join('\n')
 
 test('控制台離線畫面與舞台設定預覽都使用合成後的數字人背景', () => {
   assert.match(app, /:src="consoleScenePreviewUrl"/)

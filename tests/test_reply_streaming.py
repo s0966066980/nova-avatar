@@ -187,7 +187,7 @@ class ReplyStreamingConfigTests(unittest.TestCase):
 
 class SoakHarnessEventBrokerTests(unittest.IsolatedAsyncioTestCase):
     async def test_wait_for_preserves_unmatched_events_for_later_waiters(self):
-        from scripts.run_voice_soak import EventBroker
+        from scripts.ops.run_voice_soak import EventBroker
 
         broker = EventBroker()
         broker.receive(json.dumps({"type": "state", "state": "llm"}))
@@ -433,7 +433,7 @@ class ReplyFragmentProducerTests(unittest.IsolatedAsyncioTestCase):
 class BaselineReplayHarnessTests(unittest.TestCase):
     def test_fake_replay_is_reproducible_content_free_and_judges_slos(self):
         project_root = Path(__file__).resolve().parents[1]
-        command = [sys.executable, "scripts/replay_voice_baseline.py"]
+        command = [sys.executable, "scripts/ops/replay_voice_baseline.py"]
 
         first = subprocess.check_output(command, cwd=project_root, text=True)
         second = subprocess.check_output(command, cwd=project_root, text=True)

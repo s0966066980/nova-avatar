@@ -155,7 +155,7 @@ commercial packaging.
   Retain only for internal POC evaluation and replace before customer delivery
   (see [`docs/commercial-release-checklist.md`](docs/commercial-release-checklist.md)).
 - **MeloTTS (`myshell-ai/MeloTTS`)**: **MIT License**. Runs inside an isolated
-  `.venv-melotts` subprocess worker (`scripts/melotts_worker.py`) for local
+  `.venv-melotts` subprocess worker (`scripts/workers/melotts_worker.py`) for local
   offline ZH / EN / JP / KR speech synthesis.
 
 ## External open data APIs

@@ -11,7 +11,7 @@ downloads/
 eggs/
 .eggs/
 lib/
-!scripts/lib/
+!scripts/dev/lib/
 lib64/
 parts/
 sdist/
@@ -70,9 +70,8 @@ secrets/
 *service_account*.json
 *-credentials.json
 *_credentials.json
-.local/ragflow/
-.local/toolchains/
-.local/jetson/
+.local/
+config/.knowledge_settings.yaml.lock
 outputs/
 *.pt
 *.pth

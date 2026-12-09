@@ -500,7 +500,7 @@ test('useRuntimeSettings 支援四語預設語系、四語聲線資料驅動清�
 })
 
 test('SettingsPanel.vue 以資料驅動清單渲染新對話預設語系與四語預設聲線＋試聽按鈕', () => {
-  const panel = readFileSync(new URL('../src/components/SettingsPanel.vue', import.meta.url), 'utf8')
+  const panel = readFileSync(new URL('../src/components/settings/SpeechSettingsTab.vue', import.meta.url), 'utf8')
   assert.match(panel, /id="conversation-default-locale"/)
   assert.match(panel, /v-for="row in ttsLocaleVoiceRows"/)
   assert.match(panel, /handlePreviewLocaleVoice\(row\.code\)/)

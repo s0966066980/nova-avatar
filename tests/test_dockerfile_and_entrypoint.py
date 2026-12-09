@@ -126,7 +126,7 @@ def test_dockerfile_multistage_structure_and_env_contract():
         "src/",
         "config/config_*.yaml",
         "/app/web/dist",
-        "scripts/docker-entrypoint.sh",
+        "scripts/docker/docker-entrypoint.sh",
         ".local/jetson/wheels/",
         "--extra vad",
         "NOVA_AVATAR_STATE_DIR=/app/state",
@@ -157,14 +157,14 @@ def test_dockerfile_multistage_structure_and_env_contract():
 
 def _prepare_fake_app_root(tmp_path: Path, *, with_web_dist: bool = True) -> tuple[Path, Path]:
     """Create a minimal app root and stub python binary for entrypoint tests."""
-    for rel in ("models", "llama", "data", "state", "secrets", ".cache/jetson", "config", "scripts", "src/server"):
+    for rel in ("models", "llama", "data", "state", "secrets", ".cache/jetson", "config", "scripts/ops", "src/server"):
         (tmp_path / rel).mkdir(parents=True, exist_ok=True)
     if with_web_dist:
         (tmp_path / "web/dist").mkdir(parents=True, exist_ok=True)
         (tmp_path / "web/dist/index.html").write_text("<html></html>\n", encoding="utf-8")
         (tmp_path / "web/dist/stage.html").write_text("<html></html>\n", encoding="utf-8")
     (tmp_path / "config/config_commercial.yaml").write_text("app:\n  listenport: 8010\n", encoding="utf-8")
-    (tmp_path / "scripts/check-cuda.py").write_text("print('ok')\n", encoding="utf-8")
+    (tmp_path / "scripts/ops/check-cuda.py").write_text("print('ok')\n", encoding="utf-8")
     (tmp_path / "src/server/app.py").write_text("print('server')\n", encoding="utf-8")
 
     log_file = tmp_path / "invocations.log"
@@ -179,9 +179,9 @@ def _prepare_fake_app_root(tmp_path: Path, *, with_web_dist: bool = True) -> tup
 
 @pytest.mark.governance
 def test_docker_entrypoint_exists_executable_and_valid_bash():
-    entrypoint = ROOT / "scripts/docker-entrypoint.sh"
-    assert entrypoint.is_file(), "scripts/docker-entrypoint.sh must exist"
-    assert os.access(entrypoint, os.X_OK), "scripts/docker-entrypoint.sh must be executable"
+    entrypoint = ROOT / "scripts/docker/docker-entrypoint.sh"
+    assert entrypoint.is_file(), "scripts/docker/docker-entrypoint.sh must exist"
+    assert os.access(entrypoint, os.X_OK), "scripts/docker/docker-entrypoint.sh must be executable"
 
     text = entrypoint.read_text(encoding="utf-8")
     assert "SPDX-License-Identifier: Apache-2.0" in text
@@ -199,7 +199,7 @@ def test_docker_entrypoint_exists_executable_and_valid_bash():
 
 @pytest.mark.governance
 def test_docker_entrypoint_fails_when_web_dist_missing(tmp_path: Path):
-    entrypoint = ROOT / "scripts/docker-entrypoint.sh"
+    entrypoint = ROOT / "scripts/docker/docker-entrypoint.sh"
     fake_python, _ = _prepare_fake_app_root(tmp_path, with_web_dist=False)
 
     env = os.environ.copy()
@@ -226,7 +226,7 @@ def test_docker_entrypoint_fails_when_web_dist_missing(tmp_path: Path):
 
 @pytest.mark.governance
 def test_docker_entrypoint_fails_when_config_missing(tmp_path: Path):
-    entrypoint = ROOT / "scripts/docker-entrypoint.sh"
+    entrypoint = ROOT / "scripts/docker/docker-entrypoint.sh"
     fake_python, _ = _prepare_fake_app_root(tmp_path, with_web_dist=True)
 
     env = os.environ.copy()
@@ -254,7 +254,7 @@ def test_docker_entrypoint_fails_when_config_missing(tmp_path: Path):
 
 @pytest.mark.governance
 def test_docker_entrypoint_runs_or_skips_cuda_check_and_execs_backend(tmp_path: Path):
-    entrypoint = ROOT / "scripts/docker-entrypoint.sh"
+    entrypoint = ROOT / "scripts/docker/docker-entrypoint.sh"
     fake_python, log_file = _prepare_fake_app_root(tmp_path, with_web_dist=True)
 
     base_env = os.environ.copy()
@@ -282,7 +282,7 @@ def test_docker_entrypoint_runs_or_skips_cuda_check_and_execs_backend(tmp_path: 
     assert proc.returncode == 0, proc.stderr
     lines = log_file.read_text(encoding="utf-8").splitlines()
     assert len(lines) == 2
-    assert "scripts/check-cuda.py" in lines[0]
+    assert "scripts/ops/check-cuda.py" in lines[0]
     assert lines[1] == "src/server/app.py --config config/config_commercial.yaml"
 
     # Skip CUDA check when NOVA_SKIP_CUDA_CHECK=1
@@ -302,7 +302,7 @@ def test_docker_entrypoint_runs_or_skips_cuda_check_and_execs_backend(tmp_path: 
 
 @pytest.mark.governance
 def test_docker_entrypoint_fails_when_required_mount_dir_missing(tmp_path: Path):
-    entrypoint = ROOT / "scripts/docker-entrypoint.sh"
+    entrypoint = ROOT / "scripts/docker/docker-entrypoint.sh"
     fake_python, _ = _prepare_fake_app_root(tmp_path, with_web_dist=True)
     (tmp_path / "models").rmdir()
 

@@ -123,7 +123,7 @@ def _read_exact(stream, expected_bytes: int) -> bytes:
 
 
 class _MeloWorkerClient:
-    """Thread-safe persistent subprocess client for scripts/melotts_worker.py."""
+    """Thread-safe persistent subprocess client for scripts/workers/melotts_worker.py."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -137,7 +137,7 @@ class _MeloWorkerClient:
         python_bin = resolve_melotts_python()
         if python_bin is None:
             raise RuntimeError("MeloTTS 環境尚未安裝（找不到 .venv-melotts/bin/python）")
-        worker_script = get_project_root() / "scripts" / "melotts_worker.py"
+        worker_script = get_project_root() / "scripts" / "workers" / "melotts_worker.py"
         if not worker_script.is_file():
             raise RuntimeError(f"找不到 MeloTTS worker: {worker_script}")
         env = os.environ.copy()

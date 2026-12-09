@@ -27,6 +27,8 @@ Nova Avatar 是即時對話數位人系統。瀏覽器透過 WebRTC 雙向傳輸
 
 ## 最近更新紀錄
 
+- **2026-12-09**：完成專案瘦身與前後端模組化重整：移除歷史未接線檔案與測試固定夾具，將 `scripts/` 依生命週期整理為 `docker/`、`dev/`、`ops/`、`workers/` 四個子目錄；將後端 `runtime_settings.py` 與 `voice_session.py` 拆分為 `src/server/settings/` 與 `src/server/voice/` 領域子模組，並將前端 `SettingsPanel.vue` 與 `useRuntimeSettings.js` 依設定分頁與領域拆分為 `web/src/components/settings/` 與 `web/src/composables/settings/`。
+
 - **2026-12-09**：最佳化 **MeloTTS** 多段延遲與跨語系穩定性：將 Jetson `.venv-melotts` 切換至 CUDA GPU 推論並實作子句串流、跨段預合成（Lookahead Prefetch）、真預熱與 LRU 快取；補齊 `zh-TW` 近端語系提示、切換語系自動重設該場舊對話歷史、非中文模式移除衝突中文規則與 `MeloTTS` 書寫系統保底路由，並於 `melotts_worker.py` 新增日／韓文內嵌英文單字與縮寫之片假名／諺文轉寫。
 - **2026-12-09**：擴充**舞台語系**為繁體中文（`zh-TW`）、English（`en-US`）、日本語（`ja-JP`）與 한국어（`ko-KR`）四語系（[ADR-0017](docs/adr/0017-session-owned-stage-language.md)）：建立統一語系註冊表 `src/config/locale.py`，升級 `edge-tts>=7.4.2` 並清理下架聲線、新增本機離線 **MeloTTS**（MIT，隔離 `.venv-melotts` Worker）與 `Google Cloud TTS` 依舞台語系自動切換，同步更新 `faster-whisper` 目標語言（`zh` / `en` / `ja` / `ko`）、LLM 與**嚴格依據拒答模式**四語輸出，以及獨立舞台與控制台四語 UI。
 - **2026-12-09**：修正 Jetson Docker 映像實機建置與執行期相容性：於 `Dockerfile` 補入 `tzdata`、MuseTalk metadata 前置複製、`--upgrade-package ctranslate2` 及 `llama-server` 複製驗證，並使 `google_auth.py` 在啟用 `NOVA_AVATAR_SECRETS_DIR` 時自動將 `config/google-tts-sa.json` 解析至 `secrets/` 目錄。
@@ -53,7 +55,7 @@ nova-avatar/
 │   ├── google_tts.env.example      # Google Cloud TTS Service Account 路徑範本
 │   └── llm.env.example             # 雲端 OpenAI 相容 LLM API 金鑰範本
 ├── src/                            # 後端核心原始碼
-│   ├── server/                     # aiohttp / WebRTC 服務、對話會話、routes/ 與 reply_streaming/
+│   ├── server/                     # aiohttp / WebRTC 服務、對話會話、routes/、settings/、voice/ 與 reply_streaming/
 │   ├── vad/                        # Silero 串流語音端點偵測
 │   ├── asr/                        # 語音轉文字（faster-whisper）
 │   ├── llm/                        # LLM 路由、雲端預設與憑證解析 (cloud_presets.py)、Owned llama-server、回覆規則與看板協定
@@ -68,9 +70,8 @@ nova-avatar/
 ├── compose.yaml                    # Jetson 單一應用容器正式部署設定（掛載 /srv/nova-avatar/*）
 ├── .env.docker.example             # Docker Compose 環境變數範本（實際 .env.docker 不入 Git）
 ├── .dockerignore                   # 排除大型模型權重、狀態、機密與本機遺留目錄
-├── web/                            # Vue 3 + Vite 前端（控制台 `/` 與獨立舞台 `/stage.html`）
-├── scripts/                        # Docker 宿主初始化與交付、建置、憑證、啟動、prune-trash 與驗證腳本（systemd 腳本已棄用）
-├── integrations/systemd/           # nova-avatar.service systemd unit 模板（已棄用，僅供舊機過渡）
+├── web/                            # Vue 3 + Vite 前端（控制台 `/`、components/settings/、composables/settings/ 與獨立舞台 `/stage.html`）
+├── scripts/                        # 依生命週期分組的腳本（docker/、dev/、ops/、workers/）
 ├── models/ & llama/                # Whisper／MuseTalk／嵌入 GGUF 與語言模型權重（不入 Git）
 ├── data/                           # 數位人素材、背景、知識庫向量索引與執行期資料（不入 Git）
 ├── docs/                           # 系統文件、Docker 部署指南、架構決策紀錄（ADR 0001–0024）與合規稽核清單
@@ -153,16 +154,13 @@ sudo apt-get update
 sudo apt-get install -y ffmpeg ninja-build cmake build-essential libopenblas-dev pkg-config lsof openssl
 ```
 
-### 安裝與編譯步驟
+### 安裝與建置步驟
 
 ```bash
-# 1. 取得專案並建置 Jetson Python/CUDA 環境與前端
+# 1. 取得專案並以 Docker Compose 多階段建置（或依 docs/docker-deployment.md 匯出映像）
 git clone --branch jetson-orin https://github.com/s0966066980/nova-avatar.git
 cd nova-avatar
-bash scripts/setup-jetson.sh
-
-# 2. 編譯 CUDA llama.cpp v0.5.0（置於 .local/jetson/llama.cpp/，可用 NOVA_BUILD_JOBS=4 降並行）
-bash scripts/build-jetson-llama.sh
+bash scripts/docker/docker-build-export.sh --target runtime-core --tag nova-avatar:jetson-core
 ```
 
 ### 準備模型、素材與本機金鑰（不入 Git）
@@ -173,7 +171,7 @@ bash scripts/build-jetson-llama.sh
 | 語音辨識（預設 `whisper-small`） | `models/whisper-small/` | 準備 CTranslate2 格式 Whisper `small`（`base` 可於首次執行自動下載） |
 | 數位人角色素材 | `data/avatars/musetalk_1/` | 預設角色（含 `prerecorded/` 待機與說話影片素材） |
 | 知識庫嵌入 GGUF（選用） | `models/knowledge/` | 於控制台「設定 → 知識庫與工作台」一鍵下載建議模型（預設 `bge-m3`）或放入 `.gguf` |
-| MuseTalk 權重與 TAESD（即時模式用） | `models/musetalk/`、`.local/jetson/` | `bash scripts/download_musetalk_weights.sh`，並依 [realtime-avatar.md](docs/realtime-avatar.md) 準備 TAESD 與 TRT engine |
+| MuseTalk 權重與 TAESD（即時模式用） | `models/musetalk/`、`.local/jetson/` | `bash scripts/ops/download_musetalk_weights.sh`，並依 [realtime-avatar.md](docs/realtime-avatar.md) 準備 TAESD 與 TRT engine |
 | 外部 API 金鑰（選用，皆採 `chmod 600`） | `config/{cwa,google_tts,llm}.env` | 複製對應 `*.env.example` 並填入本機金鑰或 Service Account 路徑，步驟見 [API 申請與匯入教學](docs/api-setup-guide.md) |
 
 ```bash
@@ -190,9 +188,9 @@ uvx --from huggingface_hub hf download google/gemma-4-E2B-it-qat-q4_0-gguf \
 
 1. **產生多 SAN HTTPS 憑證**：跨裝置開啟麥克風與 WebRTC 音訊必須使用受信任的 HTTPS：
    ```bash
-   bash scripts/create_ssl_certs.sh
+   bash scripts/ops/create_ssl_certs.sh
    # 若需額外指定網域或 Tailscale Host：
-   # bash scripts/create_ssl_certs.sh --host orin.tailnet.ts.net
+   # bash scripts/ops/create_ssl_certs.sh --host orin.tailnet.ts.net
    ```
 2. **客戶端裝置匯入 Root CA**：僅傳送 `ssl_certs/rootCA.crt`（切勿傳送 `*.key`）並完成系統信任（步驟見 [https-device-trust.md](docs/https-device-trust.md)）。
 3. **設定選用 API 金鑰**：選用 Google Cloud TTS（`config/google_tts.env`）、CWA 天氣（`config/cwa.env`）或雲端 LLM（`config/llm.env`）請參考 [api-setup-guide.md](docs/api-setup-guide.md)。
@@ -209,11 +207,11 @@ uvx --from huggingface_hub hf download google/gemma-4-E2B-it-qat-q4_0-gguf \
 
 ```bash
 # ① 建置映像（預設 runtime-core 預錄呈現；若需 MuseTalk 即時嘴型，改 --target runtime-realtime）
-bash scripts/docker-build-export.sh --target runtime-core --tag nova-avatar:jetson-core
+bash scripts/docker/docker-build-export.sh --target runtime-core --tag nova-avatar:jetson-core
 
 # ② 建立宿主資料目錄（只需做一次，之後升級映像不用重複）
 sudo mkdir -p /srv/nova-avatar && sudo chown "$USER:$USER" /srv/nova-avatar
-bash scripts/docker-init-host.sh /srv/nova-avatar
+bash scripts/docker/docker-init-host.sh /srv/nova-avatar
 
 # ③ 複製既有權重、素材與憑證進 /srv/nova-avatar/
 rsync -a models/ /srv/nova-avatar/models/
@@ -245,7 +243,7 @@ docker compose --env-file .env.docker up -d
 
 ```bash
 # 修改 src/、web/src/ 或 config/config_*.yaml 後重新建置並重啟容器
-bash scripts/docker-build-export.sh --target runtime-core --tag nova-avatar:jetson-core
+bash scripts/docker/docker-build-export.sh --target runtime-core --tag nova-avatar:jetson-core
 docker compose --env-file .env.docker up -d
 
 # 常用維運：查看即時日誌 / 停止服務
@@ -256,21 +254,21 @@ docker compose --env-file .env.docker down
 - 在控制台修改設定、切換模型或上傳知識庫文件會直接寫入 `/srv/nova-avatar/state/` 與 `data/`，**不需要重新 build**。
 - 若需將映像離線交付到另一台 Orin，建置時加上 `--export dist/nova-avatar-jetson-core.tar.gz`，目標機以 `gunzip -c <檔名> | docker load` 匯入即可。
 
-> 既有裸機 `systemd --user`（`scripts/jetson-service.sh` 與 `integrations/systemd/nova-avatar.service`）已標示為**棄用（Deprecated）**，僅供既有機器平滑過渡。本機手動啟動單一入口仍可使用：
+> 既有裸機 `systemd --user` 層已移除，正式常駐部署請使用上方 Docker Compose 流程。本機手動啟動單一入口仍可使用：
 > ```bash
-> bash scripts/start-server.sh config/config_commercial.yaml
+> bash scripts/dev/start-server.sh config/config_commercial.yaml
 > ```
 
 ### 方式 B：前景開發與診斷模式
 
 | 指令 | 設定檔 | 用途 |
 | --- | --- | --- |
-| `bash scripts/start-jetson.sh` | `config/config_jetson.yaml` | **開發期雙埠模式**：同時啟動 `:8010` 後端與 `:3000` Vite HMR |
-| `bash scripts/start-jetson.sh --prod` | `config/config_jetson.yaml` | CUDA 檢查後轉交 `scripts/start-server.sh` 以 `:8010` 單一入口執行 |
-| `bash scripts/start-jetson.sh --read-aloud` | `config/config_jetson_read_aloud.yaml` | 固定文字朗讀驗證，不載入 LLM／VAD／ASR |
-| `bash scripts/start-jetson.sh --realtime` | `config/config_jetson_realtime.yaml` | 單一會話音畫同步與低延遲診斷，不載入 LLM／VAD／ASR |
+| `bash scripts/dev/start-jetson.sh` | `config/config_jetson.yaml` | **開發期雙埠模式**：同時啟動 `:8010` 後端與 `:3000` Vite HMR |
+| `bash scripts/dev/start-jetson.sh --prod` | `config/config_jetson.yaml` | CUDA 檢查後轉交 `scripts/dev/start-server.sh` 以 `:8010` 單一入口執行 |
+| `bash scripts/dev/start-jetson.sh --read-aloud` | `config/config_jetson_read_aloud.yaml` | 固定文字朗讀驗證，不載入 LLM／VAD／ASR |
+| `bash scripts/dev/start-jetson.sh --realtime` | `config/config_jetson_realtime.yaml` | 單一會話音畫同步與低延遲診斷，不載入 LLM／VAD／ASR |
 
-> 日誌預設按日輪替並保留 14 天（`logs/`）；過期回收站 `.deleted` 檔案可用 `uv run python scripts/prune-trash.py`（加上 `--yes` 實際刪除）清理。
+> 日誌預設按日輪替並保留 14 天（`logs/`）；過期回收站 `.deleted` 檔案可用 `uv run python scripts/ops/prune-trash.py`（加上 `--yes` 實際刪除）清理。
 
 ---
 
@@ -279,14 +277,14 @@ docker compose --env-file .env.docker down
 提交與發布前依序執行：
 
 ```bash
-uv run python scripts/check-cuda.py --models                            # 真實 CUDA 模型推論自檢
-uv run python scripts/check-integration.py                              # 品牌、授權、整合、秘密防漏與商用基線稽核
-uv run python scripts/check-integration.py config/config_commercial.yaml  # 驗證 Phase A 商用審查設定檔
+uv run python scripts/ops/check-cuda.py --models                            # 真實 CUDA 模型推論自檢
+uv run python scripts/ops/check-integration.py                              # 品牌、授權、整合、秘密防漏與商用基線稽核
+uv run python scripts/ops/check-integration.py config/config_commercial.yaml  # 驗證 Phase A 商用審查設定檔
 uv run pytest                                                           # Python 完整測試套件
 cd web && npm test && npm run build                                     # 前端測試與 production build
 ```
 
-實機 50 輪預錄呈現穩定性與斷線恢復 soak 壓測指令見 [jetson-orin.md](docs/jetson-orin.md#orin-50-輪預錄呈現連續語音-soak-與異常恢復驗證)（`scripts/run_voice_soak.py --presentation prerecorded`）。
+實機 50 輪預錄呈現穩定性與斷線恢復 soak 壓測指令見 [jetson-orin.md](docs/jetson-orin.md#orin-50-輪預錄呈現連續語音-soak-與異常恢復驗證)（`scripts/ops/run_voice_soak.py --presentation prerecorded`）。
 
 ---
 

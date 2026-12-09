@@ -284,7 +284,7 @@ def test_realtime_launcher_isolates_saved_preferences_without_extra_env_flags(tm
     fake_bash.chmod(0o755)
     env = dict(os.environ, PATH=f'{tmp_path}:/usr/bin:/bin', PYTHONPATH=str(root))
     env.pop('NOVA_AVATAR_RUNTIME_OVERRIDES_ENABLED', None)
-    result = subprocess.run(['/bin/bash', 'scripts/start-jetson.sh', option], cwd=root,
+    result = subprocess.run(['/bin/bash', 'scripts/dev/start-jetson.sh', option], cwd=root,
                             env=env, text=True, capture_output=True, check=True)
     loaded = json.loads(result.stdout.splitlines()[-1])
     assert loaded == {'profile': profile, 'llm': 'openai', 'height': height, 'vad': False}

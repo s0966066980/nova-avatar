@@ -151,7 +151,10 @@ test('useRuntimeSettings 載入與套用 Google Cloud TTS 雙語聲線、語速�
 })
 
 test('SettingsPanel 整合 Google Cloud TTS 引擎選項、伺服器端憑證狀態、雙語聲線與語速控制，且無額度護欄卡片或瀏覽器金鑰輸入', () => {
-  const panel = readFileSync(new URL('../src/components/SettingsPanel.vue', import.meta.url), 'utf8')
+  const panel = [
+    readFileSync(new URL('../src/components/settings/SpeechSettingsTab.vue', import.meta.url), 'utf8'),
+    readFileSync(new URL('../src/composables/settings/useSpeechSettings.js', import.meta.url), 'utf8')
+  ].join('\n')
   const app = readFileSync(new URL('../src/App.vue', import.meta.url), 'utf8')
   assert.match(panel, /<option value="googletts">/)
   assert.match(panel, /ttsDraft\.type === 'googletts'/)
