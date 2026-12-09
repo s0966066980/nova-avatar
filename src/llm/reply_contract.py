@@ -5,6 +5,39 @@
 
 import re
 
+from src.config.locale import normalize_locale
+
+_SEQUENCE_PATTERNS = (
+    r"(?:首先|先).*(?:其次|接著|然後|再).*(?:最後|最終)",
+    r"\bfirst\b.*\b(?:then|second)\b.*\b(?:finally|last)\b",
+    r"(?:まず|最初に).*(?:次に|それから|続いて).*(?:最後に|最終的)",
+    r"(?:먼저|첫째).*(?:다음으로|그다음|둘째).*(?:마지막으로|끝으로|셋째)",
+)
+_SEQUENCE_RE = re.compile("|".join(_SEQUENCE_PATTERNS), re.IGNORECASE)
+
+_ORDINAL_PATTERNS = (
+    r"第[一二三四五六七八九十\d]+(?:個|項|點|步)",
+    r"\b(?:first|second|third|fourth|fifth)\s+(?:step|item|point|stage)\b",
+    r"[一二三四五六七八九十\d]+(?:番目|つ目)",
+    r"(?:첫|두|세|네|다섯|[一二三四五六七八九十\d]+)\s*번째",
+)
+_ORDINAL_RE = re.compile("|".join(_ORDINAL_PATTERNS), re.IGNORECASE)
+
+_NAMED_LIST_PATTERNS = (
+    r"[二三四五六七八九十兩\d]+(?:個|大)?(?:關鍵|核心)?(?:步驟|階段|項目|重點)(?:是|為|包括|包含)",
+    r"\b(?:steps|stages|items)\s+(?:are|include)\b",
+    r"[一二三四五六七八九十\d]+(?:つ|個)の(?:主な|重要な)?(?:ステップ|段階|項目|ポイント)(?:は|には)",
+    r"(?:두|세|네|다섯|\d+)\s*(?:가지|개의)?\s*(?:주요|핵심)?\s*(?:단계|항목|포인트|절차)(?:는|은)",
+)
+_NAMED_LIST_RE = re.compile("|".join(_NAMED_LIST_PATTERNS), re.IGNORECASE)
+
+BOARD_SUMMARY_FALLBACKS: dict[str, str] = {
+    "zh-TW": "具體內容已整理在看板，請參考各項說明與必要的注意事項。",
+    "en-US": "The details are organized on the board; please refer to the displayed items.",
+    "ja-JP": "詳細は回答ボードに整理していますので、表示されている項目をご確認ください。",
+    "ko-KR": "자세한 내용은 답변 보드에 정리되어 있으니 표시된 항목을 참고해 주세요.",
+}
+
 
 def guard_board_summary(text: str, *, locale: str = "zh-TW") -> str:
     """Reject spoken enumeration without classifying the user's question.
@@ -13,20 +46,11 @@ def guard_board_summary(text: str, *, locale: str = "zh-TW") -> str:
     enough to check ordinal/step lists before they reach TTS or conversation
     history, without waiting for the board JSON.
     """
-    sequence = re.search(
-        r"(?:首先|先).*(?:其次|接著|然後|再).*(?:最後|最終)"
-        r"|\bfirst\b.*\b(?:then|second)\b.*\b(?:finally|last)\b",
-        text, re.IGNORECASE,
-    )
-    ordinal_count = len(re.findall(r"第[一二三四五六七八九十\d]+(?:個|項|點|步)", text))
-    named_list = re.search(
-        r"[二三四五六七八九十兩\d]+(?:個|大)?(?:關鍵|核心)?(?:步驟|階段|項目|重點)(?:是|為|包括|包含)"
-        r"|\b(?:steps|stages|items)\s+(?:are|include)\b", text, re.IGNORECASE,
-    )
+    sequence = _SEQUENCE_RE.search(text)
+    ordinal_count = len(_ORDINAL_RE.findall(text))
+    named_list = _NAMED_LIST_RE.search(text)
     if sequence or named_list or ordinal_count >= 2:
-        if locale == "en-US":
-            return "The details are organized on the board; please refer to the displayed items."
-        return "具體內容已整理在看板，請參考各項說明與必要的注意事項。"
+        return BOARD_SUMMARY_FALLBACKS[normalize_locale(locale)]
     return text
 
 
@@ -43,13 +67,28 @@ FIRST_SENTENCE_PROMPT_EN = f"""[First spoken sentence]
 [[SPEECH]] must open with one complete short sentence of at most {FIRST_SENTENCE_MAX_WORDS} words that makes sense on its own, states the conclusion directly, and ends with ".", "!" or "?".
 Do not chain the first sentence into a long one with commas; put further detail in later sentences. The spoken summary in board mode is not bound by this rule; it follows the speech rules.
 """
+FIRST_SENTENCE_MAX_CHARS_JA = 20
+FIRST_SENTENCE_PROMPT_JA = f"""【発話の第一文】
+[[SPEECH]] は約 {FIRST_SENTENCE_MAX_CHARS_JA} 文字以内で単独で意味が通じる完結した短い一文から始め、結論を直接述べて「。」「！」または「？」で終えてください。
+第一文を読点（、）で長い文につなげず、補足説明は二文目以降に回してください。ボードモードの発話要約はこの制限を受けず、発話ルールに従います。
+"""
+FIRST_SENTENCE_MAX_CHARS_KO = 15
+FIRST_SENTENCE_PROMPT_KO = f"""【첫 번째 발화 문장】
+[[SPEECH]]는 약 {FIRST_SENTENCE_MAX_CHARS_KO}자 이내로 혼자서도 이해되는 완결된 짧은 문장으로 시작해 결론을 바로 말하고 ".", "!" 또는 "?"로 끝내세요.
+첫 문장을 쉼표(,)로 길게 이어 쓰지 말고 보충 설명은 뒤 문장에 두세요. 보드 모드의 발화 요약은 이 제한을 받지 않으며 발화 규칙을 따릅니다.
+"""
+
+FIRST_SENTENCE_PROMPTS: dict[str, str] = {
+    "zh-TW": FIRST_SENTENCE_PROMPT,
+    "en-US": FIRST_SENTENCE_PROMPT_EN,
+    "ja-JP": FIRST_SENTENCE_PROMPT_JA,
+    "ko-KR": FIRST_SENTENCE_PROMPT_KO,
+}
 
 
 def first_sentence_prompt(output_locale: str = "zh-TW") -> str:
     """Return the first-sentence instruction in the unit of the session locale."""
-    if str(output_locale or "").lower().startswith("en"):
-        return FIRST_SENTENCE_PROMPT_EN
-    return FIRST_SENTENCE_PROMPT
+    return FIRST_SENTENCE_PROMPTS[normalize_locale(output_locale)]
 
 
 AUTO_BOARD_SCHEMA_PROMPT = """For BOARD, BOARD_JSON has this required schema in words:
