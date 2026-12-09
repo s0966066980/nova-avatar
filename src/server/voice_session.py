@@ -247,7 +247,7 @@ class VoiceTurnSession:
         loop = asyncio.get_running_loop()
         try:
             await loop.run_in_executor(None, self._prepare_sync)
-            if self._conversation['locale'] == 'en-US':
+            if self._conversation['locale'] != 'zh-TW':
                 from src.server.conversations import warm_voice
                 await warm_voice(self.config, self._conversation)
             await self._warm_knowledge_embedding()

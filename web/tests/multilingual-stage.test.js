@@ -24,6 +24,8 @@ const CRITICAL_ERROR_CODES = [
   'voice_unavailable',
   'english_requires_whisper',
   'english_requires_edge_tts',
+  'locale_requires_whisper',
+  'locale_requires_edge_tts',
   'google_credentials_not_ready',
   'llm_rate_limit',
   'llm_auth_error',
@@ -478,6 +480,7 @@ test('useRuntimeSettings 支援四語預設語系、四語聲線資料驅動清�
     await settings.previewLocaleVoice('ja-JP')
     const previewPost = requests.find((r) => r.url === '/api/speech/tts' && r.body?.ref_file === 'ja-JP-KeitaNeural')
     assert.ok(previewPost, 'previewLocaleVoice should POST /api/speech/tts with selected ja-JP voice')
+    assert.equal(previewPost.body.preview_only, true)
     assert.ok(playedAudio.includes('data:audio/wav;base64,PREVIEW_ja-JP-KeitaNeural'))
 
     await settings.applyTtsSettings()

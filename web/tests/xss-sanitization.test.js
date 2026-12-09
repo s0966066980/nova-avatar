@@ -9,7 +9,7 @@ import test from 'node:test'
 import { JSDOM } from 'jsdom'
 
 import { renderSafeMarkdown } from '../src/sanitizeHtml.js'
-import { stageText, stageItemCount } from '../src/stageLocale.js'
+import { normalizeStageLocale, stageText, stageItemCount, stageExportProgress } from '../src/stageLocale.js'
 import { configureReplyPlayout } from '../src/replyPlayout.js'
 import { mountPresentation, presentationPlayer, exportSceneRecording } from '../src/prerecordedPlayer.js'
 
@@ -135,8 +135,10 @@ function stageJsdomHarness() {
   }
 
   const context = {
+    normalizeStageLocale,
     stageText,
     stageItemCount,
+    stageExportProgress,
     newClientId: () => 'stage-xss-test',
     releaseSession: async () => {},
     avatarIsReady: async () => true,

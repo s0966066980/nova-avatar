@@ -65,7 +65,7 @@ function composer(t, handler = async () => snapshot(), values = {}) {
   }
   const run = vm.runInNewContext(`(function () { ${setup}; return {
     text, root, draft, selected, files, ready, active, sending, status, error,
-    placement, add, send, cancel, receive, refresh, toggle, pages, layout, keydown
+    placement, placeholder, tr, add, send, cancel, receive, refresh, toggle, pages, layout, keydown
   } })`, context)
   const state = scope.run(run)
   state.ready.value = true
@@ -298,3 +298,21 @@ for (const permissionBeforeRelease of [true, false]) {
     assert.deepEqual(captures, [true, false])
   })
 }
+
+test('composer supports ja-JP and ko-KR placeholders, UI labels, and error messages', () => {
+  const ja = composer({ after() {} }, async () => snapshot(), { locale: 'ja-JP' })
+  assert.notEqual(ja.placeholder.value, attachments.composerDefaults.composer_placeholder_zh)
+  assert.notEqual(ja.placeholder.value, attachments.composerDefaults.composer_placeholder_en)
+  assert.match(ja.placeholder.value, /PDF/)
+  ja.add([new File(['x'], 'bad.txt', { type: 'text/plain' })])
+  assert.match(ja.error.value, /対応形式/)
+  assert.notEqual(ja.tr('送出', 'Send'), '送出')
+
+  const ko = composer({ after() {} }, async () => snapshot(), { locale: 'ko-KR' })
+  assert.notEqual(ko.placeholder.value, attachments.composerDefaults.composer_placeholder_zh)
+  assert.notEqual(ko.placeholder.value, attachments.composerDefaults.composer_placeholder_en)
+  assert.match(ko.placeholder.value, /PDF/)
+  ko.add([new File(['x'], 'bad.txt', { type: 'text/plain' })])
+  assert.match(ko.error.value, /지원 형식/)
+  assert.notEqual(ko.tr('送出', 'Send'), '送出')
+})

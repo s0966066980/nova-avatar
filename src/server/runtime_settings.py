@@ -30,6 +30,10 @@ from src.avatars.mouth_quality import (
     quality_from_model,
 )
 from src.config.locale import (
+    EDGE_TTS_VOICES,
+    EDGE_TTS_VOICES_BY_LOCALE,
+    EDGE_TTS_VOICE_IDS,
+    EDGE_TTS_VOICE_IDS_BY_LOCALE,
     LOCALE_REGISTRY,
     LOCALE_SPECS,
     SUPPORTED_LOCALES,
@@ -1561,47 +1565,6 @@ STT_MODELS_BY_ENGINE = {
 }
 STT_LANGUAGES = ("zh", "en", "auto")
 STT_DEVICES = ("auto", "cpu", "cuda")
-EDGE_TTS_ZH_TW_VOICES = (
-    {"id": "zh-TW-HsiaoChenNeural", "name": "HsiaoChen", "label": "曉臻 HsiaoChen（女聲）", "gender": "female", "locale": "zh-TW"},
-    {"id": "zh-TW-HsiaoYuNeural", "name": "HsiaoYu", "label": "曉雨 HsiaoYu（女聲）", "gender": "female", "locale": "zh-TW"},
-    {"id": "zh-TW-YunJheNeural", "name": "YunJhe", "label": "雲哲 YunJhe（男聲）", "gender": "male", "locale": "zh-TW"},
-)
-EDGE_TTS_EN_US_VOICES = (
-    {"id": "en-US-JennyNeural", "name": "Jenny", "label": "Jenny（美式女聲）", "gender": "female", "locale": "en-US"},
-    {"id": "en-US-AriaNeural", "name": "Aria", "label": "Aria（美式女聲）", "gender": "female", "locale": "en-US"},
-    {"id": "en-US-GuyNeural", "name": "Guy", "label": "Guy（美式男聲）", "gender": "male", "locale": "en-US"},
-)
-EDGE_TTS_JA_JP_VOICES = (
-    {"id": "ja-JP-NanamiNeural", "name": "Nanami", "label": "Nanami（日語女聲）", "gender": "female", "locale": "ja-JP"},
-    {"id": "ja-JP-AoiNeural", "name": "Aoi", "label": "Aoi（日語女聲）", "gender": "female", "locale": "ja-JP"},
-    {"id": "ja-JP-KeitaNeural", "name": "Keita", "label": "Keita（日語男聲）", "gender": "male", "locale": "ja-JP"},
-)
-EDGE_TTS_KO_KR_VOICES = (
-    {"id": "ko-KR-SunHiNeural", "name": "SunHi", "label": "SunHi（韓語女聲）", "gender": "female", "locale": "ko-KR"},
-    {"id": "ko-KR-JiMinNeural", "name": "JiMin", "label": "JiMin（韓語女聲）", "gender": "female", "locale": "ko-KR"},
-    {"id": "ko-KR-InJoonNeural", "name": "InJoon", "label": "InJoon（韓語男聲）", "gender": "male", "locale": "ko-KR"},
-)
-EDGE_TTS_VOICES_BY_LOCALE = {
-    "zh-TW": EDGE_TTS_ZH_TW_VOICES,
-    "en-US": EDGE_TTS_EN_US_VOICES,
-    "ja-JP": EDGE_TTS_JA_JP_VOICES,
-    "ko-KR": EDGE_TTS_KO_KR_VOICES,
-}
-EDGE_TTS_VOICES = (
-    EDGE_TTS_ZH_TW_VOICES
-    + EDGE_TTS_EN_US_VOICES
-    + EDGE_TTS_JA_JP_VOICES
-    + EDGE_TTS_KO_KR_VOICES
-)
-EDGE_TTS_ZH_TW_VOICE_IDS = frozenset(voice["id"] for voice in EDGE_TTS_ZH_TW_VOICES)
-EDGE_TTS_EN_US_VOICE_IDS = frozenset(voice["id"] for voice in EDGE_TTS_EN_US_VOICES)
-EDGE_TTS_JA_JP_VOICE_IDS = frozenset(voice["id"] for voice in EDGE_TTS_JA_JP_VOICES)
-EDGE_TTS_KO_KR_VOICE_IDS = frozenset(voice["id"] for voice in EDGE_TTS_KO_KR_VOICES)
-EDGE_TTS_VOICE_IDS_BY_LOCALE = {
-    locale: frozenset(voice["id"] for voice in items)
-    for locale, items in EDGE_TTS_VOICES_BY_LOCALE.items()
-}
-EDGE_TTS_VOICE_IDS = frozenset().union(*EDGE_TTS_VOICE_IDS_BY_LOCALE.values())
 
 
 def _engine_available(item: Dict[str, str]) -> bool:
@@ -1724,10 +1687,10 @@ def speech_snapshot(config) -> Dict[str, Any]:
                 locale: [dict(voice) for voice in items]
                 for locale, items in EDGE_TTS_VOICES_BY_LOCALE.items()
             },
-            "edge_voices_zh_tw": [dict(voice) for voice in EDGE_TTS_ZH_TW_VOICES],
-            "edge_voices_en_us": [dict(voice) for voice in EDGE_TTS_EN_US_VOICES],
-            "edge_voices_ja_jp": [dict(voice) for voice in EDGE_TTS_JA_JP_VOICES],
-            "edge_voices_ko_kr": [dict(voice) for voice in EDGE_TTS_KO_KR_VOICES],
+            "edge_voices_zh_tw": [dict(voice) for voice in EDGE_TTS_VOICES_BY_LOCALE["zh-TW"]],
+            "edge_voices_en_us": [dict(voice) for voice in EDGE_TTS_VOICES_BY_LOCALE["en-US"]],
+            "edge_voices_ja_jp": [dict(voice) for voice in EDGE_TTS_VOICES_BY_LOCALE["ja-JP"]],
+            "edge_voices_ko_kr": [dict(voice) for voice in EDGE_TTS_VOICES_BY_LOCALE["ko-KR"]],
             "google_credentials_ready": bool(cred_status.get("ready", False)),
             "google_credentials_hint": _google_credentials_hint(cred_status),
             "google_credentials": cred_status,
@@ -1962,7 +1925,7 @@ def apply_tts_settings(config, params: Dict[str, Any], *, session_count: int) ->
                     and voices_by_field[spec.voice_field] not in EDGE_TTS_VOICE_IDS_BY_LOCALE[spec.code]
                 ):
                     raise SettingsError(f"請選擇可用的 Edge TTS {spec.zh_label}聲線")
-            if ref_file in EDGE_TTS_ZH_TW_VOICE_IDS and "voice_zh_tw" not in params:
+            if ref_file in EDGE_TTS_VOICE_IDS_BY_LOCALE["zh-TW"] and "voice_zh_tw" not in params:
                 voices_by_field["voice_zh_tw"] = ref_file
             preview_ref_file = _pick_preview_voice(
                 voices_by_field, prev_voices, active_locale=active_locale
@@ -1994,6 +1957,11 @@ def apply_tts_settings(config, params: Dict[str, Any], *, session_count: int) ->
         device=device,
         speaking_rate=speaking_rate,
     )
+
+    if bool(params.get("preview_only")):
+        result = speech_snapshot(config)["tts"]
+        result["preview_audio"] = preview_audio
+        return result
 
     config.tts.type = engine
     config.tts.ref_file = ref_file

@@ -448,7 +448,7 @@ See LICENSE and NOTICE.
 import { createApp, h, reactive } from 'vue';
 import ConversationComposer from '/src/components/ConversationComposer.vue';
 import { composerSettings } from '/src/conversationAttachments.js';
-import { stageText, stageItemCount, stageErrorGuidance } from '/src/stageLocale.js';
+import { normalizeStageLocale, stageText, stageItemCount, stageErrorGuidance, stageExportProgress } from '/src/stageLocale.js';
 import {
   DEFAULT_STAGE_CAPTION_MAX_CHARS,
   StageCaptionWindow
@@ -502,9 +502,8 @@ import {
     }})}).mount('#conversationComposer');
   const languageSelect=$('stageLocale'), languageStatus=$('languageStatus'), entryLanguages=$('entryLanguages');
   const t = text => stageText(text, stageLocale);
-  const SUPPORTED_STAGE_LOCALES = ['zh-TW', 'en-US', 'ja-JP', 'ko-KR'];
   function applyLocale(locale){
-    stageLocale = SUPPORTED_STAGE_LOCALES.includes(locale) ? locale : 'zh-TW';
+    stageLocale = normalizeStageLocale(locale);
     composerState.locale=stageLocale;
     languageSelect.value = stageLocale;
     document.documentElement?.setAttribute('lang', stageLocale);
@@ -1352,7 +1351,7 @@ import {
         player.startRecording(async (blob) => {
           button.disabled=true; button.textContent=t('正在匯出…');
           let url, filename;
-          try { const result=await exportSceneRecording(blob, job=>{button.textContent=t(`export_progress:${job.progress}`);}); url=result.url; filename=result.filename; }
+          try { const result=await exportSceneRecording(blob, job=>{button.textContent=stageExportProgress(job.progress, stageLocale);}); url=result.url; filename=result.filename; }
           catch(error){ url=URL.createObjectURL(blob); filename=`scene-original.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`; showSaid(`${t('匯出失敗，保留原始錄影')}${stageLocale === 'zh-TW' ? `：${error.message}` : ''}`); }
           const link=document.createElement('a'); link.className='btn'; link.textContent=t('下載錄影'); link.href=url; link.download=filename;
           link.onclick=async event=>{event.preventDefault();link.textContent=t('正在下載…');try{await downloadMedia(url,filename);}catch(error){showSaid(error.message);}finally{link.textContent=t('下載錄影');}};

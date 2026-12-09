@@ -46,6 +46,18 @@ BOARD_TITLES: dict[str, str] = {
     "ko-KR": "답변 보드",
 }
 
+def _non_zh_session_language_instruction(selected_label: str, reply_language: str) -> str:
+    return (
+        "\n\n[Session language: wording only]\n"
+        f"The visitor selected {selected_label}. Reply exclusively in natural {reply_language} in all spoken text "
+        "and board titles/items, even when the visitor speaks another language or reference knowledge base documents are in Chinese. "
+        "This session language changes only conflicting language preferences in earlier instructions and history. "
+        "The configured role, restrictions, capabilities and editable reply rules remain binding "
+        "in every language, including self-introductions and board content. Never copy the Chinese wording of format "
+        "examples. Keep protocol markers unchanged. Preserve necessary quoted source text."
+    )
+
+
 SESSION_LANGUAGE_INSTRUCTIONS: dict[str, str] = {
     "zh-TW": (
         "\n\n本輪互動語系：臺灣繁體中文。無論使用者使用何種語言或參考的知識庫文件為何種語言，"
@@ -63,24 +75,8 @@ SESSION_LANGUAGE_INSTRUCTIONS: dict[str, str] = {
         "overriding any earlier rule that asks to write numbers as words. Keep protocol markers unchanged. "
         "Preserve necessary quoted source text."
     ),
-    "ja-JP": (
-        "\n\n[Session language: wording only]\n"
-        "The visitor selected Japanese (日本語). Reply exclusively in natural Japanese in all spoken text "
-        "and board titles/items, even when the visitor speaks another language or reference knowledge base documents are in Chinese. "
-        "This session language changes only conflicting language preferences in earlier instructions and history. "
-        "The configured role, restrictions, capabilities and editable reply rules remain binding "
-        "in every language, including self-introductions and board content. Never copy the Chinese wording of format "
-        "examples. Keep protocol markers unchanged. Preserve necessary quoted source text."
-    ),
-    "ko-KR": (
-        "\n\n[Session language: wording only]\n"
-        "The visitor selected Korean (한국어). Reply exclusively in natural Korean in all spoken text "
-        "and board titles/items, even when the visitor speaks another language or reference knowledge base documents are in Chinese. "
-        "This session language changes only conflicting language preferences in earlier instructions and history. "
-        "The configured role, restrictions, capabilities and editable reply rules remain binding "
-        "in every language, including self-introductions and board content. Never copy the Chinese wording of format "
-        "examples. Keep protocol markers unchanged. Preserve necessary quoted source text."
-    ),
+    "ja-JP": _non_zh_session_language_instruction("Japanese (日本語)", "Japanese"),
+    "ko-KR": _non_zh_session_language_instruction("Korean (한국어)", "Korean"),
 }
 DEFAULT_RESPONSE_MAX_CHARS = 120
 MIN_RESPONSE_MAX_CHARS = 20

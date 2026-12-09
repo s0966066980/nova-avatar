@@ -236,6 +236,16 @@ def test_google_voices_refresh_endpoint_and_quota_route_removed(monkeypatch) -> 
                 "name": "en-US-Chirp3-HD-Aoede",
                 "ssmlGender": "FEMALE",
             },
+            {
+                "languageCodes": ["ja-JP"],
+                "name": "ja-JP-Standard-A",
+                "ssmlGender": "FEMALE",
+            },
+            {
+                "languageCodes": ["ko-KR"],
+                "name": "ko-KR-Standard-A",
+                "ssmlGender": "FEMALE",
+            },
         ]
     }
     monkeypatch.setattr(
@@ -256,6 +266,10 @@ def test_google_voices_refresh_endpoint_and_quota_route_removed(monkeypatch) -> 
             assert "quota" not in refresh_data
             assert [v["id"] for v in refresh_data["zh_tw"]] == ["cmn-TW-Wavenet-A"]
             assert [v["id"] for v in refresh_data["en_us"]] == ["en-US-Chirp3-HD-Aoede"]
+            assert [v["id"] for v in refresh_data["ja_jp"]] == ["ja-JP-Standard-A"]
+            assert [v["id"] for v in refresh_data["ko_kr"]] == ["ko-KR-Standard-A"]
+            assert [v["id"] for v in refresh_data["voices"]["ja-JP"]] == ["ja-JP-Standard-A"]
+            assert [v["id"] for v in refresh_data["voices"]["ko-KR"]] == ["ko-KR-Standard-A"]
 
     asyncio.run(run())
 

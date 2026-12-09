@@ -27,7 +27,7 @@ Nova Avatar 是即時對話數位人系統。瀏覽器透過 WebRTC 雙向傳輸
 
 ## 最近更新紀錄
 
-- **2026-12-09**：擴充**舞台語系**為繁體中文（`zh-TW`）、English（`en-US`）、日本語（`ja-JP`）與 한국어（`ko-KR`）四語系（[ADR-0017](docs/adr/0017-session-owned-stage-language.md)）：建立統一語系註冊表 `src/config/locale.py`，支援 `edgetts` 與 `googletts` 依舞台語系自動切換並保存四語預設聲線、`faster-whisper` 目標語言同步（`zh` / `en` / `ja` / `ko`）、LLM 與**嚴格依據拒答模式**四語輸出，以及獨立舞台與控制台四語 UI；同步移除控制台 `admin_auth` 驗證中介層與登入閘門。
+- **2026-12-09**：擴充**舞台語系**為繁體中文（`zh-TW`）、English（`en-US`）、日本語（`ja-JP`）與 한국어（`ko-KR`）四語系（[ADR-0017](docs/adr/0017-session-owned-stage-language.md)）：建立統一語系註冊表 `src/config/locale.py`，支援 `edgetts` 與 `googletts` 依舞台語系自動切換並保存四語預設聲線、`faster-whisper` 目標語言同步（`zh` / `en` / `ja` / `ko`）、LLM 與**嚴格依據拒答模式**四語輸出，以及獨立舞台與控制台四語 UI。
 - **2026-12-09**：修正 Jetson Docker 映像實機建置與執行期相容性：於 `Dockerfile` 補入 `tzdata`、MuseTalk metadata 前置複製、`--upgrade-package ctranslate2` 及 `llama-server` 複製驗證，並使 `google_auth.py` 在啟用 `NOVA_AVATAR_SECRETS_DIR` 時自動將 `config/google-tts-sa.json` 解析至 `secrets/` 目錄。
 - **2026-12-08**：確立 Jetson AGX Orin **Docker Compose 單一應用容器**正式部署標準（[ADR-0024](docs/adr/0024-jetson-docker-deployment.md)），移除分支內 x86 依賴與安裝腳本，將**執行期覆蓋設定**、**伺服器端憑證隔離**機密與硬體快取分離至 `/srv/nova-avatar/` 外掛目錄（`NOVA_AVATAR_{STATE,SECRETS,CACHE}_DIR`），並新增 Multi-stage `Dockerfile`（`runtime-core`／`runtime-realtime`）、`compose.yaml`、宿主初始化／離線交付腳本與 [Docker Compose 正式部署指南](docs/docker-deployment.md)，同時將裸機 `systemd` 標示為已棄用。
 - **2026-12-07**：重構 `README.md` 主題架構以對齊主線文件結構，並移除 **Google Cloud TTS** 本機「雲端語音額度護欄」（`google_quota.py`）、BigQuery 帳單對帳（`google_billing.py`）與控制台額度卡片／警戒橫幅，保留 opt-in Google Cloud TTS 伺服器端憑證隔離、動態聲線清單與語速控制（見 [ADR-0021](docs/adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md)）。

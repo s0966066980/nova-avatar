@@ -953,5 +953,26 @@ class ChatReplyModeRouteTests(unittest.IsolatedAsyncioTestCase):
                 await human(request)
 
 
+class VoiceSessionPrepareTests(unittest.IsolatedAsyncioTestCase):
+    async def test_prepare_prewarms_voice_for_all_non_default_locales(self):
+        from src.config.schema import Config
+
+        for locale, expected in (("zh-TW", False), ("en-US", True), ("ja-JP", True), ("ko-KR", True)):
+            cfg = Config()
+            cfg.conversation.locale = locale
+            cfg.vad.enabled = True
+            session = VoiceTurnSession(sessionid=1, config=cfg, avatar=FakeAvatar())
+            with (
+                patch.object(session, "_prepare_sync", return_value=None),
+                patch.object(session, "_warm_knowledge_embedding", new=AsyncMock()),
+                patch("src.server.conversations.warm_voice", new=AsyncMock()) as warm_mock,
+            ):
+                await session.prepare()
+                if expected:
+                    warm_mock.assert_awaited_once()
+                else:
+                    warm_mock.assert_not_awaited()
+
+
 if __name__ == "__main__":
     unittest.main()

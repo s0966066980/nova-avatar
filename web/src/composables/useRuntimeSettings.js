@@ -520,10 +520,12 @@ const EDGE_VOICES_FALLBACK = {
   ],
   'ja-JP': [
     { id: 'ja-JP-NanamiNeural', name: 'Nanami', label: 'Nanami（日語女聲）', gender: 'female', locale: 'ja-JP' },
+    { id: 'ja-JP-AoiNeural', name: 'Aoi', label: 'Aoi（日語女聲）', gender: 'female', locale: 'ja-JP' },
     { id: 'ja-JP-KeitaNeural', name: 'Keita', label: 'Keita（日語男聲）', gender: 'male', locale: 'ja-JP' }
   ],
   'ko-KR': [
     { id: 'ko-KR-SunHiNeural', name: 'SunHi', label: 'SunHi（韓語女聲）', gender: 'female', locale: 'ko-KR' },
+    { id: 'ko-KR-JiMinNeural', name: 'JiMin', label: 'JiMin（韓語女聲）', gender: 'female', locale: 'ko-KR' },
     { id: 'ko-KR-InJoonNeural', name: 'InJoon', label: 'InJoon（韓語男聲）', gender: 'male', locale: 'ko-KR' }
   ]
 }
@@ -971,7 +973,8 @@ async function previewLocaleVoice(locale) {
       body: JSON.stringify({
         type: ttsDraft.type,
         ref_file: voiceId,
-        speaking_rate: ttsDraft.speaking_rate
+        speaking_rate: ttsDraft.speaking_rate,
+        preview_only: true
       })
     }))
     if (data.preview_audio && typeof Audio !== 'undefined') {
