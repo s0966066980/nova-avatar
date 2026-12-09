@@ -385,7 +385,7 @@ See LICENSE and NOTICE.
 <div class="room">
   <main class="stage" id="stage" data-composer-canvas data-voice="idle">
     <video id="video" autoplay playsinline></video>
-    <div class="stage-language"><select id="stageLocale" aria-label="舞台語系"><option value="zh-TW">繁體中文</option><option value="en-US">English</option></select><span id="languageStatus" class="stage-language-status" role="status" aria-live="polite"></span></div>
+    <div class="stage-language"><select id="stageLocale" aria-label="舞台語系"><option value="zh-TW">繁體中文</option><option value="en-US">English</option><option value="ja-JP">日本語</option><option value="ko-KR">한국어</option></select><span id="languageStatus" class="stage-language-status" role="status" aria-live="polite"></span></div>
 
     <div class="mode" id="mode"><span class="dot"></span><span id="modeText">連線中</span></div>
     <button class="audio-unlock" id="audioUnlock" type="button" hidden>點擊開啟聲音</button>
@@ -438,7 +438,7 @@ See LICENSE and NOTICE.
     <div class="veil" id="veil">
       <h1 id="veilTitle">數字人舞台</h1>
       <p id="veilText">選擇語言即可進入，瀏覽器會詢問麥克風權限。</p>
-      <div id="entryLanguages" class="entry-languages"><button class="btn" type="button" data-locale="zh-TW" lang="zh-TW">繁體中文</button><button class="btn" type="button" data-locale="en-US" lang="en">English</button></div>
+      <div id="entryLanguages" class="entry-languages"><button class="btn" type="button" data-locale="zh-TW" lang="zh-TW">繁體中文</button><button class="btn" type="button" data-locale="en-US" lang="en">English</button><button class="btn" type="button" data-locale="ja-JP" lang="ja">日本語</button><button class="btn" type="button" data-locale="ko-KR" lang="ko">한국어</button></div>
       <button class="btn" id="veilBtn" hidden>重試</button>
     </div>
   </main>
@@ -502,13 +502,14 @@ import {
     }})}).mount('#conversationComposer');
   const languageSelect=$('stageLocale'), languageStatus=$('languageStatus'), entryLanguages=$('entryLanguages');
   const t = text => stageText(text, stageLocale);
+  const SUPPORTED_STAGE_LOCALES = ['zh-TW', 'en-US', 'ja-JP', 'ko-KR'];
   function applyLocale(locale){
-    stageLocale = locale === 'en-US' ? 'en-US' : 'zh-TW';
+    stageLocale = SUPPORTED_STAGE_LOCALES.includes(locale) ? locale : 'zh-TW';
     composerState.locale=stageLocale;
     languageSelect.value = stageLocale;
     document.documentElement?.setAttribute('lang', stageLocale);
     document.title = `${t('數字人舞台')} · Nova Avatar`;
-    languageSelect.setAttribute('aria-label', stageLocale === 'en-US' ? 'Stage language' : '舞台語系');
+    languageSelect.setAttribute('aria-label', t('舞台語系'));
     mic.setAttribute('aria-label', t('收音'));
     board.setAttribute('aria-label', t('回答看板'));
     hideBoardBtn.setAttribute('aria-label', t('關閉看板'));
@@ -675,7 +676,7 @@ import {
     renderRecommendedPrompts();
     if(!live || languageSwitching){ mic.disabled=true; hint.textContent=t('準備中'); return; }
     mic.disabled=false;
-    if(!micStream){hint.textContent=stageLocale === 'en-US' ? 'Enable microphone' : '啟用麥克風'; return;}
+    if(!micStream){hint.textContent=t('啟用麥克風'); return;}
     if(speaking){ hint.textContent = t('點一下插話'); return; }
     if(autoMode){ hint.textContent = t(autoPaused ? '已暫停收音，點一下恢復' : '直接說話'); return; }
     hint.textContent = t(holding ? '放開送出' : '按住說話');
@@ -1351,8 +1352,8 @@ import {
         player.startRecording(async (blob) => {
           button.disabled=true; button.textContent=t('正在匯出…');
           let url, filename;
-          try { const result=await exportSceneRecording(blob, job=>{button.textContent=stageLocale === 'en-US' ? `Exporting ${job.progress}%` : `正在匯出 ${job.progress}%`;}); url=result.url; filename=result.filename; }
-          catch(error){ url=URL.createObjectURL(blob); filename=`scene-original.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`; showSaid(stageLocale === 'en-US' ? 'Export failed. The original recording is available.' : `匯出失敗，保留原始錄影：${error.message}`); }
+          try { const result=await exportSceneRecording(blob, job=>{button.textContent=t(`export_progress:${job.progress}`);}); url=result.url; filename=result.filename; }
+          catch(error){ url=URL.createObjectURL(blob); filename=`scene-original.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`; showSaid(`${t('匯出失敗，保留原始錄影')}${stageLocale === 'zh-TW' ? `：${error.message}` : ''}`); }
           const link=document.createElement('a'); link.className='btn'; link.textContent=t('下載錄影'); link.href=url; link.download=filename;
           link.onclick=async event=>{event.preventDefault();link.textContent=t('正在下載…');try{await downloadMedia(url,filename);}catch(error){showSaid(error.message);}finally{link.textContent=t('下載錄影');}};
           controls.append(link); button.disabled=false; button.textContent=t('開始錄影');
@@ -1381,7 +1382,7 @@ import {
       setCapture(autoMode); setMode(); refreshAffordance();
     }catch(err){showSaid(typeof microphoneFailureMessage === 'function'
       ? microphoneFailureMessage(err, {watchFallback:false})
-      : (stageLocale === 'en-US' ? 'Microphone unavailable. Text and attachments are still available.' : '無法啟用麥克風，仍可使用文字與附件。'));
+      : t('無法啟用麥克風，仍可使用文字與附件。'));
       if(typeof showRecoveryNotice === 'function'){
         showRecoveryNotice(typeof classifyMicError === 'function' ? classifyMicError(err) : 'mic_unavailable');
       }

@@ -202,10 +202,12 @@ test('新版設定中心沿用實際 Rule 欄位並顯示載入與角色空狀�
 
 test('語音設定保留目前 STT 引擎與 Edge-TTS 音色', () => {
   assert.match(panel, /v-for="engine in sttEngineOptions"/)
-  assert.match(panel, /v-model="ttsDraft\.ref_file"/)
-  assert.match(panel, /v-for="voice in edgeVoiceOptions"/)
+  assert.match(panel, /v-for="row in ttsLocaleVoiceRows"/)
+  assert.match(panel, /v-model="ttsDraft\[row\.draftModelField\]"/)
+  assert.match(panel, /v-for="voice in row\.options"/)
   assert.match(settings, /ref_file: data\.tts\.ref_file \|\| ''/)
   assert.match(settings, /const sttEngineOptions = computed/)
+  assert.match(settings, /const edgeVoiceOptions = computed/)
 })
 
 test('舞台設定保留麥克風定位並以真實數位人預覽 9:16 對照畫面', () => {
