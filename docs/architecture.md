@@ -112,7 +112,7 @@ sequenceDiagram
 
 | 引擎 | 執行位置 | 說明 | 授權／限制 |
 | --- | --- | --- | --- |
-| `edgetts`（Edge TTS） | 雲端微軟端點 | 免金鑰、支援 `EdgeConnectionPool` 連線重用與雙語預設聲線 | `edge-tts` LGPLv3；線上服務條款僅限內部 POC（商用 Blocking） |
+| `edgetts`（Edge TTS） | 雲端微軟端點 | 免金鑰、支援 `EdgeConnectionPool` 連線重用與四語系預設聲線 | `edge-tts` LGPLv3；線上服務條款僅限內部 POC（商用 Blocking） |
 | `googletts`（Google Cloud TTS） | 雲端 GCP REST v1（opt-in） | 伺服器端 `config/google_tts.env` Service Account JSON + JWT 換取 Token；依**雲端語音額度護欄**於請求前即時預扣字元並以 BigQuery Cloud Billing Export 向上對齊，剩餘 ≤ 20% 控制台預警、≤ 5% 依模型階級硬性停用（[ADR-0021](adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md)） | 須自備 GCP 專案與憑證並遵守 Google Cloud 條款 |
 
 ## 數位人呈現
@@ -135,7 +135,7 @@ MuseTalk 綠幕角色可在伺服器端做**綠幕色鍵去背**，再放到共�
 | 知識庫檢索 | 內嵌 Haystack + Qdrant 本機磁碟向量儲存與按需啟動之純 CPU `Owned llama-server --embedding`（`-ngl 0`），只提供檢索片段並支援嚴格依據拒答模式（[ADR-0022](adr/0022-use-embedded-haystack-qdrant-knowledge.md)） | [knowledge.md](knowledge.md) |
 | 中央氣象署天氣查詢 | 以兩階段輕量閘門查詢台灣即時天氣與預報，一般對話 0 ms 額外延遲（[ADR-0019](adr/0019-single-role-weather-tool-on-jetson.md)） | [CONTEXT.md](../CONTEXT.md) |
 | 對話附件 | 使用者可在一場對話附上 PDF 或圖片供分析與追問，本機 OCR，不自動成為永久知識庫（[ADR-0018](adr/0018-session-owned-conversation-attachments.md)） | [conversation-attachments.md](conversation-attachments.md) |
-| 舞台語系 | 每場舞台對話各自選擇繁體中文或 English，涵蓋介面、辨識、回覆與聲音（[ADR-0017](adr/0017-session-owned-stage-language.md)） | [CONTEXT.md](../CONTEXT.md) |
+| 舞台語系 | 每場舞台對話各自選擇繁體中文（`zh-TW`）、English（`en-US`）、日本語（`ja-JP`）或 한국어（`ko-KR`），同步涵蓋介面、Whisper STT 目標語言、LLM 回覆與 TTS 預設聲線（[ADR-0017](adr/0017-session-owned-stage-language.md)） | [CONTEXT.md](../CONTEXT.md) |
 | 固定朗讀 | 不載入 LLM、VAD、ASR，專用於流暢度與口型驗證 | [fixed-read-aloud.md](fixed-read-aloud.md) |
 
 ## 原始碼對照
