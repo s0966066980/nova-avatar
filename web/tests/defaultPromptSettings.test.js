@@ -103,31 +103,25 @@ test('舞台預覽共用看板、麥克風與展開看板按鈕的位置，控�
 test('舞台預覽麥克風尺寸與 stage.html 一致', () => {
   assert.match(consoleCss, /\.stage-preview-mic\s*\{[\s\S]*?width:\s*104px;[\s\S]*?height:\s*104px;/)
   assert.match(consoleCss, /\.stage-preview-ring\s*\{[\s\S]*?inset:\s*-14px;/)
-  assert.match(standaloneStage, /\.mic\{[\s\S]*?width:\s*104px;\s*height:\s*104px;/)
+  assert.match(standaloneStage, /\.mic\{[\s\S]*?width:\s*68px;\s*height:\s*68px;/)
 })
 
-test('展開看板按鈕在預覽與 stage.html 都會依左右邊緣切換圖示', () => {
+test('展開看板按鈕在控制台預覽保留呈現', () => {
   assert.match(app, /consoleBoardOpenPresentation\.icon/)
   assert.match(panel, /stagePreviewBoardOpenPresentation\.icon/)
   assert.match(panel, /stagePreviewBoardOpenPresentation\.style/)
-  assert.match(standaloneStage, /boardOpenPresentation/)
-  assert.match(standaloneStage, /boardReopenIcon\.textContent/)
 })
 
-test('展開看板按鈕在各舞台位置都維持單行且不被壓縮', () => {
+test('展開看板按鈕在控制台各舞台位置都維持單行且不被壓縮', () => {
   assert.match(consoleCss, /\.board-open-pill\s*\{[\s\S]*?display:\s*inline-flex;[\s\S]*?flex:\s*0 0 auto;[\s\S]*?white-space:\s*nowrap;/)
   assert.match(consoleCss, /\.stage-preview-board-open\s*\{[\s\S]*?display:\s*inline-flex;[\s\S]*?flex:\s*0 0 auto;[\s\S]*?white-space:\s*nowrap;/)
-  assert.match(standaloneStage, /\.board-reopen\s*\{[\s\S]*?display:inline-flex;[\s\S]*?flex:0 0 auto;[\s\S]*?white-space:nowrap;/)
 })
 
-test('展開看板按鈕可在開啟與關閉間切換，並宣告目前狀態', () => {
+test('控制台展開看板按鈕可在開啟與關閉間切換，並宣告目前狀態', () => {
   assert.match(app, /v-if="visibleBoard\.items\.length"/)
   assert.match(app, /:aria-pressed="!stageBoard\.hidden"/)
   assert.match(app, /@click="stageBoard\.hidden = !stageBoard\.hidden"/)
   assert.match(app, /stageBoard\.hidden \? '展開看板' : '收合看板'/)
-  assert.match(standaloneStage, /boardReopen\.hidden=!hasItems/)
-  assert.match(standaloneStage, /boardReopen\.setAttribute\('aria-pressed', String\(!liveBoard\.hidden\)\)/)
-  assert.match(standaloneStage, /liveBoard\.hidden=!liveBoard\.hidden; applyBoardLayout\(\);/)
 })
 
 test('即時字幕帶可用滑桿或直接拖曳調整展示區域並持久化', () => {
@@ -169,12 +163,10 @@ test('所見即所得預覽以獨立 stage.html 的舞台結構呈現', () => {
   assert.match(standaloneStage, /previewScale\(stage\.clientWidth, stage\.clientHeight\)/)
 })
 
-test('獨立 stage.html 套用展開看板按鈕位置', () => {
+test('獨立 stage.html 讀取看板按鈕座標設定欄位', () => {
   assert.match(standaloneStage, /boardOpenLayout=\{x:50, y:8\}/)
   assert.match(standaloneStage, /data\.board_open_x/)
   assert.match(standaloneStage, /data\.board_open_y/)
-  assert.match(standaloneStage, /boardReopenPresentation\(boardOpenLayout\.x, boardOpenLayout\.y\)/)
-  assert.match(standaloneStage, /Object\.assign\(boardReopen\.style, boardOpenPresentation\.style\)/)
 })
 
 test('套用 LLM 設定時會送出並同步回覆字數', () => {

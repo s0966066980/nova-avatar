@@ -65,7 +65,7 @@ See LICENSE and NOTICE.
   }
   .stage-language{position:absolute;right:12px;top:12px;z-index:4;display:flex;flex-direction:column;align-items:flex-end;gap:6px}
   .stage-language-btn{
-    appearance:none; width:40px; height:40px; border-radius:999px;
+    appearance:none; width:32px; height:32px; border-radius:999px;
     border:1px solid rgba(255,255,255,.22);
     background:rgba(12,16,28,.55); color:var(--ink);
     backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
@@ -150,7 +150,7 @@ See LICENSE and NOTICE.
   }
   .mic{
     position:relative;
-    width:104px; height:104px;
+    width:68px; height:68px;
     border-radius:50%;
     border:1.5px solid rgba(255,255,255,.30);
     background:rgba(12,15,22,.62);
@@ -163,11 +163,11 @@ See LICENSE and NOTICE.
   }
   .mic:disabled{opacity:.35; cursor:not-allowed}
   .mic:active:not(:disabled){transform:scale(.94)}
-  .mic svg{width:38px;height:38px;fill:currentColor;pointer-events:none}
+  .mic svg{width:24px;height:24px;fill:currentColor;pointer-events:none}
 
   /* 呼吸光環：顏色就是狀態語言，不用文字狀態列 */
   .ring{
-    position:absolute; inset:-14px;
+    position:absolute; inset:-9px;
     border-radius:50%;
     border:2px solid var(--ring, var(--idle));
     opacity:.5;
@@ -175,7 +175,7 @@ See LICENSE and NOTICE.
     will-change:transform,opacity;
     animation:breathe var(--ring-speed,3.4s) ease-in-out infinite;
   }
-  .ring.b{inset:-26px; opacity:.22; animation-delay:-1.1s}
+  .ring.b{inset:-17px; opacity:.22; animation-delay:-1.1s}
   @keyframes breathe{
     0%,100%{transform:scale(.94); opacity:.18}
     50%    {transform:scale(1.06); opacity:.55}
@@ -274,14 +274,14 @@ See LICENSE and NOTICE.
 
   /* ── 模式徽章 ─────────────────────────────── */
   .mode{
-    position:absolute; top:16px; left:50%; transform:translateX(-50%);
+    position:absolute; top:14px; left:50%; transform:translateX(-50%);
     z-index:3;
-    font-size:11.5px; letter-spacing:.1em;
-    padding:6px 14px; border-radius:999px;
+    font-size:11px; letter-spacing:.08em;
+    padding:4px 10px; border-radius:999px;
     background:rgba(8,10,14,.66);
     border:1px solid rgba(255,255,255,.12);
     color:rgba(255,255,255,.7);
-    display:flex; align-items:center; gap:7px;
+    display:flex; align-items:center; gap:6px;
     white-space:nowrap;
   }
   .dot{width:6px;height:6px;border-radius:50%;background:var(--ring,var(--idle));
@@ -382,14 +382,6 @@ See LICENSE and NOTICE.
     border:0; background:transparent; color:rgba(255,255,255,.75);
     width:28px; height:28px; border-radius:8px; cursor:pointer;
   }
-  .board-reopen{
-    position:absolute; z-index:4;
-    display:inline-flex; align-items:center; flex:0 0 auto; white-space:nowrap;
-    transform:translate(-50%,-50%);
-    border:1px solid rgba(255,255,255,.18); background:rgba(12,16,26,.78);
-    color:var(--ink); padding:6px 12px; border-radius:999px; font-size:12px; cursor:pointer;
-  }
-  .board-reopen-icon{display:inline-grid;min-width:1em;place-items:center;font-size:18px;line-height:.7}
   .float-board[hidden]{display:none!important}
   .float-board .board-head{
     display:flex; align-items:center; justify-content:space-between;
@@ -438,7 +430,7 @@ See LICENSE and NOTICE.
 
   @media (max-width:520px){
     .stage{border-radius:0; height:100vh; max-width:100vw}
-    .mic{width:88px;height:88px}
+    .mic{width:60px;height:60px}
   }
   @media (prefers-reduced-motion:reduce){
     .ring{animation:none; opacity:.4}
@@ -459,7 +451,7 @@ See LICENSE and NOTICE.
         aria-haspopup="menu"
         aria-expanded="false"
       >
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <circle cx="12" cy="12" r="9"/>
           <path d="M3.6 9h16.8M3.6 15h16.8"/>
           <path d="M12 3a14.5 14.5 0 0 1 0 18M12 3a14.5 14.5 0 0 0 0 18"/>
@@ -520,7 +512,6 @@ See LICENSE and NOTICE.
         <ol class="board-list" id="boardList"></ol>
       </div>
     </section>
-    <button class="board-reopen" id="boardReopen" type="button" hidden aria-pressed="false"><span class="board-reopen-icon" id="boardReopenIcon" aria-hidden="true">▣</span> <span id="boardReopenLabel">展開看板</span></button>
 
     <div id="conversationComposer"></div>
     <div class="proximity-lang-modal" id="proximityLangModal" hidden role="dialog" aria-modal="false" aria-label="Language">
@@ -563,7 +554,6 @@ import { newClientId, releaseSession, avatarIsReady } from '/src/sessionTranspor
 const stageClientId = newClientId('stage');
 let stageGeneration = 0, stageRelease = Promise.resolve(), stageRetry = null, connectingPromise = null;
 import {
-  boardReopenPresentation,
   placeStageCaption,
   previewScale,
   STAGE_CAPTION_RATIO,
@@ -584,7 +574,7 @@ import {
         veilBtn=$('veilBtn');
   const board=$('board'), boardList=$('boardList'), boardKicker=$('boardKicker'),
         boardBadge=$('boardBadge'), captions=$('captions'), micWrap=$('micWrap'),
-        hideBoardBtn=$('hideBoard'), boardReopen=$('boardReopen'), boardReopenIcon=$('boardReopenIcon'), boardReopenLabel=$('boardReopenLabel'),
+        hideBoardBtn=$('hideBoard'),
         boardTitle=$('boardTitle'), boardSource=$('boardSource');
 
   // ── 連線狀態 ────────────────────────────────
@@ -745,12 +735,6 @@ import {
       micWrap.style.top=`${micLayout.y}%`;
       micWrap.style.transform='translate(-50%,-50%)';
     }
-    if(boardReopen){
-      const boardOpenPresentation=boardReopenPresentation(boardOpenLayout.x, boardOpenLayout.y);
-      Object.assign(boardReopen.style, boardOpenPresentation.style);
-      boardReopen.dataset.edge=boardOpenPresentation.edge;
-      if(boardReopenIcon) boardReopenIcon.textContent=boardOpenPresentation.icon;
-    }
     if(captions) Object.assign(captions.style, placeStageCaption({
       stageW:stage.clientWidth, stageH:stage.clientHeight,
       x:captionLayout.x, y:captionLayout.y, width:captionLayout.width,
@@ -765,11 +749,6 @@ import {
     const hasItems=shown.items.length>0;
     const show=hasItems && !liveBoard.hidden;
     board.hidden=!show;
-    if(boardReopen){
-      boardReopen.hidden=!hasItems;
-      boardReopen.setAttribute('aria-pressed', String(!liveBoard.hidden));
-      if(boardReopenLabel) boardReopenLabel.textContent=liveBoard.hidden ? t('展開看板') : t('收合看板');
-    }
     if(!hasItems) return;
     const scale=previewScale(stage.clientWidth, stage.clientHeight);
     const box=placeStageBoard({
@@ -1623,13 +1602,22 @@ import {
       languageSelect.onchange();
     };
   });
-  proximityLangClose?.addEventListener('click', () => hideProximityLangModal());
+  proximityLangClose?.addEventListener('click', () => {
+    hideProximityLangModal();
+    if(live && !micStream) void enableMicrophone();
+  });
   proximityLangOptions?.querySelectorAll?.('[data-locale]').forEach(button => {
     button.onclick = () => {
       const selected = button.dataset.locale;
       unlockAudioContext();
       void resumeStagePlayback();
+      proximityWaiting = false;
       hideProximityLangModal();
+      refreshAffordance();
+      if(live){
+        if(!micStream) void enableMicrophone();
+        else if(autoMode && !autoPaused) setCapture(true);
+      }
       if(!selected) return;
       if(!live){
         applyLocale(selected);
@@ -1677,7 +1665,6 @@ import {
   addEventListener('resize', applyBoardLayout);
   if(window.ResizeObserver){const overlayObserver=new ResizeObserver(applyBoardLayout);overlayObserver.observe(stage);overlayObserver.observe(captions);}
   hideBoardBtn?.addEventListener('click', () => { liveBoard.hidden=true; applyBoardLayout(); });
-  boardReopen?.addEventListener('click', () => { liveBoard.hidden=!liveBoard.hidden; applyBoardLayout(); });
   setMode();
   applyBoardLayout();
   if(typeof document.addEventListener === 'function' && typeof window.RTCPeerConnection === 'function'){

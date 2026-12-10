@@ -63,7 +63,7 @@ async def _handle_proximity_locale_select(session, raw_locale: object) -> None:
 
     locale = normalize_locale(raw_locale)
     try:
-        await session._apply_conversation_control({"locale": locale})
+        await session._apply_conversation_control({"locale": locale}, skip_melo_warm=True)
     except Exception as exc:
         logger.warning("[Proximity] Locale switch failed (locale=%s): %s", locale, exc)
         return
@@ -74,7 +74,7 @@ async def _handle_proximity_locale_select(session, raw_locale: object) -> None:
         await session.start_read_aloud_turn(greeting, interrupt=True)
         logger.info("[Proximity] Spoken second-stage greeting (locale=%s)", locale)
     except Exception as exc:
-        logger.debug("[Proximity] Skipped second-stage greeting: %s", exc)
+        logger.warning("[Proximity] Skipped second-stage greeting: %s", exc)
 
 
 def _handle_board_displayed(session, message: dict) -> None:

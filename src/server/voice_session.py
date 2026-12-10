@@ -233,13 +233,17 @@ class VoiceTurnSession:
             self._track_task.cancel()
         self._track_task = asyncio.create_task(self._consume_track(track))
 
-    async def _apply_conversation_control(self, values: dict) -> None:
+    async def _apply_conversation_control(
+        self, values: dict, *, skip_melo_warm: bool = False
+    ) -> None:
         try:
-            await self.apply_conversation(values)
+            await self.apply_conversation(values, skip_melo_warm=skip_melo_warm)
         except (ValueError, RuntimeError, TypeError) as exc:
             self._emit("conversation_settings_error", error=str(exc), **self._conversation)
 
-    async def apply_conversation(self, values: dict) -> None:
+    async def apply_conversation(
+        self, values: dict, *, skip_melo_warm: bool = False
+    ) -> None:
         from src.config.locale import LOCALE_SPECS, VOICE_FIELDS
         from src.llm.service import set_session_history_limit
         from src.server.conversations import (
@@ -273,7 +277,8 @@ class VoiceTurnSession:
                     await self.interrupt()
                     if self._closed:
                         raise RuntimeError("對話已結束")
-                    await warm_voice(self.config, candidate)
+                    if not (skip_melo_warm and tts_type == "melotts"):
+                        await warm_voice(self.config, candidate)
                     if tts_type == "googletts":
                         for spec in LOCALE_SPECS:
                             if (

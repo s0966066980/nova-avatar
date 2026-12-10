@@ -197,7 +197,7 @@ def test_proximity_locale_select_switches_locale_and_speaks_second_greeting() ->
     cfg.stage.welcome_text = "中文客製歡迎詞"
     calls: list[tuple] = []
 
-    async def _apply_ctrl(ctrl):
+    async def _apply_ctrl(ctrl, **_kw):
         calls.append(("locale", ctrl["locale"]))
 
     async def _speak(text, interrupt=True):
