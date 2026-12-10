@@ -145,19 +145,20 @@ MuseTalk 綠幕角色可在伺服器端做**綠幕色鍵去背**，再放到共�
 | `src/server/` | aiohttp 服務、`session_guard.py`、`voice_session.py`（單輪次會話）、`routes/`（WebRTC、聊天、設定、知識庫、附件、預錄、天氣、語音驗證、健康檢查） |
 | `src/server/reply_streaming/` | 回覆語音串流：片段切分、有界通道、媒體債務、重試、輪次與電路斷路器 |
 | `src/vad/` | Silero 串流端點偵測與切句 |
-| `src/asr/` | 語音轉文字引擎：`whisper.py`（faster-whisper）、`funasr.py` |
+| `src/asr/` | 語音轉文字引擎：`whisper.py`（faster-whisper，CUDA 四語同步） |
 | `src/llm/` | LLM 服務、Owned llama-server 啟動與預熱、回覆規則、回覆協定解析、看板分流、歷史與 Context 用量 |
-| `src/tts/` | TTS 工廠、`pcm_emitter.py`、`edge_connection.py`、`google_auth.py`（JWT OAuth2）、`google_billing.py`（BigQuery 帳單查詢）、`google_quota.py`（額度護欄）與 `engines/`（`edge.py`、`google.py`） |
+| `src/tts/` | TTS 工廠、`pcm_emitter.py`、`edge_connection.py`、`google_auth.py`（JWT OAuth2）與 `engines/`（`edge.py`、`google.py`、`melo.py`） |
 | `src/avatars/` | 數位人引擎工廠與目錄；`musetalk/`（含嘴型連續控制、TAESD 與 TensorRT 加速）、`prerecorded.py`、`presentation.py` |
 | `src/scene/` | 共用舞台背景，在數位人渲染執行緒之外解碼 |
 | `src/knowledge/` | 內嵌 Haystack + Qdrant 檢索服務、文件解析、EmbeddingSupervisor 與逐角色知識庫範圍設定 |
+| `src/vision/` | 內建 MIT LibreYOLO（GTR）人物分割／公尺深度推論（`gtr/`）與靠近打招呼狀態機（`proximity.py`） |
 | `src/weather/` | 中央氣象署天氣查詢與兩階段關鍵字／LLM 路由 |
 | `src/config/` | 設定載入、出廠預設與 `runtime_overrides.yaml` 執行期覆蓋持久化 |
-| `web/` | Vue 3 + Vite 控制台（`App.vue`、`SettingsPanel.vue`、`KnowledgeWorkbench.vue`、`KnowledgeSettings.vue`、`GoogleTtsQuotaCard.vue`）與 `stage.html` 獨立舞台 |
+| `web/` | Vue 3 + Vite 控制台（`App.vue`、`SettingsPanel.vue`、`KnowledgeWorkbench.vue`、`KnowledgeSettings.vue`、`ProximityPreviewPanel.vue`）與 `stage.html` 獨立舞台 |
 | `tools/` | `skill-maintenance/` |
 | `config/` | 不可變的**出廠預設設定**（`config_commercial.yaml`、`config_jetson*.yaml`）與憑證範本（`cwa.env.example`、`google_tts.env.example`、`llm.env.example`） |
 | `Dockerfile`、`compose.yaml`、`.env.docker.example` | Jetson AGX Orin 單一應用容器 Multi-stage 建置與 Docker Compose 正式部署設定（[ADR-0024](adr/0024-jetson-docker-deployment.md)、[docker-deployment.md](docker-deployment.md)） |
-| `scripts/` | 依生命週期分組：`docker/`（`docker-init-host.sh`、`docker-build-export.sh`、`docker-entrypoint.sh`）、`dev/`（`start-server.sh`、`start-jetson.sh`、`start-all.sh`）、`ops/`（`create_ssl_certs.sh`、`check-integration.py`、`check-cuda.py`）與 `workers/`（`melotts_worker.py`） |
+| `scripts/` | 依生命週期分組：`docker/`（`docker-init-host.sh`、`docker-build-export.sh`、`docker-entrypoint.sh`、`setup-melotts.sh`）、`dev/`（`start-server.sh`、`start-jetson.sh`、`start-all.sh`）、`ops/`（`create_ssl_certs.sh`、`check-integration.py`、`check-cuda.py`）與 `workers/`（`melotts_worker.py`、`yolo_proximity_worker.py`） |
 | `data/` | 角色與預錄素材（`avatars/`）、背景（`backgrounds/`）與本機知識庫／Qdrant 索引（`knowledge/`，不入 Git） |
 
 ## 正式部署與設定的層次

@@ -168,6 +168,7 @@ COPY config/config.yaml config/config_*.yaml config/prompt_en.txt config/*.env.e
 COPY scripts/ops/check-cuda.py ./scripts/ops/check-cuda.py
 COPY scripts/docker/docker-entrypoint.sh ./scripts/docker/docker-entrypoint.sh
 COPY scripts/workers/melotts_worker.py ./scripts/workers/melotts_worker.py
+COPY scripts/workers/yolo_proximity_worker.py ./scripts/workers/yolo_proximity_worker.py
 COPY scripts/dev/lib/server-config.sh ./scripts/dev/lib/server-config.sh
 COPY --from=web-builder /src/web/dist /app/web/dist
 

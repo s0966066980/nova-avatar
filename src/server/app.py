@@ -62,6 +62,30 @@ def _await_asr_prewarm(worker: Thread | None) -> bool:
     return bool(getattr(worker, "prewarm_ready", False))
 
 
+def _start_melotts_background_locales_prewarm(config) -> Thread | None:
+    """Warm remaining MeloTTS locales in background so switching stays instant."""
+    if str(getattr(config.tts, "type", "")).strip().lower() != "melotts":
+        return None
+    from src.config.locale import LOCALE_SPECS
+    from src.tts.engines.melo import prewarm_melotts, resolve_melotts_python
+
+    if resolve_melotts_python() is None:
+        return None
+
+    def warm_rest():
+        for spec in LOCALE_SPECS:
+            if spec.default_melotts_voice == "ZH":
+                continue
+            try:
+                prewarm_melotts(voice_name=spec.default_melotts_voice, config=config)
+            except Exception as exc:
+                logger.debug("Background MeloTTS prewarm skipped for %s: %s", spec.code, exc)
+
+    worker = Thread(target=warm_rest, name="melotts-locales-prewarm", daemon=True)
+    worker.start()
+    return worker
+
+
 def _start_edge_tts_prewarm(config) -> Thread | None:
     """Overlap Edge's process-cold network setup with local model loading."""
     if str(getattr(config.tts, "type", "")).strip().lower() != "edgetts":
@@ -103,6 +127,30 @@ def _await_edge_tts_prewarm(worker: Thread | None) -> bool:
     return bool(getattr(worker, "prewarm_ready", False))
 
 
+def _start_melotts_background_locales_prewarm(config) -> Thread | None:
+    """Warm remaining MeloTTS locales in background so switching stays instant."""
+    if str(getattr(config.tts, "type", "")).strip().lower() != "melotts":
+        return None
+    from src.config.locale import LOCALE_SPECS
+    from src.tts.engines.melo import prewarm_melotts, resolve_melotts_python
+
+    if resolve_melotts_python() is None:
+        return None
+
+    def warm_rest():
+        for spec in LOCALE_SPECS:
+            if spec.default_melotts_voice == "ZH":
+                continue
+            try:
+                prewarm_melotts(voice_name=spec.default_melotts_voice, config=config)
+            except Exception as exc:
+                logger.debug("Background MeloTTS prewarm skipped for %s: %s", spec.code, exc)
+
+    worker = Thread(target=warm_rest, name="melotts-locales-prewarm", daemon=True)
+    worker.start()
+    return worker
+
+
 def _start_melotts_prewarm(config) -> Thread | None:
     """Overlap local MeloTTS model/BERT/CUDA warmup with server startup."""
     if str(getattr(config.tts, "type", "")).strip().lower() != "melotts":
@@ -129,6 +177,30 @@ def _await_melotts_prewarm(worker: Thread | None) -> bool:
         logger.warning("MeloTTS prewarm still running; first reply will finish warming")
         return False
     return bool(getattr(worker, "prewarm_ready", False))
+
+
+def _start_melotts_background_locales_prewarm(config) -> Thread | None:
+    """Warm remaining MeloTTS locales in background so switching stays instant."""
+    if str(getattr(config.tts, "type", "")).strip().lower() != "melotts":
+        return None
+    from src.config.locale import LOCALE_SPECS
+    from src.tts.engines.melo import prewarm_melotts, resolve_melotts_python
+
+    if resolve_melotts_python() is None:
+        return None
+
+    def warm_rest():
+        for spec in LOCALE_SPECS:
+            if spec.default_melotts_voice == "ZH":
+                continue
+            try:
+                prewarm_melotts(voice_name=spec.default_melotts_voice, config=config)
+            except Exception as exc:
+                logger.debug("Background MeloTTS prewarm skipped for %s: %s", spec.code, exc)
+
+    worker = Thread(target=warm_rest, name="melotts-locales-prewarm", daemon=True)
+    worker.start()
+    return worker
 
 
 def _start_google_voices_prewarm() -> Thread | None:
@@ -273,6 +345,7 @@ def main():
 
     llm_ready = prewarm_local_llm(state.config)
     _await_melotts_prewarm(melotts_prewarm)
+    _start_melotts_background_locales_prewarm(state.config)
     _await_asr_prewarm(asr_prewarm)
     state.reply_prewarm_ready = edge_ready and llm_ready
     if not state.reply_prewarm_ready:

@@ -78,7 +78,7 @@ MuseTalk、FunASR 與角色權重沿用 `models/`、`data/avatars/` 的既有檔
 重新執行 setup 以更新原生函式庫路徑。之後同步依賴使用：
 
 ```bash
-uv sync --extra vad --extra musetalk --extra funasr
+uv sync --extra vad --extra musetalk
 ```
 
 ## 啟動

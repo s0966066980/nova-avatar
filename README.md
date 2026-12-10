@@ -27,6 +27,8 @@ Nova Avatar 是即時對話數位人系統。瀏覽器透過 WebRTC 雙向傳輸
 
 ## 最近更新紀錄
 
+- **2026-12-10**：改版獨立舞台（`web/stage.html`）進場與迎賓互動流程：取消首次進入全螢幕語言遮罩，改為直接顯示數字人並於偵測到人並選語前鎖定麥克風收音；人員靠近觸發第一段招呼詞「請選擇使用語言」並彈出透明毛玻璃四語視窗（`中文` / `English` / `日本語` / `한국어`），點選後立即以預熱完成的 MeloTTS 秒切語系、播報第二段對應語音歡迎詞並開放收音互動；同步縮小舞台按鈕圖示、移除錄影與收合看板按鈕，並將右上角改為點擊語言圖示向下彈出四語選單。
+- **2026-12-10**：將 **YOLO 人物靠近自動打招呼**改為內建 **MIT 授權 LibreYOLO（GTR）** 推論子集（`src/vision/gtr/`、`LibreGTRs-seg.pt` + `LibreGTRs-depth.pt` 還原公尺深度，[ADR-0018](docs/adr/0018-libreyolo-proximity-sensing.md)），徹底移除 AGPL-3.0 Ultralytics 與 `.venv-yolo` 隔離環境；並將「舞台歡迎詞與訪客推薦提問」與靠近偵測參數整合至控制台獨立頁面「**迎賓與靠近偵測**」，同時於即時演播控制台加入即時偵測框與距離示意圖面板（`/api/proximity/preview.jpg`），並以純 PyTorch 向量化 `chunked_gla` 與攝影機最新幀排空大幅降低偵測與預覽延遲。
 - **2026-12-09**：完成專案瘦身與前後端模組化重整：移除歷史未接線檔案與測試固定夾具，將 `scripts/` 依生命週期整理為 `docker/`、`dev/`、`ops/`、`workers/` 四個子目錄；將後端 `runtime_settings.py` 與 `voice_session.py` 拆分為 `src/server/settings/` 與 `src/server/voice/` 領域子模組，並將前端 `SettingsPanel.vue` 與 `useRuntimeSettings.js` 依設定分頁與領域拆分為 `web/src/components/settings/` 與 `web/src/composables/settings/`。
 
 - **2026-12-09**：最佳化 **MeloTTS** 多段延遲與跨語系穩定性：將 Jetson `.venv-melotts` 切換至 CUDA GPU 推論並實作子句串流、跨段預合成（Lookahead Prefetch）、真預熱與 LRU 快取；補齊 `zh-TW` 近端語系提示、切換語系自動重設該場舊對話歷史、非中文模式移除衝突中文規則與 `MeloTTS` 書寫系統保底路由，並於 `melotts_worker.py` 新增日／韓文內嵌英文單字與縮寫之片假名／諺文轉寫。
@@ -63,6 +65,7 @@ nova-avatar/
 │   ├── avatars/                    # 數位人引擎（musetalk、prerecorded）與安全資產載入（asset_io.py）
 │   ├── scene/                      # 綠幕色鍵去背與共用舞台背景合成
 │   ├── knowledge/                  # 內嵌 Haystack + Qdrant 知識庫服務、文件解析、EmbeddingSupervisor 與範圍設定
+│   ├── vision/                     # LibreYOLO GTR 人物靠近偵測（gtr/）與狀態機／Worker 協調（proximity.py）
 │   ├── weather/                    # 中央氣象署天氣閘門與查詢工具
 │   ├── config/                     # 設定載入、env_file 解析、出廠預設與 runtime_overrides.yaml 持久化
 │   └── utils/                      # 路徑、每日日誌輪替、共用原子寫入／回收站工具與 WebRTC 工具
@@ -90,6 +93,7 @@ nova-avatar/
 | 知識庫檢索（RAG） | 內嵌 Haystack + Qdrant 本機磁碟儲存 | CPU `Owned llama-server --embedding`（預設 `bge-m3`） | Apache-2.0（Haystack/Qdrant）；支援動態切塊上限與**嚴格依據拒答模式**（[ADR-0022](docs/adr/0022-use-embedded-haystack-qdrant-knowledge.md)） |
 | 語音合成（TTS） | `Edge TTS`（**僅供內部 POC**） | `MeloTTS`（本機離線 CUDA 四語系）／`Google Cloud TTS`（opt-in） | `edge-tts` LGPLv3；`MeloTTS` MIT（隔離 `.venv-melotts`、子句串流與預取、日／韓英文轉寫）；Google Cloud TTS 採伺服器端憑證隔離（[ADR-0021](docs/adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md)） |
 | 天氣查詢（內建） | 關閉（需設定 `config/cwa.env`） | 中央氣象署 CWA OpenData | 兩階段輕量閘門，一般對話 0 ms 額外延遲（[ADR-0019](docs/adr/0019-single-role-weather-tool-on-jetson.md)） |
+| 人物靠近偵測（內建） | 關閉（需接攝影機並於控制台啟用） | `LibreGTRs-seg` + `LibreGTRs-depth` | 內建 MIT LibreYOLO GTR 推論子集（`src/vision/gtr/`），無人時跳過深度估測（[ADR-0018](docs/adr/0018-libreyolo-proximity-sensing.md)） |
 
 ### 系統資料流
 

@@ -63,11 +63,76 @@ See LICENSE and NOTICE.
     display:block;
     background:#000;
   }
-  .stage-language{position:absolute;right:12px;top:12px;z-index:4;max-width:48%;display:flex;flex-direction:column;align-items:flex-end;gap:4px}
-  .stage-language select{min-height:44px;max-width:100%;padding:8px 12px;border:1px solid #697386;border-radius:12px;color:var(--ink);background:#151b27;font:inherit}
-  .stage-language select:focus-visible,.entry-languages button:focus-visible{outline:2px solid #9eb9ff;outline-offset:3px}
-  .stage-language-status{max-width:180px;font-size:12px;line-height:1.4;color:var(--ink);background:#151b27;border-radius:8px}
-  .entry-languages{display:flex;justify-content:center;gap:12px;flex-wrap:wrap}.entry-languages button{min-width:112px;min-height:48px}
+  .stage-language{position:absolute;right:12px;top:12px;z-index:4;display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+  .stage-language-btn{
+    appearance:none; width:32px; height:32px; border-radius:999px;
+    border:1px solid rgba(255,255,255,.22);
+    background:rgba(12,16,28,.55); color:var(--ink);
+    backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
+    display:inline-flex; align-items:center; justify-content:center;
+    cursor:pointer; transition:background .18s, border-color .18s, transform .12s;
+  }
+  .stage-language-btn:hover:not(:disabled){background:rgba(255,255,255,.16); border-color:rgba(255,255,255,.38)}
+  .stage-language-btn:disabled{opacity:.5; cursor:not-allowed}
+  .stage-language-btn:focus-visible,.stage-language-menu button:focus-visible,.proximity-lang-btn:focus-visible{outline:2px solid #9eb9ff;outline-offset:2px}
+  .stage-language-menu{
+    min-width:136px; padding:6px; border-radius:14px;
+    border:1px solid rgba(255,255,255,.22);
+    background:rgba(12,16,28,.64);
+    backdrop-filter:blur(16px) saturate(160%); -webkit-backdrop-filter:blur(16px) saturate(160%);
+    box-shadow:0 12px 32px rgba(0,0,0,.42);
+    display:flex; flex-direction:column; gap:4px;
+  }
+  .stage-language-menu[hidden]{display:none}
+  .stage-language-menu button{
+    appearance:none; border:none; border-radius:10px;
+    background:transparent; color:var(--ink);
+    padding:8px 12px; text-align:left; font:inherit; font-size:13px;
+    cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:8px;
+    transition:background .15s;
+  }
+  .stage-language-menu button:hover{background:rgba(255,255,255,.12)}
+  .stage-language-menu button[aria-checked="true"]{background:rgba(124,156,255,.24); color:#fff; font-weight:600}
+  .stage-language-status{max-width:180px;font-size:12px;line-height:1.4;color:var(--ink);background:rgba(12,16,28,.72);padding:4px 8px;border-radius:8px}
+  .stage-language-status:empty{display:none}
+
+  /* ── 靠近偵測透明毛玻璃語言視窗 ────────── */
+  .proximity-lang-modal{
+    position:absolute; inset:0; z-index:4;
+    display:flex; align-items:center; justify-content:center; padding:24px;
+    pointer-events:none;
+  }
+  .proximity-lang-modal[hidden]{display:none}
+  .proximity-lang-card{
+    pointer-events:auto; width:min(320px, 100%);
+    padding:18px 18px 20px; border-radius:20px;
+    border:1px solid rgba(255,255,255,.26);
+    background:rgba(12,16,28,.46);
+    backdrop-filter:blur(18px) saturate(150%); -webkit-backdrop-filter:blur(18px) saturate(150%);
+    box-shadow:0 18px 44px rgba(0,0,0,.38);
+    display:flex; flex-direction:column; gap:14px; text-align:center;
+  }
+  .proximity-lang-header{
+    display:flex; align-items:center; justify-content:space-between; gap:8px;
+    font-size:13px; font-weight:600; color:rgba(241,244,250,.92); letter-spacing:.04em;
+  }
+  .proximity-lang-close{
+    appearance:none; border:none; background:rgba(255,255,255,.1); color:var(--ink);
+    width:28px; height:28px; border-radius:999px; cursor:pointer; font-size:14px; line-height:1;
+  }
+  .proximity-lang-close:hover{background:rgba(255,255,255,.2)}
+  .proximity-lang-grid{
+    display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px;
+  }
+  .proximity-lang-btn{
+    appearance:none; min-height:48px; padding:10px 12px; border-radius:14px;
+    border:1px solid rgba(255,255,255,.24);
+    background:rgba(255,255,255,.1); color:#fff;
+    font:inherit; font-size:15px; font-weight:600; cursor:pointer;
+    transition:background .16s, border-color .16s, transform .12s;
+  }
+  .proximity-lang-btn:hover{background:rgba(124,156,255,.28); border-color:rgba(158,185,255,.65)}
+  .proximity-lang-btn:active{transform:scale(.97)}
   /* 下緣微淡漸層，配合半透明毛玻璃回覆框，兼顧透視感與清晰度 */
   .stage::after{
     content:""; position:absolute; inset:auto 0 0 0; height:32%;
@@ -85,7 +150,7 @@ See LICENSE and NOTICE.
   }
   .mic{
     position:relative;
-    width:104px; height:104px;
+    width:68px; height:68px;
     border-radius:50%;
     border:1.5px solid rgba(255,255,255,.30);
     background:rgba(12,15,22,.62);
@@ -98,11 +163,11 @@ See LICENSE and NOTICE.
   }
   .mic:disabled{opacity:.35; cursor:not-allowed}
   .mic:active:not(:disabled){transform:scale(.94)}
-  .mic svg{width:38px;height:38px;fill:currentColor;pointer-events:none}
+  .mic svg{width:24px;height:24px;fill:currentColor;pointer-events:none}
 
   /* 呼吸光環：顏色就是狀態語言，不用文字狀態列 */
   .ring{
-    position:absolute; inset:-14px;
+    position:absolute; inset:-9px;
     border-radius:50%;
     border:2px solid var(--ring, var(--idle));
     opacity:.5;
@@ -110,7 +175,7 @@ See LICENSE and NOTICE.
     will-change:transform,opacity;
     animation:breathe var(--ring-speed,3.4s) ease-in-out infinite;
   }
-  .ring.b{inset:-26px; opacity:.22; animation-delay:-1.1s}
+  .ring.b{inset:-17px; opacity:.22; animation-delay:-1.1s}
   @keyframes breathe{
     0%,100%{transform:scale(.94); opacity:.18}
     50%    {transform:scale(1.06); opacity:.55}
@@ -209,14 +274,14 @@ See LICENSE and NOTICE.
 
   /* ── 模式徽章 ─────────────────────────────── */
   .mode{
-    position:absolute; top:16px; left:50%; transform:translateX(-50%);
+    position:absolute; top:14px; left:50%; transform:translateX(-50%);
     z-index:3;
-    font-size:11.5px; letter-spacing:.1em;
-    padding:6px 14px; border-radius:999px;
+    font-size:11px; letter-spacing:.08em;
+    padding:4px 10px; border-radius:999px;
     background:rgba(8,10,14,.66);
     border:1px solid rgba(255,255,255,.12);
     color:rgba(255,255,255,.7);
-    display:flex; align-items:center; gap:7px;
+    display:flex; align-items:center; gap:6px;
     white-space:nowrap;
   }
   .dot{width:6px;height:6px;border-radius:50%;background:var(--ring,var(--idle));
@@ -317,14 +382,6 @@ See LICENSE and NOTICE.
     border:0; background:transparent; color:rgba(255,255,255,.75);
     width:28px; height:28px; border-radius:8px; cursor:pointer;
   }
-  .board-reopen{
-    position:absolute; z-index:4;
-    display:inline-flex; align-items:center; flex:0 0 auto; white-space:nowrap;
-    transform:translate(-50%,-50%);
-    border:1px solid rgba(255,255,255,.18); background:rgba(12,16,26,.78);
-    color:var(--ink); padding:6px 12px; border-radius:999px; font-size:12px; cursor:pointer;
-  }
-  .board-reopen-icon{display:inline-grid;min-width:1em;place-items:center;font-size:18px;line-height:.7}
   .float-board[hidden]{display:none!important}
   .float-board .board-head{
     display:flex; align-items:center; justify-content:space-between;
@@ -373,7 +430,7 @@ See LICENSE and NOTICE.
 
   @media (max-width:520px){
     .stage{border-radius:0; height:100vh; max-width:100vw}
-    .mic{width:88px;height:88px}
+    .mic{width:60px;height:60px}
   }
   @media (prefers-reduced-motion:reduce){
     .ring{animation:none; opacity:.4}
@@ -385,7 +442,30 @@ See LICENSE and NOTICE.
 <div class="room">
   <main class="stage" id="stage" data-composer-canvas data-voice="idle">
     <video id="video" autoplay playsinline></video>
-    <div class="stage-language"><select id="stageLocale" aria-label="舞台語系"><option value="zh-TW">繁體中文</option><option value="en-US">English</option><option value="ja-JP">日本語</option><option value="ko-KR">한국어</option></select><span id="languageStatus" class="stage-language-status" role="status" aria-live="polite"></span></div>
+    <div class="stage-language" id="stageLanguageWrap">
+      <button
+        class="stage-language-btn"
+        id="stageLocaleBtn"
+        type="button"
+        aria-label="舞台語系"
+        aria-haspopup="menu"
+        aria-expanded="false"
+      >
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9"/>
+          <path d="M3.6 9h16.8M3.6 15h16.8"/>
+          <path d="M12 3a14.5 14.5 0 0 1 0 18M12 3a14.5 14.5 0 0 0 0 18"/>
+        </svg>
+      </button>
+      <div class="stage-language-menu" id="stageLocaleMenu" role="menu" aria-label="舞台語系" hidden>
+        <button type="button" role="menuitemradio" aria-checked="true" data-locale="zh-TW" lang="zh-TW"><span>中文</span></button>
+        <button type="button" role="menuitemradio" aria-checked="false" data-locale="en-US" lang="en"><span>English</span></button>
+        <button type="button" role="menuitemradio" aria-checked="false" data-locale="ja-JP" lang="ja"><span>日本語</span></button>
+        <button type="button" role="menuitemradio" aria-checked="false" data-locale="ko-KR" lang="ko"><span>한국어</span></button>
+      </div>
+      <select id="stageLocale" aria-label="舞台語系" hidden><option value="zh-TW">繁體中文</option><option value="en-US">English</option><option value="ja-JP">日本語</option><option value="ko-KR">한국어</option></select>
+      <span id="languageStatus" class="stage-language-status" role="status" aria-live="polite"></span>
+    </div>
 
     <div class="mode" id="mode"><span class="dot"></span><span id="modeText">連線中</span></div>
     <button class="audio-unlock" id="audioUnlock" type="button" hidden>點擊開啟聲音</button>
@@ -432,13 +512,25 @@ See LICENSE and NOTICE.
         <ol class="board-list" id="boardList"></ol>
       </div>
     </section>
-    <button class="board-reopen" id="boardReopen" type="button" hidden aria-pressed="false"><span class="board-reopen-icon" id="boardReopenIcon" aria-hidden="true">▣</span> <span id="boardReopenLabel">展開看板</span></button>
 
     <div id="conversationComposer"></div>
-    <div class="veil" id="veil">
+    <div class="proximity-lang-modal" id="proximityLangModal" hidden role="dialog" aria-modal="false" aria-label="Language">
+      <div class="proximity-lang-card">
+        <div class="proximity-lang-header">
+          <span>Language / 語言</span>
+          <button class="proximity-lang-close" id="proximityLangClose" type="button" aria-label="關閉">✕</button>
+        </div>
+        <div class="proximity-lang-grid" id="proximityLangOptions">
+          <button class="proximity-lang-btn" type="button" data-locale="zh-TW" lang="zh-TW">中文</button>
+          <button class="proximity-lang-btn" type="button" data-locale="en-US" lang="en">English</button>
+          <button class="proximity-lang-btn" type="button" data-locale="ja-JP" lang="ja">日本語</button>
+          <button class="proximity-lang-btn" type="button" data-locale="ko-KR" lang="ko">한국어</button>
+        </div>
+      </div>
+    </div>
+    <div class="veil" id="veil" hidden>
       <h1 id="veilTitle">數字人舞台</h1>
-      <p id="veilText">選擇語言即可進入，瀏覽器會詢問麥克風權限。</p>
-      <div id="entryLanguages" class="entry-languages"><button class="btn" type="button" data-locale="zh-TW" lang="zh-TW">繁體中文</button><button class="btn" type="button" data-locale="en-US" lang="en">English</button><button class="btn" type="button" data-locale="ja-JP" lang="ja">日本語</button><button class="btn" type="button" data-locale="ko-KR" lang="ko">한국어</button></div>
+      <p id="veilText">正在連線數字人…</p>
       <button class="btn" id="veilBtn" hidden>重試</button>
     </div>
   </main>
@@ -462,7 +554,6 @@ import { newClientId, releaseSession, avatarIsReady } from '/src/sessionTranspor
 const stageClientId = newClientId('stage');
 let stageGeneration = 0, stageRelease = Promise.resolve(), stageRetry = null, connectingPromise = null;
 import {
-  boardReopenPresentation,
   placeStageCaption,
   previewScale,
   STAGE_CAPTION_RATIO,
@@ -483,7 +574,7 @@ import {
         veilBtn=$('veilBtn');
   const board=$('board'), boardList=$('boardList'), boardKicker=$('boardKicker'),
         boardBadge=$('boardBadge'), captions=$('captions'), micWrap=$('micWrap'),
-        hideBoardBtn=$('hideBoard'), boardReopen=$('boardReopen'), boardReopenIcon=$('boardReopenIcon'), boardReopenLabel=$('boardReopenLabel'),
+        hideBoardBtn=$('hideBoard'),
         boardTitle=$('boardTitle'), boardSource=$('boardSource');
 
   // ── 連線狀態 ────────────────────────────────
@@ -497,15 +588,46 @@ import {
   createApp({render:()=>h(ConversationComposer, {...composerState,
     ref: instance=>{stageComposer=instance;}, onLayout:box=>{composerBox=box;queueMicrotask(applyBoardLayout);}, onAccepted:({text})=>showSaid(text),
     onEditing: editing=>{
-      if(editing){ if(composerCaptureBefore === null) composerCaptureBefore=Boolean(micStream?.getAudioTracks()[0]?.enabled); setCapture(false); }
+      if(editing){ hideProximityLangModal(); if(composerCaptureBefore === null) composerCaptureBefore=Boolean(micStream?.getAudioTracks()[0]?.enabled); setCapture(false); }
       else if(composerCaptureBefore !== null){setCapture(composerCaptureBefore);composerCaptureBefore=null;}
     }})}).mount('#conversationComposer');
+  const languageWrap=$('stageLanguageWrap'), languageBtn=$('stageLocaleBtn'), languageMenu=$('stageLocaleMenu');
   const languageSelect=$('stageLocale'), languageStatus=$('languageStatus'), entryLanguages=$('entryLanguages');
+  const proximityLangModal=$('proximityLangModal'), proximityLangClose=$('proximityLangClose'), proximityLangOptions=$('proximityLangOptions');
+  let proximityModalTimer=null;
+  let proximityEnabled=false, proximityWaiting=false, proximityInitialized=false;
+  function showProximityLangModal(){
+    if(!proximityLangModal) return;
+    proximityLangModal.hidden=false;
+    clearTimeout(proximityModalTimer);
+    proximityModalTimer=setTimeout(hideProximityLangModal, 20000);
+  }
+  function hideProximityLangModal(){
+    clearTimeout(proximityModalTimer);
+    proximityModalTimer=null;
+    if(proximityLangModal) proximityLangModal.hidden=true;
+    if(proximityWaiting){
+      proximityWaiting=false;
+      refreshAffordance();
+    }
+  }
+  function setLanguageMenuOpen(open){
+    if(!languageMenu || !languageBtn) return;
+    languageMenu.hidden=!open;
+    languageBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
   const t = text => stageText(text, stageLocale);
   function applyLocale(locale){
     stageLocale = normalizeStageLocale(locale);
     composerState.locale=stageLocale;
     languageSelect.value = stageLocale;
+    if(languageBtn) languageBtn.setAttribute('aria-label', t('舞台語系'));
+    if(languageMenu){
+      languageMenu.setAttribute('aria-label', t('舞台語系'));
+      languageMenu.querySelectorAll?.('[data-locale]').forEach(btn => {
+        btn.setAttribute('aria-checked', btn.dataset.locale === stageLocale ? 'true' : 'false');
+      });
+    }
     document.documentElement?.setAttribute('lang', stageLocale);
     document.title = `${t('數字人舞台')} · Nova Avatar`;
     languageSelect.setAttribute('aria-label', t('舞台語系'));
@@ -516,12 +638,12 @@ import {
     if(audioUnlock) audioUnlock.textContent=t('點擊開啟聲音');
     if(recommendedPrompts) recommendedPrompts.setAttribute('aria-label', t('推薦提問'));
     if(stageNoticeDismiss) stageNoticeDismiss.setAttribute('aria-label', t('關閉提示'));
-    document.getElementById('scene-record-controls')?.querySelectorAll?.('button,a').forEach(node => { node.textContent=t(node.textContent); });
     setMode(); refreshAffordance(); renderRecommendedPrompts(); renderBoardItems(); applyBoardLayout();
   }
   function finishLanguageSwitch(locale, failed=false){
     languageSwitching=false;
     languageSelect.disabled=false;
+    if(languageBtn) languageBtn.disabled=false;
     applyLocale(locale);
     languageStatus.textContent=failed ? t('語系切換失敗，已保留原設定') : '';
     micStream?.getAudioTracks().forEach(track => { track.enabled=autoMode && !autoPaused; });
@@ -613,12 +735,6 @@ import {
       micWrap.style.top=`${micLayout.y}%`;
       micWrap.style.transform='translate(-50%,-50%)';
     }
-    if(boardReopen){
-      const boardOpenPresentation=boardReopenPresentation(boardOpenLayout.x, boardOpenLayout.y);
-      Object.assign(boardReopen.style, boardOpenPresentation.style);
-      boardReopen.dataset.edge=boardOpenPresentation.edge;
-      if(boardReopenIcon) boardReopenIcon.textContent=boardOpenPresentation.icon;
-    }
     if(captions) Object.assign(captions.style, placeStageCaption({
       stageW:stage.clientWidth, stageH:stage.clientHeight,
       x:captionLayout.x, y:captionLayout.y, width:captionLayout.width,
@@ -633,11 +749,6 @@ import {
     const hasItems=shown.items.length>0;
     const show=hasItems && !liveBoard.hidden;
     board.hidden=!show;
-    if(boardReopen){
-      boardReopen.hidden=!hasItems;
-      boardReopen.setAttribute('aria-pressed', String(!liveBoard.hidden));
-      if(boardReopenLabel) boardReopenLabel.textContent=liveBoard.hidden ? t('展開看板') : t('收合看板');
-    }
     if(!hasItems) return;
     const scale=previewScale(stage.clientWidth, stage.clientHeight);
     const box=placeStageBoard({
@@ -674,6 +785,14 @@ import {
     composerState.connected=live && !languageSwitching;
     renderRecommendedPrompts();
     if(!live || languageSwitching){ mic.disabled=true; hint.textContent=t('準備中'); return; }
+    if(proximityWaiting){
+      mic.disabled=true;
+      if(micWrap) micWrap.hidden=true;
+      setCapture(false);
+      hint.textContent=t('請靠近螢幕開始互動');
+      return;
+    }
+    if(micWrap) micWrap.hidden=false;
     mic.disabled=false;
     if(!micStream){hint.textContent=t('啟用麥克風'); return;}
     if(speaking){ hint.textContent = t('點一下插話'); return; }
@@ -1053,11 +1172,41 @@ import {
     }catch(_){ /* 後台不可達時維持現有舞台設定 */ }
   }
 
+  async function syncProximityMode(){
+    try{
+      const res = await fetch('/api/proximity');
+      if(!res || !res.ok) return;
+      const json = await res.json();
+      const nextEnabled = Boolean(json?.data?.enabled);
+      proximityEnabled = nextEnabled;
+      if(nextEnabled && !proximityInitialized){
+        proximityInitialized = true;
+        proximityWaiting = true;
+        setCapture(false);
+        refreshAffordance();
+      }else if(!nextEnabled && (proximityInitialized || proximityWaiting)){
+        proximityInitialized = false;
+        proximityWaiting = false;
+        refreshAffordance();
+      }
+    }catch(_){ /* 忽略環境未提供 /api/proximity */ }
+  }
+
   // ── 會話事件 ────────────────────────────────
   function onVoiceEvent(ev){
     stageComposer?.receive(ev);
+    if(ev.type === 'proximity_greet'){
+      proximityWaiting = true;
+      setCapture(false);
+      if(ev.text) showReply(ev.text, null);
+      showProximityLangModal();
+      refreshAffordance();
+      return;
+    }
     if(ev.type === 'conversation_settings_pending'){
       languageSwitching=true; languageSelect.disabled=true;
+      if(languageBtn) languageBtn.disabled=true;
+      setLanguageMenuOpen(false);
       languageStatus.textContent=t('正在切換語系…');
       holding=false;
       micStream?.getAudioTracks().forEach(track => { track.enabled=false; });
@@ -1081,6 +1230,7 @@ import {
       const v = VISUAL[ev.state];
       if(v) setVisual(v);
       if(ev.state === 'listening'){ speaking = false; }
+      if(ev.state === 'hearing'){ hideProximityLangModal(); }
       refreshAffordance();
       return;
     }
@@ -1097,6 +1247,11 @@ import {
       said.textContent = '';
       clearReply();
       clearLiveBoard();
+      if(proximityEnabled){
+        proximityWaiting = true;
+        setCapture(false);
+        refreshAffordance();
+      }
       return;
     }
     if(ev.type === 'assistant_board' && ev.board){
@@ -1172,7 +1327,7 @@ import {
 
   async function connectOnce({takeover=false}={}){
     teardown();
-    entryLanguages.hidden=true;
+    if(entryLanguages) entryLanguages.hidden=true;
     const attempt = stageGeneration;
     const checkCurrent = () => { if(attempt !== stageGeneration) throw new DOMException('連線已取消','AbortError'); };
     showVeil('連線中', '正在建立與數字人的即時通道。', {btn:'', onBtn:null});
@@ -1300,7 +1455,6 @@ import {
       checkCurrent();
       await mountPresentation(video, data.presentation, (message) => showSaid(message), peer);
       checkCurrent();
-      if(data.presentation?.mode === 'prerecorded') installSceneRecording();
     }catch(err){
       if(attempt !== stageGeneration) return;
       teardown();
@@ -1317,7 +1471,6 @@ import {
     sessionId = 0;
     composerState.connected=false;
     presentationPlayer(video)?.dispose();
-    document.getElementById('scene-record-controls')?.remove();
     live = false; speaking = false; holding = false; interruptedPress = false; lastSeq = 0;
     languageSwitching=false; languageSelect.disabled=false; languageStatus.textContent='';
     clearReply();
@@ -1336,31 +1489,6 @@ import {
     }
     setVisual('idle');
     refreshAffordance();
-  }
-
-  function installSceneRecording(){
-    const controls = document.createElement('div');
-    controls.id = 'scene-record-controls';
-    controls.style.cssText = 'position:fixed;bottom:12px;right:12px;z-index:30;display:flex;gap:8px';
-    const button = document.createElement('button');
-    button.className = 'btn'; button.textContent = t('開始錄影');
-    button.onclick = () => {
-      const player = presentationPlayer(video);
-      if(player?.recorder){ player.stopRecording(); button.disabled=true; button.textContent=t('正在匯出…'); return; }
-      try {
-        player.startRecording(async (blob) => {
-          button.disabled=true; button.textContent=t('正在匯出…');
-          let url, filename;
-          try { const result=await exportSceneRecording(blob, job=>{button.textContent=stageExportProgress(job.progress, stageLocale);}); url=result.url; filename=result.filename; }
-          catch(error){ url=URL.createObjectURL(blob); filename=`scene-original.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`; showSaid(`${t('匯出失敗，保留原始錄影')}${stageLocale === 'zh-TW' ? `：${error.message}` : ''}`); }
-          const link=document.createElement('a'); link.className='btn'; link.textContent=t('下載錄影'); link.href=url; link.download=filename;
-          link.onclick=async event=>{event.preventDefault();link.textContent=t('正在下載…');try{await downloadMedia(url,filename);}catch(error){showSaid(error.message);}finally{link.textContent=t('下載錄影');}};
-          controls.append(link); button.disabled=false; button.textContent=t('開始錄影');
-        });
-        button.textContent=t('停止錄影'); showSaid(t('錄影期間請保持這個視窗在前景'));
-      } catch(error){ showSaid(error.message); }
-    };
-    controls.append(button); document.body.append(controls);
   }
 
   // ── 中央按鈕：按鍵收音 / 自動模式開關 / 插話 ──
@@ -1391,6 +1519,7 @@ import {
   mic.addEventListener('pointerdown', (e) => {
     if(mic.disabled) return;
     e.preventDefault();
+    if(typeof hideProximityLangModal === 'function') hideProximityLangModal();
     if(typeof audioUnlock !== 'undefined' && audioUnlock && !audioUnlock.hidden && typeof resumeStagePlayback === 'function') void resumeStagePlayback();
     if(!micStream){enablingMicrophonePress=true;enableMicrophone();return;}
     interruptedPress = false;
@@ -1441,33 +1570,85 @@ import {
     mic.dispatchEvent(new PointerEvent('pointerup', {bubbles:true}));
   });
 
-  // ── 開場：需要一次使用者手勢才能自動播放帶聲音的影片 ──
-  async function enterStage(locale=stageLocale){
+  // ── 初始自動連線顯示數字人，並綁定語言選單與靠近偵測玻璃視窗 ──
+  async function enterStage(locale=stageLocale, {autoEntry=false}={}){
     applyLocale(locale);
-    unlockAudioContext();
-    pendingWelcome = true;
-    entryLanguages.hidden=true;
+    if(!autoEntry) unlockAudioContext();
+    pendingWelcome = !autoEntry;
+    if(entryLanguages) entryLanguages.hidden=true;
     veilBtn.hidden = true;
     await syncVadMode();
     await syncStageSettings();
+    await syncProximityMode();
     await connect();
     await resumeStagePlayback();
-    await presentWelcomeIfNeeded();
+    if(!autoEntry) await presentWelcomeIfNeeded();
   }
   veilBtn.onclick = () => enterStage();
-  entryLanguages.querySelectorAll?.('[data-locale]').forEach(button => {
+  entryLanguages?.querySelectorAll?.('[data-locale]').forEach(button => {
     button.onclick=() => enterStage(button.dataset.locale);
   });
+  languageBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if(languageSwitching) return;
+    setLanguageMenuOpen(Boolean(languageMenu?.hidden));
+  });
+  languageMenu?.querySelectorAll?.('[data-locale]').forEach(button => {
+    button.onclick = () => {
+      const selected = button.dataset.locale;
+      setLanguageMenuOpen(false);
+      if(!selected || selected === stageLocale) return;
+      languageSelect.value = selected;
+      languageSelect.onchange();
+    };
+  });
+  proximityLangClose?.addEventListener('click', () => {
+    hideProximityLangModal();
+    if(live && !micStream) void enableMicrophone();
+  });
+  proximityLangOptions?.querySelectorAll?.('[data-locale]').forEach(button => {
+    button.onclick = () => {
+      const selected = button.dataset.locale;
+      unlockAudioContext();
+      void resumeStagePlayback();
+      proximityWaiting = false;
+      hideProximityLangModal();
+      refreshAffordance();
+      if(live){
+        if(!micStream) void enableMicrophone();
+        else if(autoMode && !autoPaused) setCapture(true);
+      }
+      if(!selected) return;
+      if(!live){
+        applyLocale(selected);
+        return;
+      }
+      send({type:'proximity_locale_select', locale:selected});
+    };
+  });
+  if(typeof document.addEventListener === 'function'){
+    document.addEventListener('click', (e) => {
+      if(languageMenu && !languageMenu.hidden && !languageWrap?.contains?.(e.target)){
+        setLanguageMenuOpen(false);
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if(e.key === 'Escape'){
+        setLanguageMenuOpen(false);
+        hideProximityLangModal();
+      }
+    });
+  }
   languageSelect.onchange=() => {
     const selected=languageSelect.value;
     if(!live){
       applyLocale(selected);
-      veilTitle.textContent=t('數字人舞台');
-      veilText.textContent=t('選擇語言即可進入，瀏覽器會詢問麥克風權限。');
       return;
     }
     languageSelect.value=stageLocale;
-    languageSwitching=true; languageSelect.disabled=true; holding=false;
+    languageSwitching=true; languageSelect.disabled=true;
+    if(languageBtn) languageBtn.disabled=true;
+    holding=false;
     languageStatus.textContent=t('正在切換語系…');
     micStream?.getAudioTracks().forEach(track => { track.enabled=false; });
     refreshAffordance();
@@ -1480,13 +1661,15 @@ import {
   addEventListener('pagehide', teardown);
 
   // 後台改 VAD 開關後，這裡最多 5 秒跟上
-  setInterval(() => { syncVadMode(); syncStageSettings(); }, 5000);
+  setInterval(() => { syncVadMode(); syncStageSettings(); syncProximityMode(); }, 5000);
   addEventListener('resize', applyBoardLayout);
   if(window.ResizeObserver){const overlayObserver=new ResizeObserver(applyBoardLayout);overlayObserver.observe(stage);overlayObserver.observe(captions);}
   hideBoardBtn?.addEventListener('click', () => { liveBoard.hidden=true; applyBoardLayout(); });
-  boardReopen?.addEventListener('click', () => { liveBoard.hidden=!liveBoard.hidden; applyBoardLayout(); });
   setMode();
   applyBoardLayout();
+  if(typeof document.addEventListener === 'function' && typeof window.RTCPeerConnection === 'function'){
+    void enterStage(stageLocale, {autoEntry:true});
+  }
 })();
 </script>
 </body>

@@ -208,6 +208,22 @@ def _locale_for_voice_prefix(voice_name: object, prefix_attr: str) -> str | None
     return None
 
 
+PROXIMITY_INITIAL_GREETINGS_BY_LOCALE: dict[str, str] = {
+    "zh-TW": "請選擇使用語言",
+    "en-US": "Please choose your language.",
+    "ja-JP": "言語を選択してください。",
+    "ko-KR": "언어를 선택해 주세요.",
+}
+
+
+PROXIMITY_GREETINGS_BY_LOCALE: dict[str, str] = {
+    "zh-TW": "您好，歡迎蒞臨，請問有什麼可以協助您的嗎？",
+    "en-US": "Hello, welcome! How can I help you today?",
+    "ja-JP": "いらっしゃいませ。何かお手伝いできることはありますか？",
+    "ko-KR": "안녕하세요, 환영합니다. 무엇을 도와드릴까요?",
+}
+
+
 def locale_for_google_voice(voice_name: object) -> str | None:
     """Infer canonical locale from a Google Cloud TTS voice name prefix."""
     return _locale_for_voice_prefix(voice_name, "google_prefix")

@@ -158,6 +158,18 @@ commercial packaging.
   `.venv-melotts` subprocess worker (`scripts/workers/melotts_worker.py`) for local
   offline ZH / EN / JP / KR speech synthesis.
 
+## Built-in vision / proximity backend (`src/vision/gtr/`)
+
+- **LibreYOLO (`LibreYOLO/libreyolo`)**: **MIT License** (`src/vision/gtr/LICENSE`).
+  The minimal GTR inference subset (`src/vision/gtr/`) is vendored for local
+  `LibreGTRs-seg.pt` person segmentation and `LibreGTRs-depth.pt` monocular
+  metric-depth estimation (`1 / depth_map` conversion) in
+  `scripts/workers/yolo_proximity_worker.py` (see
+  [`docs/adr/0018-libreyolo-proximity-sensing.md`](docs/adr/0018-libreyolo-proximity-sensing.md)).
+- **GTR (`Intellindust-AI-Lab/GTR`)**: **MIT License** (`src/vision/gtr/NOTICE`),
+  retaining upstream **Apache-2.0** (`src/vision/gtr/LICENSE-APACHE.md`) notices
+  for Depth-Anything-V2, D-FINE, RT-DETR, DETR, and RF-DETR derived components.
+
 ## External open data APIs
 
 ### CWA OpenData (`src/weather/`)

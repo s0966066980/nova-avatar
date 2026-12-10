@@ -14,7 +14,7 @@ from .schema import (
     AudioConfig, VideoConfig, CustomVideoConfig,
     MuseTalkQualityConfig, ReplyStreamingConfig, StageConfig,
     ResponseRouterConfig, BoardConfig, ReplyRulesConfig, AssistantProfileConfig,
-    ConversationConfig, WeatherConfig,
+    ConversationConfig, WeatherConfig, ProximityConfig,
 )
 from ..utils.logging import logger
 from ..utils.paths import MUSETALK_CACHE_PATH_FIELDS, resolve_cache_path
@@ -167,6 +167,19 @@ def dict_to_config(config_dict: Dict) -> Config:
     weather_config = WeatherConfig(
         **{key: value for key, value in weather_dict.items() if key in allowed_weather}
     )
+    proximity_dict = config_dict.get('proximity', {}) or {}
+    if not isinstance(proximity_dict, dict):
+        proximity_dict = {}
+    else:
+        proximity_dict = dict(proximity_dict)
+    if proximity_dict.get('seg_model') == 'yolo26n-seg.pt':
+        proximity_dict['seg_model'] = 'LibreGTRs-seg.pt'
+    if proximity_dict.get('depth_model') == 'yolo26n-depth.pt':
+        proximity_dict['depth_model'] = 'LibreGTRs-depth.pt'
+    allowed_proximity = {item.name for item in fields(ProximityConfig)}
+    proximity_config = ProximityConfig(
+        **{key: value for key, value in proximity_dict.items() if key in allowed_proximity}
+    )
 
     return Config(
         app=app_config,
@@ -182,6 +195,7 @@ def dict_to_config(config_dict: Dict) -> Config:
         stage=stage_config,
         conversation=ConversationConfig(**config_dict.get('conversation', {})),
         weather=weather_config,
+        proximity=proximity_config,
     )
 
 

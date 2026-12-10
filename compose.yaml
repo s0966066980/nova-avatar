@@ -31,6 +31,10 @@ services:
       OPENCV_FOR_THREADS_NUM: "1"
       PYTHONUNBUFFERED: "1"
       TZ: ${TZ:-Asia/Taipei}
+      # 人物靠近偵測權重目錄與 USB 攝影機裝置（若啟用靠近打招呼可取消註解）
+      # NOVA_YOLO_MODELS_DIR: /app/models/yolo
+    # devices:
+    #   - /dev/video0:/dev/video0
     volumes:
       - ${NOVA_HOST_ROOT:-/srv/nova-avatar}/models:/app/models:ro
       - ${NOVA_HOST_ROOT:-/srv/nova-avatar}/llama:/app/llama:ro
