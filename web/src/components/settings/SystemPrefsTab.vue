@@ -105,13 +105,10 @@
         :active="active"
       />
     </div>
-
-    <ProximitySettings :active="active" />
   </div>
 </template>
 
 <script setup>
-import ProximitySettings from '../ProximitySettings.vue'
 import WeatherSettings from '../WeatherSettings.vue'
 
 defineProps({

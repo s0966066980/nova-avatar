@@ -119,9 +119,9 @@ test('舞台歡迎詞超過 500 字時禁止套用設定', async () => {
   })
 })
 
-test('SettingsPanel 舞台頁籤提供歡迎詞、開嗓語音與推薦提問編輯欄位', () => {
+test('SettingsPanel AI 模型與規則頁籤提供歡迎詞、開嗓語音與推薦提問編輯欄位', () => {
   const panel = readFileSync(
-    new URL('../src/components/settings/StageSettingsTab.vue', import.meta.url),
+    new URL('../src/components/settings/LlmSettingsTab.vue', import.meta.url),
     'utf8'
   )
   assert.match(panel, /id="stage-welcome-text"/)

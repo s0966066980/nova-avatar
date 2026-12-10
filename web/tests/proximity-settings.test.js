@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
-const systemPrefsSource = readFileSync(
-  resolve('src/components/settings/SystemPrefsTab.vue'),
+const llmTabSource = readFileSync(
+  resolve('src/components/settings/LlmSettingsTab.vue'),
   'utf8',
 )
 const proximitySource = readFileSync(
@@ -12,9 +12,9 @@ const proximitySource = readFileSync(
   'utf8',
 )
 
-test('SystemPrefsTab 整合 ProximitySettings 並提供靠近偵測控制與 /api/proximity 呼叫', () => {
-  assert.match(systemPrefsSource, /import ProximitySettings from '\.\.\/ProximitySettings\.vue'/)
-  assert.match(systemPrefsSource, /<ProximitySettings\s+:active="active"\s*\/>/)
+test('LlmSettingsTab 整合 ProximitySettings 並提供靠近偵測控制與 /api/proximity 呼叫', () => {
+  assert.match(llmTabSource, /import ProximitySettings from '\.\.\/ProximitySettings\.vue'/)
+  assert.match(llmTabSource, /<ProximitySettings\s+:active="active"\s*\/>/)
   assert.match(proximitySource, /人物靠近自動打招呼/)
   assert.match(proximitySource, /觸發距離（公尺）/)
   assert.match(proximitySource, /離開重設距離（公尺）/)
