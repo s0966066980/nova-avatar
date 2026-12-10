@@ -170,6 +170,12 @@ def dict_to_config(config_dict: Dict) -> Config:
     proximity_dict = config_dict.get('proximity', {}) or {}
     if not isinstance(proximity_dict, dict):
         proximity_dict = {}
+    else:
+        proximity_dict = dict(proximity_dict)
+    if proximity_dict.get('seg_model') == 'yolo26n-seg.pt':
+        proximity_dict['seg_model'] = 'LibreGTRs-seg.pt'
+    if proximity_dict.get('depth_model') == 'yolo26n-depth.pt':
+        proximity_dict['depth_model'] = 'LibreGTRs-depth.pt'
     allowed_proximity = {item.name for item in fields(ProximityConfig)}
     proximity_config = ProximityConfig(
         **{key: value for key, value in proximity_dict.items() if key in allowed_proximity}
