@@ -93,6 +93,14 @@ See LICENSE and NOTICE.
                 >
                   <i class="bi bi-speedometer2"></i> 語音驗證
                 </button>
+                <button
+                  id="btnToggleProximityPreview"
+                  class="mode-pill-btn"
+                  :class="{ active: showProximityPreview }"
+                  @click="showProximityPreview = !showProximityPreview"
+                >
+                  <i class="bi bi-person-bounding-box"></i> 靠近偵測畫面
+                </button>
               </div>
               <div style="display: flex; align-items: center; gap: 8px;">
                 <button
@@ -125,6 +133,12 @@ See LICENSE and NOTICE.
               @started="handleVoiceTestStarted"
               @finished="handleVoiceTestFinished"
               @notification="showNotification"
+            />
+
+            <ProximityPreviewPanel
+              v-if="showProximityPreview"
+              @close="showProximityPreview = false"
+              @open-settings="switchMainView('settings', 'greeting')"
             />
 
             <!-- 對話模式：對話訊息瀑布流 -->
@@ -424,6 +438,7 @@ import DebugPanel from './components/DebugPanel.vue'
 const loadSettingsPanelChunk = () => import('./components/SettingsPanel.vue')
 const SettingsPanel = defineAsyncComponent(loadSettingsPanelChunk)
 import VoiceTestPanel from './components/VoiceTestPanel.vue'
+import ProximityPreviewPanel from './components/ProximityPreviewPanel.vue'
 import ConversationComposer from './components/ConversationComposer.vue'
 import { useWebRTC } from './composables/useWebRTC'
 import { useI18n } from './composables/useI18n'
@@ -644,6 +659,7 @@ const backendReady = ref(false)  // 後端是否就緒
 const modelReady = ref(false)    // 是否已套用數字人引擎
 const stageBoard = reactive(createConsoleBoardState())
 const showTestPanel = ref(false)
+const showProximityPreview = ref(false)
 const voiceTestPanelRef = ref(null)
 const videoWrapperRef = ref(null)
 const videoSizeBox = reactive({ w: 400, h: 400 })

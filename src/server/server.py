@@ -226,6 +226,7 @@ def create_app():
     app.router.add_post("/api/weather/test", routes.test_weather_query)
     app.router.add_get("/api/proximity", routes.get_proximity_settings)
     app.router.add_put("/api/proximity", routes.put_proximity_settings)
+    app.router.add_get("/api/proximity/preview.jpg", routes.get_proximity_preview)
     app.router.add_get("/api/llm/models", routes.list_llm_models)
     app.router.add_post("/api/llm/model", routes.set_llm_model)
     app.router.add_put("/api/llm/behavior", routes.set_llm_behavior)

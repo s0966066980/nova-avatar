@@ -49,3 +49,15 @@ async def put_proximity_settings(request) -> web.Response:
 
     proximity_service.apply_config(state.config, loop=asyncio.get_running_loop())
     return _json({"code": 0, "data": proximity_snapshot(state.config, service=proximity_service)})
+
+
+async def get_proximity_preview(_request) -> web.Response:
+    jpeg = proximity_service.read_preview_jpeg()
+    if jpeg is None:
+        return _json({"code": -1, "msg": "尚無人物偵測畫面"}, status=404)
+    return web.Response(
+        status=200,
+        body=jpeg,
+        content_type="image/jpeg",
+        headers={"Cache-Control": "no-store"},
+    )

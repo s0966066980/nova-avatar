@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import tempfile
 import threading
 import time
 from typing import Any, Optional
@@ -131,6 +132,19 @@ class ProximityService:
         self._error = ""
         self._nearest_distance_m: float | None = None
         self._person_count = 0
+        self._preview_path = Path(tempfile.gettempdir()) / "nova_proximity_preview.jpg"
+
+    def read_preview_jpeg(self) -> bytes | None:
+        """Return latest annotated YOLO preview JPEG bytes if worker is running."""
+        with self._lock:
+            running = self._proc is not None and self._proc.poll() is None
+            preview_path = self._preview_path
+        if not running or not preview_path.is_file():
+            return None
+        try:
+            return preview_path.read_bytes()
+        except OSError:
+            return None
 
     def status(self) -> dict[str, Any]:
         worker_py = resolve_yolo_python()
@@ -238,6 +252,10 @@ class ProximityService:
         self._nearest_distance_m = None
         self._person_count = 0
         self._state_machine.reset()
+        try:
+            self._preview_path.unlink(missing_ok=True)
+        except OSError:
+            pass
         if proc is None:
             return
         try:
@@ -293,6 +311,7 @@ class ProximityService:
                 str(prox.depth_model),
                 float(prox.confidence),
                 float(prox.poll_fps),
+                float(prox.trigger_distance_m),
             )
             if self._proc is not None and self._proc.poll() is None and self._launch_signature == signature:
                 return
@@ -311,6 +330,8 @@ class ProximityService:
                     "--depth-model", str(prox.depth_model),
                     "--conf", str(prox.confidence),
                     "--fps", str(prox.poll_fps),
+                    "--preview-path", str(self._preview_path),
+                    "--trigger-distance", str(prox.trigger_distance_m),
                 ],
                 stdout=subprocess.PIPE,
                 stderr=None,

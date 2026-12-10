@@ -199,7 +199,36 @@ def test_proximity_settings_validation_persistence_and_routes(tmp_path, monkeypa
             assert put_body["data"]["leave_distance_m"] == 0.9
             assert put_body["data"]["status"]["state"] == "unavailable"
 
+            preview_res = await client.get("/api/proximity/preview.jpg")
+            assert preview_res.status == 404
+
     asyncio.run(_exercise())
     loaded = overrides.load_runtime_overrides()
     assert loaded["proximity"]["trigger_distance_m"] == 0.6
     assert loaded["proximity"]["cooldown_seconds"] == 45.0
+
+
+def test_proximity_worker_preview_rendering_and_service_read(tmp_path) -> None:
+    worker_path = Path(__file__).resolve().parents[1] / "scripts" / "workers" / "yolo_proximity_worker.py"
+    spec = importlib.util.spec_from_file_location("yolo_proximity_worker_preview", worker_path)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    frame = np.zeros((120, 160, 3), dtype=np.uint8)
+    detections = [{"distance_m": 0.45, "confidence": 0.91, "bbox": [20, 30, 100, 110]}]
+    annotated = mod.render_proximity_preview(frame, detections, trigger_distance_m=0.5, fps=5.2)
+    assert annotated.shape == frame.shape
+    assert np.any(annotated != frame)
+
+    preview_file = tmp_path / "preview.jpg"
+    mod._write_preview_jpeg(str(preview_file), annotated)
+    assert preview_file.is_file()
+    raw_bytes = preview_file.read_bytes()
+    assert raw_bytes.startswith(b"\xff\xd8")
+
+    svc = ProximityService()
+    svc._preview_path = preview_file
+    assert svc.read_preview_jpeg() is None  # worker not running
+    svc._proc = SimpleNamespace(poll=lambda: None)
+    assert svc.read_preview_jpeg() == raw_bytes

@@ -58,24 +58,24 @@ def _to_numpy(value: Any) -> np.ndarray:
     return np.asarray(value)
 
 
-def compute_nearest_person_distance(
+def extract_person_detections(
     seg_result: Any,
     depth_result: Any,
     frame_shape: tuple[int, int],
-) -> tuple[int, float | None, float | None]:
-    """Compute nearest person median depth (meters) and confidence from YOLO results."""
+) -> list[dict[str, Any]]:
+    """Extract per-person median depth (meters), confidence, and bbox from YOLO results."""
     import cv2
 
     masks_obj = getattr(seg_result, "masks", None)
     boxes_obj = getattr(seg_result, "boxes", None)
     depth_obj = getattr(depth_result, "depth", None)
     if masks_obj is None or boxes_obj is None or depth_obj is None:
-        return 0, None, None
+        return []
 
     depth = _to_numpy(depth_obj.data).astype(np.float32, copy=False)
     depth = np.squeeze(depth)
     if depth.ndim != 2:
-        return 0, None, None
+        return []
 
     h, w = frame_shape
     if depth.shape != (h, w):
@@ -84,12 +84,11 @@ def compute_nearest_person_distance(
     masks = _to_numpy(masks_obj.data)
     classes = _to_numpy(boxes_obj.cls).reshape(-1)
     confidences = _to_numpy(boxes_obj.conf).reshape(-1)
+    xyxy_raw = getattr(boxes_obj, "xyxy", None)
+    xyxy = _to_numpy(xyxy_raw) if xyxy_raw is not None else None
 
-    person_count = 0
-    nearest_distance: float | None = None
-    nearest_conf: float | None = None
-
-    for mask, cls, conf in zip(masks, classes, confidences):
+    detections: list[dict[str, Any]] = []
+    for idx, (mask, cls, conf) in enumerate(zip(masks, classes, confidences)):
         if int(cls) != 0:
             continue
         if mask.shape != (h, w):
@@ -97,13 +96,86 @@ def compute_nearest_person_distance(
         valid = depth[(mask > 0.5) & np.isfinite(depth) & (depth > 0)]
         if valid.size < 10:
             continue
-        person_count += 1
-        distance = float(np.median(valid))
-        if nearest_distance is None or distance < nearest_distance:
-            nearest_distance = round(distance, 3)
-            nearest_conf = round(float(conf), 3)
+        distance = round(float(np.median(valid)), 3)
+        if xyxy is not None and idx < len(xyxy):
+            x1, y1, x2, y2 = [int(v) for v in xyxy[idx][:4]]
+        else:
+            ys, xs = np.where(mask > 0.5)
+            x1, y1, x2, y2 = (
+                (int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max()))
+                if xs.size
+                else (0, 0, w, h)
+            )
+        detections.append(
+            {
+                "distance_m": distance,
+                "confidence": round(float(conf), 3),
+                "bbox": [x1, y1, x2, y2],
+            }
+        )
+    return detections
 
-    return person_count, nearest_distance, nearest_conf
+
+def compute_nearest_person_distance(
+    seg_result: Any,
+    depth_result: Any,
+    frame_shape: tuple[int, int],
+) -> tuple[int, float | None, float | None]:
+    """Compute nearest person median depth (meters) and confidence from YOLO results."""
+    detections = extract_person_detections(seg_result, depth_result, frame_shape)
+    if not detections:
+        return 0, None, None
+    nearest = min(detections, key=lambda item: item["distance_m"])
+    return len(detections), nearest["distance_m"], nearest["confidence"]
+
+
+def render_proximity_preview(
+    frame: np.ndarray,
+    detections: list[dict[str, Any]],
+    *,
+    trigger_distance_m: float = 0.5,
+    fps: float = 0.0,
+) -> np.ndarray:
+    """Draw person bounding boxes, distances, and status HUD onto a copy of frame."""
+    import cv2
+
+    canvas = frame.copy()
+    for det in detections:
+        dist = float(det["distance_m"])
+        x1, y1, x2, y2 = [int(v) for v in det.get("bbox", [0, 0, 0, 0])]
+        if dist <= trigger_distance_m:
+            color = (0, 255, 0)
+        elif dist < 3.0:
+            color = (0, 255, 255)
+        else:
+            color = (255, 0, 0)
+        cv2.rectangle(canvas, (x1, y1), (x2, y2), color, 2)
+        cv2.putText(
+            canvas,
+            f"person: {dist:.2f} m",
+            (x1, max(25, y1 - 10)),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.65,
+            color,
+            2,
+        )
+
+    hud = f"FPS: {fps:.1f} | Trigger <= {trigger_distance_m:.2f}m | Persons: {len(detections)}"
+    cv2.putText(canvas, hud, (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
+    return canvas
+
+
+def _write_preview_jpeg(preview_path: str, canvas: np.ndarray) -> None:
+    import cv2
+
+    ok, encoded = cv2.imencode(".jpg", canvas, [int(cv2.IMWRITE_JPEG_QUALITY), 75])
+    if not ok:
+        return
+    target = Path(preview_path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = target.with_name(f"{target.name}.tmp")
+    tmp_path.write_bytes(encoded.tobytes())
+    os.replace(tmp_path, target)
 
 
 def _resolve_device(raw_device: str) -> int | str:
@@ -153,6 +225,8 @@ def run_worker(args: argparse.Namespace) -> int:
 
     _emit({"type": "status", "state": "ready", "device": str(device), "camera": str(camera_source)})
     interval_s = 1.0 / max(1.0, min(10.0, float(args.fps)))
+    preview_path = str(args.preview_path or "").strip()
+    trigger_distance_m = float(args.trigger_distance)
 
     try:
         while not _STOP_REQUESTED and cap.isOpened():
@@ -173,6 +247,7 @@ def run_worker(args: argparse.Namespace) -> int:
                 verbose=False,
             )[0]
 
+            detections: list[dict[str, Any]] = []
             if seg.masks is None or len(seg.masks) == 0:
                 _emit(
                     {
@@ -190,9 +265,14 @@ def run_worker(args: argparse.Namespace) -> int:
                     device=device,
                     verbose=False,
                 )[0]
-                person_count, nearest_m, conf = compute_nearest_person_distance(
-                    seg, depth_res, (h, w)
-                )
+                detections = extract_person_detections(seg, depth_res, (h, w))
+                if detections:
+                    nearest = min(detections, key=lambda item: item["distance_m"])
+                    person_count = len(detections)
+                    nearest_m: float | None = nearest["distance_m"]
+                    conf: float | None = nearest["confidence"]
+                else:
+                    person_count, nearest_m, conf = 0, None, None
                 _emit(
                     {
                         "type": "reading",
@@ -202,6 +282,16 @@ def run_worker(args: argparse.Namespace) -> int:
                         "confidence": conf,
                     }
                 )
+
+            if preview_path:
+                proc_s = max(time.monotonic() - tick_start, 1e-4)
+                canvas = render_proximity_preview(
+                    frame,
+                    detections,
+                    trigger_distance_m=trigger_distance_m,
+                    fps=1.0 / proc_s,
+                )
+                _write_preview_jpeg(preview_path, canvas)
 
             elapsed = time.monotonic() - tick_start
             remaining = interval_s - elapsed
@@ -224,6 +314,8 @@ def main() -> int:
     parser.add_argument("--conf", type=float, default=0.5)
     parser.add_argument("--fps", type=float, default=3.0)
     parser.add_argument("--device", default="auto")
+    parser.add_argument("--preview-path", default="")
+    parser.add_argument("--trigger-distance", type=float, default=0.5)
     args = parser.parse_args()
     return run_worker(args)
 

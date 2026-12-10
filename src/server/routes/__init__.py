@@ -38,6 +38,7 @@ from .weather import (
     test_weather_query,
 )
 from .proximity import (
+    get_proximity_preview,
     get_proximity_settings,
     put_proximity_settings,
 )
@@ -118,6 +119,7 @@ __all__ = [
     'test_weather_query',
     'get_proximity_settings',
     'put_proximity_settings',
+    'get_proximity_preview',
     'get_settings',
     'get_vad_settings',
     'set_vad_settings',

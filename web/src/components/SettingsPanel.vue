@@ -70,6 +70,11 @@
           @request-confirm="openConfirm"
         />
 
+        <GreetingSettingsTab
+          :active="activeSettingsTab === 'greeting'"
+          @notification="forwardNotification"
+        />
+
         <SpeechSettingsTab
           :active="activeSettingsTab === 'voice'"
           :is-connected="isConnected"
@@ -199,6 +204,7 @@ import KnowledgeWorkbench from './KnowledgeWorkbench.vue'
 import LlmSettingsTab from './settings/LlmSettingsTab.vue'
 import AvatarSettingsTab from './settings/AvatarSettingsTab.vue'
 import StageSettingsTab from './settings/StageSettingsTab.vue'
+import GreetingSettingsTab from './settings/GreetingSettingsTab.vue'
 import SpeechSettingsTab from './settings/SpeechSettingsTab.vue'
 import SystemPrefsTab from './settings/SystemPrefsTab.vue'
 import { LEGACY_STORAGE_KEYS, STORAGE_KEYS, readMigratedStorage } from '../storageKeys.js'
@@ -252,6 +258,7 @@ const settingsTabs = computed(() => [
   { id: 'ai', icon: 'bi bi-cpu-fill', label: 'AI 模型與規則' },
   { id: 'avatar', icon: 'bi bi-person-video3', label: '數位人與畫質' },
   { id: 'stage', icon: 'bi bi-badge-cc-fill', label: '舞台與看板排版' },
+  { id: 'greeting', icon: 'bi bi-person-bounding-box', label: '迎賓與靠近偵測' },
   { id: 'voice', icon: 'bi bi-soundwave', label: '語音活動與辨識' },
   { id: 'knowledge', icon: 'bi bi-database-fill-gear', label: '知識庫與工作台' },
   { id: 'experience', icon: 'bi bi-palette-fill', label: '系統偏好與自訂' }

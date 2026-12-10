@@ -3,8 +3,20 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
-const llmTabSource = readFileSync(
-  resolve('src/components/settings/LlmSettingsTab.vue'),
+const greetingTabSource = readFileSync(
+  resolve('src/components/settings/GreetingSettingsTab.vue'),
+  'utf8',
+)
+const settingsPanelSource = readFileSync(
+  resolve('src/components/SettingsPanel.vue'),
+  'utf8',
+)
+const appSource = readFileSync(
+  resolve('src/App.vue'),
+  'utf8',
+)
+const proximityPreviewSource = readFileSync(
+  resolve('src/components/ProximityPreviewPanel.vue'),
   'utf8',
 )
 const proximitySource = readFileSync(
@@ -12,9 +24,14 @@ const proximitySource = readFileSync(
   'utf8',
 )
 
-test('LlmSettingsTab 整合 ProximitySettings 並提供靠近偵測控制與 /api/proximity 呼叫', () => {
-  assert.match(llmTabSource, /import ProximitySettings from '\.\.\/ProximitySettings\.vue'/)
-  assert.match(llmTabSource, /<ProximitySettings\s+:active="active"\s*\/>/)
+test('GreetingSettingsTab 與即時演播控制台整合靠近偵測設定與即時示意圖預覽', () => {
+  assert.match(settingsPanelSource, /id:\s*'greeting'/)
+  assert.match(settingsPanelSource, /迎賓與靠近偵測/)
+  assert.match(greetingTabSource, /import ProximitySettings from '\.\.\/ProximitySettings\.vue'/)
+  assert.match(greetingTabSource, /<ProximitySettings\s+:active="active"\s*\/>/)
+  assert.match(appSource, /import ProximityPreviewPanel from '\.\/components\/ProximityPreviewPanel\.vue'/)
+  assert.match(appSource, /btnToggleProximityPreview/)
+  assert.match(proximityPreviewSource, /\/api\/proximity\/preview\.jpg/)
   assert.match(proximitySource, /人物靠近自動打招呼/)
   assert.match(proximitySource, /觸發距離（公尺）/)
   assert.match(proximitySource, /離開重設距離（公尺）/)
