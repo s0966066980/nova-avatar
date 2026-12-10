@@ -48,6 +48,63 @@
 
     <div class="setting-form-row">
       <div class="field-label-group">
+        <label class="field-main-label" for="proximity-leave-distance">離開重設距離（公尺）</label>
+        <span class="field-sub-hint">人物退至此距離外才允許下次重新觸發（須大於觸發距離，預設 0.8m）。</span>
+      </div>
+      <div class="field-control-area">
+        <input
+          id="proximity-leave-distance"
+          v-model.number="draft.leave_distance_m"
+          type="number"
+          min="0.3"
+          max="8"
+          step="0.1"
+          class="std-input"
+          :disabled="saving"
+        >
+      </div>
+    </div>
+
+    <div class="setting-form-row">
+      <div class="field-label-group">
+        <label class="field-main-label" for="proximity-dwell">停留確認秒數</label>
+        <span class="field-sub-hint">人物持續留在觸發距離內達此秒數後才觸發（預設 0.8 秒）。</span>
+      </div>
+      <div class="field-control-area">
+        <input
+          id="proximity-dwell"
+          v-model.number="draft.dwell_seconds"
+          type="number"
+          min="0"
+          max="10"
+          step="0.1"
+          class="std-input"
+          :disabled="saving"
+        >
+      </div>
+    </div>
+
+    <div class="setting-form-row">
+      <div class="field-label-group">
+        <label class="field-main-label" for="proximity-absent-reset">無人重設秒數</label>
+        <span class="field-sub-hint">鏡頭連續偵測不到人物達此秒數後重置觸發狀態（預設 5 秒）。</span>
+      </div>
+      <div class="field-control-area">
+        <input
+          id="proximity-absent-reset"
+          v-model.number="draft.absent_reset_seconds"
+          type="number"
+          min="1"
+          max="60"
+          step="0.5"
+          class="std-input"
+          :disabled="saving"
+        >
+      </div>
+    </div>
+
+    <div class="setting-form-row">
+      <div class="field-label-group">
         <label class="field-main-label" for="proximity-cooldown">冷卻秒數</label>
         <span class="field-sub-hint">兩次自動打招呼之間的最短間隔（預設 30 秒）。</span>
       </div>
@@ -59,6 +116,44 @@
           min="5"
           max="600"
           step="1"
+          class="std-input"
+          :disabled="saving"
+        >
+      </div>
+    </div>
+
+    <div class="setting-form-row">
+      <div class="field-label-group">
+        <label class="field-main-label" for="proximity-poll-fps">偵測取樣 FPS</label>
+        <span class="field-sub-hint">每秒執行 YOLO 推論次數上限，調低可節省算力（預設 3 FPS）。</span>
+      </div>
+      <div class="field-control-area">
+        <input
+          id="proximity-poll-fps"
+          v-model.number="draft.poll_fps"
+          type="number"
+          min="1"
+          max="10"
+          step="0.5"
+          class="std-input"
+          :disabled="saving"
+        >
+      </div>
+    </div>
+
+    <div class="setting-form-row">
+      <div class="field-label-group">
+        <label class="field-main-label" for="proximity-confidence">偵測信心門檻</label>
+        <span class="field-sub-hint">YOLO 人物偵測最低信心分數，調高可減少誤判（預設 0.5）。</span>
+      </div>
+      <div class="field-control-area">
+        <input
+          id="proximity-confidence"
+          v-model.number="draft.confidence"
+          type="number"
+          min="0.1"
+          max="0.95"
+          step="0.05"
           class="std-input"
           :disabled="saving"
         >
@@ -108,14 +203,24 @@ const saveNotice = ref('')
 const saved = reactive({
   enabled: false,
   trigger_distance_m: 0.5,
+  leave_distance_m: 0.8,
+  dwell_seconds: 0.8,
+  absent_reset_seconds: 5,
   cooldown_seconds: 30,
+  poll_fps: 3,
+  confidence: 0.5,
   camera_source: '0'
 })
 
 const draft = reactive({
   enabled: false,
   trigger_distance_m: 0.5,
+  leave_distance_m: 0.8,
+  dwell_seconds: 0.8,
+  absent_reset_seconds: 5,
   cooldown_seconds: 30,
+  poll_fps: 3,
+  confidence: 0.5,
   camera_source: '0'
 })
 
@@ -131,7 +236,12 @@ const runtimeStatus = reactive({
 const dirty = computed(() =>
   draft.enabled !== saved.enabled ||
   Number(draft.trigger_distance_m) !== Number(saved.trigger_distance_m) ||
+  Number(draft.leave_distance_m) !== Number(saved.leave_distance_m) ||
+  Number(draft.dwell_seconds) !== Number(saved.dwell_seconds) ||
+  Number(draft.absent_reset_seconds) !== Number(saved.absent_reset_seconds) ||
   Number(draft.cooldown_seconds) !== Number(saved.cooldown_seconds) ||
+  Number(draft.poll_fps) !== Number(saved.poll_fps) ||
+  Number(draft.confidence) !== Number(saved.confidence) ||
   String(draft.camera_source || '').trim() !== String(saved.camera_source || '').trim()
 )
 
@@ -158,12 +268,22 @@ function applySnapshot(data) {
   if (!data) return
   saved.enabled = Boolean(data.enabled)
   saved.trigger_distance_m = Number(data.trigger_distance_m ?? 0.5)
+  saved.leave_distance_m = Number(data.leave_distance_m ?? 0.8)
+  saved.dwell_seconds = Number(data.dwell_seconds ?? 0.8)
+  saved.absent_reset_seconds = Number(data.absent_reset_seconds ?? 5)
   saved.cooldown_seconds = Number(data.cooldown_seconds ?? 30)
+  saved.poll_fps = Number(data.poll_fps ?? 3)
+  saved.confidence = Number(data.confidence ?? 0.5)
   saved.camera_source = String(data.camera_source || '0')
 
   draft.enabled = saved.enabled
   draft.trigger_distance_m = saved.trigger_distance_m
+  draft.leave_distance_m = saved.leave_distance_m
+  draft.dwell_seconds = saved.dwell_seconds
+  draft.absent_reset_seconds = saved.absent_reset_seconds
   draft.cooldown_seconds = saved.cooldown_seconds
+  draft.poll_fps = saved.poll_fps
+  draft.confidence = saved.confidence
   draft.camera_source = saved.camera_source
 
   const st = data.status || {}
@@ -203,7 +323,12 @@ async function save() {
       body: JSON.stringify({
         enabled: Boolean(draft.enabled),
         trigger_distance_m: Number(draft.trigger_distance_m),
+        leave_distance_m: Number(draft.leave_distance_m),
+        dwell_seconds: Number(draft.dwell_seconds),
+        absent_reset_seconds: Number(draft.absent_reset_seconds),
         cooldown_seconds: Number(draft.cooldown_seconds),
+        poll_fps: Number(draft.poll_fps),
+        confidence: Number(draft.confidence),
         camera_source: String(draft.camera_source || '0').trim() || '0'
       })
     })
