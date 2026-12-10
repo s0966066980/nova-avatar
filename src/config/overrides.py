@@ -245,6 +245,21 @@ def persist_runtime_overrides(config) -> None:
             "county": str(getattr(weather, "county", "") or ""),
             "town": str(getattr(weather, "town", "") or ""),
         }
+    proximity = getattr(config, "proximity", None)
+    if proximity is not None:
+        payload["proximity"] = {
+            "enabled": bool(getattr(proximity, "enabled", False)),
+            "camera_source": str(getattr(proximity, "camera_source", "0") or "0"),
+            "trigger_distance_m": float(getattr(proximity, "trigger_distance_m", 0.5)),
+            "leave_distance_m": float(getattr(proximity, "leave_distance_m", 0.8)),
+            "dwell_seconds": float(getattr(proximity, "dwell_seconds", 0.8)),
+            "absent_reset_seconds": float(getattr(proximity, "absent_reset_seconds", 5.0)),
+            "cooldown_seconds": float(getattr(proximity, "cooldown_seconds", 30.0)),
+            "poll_fps": float(getattr(proximity, "poll_fps", 3.0)),
+            "seg_model": str(getattr(proximity, "seg_model", "yolo26n-seg.pt") or "yolo26n-seg.pt"),
+            "depth_model": str(getattr(proximity, "depth_model", "yolo26n-depth.pt") or "yolo26n-depth.pt"),
+            "confidence": float(getattr(proximity, "confidence", 0.5)),
+        }
     target = _runtime_overrides_file()
     target.parent.mkdir(parents=True, exist_ok=True)
     header = (

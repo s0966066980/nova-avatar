@@ -152,7 +152,21 @@ def create_app():
     register_presentation(app)
     from src.server.routes.attachments import register as register_attachments
     register_attachments(app)
+
+    async def _start_proximity(_app):
+        if state.config is not None:
+            from src.vision.proximity import proximity_service
+
+            proximity_service.apply_config(state.config, loop=asyncio.get_running_loop())
+
+    async def _stop_proximity(_app):
+        from src.vision.proximity import proximity_service
+
+        proximity_service.stop()
+
+    app.on_startup.append(_start_proximity)
     app.on_shutdown.append(on_shutdown)
+    app.on_shutdown.append(_stop_proximity)
     
     # 路由集中註冊，避免分散難維護
     app.router.add_post("/offer", routes.offer)
@@ -210,6 +224,8 @@ def create_app():
     app.router.add_get("/api/weather/settings", routes.get_weather_settings)
     app.router.add_put("/api/weather/settings", routes.put_weather_settings)
     app.router.add_post("/api/weather/test", routes.test_weather_query)
+    app.router.add_get("/api/proximity", routes.get_proximity_settings)
+    app.router.add_put("/api/proximity", routes.put_proximity_settings)
     app.router.add_get("/api/llm/models", routes.list_llm_models)
     app.router.add_post("/api/llm/model", routes.set_llm_model)
     app.router.add_put("/api/llm/behavior", routes.set_llm_behavior)

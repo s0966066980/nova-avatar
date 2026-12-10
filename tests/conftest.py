@@ -60,6 +60,7 @@ AREA_BY_FILE = {
     "test_optional_runtime_extras.py": "runtime",
     "test_playback_commit.py": "conversation",
     "test_prerecorded_avatar.py": "avatar",
+    "test_proximity.py": "runtime",
     "test_prune_trash.py": "governance",
     "test_realtime_avatar.py": "avatar",
     "test_reply_streaming.py": "conversation",

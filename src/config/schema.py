@@ -312,6 +312,22 @@ class WeatherConfig:
 
 
 @dataclass
+class ProximityConfig:
+    """YOLO 人物靠近偵測與自動打招呼配置（opt-in）。"""
+    enabled: bool = False
+    camera_source: str = "0"
+    trigger_distance_m: float = 0.5
+    leave_distance_m: float = 0.8
+    dwell_seconds: float = 0.8
+    absent_reset_seconds: float = 5.0
+    cooldown_seconds: float = 30.0
+    poll_fps: float = 3.0
+    seg_model: str = "yolo26n-seg.pt"
+    depth_model: str = "yolo26n-depth.pt"
+    confidence: float = 0.5
+
+
+@dataclass
 class Config:
     """全域性配置"""
     app: AppConfig = field(default_factory=AppConfig)
@@ -327,6 +343,7 @@ class Config:
     stage: StageConfig = field(default_factory=StageConfig)
     conversation: ConversationConfig = field(default_factory=ConversationConfig)
     weather: WeatherConfig = field(default_factory=WeatherConfig)
+    proximity: ProximityConfig = field(default_factory=ProximityConfig)
     
     # 其他動態配置
     sessionid: int = 0

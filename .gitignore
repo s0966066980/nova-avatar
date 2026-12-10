@@ -26,6 +26,8 @@ MANIFEST
 
 # Virtual environments
 .venv
+.venv-melotts/
+.venv-yolo/
 .venv-x86-backup-*/
 .venv-qwen-speech/
 venv/

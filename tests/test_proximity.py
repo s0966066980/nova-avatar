@@ -1,0 +1,205 @@
+# Copyright (c) 2026 HongXian0903
+# SPDX-License-Identifier: Apache-2.0
+
+"""Unit and API tests for opt-in YOLO person-proximity auto-greeting."""
+
+from __future__ import annotations
+
+import asyncio
+import importlib.util
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+from aiohttp.test_utils import TestClient, TestServer
+import numpy as np
+import pytest
+
+from src.config import overrides
+from src.config.locale import PROXIMITY_GREETINGS_BY_LOCALE
+from src.config.schema import Config, ProximityConfig
+from src.server.server import create_app
+from src.server.settings.proximity import validate_proximity_settings
+from src.server.state import state
+from src.vision.proximity import (
+    ProximityService,
+    ProximityTriggerStateMachine,
+    resolve_proximity_greeting,
+)
+
+
+def test_proximity_state_machine_default_half_meter_dwell_hysteresis_and_cooldown() -> None:
+    sm = ProximityTriggerStateMachine(
+        trigger_distance_m=0.5,
+        leave_distance_m=0.8,
+        dwell_seconds=0.8,
+        absent_reset_seconds=5.0,
+        cooldown_seconds=30.0,
+    )
+
+    # Distance > 0.5m never triggers.
+    assert sm.update(0.6, 1.0) is False
+    assert sm.update(0.55, 2.0) is False
+
+    # Entering <= 0.5m requires continuous dwell >= 0.8s.
+    assert sm.update(0.45, 10.0) is False
+    assert sm.update(0.42, 10.5) is False
+    assert sm.update(0.40, 10.8) is True
+    assert sm.engaged is True
+
+    # Re-reading close distance while engaged must not re-trigger.
+    assert sm.update(0.35, 11.5) is False
+
+    # Moving to 0.65m (within leave hysteresis <= 0.8m) must keep engaged.
+    assert sm.update(0.65, 12.0) is False
+    assert sm.engaged is True
+
+    # Moving past leave threshold (> 0.8m) resets engaged, but cooldown (30s) blocks early trigger.
+    assert sm.update(0.95, 15.0) is False
+    assert sm.engaged is False
+    assert sm.update(0.45, 20.0) is False
+    assert sm.update(0.45, 25.0) is False
+
+    # Once cooldown (>= 40.8s) has elapsed, re-entry triggers cleanly.
+    assert sm.update(0.45, 41.0) is True
+
+    # Absence for >= 5.0s also resets engaged.
+    assert sm.update(None, 42.0) is False
+    assert sm.engaged is True
+    assert sm.update(None, 47.0) is False
+    assert sm.engaged is False
+
+
+def test_resolve_proximity_greeting_prefers_welcome_text_else_locale_default() -> None:
+    cfg = Config()
+    cfg.stage.welcome_text = "  歡迎來到智慧導覽台  "
+    assert resolve_proximity_greeting(cfg, "en-US") == "歡迎來到智慧導覽台"
+
+    cfg.stage.welcome_text = ""
+    for locale, expected in PROXIMITY_GREETINGS_BY_LOCALE.items():
+        assert resolve_proximity_greeting(cfg, locale) == expected
+
+
+def test_proximity_service_respects_active_turn_and_graceful_missing_env(tmp_path, monkeypatch) -> None:
+    svc = ProximityService()
+    cfg = Config()
+    cfg.proximity.enabled = True
+
+    monkeypatch.setattr("src.vision.proximity.resolve_yolo_python", lambda: None)
+    svc.apply_config(cfg)
+    status = svc.status()
+    assert status["enabled"] is True
+    assert status["available"] is False
+    assert status["running"] is False
+    assert status["state"] == "unavailable"
+
+    # Active turn must NOT be interrupted by proximity greeting.
+    busy_stage = SimpleNamespace(
+        _presenter="stage",
+        _closed=False,
+        _turn_id="active-turn",
+        _turn_task=None,
+        _output_active=False,
+        _settings_switching=False,
+        _conversation={"locale": "ja-JP"},
+        start_read_aloud_turn=AsyncMock(),
+    )
+    idle_stage = SimpleNamespace(
+        _presenter="stage",
+        _closed=False,
+        _turn_id=None,
+        _turn_task=None,
+        _output_active=False,
+        _settings_switching=False,
+        _conversation={"locale": "ja-JP"},
+        start_read_aloud_turn=AsyncMock(),
+    )
+
+    monkeypatch.setattr(state, "voice_sessions", {1: busy_stage})
+    asyncio.run(svc._trigger_stage_greeting())
+    busy_stage.start_read_aloud_turn.assert_not_awaited()
+
+    monkeypatch.setattr(state, "voice_sessions", {2: idle_stage})
+    asyncio.run(svc._trigger_stage_greeting())
+    idle_stage.start_read_aloud_turn.assert_awaited_once_with(
+        PROXIMITY_GREETINGS_BY_LOCALE["ja-JP"],
+        interrupt=False,
+    )
+
+
+def test_proximity_worker_distance_computation_skips_non_person_classes() -> None:
+    worker_path = Path(__file__).resolve().parents[1] / "scripts" / "workers" / "yolo_proximity_worker.py"
+    spec = importlib.util.spec_from_file_location("yolo_proximity_worker", worker_path)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    masks = np.zeros((2, 10, 10), dtype=np.float32)
+    masks[0, :, :] = 1.0  # class 2 (car) at 0.3m — must be ignored
+    masks[1, 2:8, 2:8] = 1.0  # class 0 (person) at 0.48m
+
+    seg_res = SimpleNamespace(
+        masks=SimpleNamespace(data=masks),
+        boxes=SimpleNamespace(
+            cls=np.array([2.0, 0.0], dtype=np.float32),
+            conf=np.array([0.95, 0.88], dtype=np.float32),
+        ),
+    )
+    depth_map = np.full((10, 10), 0.30, dtype=np.float32)
+    depth_map[2:8, 2:8] = 0.48
+    depth_res = SimpleNamespace(depth=SimpleNamespace(data=depth_map))
+
+    count, dist, conf = mod.compute_nearest_person_distance(seg_res, depth_res, (10, 10))
+    assert count == 1
+    assert dist == pytest.approx(0.48, abs=0.01)
+    assert conf == pytest.approx(0.88, abs=0.01)
+
+
+def test_proximity_settings_validation_persistence_and_routes(tmp_path, monkeypatch) -> None:
+    overrides_path = tmp_path / "runtime_overrides.yaml"
+    monkeypatch.setattr(overrides, "RUNTIME_OVERRIDES_FILE", overrides_path)
+
+    cfg = Config()
+    validated = validate_proximity_settings(
+        {"enabled": True, "trigger_distance_m": 0.5, "cooldown_seconds": 25},
+        cfg.proximity,
+    )
+    assert validated.enabled is True
+    assert validated.trigger_distance_m == 0.5
+    assert validated.leave_distance_m == 0.8
+    assert validated.cooldown_seconds == 25.0
+
+    with pytest.raises(ValueError, match="離開重設距離必須大於觸發距離"):
+        validate_proximity_settings(
+            {"trigger_distance_m": 1.0, "leave_distance_m": 0.8},
+            cfg.proximity,
+        )
+
+    monkeypatch.setattr(state, "config", Config())
+    monkeypatch.setattr("src.vision.proximity.resolve_yolo_python", lambda: None)
+
+    async def _exercise():
+        app = create_app()
+        async with TestClient(TestServer(app)) as client:
+            res = await client.get("/api/proximity")
+            assert res.status == 200
+            body = await res.json()
+            assert body["code"] == 0
+            assert body["data"]["trigger_distance_m"] == 0.5
+            assert body["data"]["enabled"] is False
+
+            put_res = await client.put(
+                "/api/proximity",
+                json={"enabled": True, "trigger_distance_m": 0.6, "cooldown_seconds": 45},
+            )
+            assert put_res.status == 200
+            put_body = await put_res.json()
+            assert put_body["data"]["enabled"] is True
+            assert put_body["data"]["trigger_distance_m"] == 0.6
+            assert put_body["data"]["leave_distance_m"] == 0.9
+            assert put_body["data"]["status"]["state"] == "unavailable"
+
+    asyncio.run(_exercise())
+    loaded = overrides.load_runtime_overrides()
+    assert loaded["proximity"]["trigger_distance_m"] == 0.6
+    assert loaded["proximity"]["cooldown_seconds"] == 45.0

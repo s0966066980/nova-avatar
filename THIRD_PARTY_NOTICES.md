@@ -158,6 +158,16 @@ commercial packaging.
   `.venv-melotts` subprocess worker (`scripts/workers/melotts_worker.py`) for local
   offline ZH / EN / JP / KR speech synthesis.
 
+## Optional vision / proximity backend (opt-in)
+
+- **Ultralytics (`ultralytics`)**: **AGPL-3.0** (or commercial Ultralytics
+  Enterprise License). **Not bundled** in the default `pyproject.toml` or default
+  Docker image; when explicitly opted in via `scripts/docker/setup-yolo.sh` into
+  an isolated `.venv-yolo`, `scripts/workers/yolo_proximity_worker.py` runs
+  headless person segmentation + depth estimation for proximity greeting. Commercial
+  distributions must obtain an Ultralytics license or replace the worker with an
+  Apache-2.0 / MIT detector.
+
 ## External open data APIs
 
 ### CWA OpenData (`src/weather/`)

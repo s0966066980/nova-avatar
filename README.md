@@ -27,6 +27,7 @@ Nova Avatar 是即時對話數位人系統。瀏覽器透過 WebRTC 雙向傳輸
 
 ## 最近更新紀錄
 
+- **2026-12-10**：新增 opt-in **YOLO 人物靠近自動打招呼**（`src/vision/proximity.py`、`scripts/workers/yolo_proximity_worker.py`、`/api/proximity` 與控制台 `ProximitySettings.vue`）：複用遮罩中位數深度估測邏輯（僅偵測 `person`、無人時跳過深度推論），預設距離 `0.5m` 停留確認後在非對話輪次主動播放舞台歡迎詞（依四語系自動切換），並以 `.venv-yolo` 隔離外部 AGPL-3.0 依賴。
 - **2026-12-09**：完成專案瘦身與前後端模組化重整：移除歷史未接線檔案與測試固定夾具，將 `scripts/` 依生命週期整理為 `docker/`、`dev/`、`ops/`、`workers/` 四個子目錄；將後端 `runtime_settings.py` 與 `voice_session.py` 拆分為 `src/server/settings/` 與 `src/server/voice/` 領域子模組，並將前端 `SettingsPanel.vue` 與 `useRuntimeSettings.js` 依設定分頁與領域拆分為 `web/src/components/settings/` 與 `web/src/composables/settings/`。
 
 - **2026-12-09**：最佳化 **MeloTTS** 多段延遲與跨語系穩定性：將 Jetson `.venv-melotts` 切換至 CUDA GPU 推論並實作子句串流、跨段預合成（Lookahead Prefetch）、真預熱與 LRU 快取；補齊 `zh-TW` 近端語系提示、切換語系自動重設該場舊對話歷史、非中文模式移除衝突中文規則與 `MeloTTS` 書寫系統保底路由，並於 `melotts_worker.py` 新增日／韓文內嵌英文單字與縮寫之片假名／諺文轉寫。
@@ -63,6 +64,7 @@ nova-avatar/
 │   ├── avatars/                    # 數位人引擎（musetalk、prerecorded）與安全資產載入（asset_io.py）
 │   ├── scene/                      # 綠幕色鍵去背與共用舞台背景合成
 │   ├── knowledge/                  # 內嵌 Haystack + Qdrant 知識庫服務、文件解析、EmbeddingSupervisor 與範圍設定
+│   ├── vision/                     # Opt-in YOLO 人物靠近偵測狀態機與隔離 Worker 協調（proximity.py）
 │   ├── weather/                    # 中央氣象署天氣閘門與查詢工具
 │   ├── config/                     # 設定載入、env_file 解析、出廠預設與 runtime_overrides.yaml 持久化
 │   └── utils/                      # 路徑、每日日誌輪替、共用原子寫入／回收站工具與 WebRTC 工具
