@@ -27,7 +27,7 @@ Nova Avatar 是即時對話數位人系統。瀏覽器透過 WebRTC 雙向傳輸
 
 ## 最近更新紀錄
 
-- **2026-12-10**：改版獨立舞台（`web/stage.html`）進場與迎賓互動流程：取消首次進入全螢幕語言遮罩，改為直接顯示數字人；偵測到人物靠近時觸發第一段迎賓並彈出透明毛玻璃語言視窗（`中文` / `English` / `日本語` / `한국어`），點選後立即切換語系並播報第二段對應語音歡迎詞，右上角同步改為點擊語言圖示向下彈出四語選單。
+- **2026-12-10**：改版獨立舞台（`web/stage.html`）進場與迎賓互動流程：取消首次進入全螢幕語言遮罩，改為直接顯示數字人並於偵測到人並選語前鎖定麥克風收音；人員靠近觸發第一段招呼詞「請選擇使用語言」並彈出透明毛玻璃四語視窗（`中文` / `English` / `日本語` / `한국어`），點選後立即以預熱完成的 MeloTTS 秒切語系、播報第二段對應語音歡迎詞並開放收音互動；同步縮小舞台按鈕圖示、移除錄影與收合看板按鈕，並將右上角改為點擊語言圖示向下彈出四語選單。
 - **2026-12-10**：將 **YOLO 人物靠近自動打招呼**改為內建 **MIT 授權 LibreYOLO（GTR）** 推論子集（`src/vision/gtr/`、`LibreGTRs-seg.pt` + `LibreGTRs-depth.pt` 還原公尺深度，[ADR-0018](docs/adr/0018-libreyolo-proximity-sensing.md)），徹底移除 AGPL-3.0 Ultralytics 與 `.venv-yolo` 隔離環境；並將「舞台歡迎詞與訪客推薦提問」與靠近偵測參數整合至控制台獨立頁面「**迎賓與靠近偵測**」，同時於即時演播控制台加入即時偵測框與距離示意圖面板（`/api/proximity/preview.jpg`），並以純 PyTorch 向量化 `chunked_gla` 與攝影機最新幀排空大幅降低偵測與預覽延遲。
 - **2026-12-09**：完成專案瘦身與前後端模組化重整：移除歷史未接線檔案與測試固定夾具，將 `scripts/` 依生命週期整理為 `docker/`、`dev/`、`ops/`、`workers/` 四個子目錄；將後端 `runtime_settings.py` 與 `voice_session.py` 拆分為 `src/server/settings/` 與 `src/server/voice/` 領域子模組，並將前端 `SettingsPanel.vue` 與 `useRuntimeSettings.js` 依設定分頁與領域拆分為 `web/src/components/settings/` 與 `web/src/composables/settings/`。
 

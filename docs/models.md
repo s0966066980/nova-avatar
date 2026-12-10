@@ -70,7 +70,6 @@ SPDX-License-Identifier: Apache-2.0
 | --- | --- | --- | --- |
 | Whisper small | `models/whisper-small/` | 官方 `openai/whisper-small`，revision `973afd24965f72e36ca33b3055d56a652f456b4d`，已轉為 CTranslate2 格式 | 目錄內 `LICENSE` 為 MIT（Copyright 2022 OpenAI） |
 | Whisper large-v3-turbo | `models/whisper-large-v3-turbo/` | 官方 `openai/whisper-large-v3-turbo` 轉換版 | 目錄內 `LICENSE` 為 MIT（Copyright 2022 OpenAI） |
-| FunASR paraformer-zh | `models/funasr/paraformer-zh/` | 選用的中文辨識，保留作比較基準，不列為正式選型（見下節） | FunASR 套件 1.4.15 metadata 標示 MIT；**模型授權未稽核**，THIRD_PARTY_NOTICES 要求使用前確認確切版本與模型授權 |
 
 選擇 `small` 或 `turbo` 時，程式優先使用上列本機目錄。
 
@@ -78,8 +77,16 @@ SPDX-License-Identifier: Apache-2.0
 
 | 引擎／模型 | 位置與說明 | 授權依據 |
 | --- | --- | --- |
-| Edge TTS（出廠預設） | `tts.type: edgetts`，預設 `zh-TW-HsiaoChenNeural`／`en-US-JennyNeural` | `edge-tts` 7.2.8 標示 LGPLv3；線上服務與聲音條款未過商用審查，**僅限內部 POC 試用，對外商用 Blocking 必換** |
-| Google Cloud TTS（opt-in） | `tts.type: googletts`，透過伺服器端 `config/google_tts.env` 載入 Service Account JSON，並以 BigQuery Cloud Billing Export 即時同步每月免費額度護欄（剩餘 ≤ 20% 預警、≤ 5% 禁用） | 外部 GCP 服務，須由營運主體自備 GCP 專案與合法商業合約／帳單並遵守 Google Cloud 條款（見 [ADR-0021](adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md)） |
+| Edge TTS（出廠預設） | `tts.type: edgetts`，預設 `zh-TW-HsiaoChenNeural`／`en-US-JennyNeural` | `edge-tts` 7.4.2 標示 LGPLv3；線上服務與聲音條款未過商用審查，**僅限內部 POC 試用，對外商用 Blocking 必換** |
+| MeloTTS（本機離線，opt-in） | `tts.type: melotts`，於隔離 `.venv-melotts` 執行四語（ZH / EN-US / JP / KR）CUDA 合成 | MIT License |
+| Google Cloud TTS（opt-in） | `tts.type: googletts`，透過伺服器端 `config/google_tts.env` 載入 Service Account JSON | 外部 GCP 服務，須由營運主體自備 GCP 專案與合法商業合約／帳單並遵守 Google Cloud 條款（見 [ADR-0021](adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md)） |
+
+### 視覺靠近偵測（`models/yolo/`，MIT）
+
+| 模型 | 檔案 | 授權依據 |
+| --- | --- | --- |
+| LibreGTRs-seg | `LibreGTRs-seg.pt` | MIT（LibreYOLO / Intellindust-AI-Lab GTR，僅偵測 `person`） |
+| LibreGTRs-depth | `LibreGTRs-depth.pt` | MIT（LibreYOLO / Intellindust-AI-Lab GTR，還原公尺深度） |
 
 ### 語言模型（llama.cpp，放在 `llama/`）
 

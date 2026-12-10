@@ -326,7 +326,7 @@ class ProximityService:
             if worker_py is None:
                 self._stop_unlocked()
                 self._state = "unavailable"
-                self._error = "YOLO 隔離環境尚未安裝（找不到 .venv-yolo/bin/python）"
+                self._error = "找不到可用的 Python 執行環境"
                 logger.warning("[Proximity] %s", self._error)
                 return
 
