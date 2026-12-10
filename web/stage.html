@@ -648,7 +648,6 @@ import {
     if(audioUnlock) audioUnlock.textContent=t('點擊開啟聲音');
     if(recommendedPrompts) recommendedPrompts.setAttribute('aria-label', t('推薦提問'));
     if(stageNoticeDismiss) stageNoticeDismiss.setAttribute('aria-label', t('關閉提示'));
-    document.getElementById('scene-record-controls')?.querySelectorAll?.('button,a').forEach(node => { node.textContent=t(node.textContent); });
     setMode(); refreshAffordance(); renderRecommendedPrompts(); renderBoardItems(); applyBoardLayout();
   }
   function finishLanguageSwitch(locale, failed=false){
@@ -1477,7 +1476,6 @@ import {
       checkCurrent();
       await mountPresentation(video, data.presentation, (message) => showSaid(message), peer);
       checkCurrent();
-      if(data.presentation?.mode === 'prerecorded') installSceneRecording();
     }catch(err){
       if(attempt !== stageGeneration) return;
       teardown();
@@ -1494,7 +1492,6 @@ import {
     sessionId = 0;
     composerState.connected=false;
     presentationPlayer(video)?.dispose();
-    document.getElementById('scene-record-controls')?.remove();
     live = false; speaking = false; holding = false; interruptedPress = false; lastSeq = 0;
     languageSwitching=false; languageSelect.disabled=false; languageStatus.textContent='';
     clearReply();
@@ -1513,31 +1510,6 @@ import {
     }
     setVisual('idle');
     refreshAffordance();
-  }
-
-  function installSceneRecording(){
-    const controls = document.createElement('div');
-    controls.id = 'scene-record-controls';
-    controls.style.cssText = 'position:fixed;bottom:12px;right:12px;z-index:30;display:flex;gap:8px';
-    const button = document.createElement('button');
-    button.className = 'btn'; button.textContent = t('開始錄影');
-    button.onclick = () => {
-      const player = presentationPlayer(video);
-      if(player?.recorder){ player.stopRecording(); button.disabled=true; button.textContent=t('正在匯出…'); return; }
-      try {
-        player.startRecording(async (blob) => {
-          button.disabled=true; button.textContent=t('正在匯出…');
-          let url, filename;
-          try { const result=await exportSceneRecording(blob, job=>{button.textContent=stageExportProgress(job.progress, stageLocale);}); url=result.url; filename=result.filename; }
-          catch(error){ url=URL.createObjectURL(blob); filename=`scene-original.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`; showSaid(`${t('匯出失敗，保留原始錄影')}${stageLocale === 'zh-TW' ? `：${error.message}` : ''}`); }
-          const link=document.createElement('a'); link.className='btn'; link.textContent=t('下載錄影'); link.href=url; link.download=filename;
-          link.onclick=async event=>{event.preventDefault();link.textContent=t('正在下載…');try{await downloadMedia(url,filename);}catch(error){showSaid(error.message);}finally{link.textContent=t('下載錄影');}};
-          controls.append(link); button.disabled=false; button.textContent=t('開始錄影');
-        });
-        button.textContent=t('停止錄影'); showSaid(t('錄影期間請保持這個視窗在前景'));
-      } catch(error){ showSaid(error.message); }
-    };
-    controls.append(button); document.body.append(controls);
   }
 
   // ── 中央按鈕：按鍵收音 / 自動模式開關 / 插話 ──

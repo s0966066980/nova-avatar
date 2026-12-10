@@ -185,7 +185,7 @@ async def offer(request):
                 return
             def attach_voice_events():
                 voice_session.attach_event_sink(channel.send)
-                if presenter == "stage":
+                if client_role == "stage":
                     from src.vision.proximity import proximity_service
 
                     proximity_service.on_stage_connected()

@@ -62,4 +62,6 @@ test('stage.html 預設隱藏語言遮罩、提供玻璃選語視窗與右上角
   assert.match(stageHtml, />English</)
   assert.match(stageHtml, />日本語</)
   assert.match(stageHtml, />한국어</)
+  assert.doesNotMatch(stageHtml, /scene-record-controls/)
+  assert.doesNotMatch(stageHtml, /installSceneRecording/)
 })
