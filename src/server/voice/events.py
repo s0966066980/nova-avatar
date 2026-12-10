@@ -27,6 +27,9 @@ def handle_control(session, raw_message: str) -> None:
     if kind == "conversation_settings":
         asyncio.create_task(session._apply_conversation_control(message.get("settings", {})))
         return
+    if kind == "proximity_locale_select":
+        asyncio.create_task(_handle_proximity_locale_select(session, message.get("locale")))
+        return
     if kind == "capture":
         enabled = bool(message.get("enabled"))
         finalize = (
@@ -51,6 +54,27 @@ def handle_control(session, raw_message: str) -> None:
         asyncio.create_task(session.interrupt())
     elif kind == "board_displayed":
         _handle_board_displayed(session, message)
+
+
+async def _handle_proximity_locale_select(session, raw_locale: object) -> None:
+    """Switch stage locale and speak the second-stage localized welcome greeting."""
+    from src.config.locale import normalize_locale
+    from src.vision.proximity import resolve_proximity_greeting
+
+    locale = normalize_locale(raw_locale)
+    try:
+        await session._apply_conversation_control({"locale": locale})
+    except Exception as exc:
+        logger.warning("[Proximity] Locale switch failed (locale=%s): %s", locale, exc)
+        return
+    greeting = resolve_proximity_greeting(session.config, locale)
+    if not greeting:
+        return
+    try:
+        await session.start_read_aloud_turn(greeting, interrupt=True)
+        logger.info("[Proximity] Spoken second-stage greeting (locale=%s)", locale)
+    except Exception as exc:
+        logger.debug("[Proximity] Skipped second-stage greeting: %s", exc)
 
 
 def _handle_board_displayed(session, message: dict) -> None:

@@ -47,3 +47,17 @@ test('GreetingSettingsTab 與即時演播控制台整合靠近偵測設定與即
   assert.match(proximitySource, /confidence/)
   assert.match(proximitySource, /\/api\/proximity/)
 })
+
+test('stage.html 預設隱藏語言遮罩、提供玻璃選語視窗與右上角語言圖示下拉選單', () => {
+  const stageHtml = readFileSync(resolve('stage.html'), 'utf8')
+  assert.match(stageHtml, /<div class="veil" id="veil" hidden>/)
+  assert.match(stageHtml, /id="stageLocaleBtn"/)
+  assert.match(stageHtml, /id="stageLocaleMenu"/)
+  assert.match(stageHtml, /id="proximityLangModal"/)
+  assert.match(stageHtml, /ev\.type === 'proximity_greet'/)
+  assert.match(stageHtml, /type:'proximity_locale_select'/)
+  assert.match(stageHtml, />中文</)
+  assert.match(stageHtml, />English</)
+  assert.match(stageHtml, />日本語</)
+  assert.match(stageHtml, />한국어</)
+})

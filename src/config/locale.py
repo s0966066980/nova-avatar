@@ -208,6 +208,14 @@ def _locale_for_voice_prefix(voice_name: object, prefix_attr: str) -> str | None
     return None
 
 
+PROXIMITY_INITIAL_GREETINGS_BY_LOCALE: dict[str, str] = {
+    "zh-TW": "您好，歡迎蒞臨！請選擇您慣用的語言。",
+    "en-US": "Hello, welcome! Please choose your preferred language.",
+    "ja-JP": "いらっしゃいませ。ご希望の言語をお選びください。",
+    "ko-KR": "안녕하세요, 환영합니다. 원하시는 언어를 선택해 주세요.",
+}
+
+
 PROXIMITY_GREETINGS_BY_LOCALE: dict[str, str] = {
     "zh-TW": "您好，歡迎蒞臨，請問有什麼可以協助您的嗎？",
     "en-US": "Hello, welcome! How can I help you today?",

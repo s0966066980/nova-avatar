@@ -294,8 +294,9 @@ function stageMultilingualHarness() {
 
 test('stage.html 包含四語系進場按鈕與工具列切換選單，且無二元 en-US 硬編碼', () => {
   for (const { code, label } of STAGE_LOCALES) {
+    const buttonLabel = code === 'zh-TW' ? '中文' : label
     assert.match(stageHtml, new RegExp(`<option value="${code}">${label}</option>`))
-    assert.match(stageHtml, new RegExp(`data-locale="${code}"[^>]*>${label}</button>`))
+    assert.match(stageHtml, new RegExp(`data-locale="${code}"[^>]*>${buttonLabel}</button>`))
   }
   assert.doesNotMatch(stageScript, /stageLocale\s*===\s*'en-US'/)
 })

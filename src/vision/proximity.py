@@ -15,7 +15,12 @@ import threading
 import time
 from typing import Any, Optional
 
-from src.config.locale import PROXIMITY_GREETINGS_BY_LOCALE, normalize_locale
+from src.config.locale import (
+    DEFAULT_LOCALE,
+    PROXIMITY_GREETINGS_BY_LOCALE,
+    PROXIMITY_INITIAL_GREETINGS_BY_LOCALE,
+    normalize_locale,
+)
 from src.config.schema import ProximityConfig
 from src.utils.logging import logger
 from src.utils.paths import get_models_dir, get_project_root
@@ -31,13 +36,21 @@ def resolve_yolo_python() -> Optional[Path]:
     return exe if exe.is_file() else None
 
 
-def resolve_proximity_greeting(config: Any, locale: str | None = None) -> str:
-    """Return configured stage welcome text or the localized default greeting."""
-    welcome = str(getattr(getattr(config, "stage", None), "welcome_text", "") or "").strip()
-    if welcome:
-        return welcome
+def resolve_proximity_initial_greeting(config: Any, locale: str | None = None) -> str:
+    """Return the first-stage proximity greeting prompting the visitor to pick a language."""
     conv_locale = getattr(getattr(config, "conversation", None), "locale", None)
     resolved = normalize_locale(locale or conv_locale)
+    return PROXIMITY_INITIAL_GREETINGS_BY_LOCALE[resolved]
+
+
+def resolve_proximity_greeting(config: Any, locale: str | None = None) -> str:
+    """Return second-stage welcome greeting: custom welcome_text for zh-TW, else localized."""
+    conv_locale = getattr(getattr(config, "conversation", None), "locale", None)
+    resolved = normalize_locale(locale or conv_locale)
+    if resolved == DEFAULT_LOCALE:
+        welcome = str(getattr(getattr(config, "stage", None), "welcome_text", "") or "").strip()
+        if welcome:
+            return welcome
     return PROXIMITY_GREETINGS_BY_LOCALE[resolved]
 
 
@@ -187,12 +200,18 @@ class ProximityService:
             return
         conv = getattr(session, "_conversation", None)
         locale = conv.get("locale") if isinstance(conv, dict) else None
-        greeting = resolve_proximity_greeting(self._config, locale)
+        resolved = normalize_locale(locale)
+        greeting = resolve_proximity_initial_greeting(self._config, resolved)
         if not greeting:
             return
+        if hasattr(session, "_emit"):
+            try:
+                session._emit("proximity_greet", locale=resolved)
+            except Exception as exc:
+                logger.debug("[Proximity] Failed to emit proximity_greet: %s", exc)
         try:
             await session.start_read_aloud_turn(greeting, interrupt=False)
-            logger.info("[Proximity] Triggered stage greeting (locale=%s)", locale or "default")
+            logger.info("[Proximity] Triggered stage greeting (locale=%s)", resolved)
         except Exception as exc:
             logger.debug("[Proximity] Skipped stage greeting: %s", exc)
 

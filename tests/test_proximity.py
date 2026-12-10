@@ -18,11 +18,15 @@ import pytest
 import torch
 
 from src.config import overrides
-from src.config.locale import PROXIMITY_GREETINGS_BY_LOCALE
+from src.config.locale import (
+    PROXIMITY_GREETINGS_BY_LOCALE,
+    PROXIMITY_INITIAL_GREETINGS_BY_LOCALE,
+)
 from src.config.schema import Config, ProximityConfig
 from src.server.server import create_app
 from src.server.settings.proximity import validate_proximity_settings
 from src.server.state import state
+from src.server.voice.events import handle_control
 from src.vision.gtr.runtime import (
     postprocess_depth_meters,
     postprocess_seg,
@@ -33,6 +37,7 @@ from src.vision.proximity import (
     ProximityService,
     ProximityTriggerStateMachine,
     resolve_proximity_greeting,
+    resolve_proximity_initial_greeting,
     resolve_yolo_python,
 )
 
@@ -82,7 +87,9 @@ def test_proximity_state_machine_default_half_meter_dwell_hysteresis_and_cooldow
 def test_resolve_proximity_greeting_prefers_welcome_text_else_locale_default() -> None:
     cfg = Config()
     cfg.stage.welcome_text = "  歡迎來到智慧導覽台  "
-    assert resolve_proximity_greeting(cfg, "en-US") == "歡迎來到智慧導覽台"
+    assert resolve_proximity_greeting(cfg, "zh-TW") == "歡迎來到智慧導覽台"
+    assert resolve_proximity_greeting(cfg, "en-US") == PROXIMITY_GREETINGS_BY_LOCALE["en-US"]
+    assert resolve_proximity_initial_greeting(cfg, "zh-TW") == PROXIMITY_INITIAL_GREETINGS_BY_LOCALE["zh-TW"]
 
     cfg.stage.welcome_text = ""
     for locale, expected in PROXIMITY_GREETINGS_BY_LOCALE.items():
@@ -121,8 +128,10 @@ def test_proximity_service_respects_active_turn_and_graceful_missing_env(tmp_pat
         _output_active=False,
         _settings_switching=False,
         _conversation={"locale": "ja-JP"},
+        _emit=lambda *a, **kw: emitted.append((a, kw)),
         start_read_aloud_turn=AsyncMock(),
     )
+    emitted: list[tuple] = []
 
     monkeypatch.setattr(state, "voice_sessions", {1: busy_stage})
     asyncio.run(svc._trigger_stage_greeting())
@@ -130,10 +139,39 @@ def test_proximity_service_respects_active_turn_and_graceful_missing_env(tmp_pat
 
     monkeypatch.setattr(state, "voice_sessions", {2: idle_stage})
     asyncio.run(svc._trigger_stage_greeting())
+    assert emitted == [(("proximity_greet",), {"locale": "ja-JP"})]
     idle_stage.start_read_aloud_turn.assert_awaited_once_with(
-        PROXIMITY_GREETINGS_BY_LOCALE["ja-JP"],
+        PROXIMITY_INITIAL_GREETINGS_BY_LOCALE["ja-JP"],
         interrupt=False,
     )
+
+
+def test_proximity_locale_select_switches_locale_and_speaks_second_greeting() -> None:
+    cfg = Config()
+    cfg.stage.welcome_text = "中文客製歡迎詞"
+    calls: list[tuple] = []
+
+    async def _apply_ctrl(ctrl):
+        calls.append(("locale", ctrl["locale"]))
+
+    async def _speak(text, interrupt=True):
+        calls.append(("speak", text, interrupt))
+
+    session = SimpleNamespace(
+        config=cfg,
+        _apply_conversation_control=_apply_ctrl,
+        start_read_aloud_turn=_speak,
+    )
+
+    async def _run():
+        handle_control(session, '{"type":"proximity_locale_select","locale":"ja-JP"}')
+        await asyncio.sleep(0.05)
+
+    asyncio.run(_run())
+    assert calls == [
+        ("locale", "ja-JP"),
+        ("speak", PROXIMITY_GREETINGS_BY_LOCALE["ja-JP"], True),
+    ]
 
 
 def test_proximity_worker_distance_computation_skips_non_person_classes() -> None:
