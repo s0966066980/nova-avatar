@@ -1,7 +1,8 @@
 """Portable GTR gated linear attention, with optional FLA CUDA acceleration.
 
 Projection layout follows GTR revision 782e737efe2e6437ac537fbdcee089673d3376c1
-(MIT). The PyTorch recurrence implements its state update directly. See NOTICE.
+(MIT). Modified by HongXian0903, 2026 to add vectorized pure-PyTorch chunked GLA.
+See NOTICE.
 """
 
 import torch
@@ -24,6 +25,65 @@ def _recurrent_gla(
     return torch.stack(outputs, dim=1).to(dtype)
 
 
+def chunked_gla(
+    q: torch.Tensor,
+    k: torch.Tensor,
+    v: torch.Tensor,
+    g: torch.Tensor,
+    chunk_size: int = 64,
+) -> torch.Tensor:
+    """Vectorized pure-PyTorch chunked gated linear attention on [B, T, H, D]."""
+    dtype = q.dtype
+    q, k, v, g = q.float(), k.float(), v.float(), g.float()
+    b, t, h, k_dim = q.shape
+    v_dim = v.shape[-1]
+    scale = k_dim**-0.5
+
+    pad = (chunk_size - t % chunk_size) % chunk_size
+    if pad:
+        q = F.pad(q, (0, 0, 0, 0, 0, pad))
+        k = F.pad(k, (0, 0, 0, 0, 0, pad))
+        v = F.pad(v, (0, 0, 0, 0, 0, pad))
+        g = F.pad(g, (0, 0, 0, 0, 0, pad))
+
+    num_chunks = q.shape[1] // chunk_size
+    q = q.view(b, num_chunks, chunk_size, h, k_dim).permute(0, 3, 1, 2, 4) * scale
+    k = k.view(b, num_chunks, chunk_size, h, k_dim).permute(0, 3, 1, 2, 4)
+    v = v.view(b, num_chunks, chunk_size, h, v_dim).permute(0, 3, 1, 2, 4)
+    g = g.view(b, num_chunks, chunk_size, h, k_dim).permute(0, 3, 1, 2, 4)
+
+    g_cum = g.cumsum(dim=3)
+    tril_mask = torch.tril(
+        torch.ones(chunk_size, chunk_size, device=q.device, dtype=torch.bool)
+    )
+    diff = (g_cum.unsqueeze(4) - g_cum.unsqueeze(3)).masked_fill(
+        ~tril_mask.view(1, 1, 1, chunk_size, chunk_size, 1),
+        -1e9,
+    )
+    attn = (q.unsqueeze(4) * k.unsqueeze(3) * diff.exp()).sum(dim=-1)
+    o_intra = torch.matmul(attn, v)
+
+    g_last = g_cum[:, :, :, -1:, :]
+    k_scaled = k * (g_last - g_cum).exp()
+    chunk_kv = torch.matmul(k_scaled.transpose(-1, -2), v)
+    q_scaled = q * g_cum.exp()
+    decay_end = g_last.squeeze(3).exp()
+
+    state = q.new_zeros(b, h, k_dim, v_dim)
+    inter_chunks: list[torch.Tensor] = []
+    for idx in range(num_chunks):
+        inter_chunks.append(torch.matmul(q_scaled[:, :, idx], state))
+        state = state * decay_end[:, :, idx].unsqueeze(-1) + chunk_kv[:, :, idx]
+    o_inter = torch.stack(inter_chunks, dim=2)
+
+    out = (o_intra + o_inter).permute(0, 2, 3, 1, 4).reshape(
+        b, num_chunks * chunk_size, h, v_dim
+    )
+    if pad:
+        out = out[:, :t]
+    return out.to(dtype)
+
+
 _scripted_recurrent_gla = None
 
 
@@ -32,9 +92,12 @@ def recurrent_gla(
 ) -> torch.Tensor:
     """Inclusive key-gated recurrence on tensors shaped [B, T, H, D].
 
-    Scripted on first use, not at import: scripting warns on recent torch, and
-    importing LibreYOLO must not warn for commands that never run GTR.
+    Uses vectorized ``chunked_gla`` for sequences >= 64 tokens to avoid Python
+    per-token loops on CUDA/CPU, falling back to scripted ``_recurrent_gla``
+    for short sequences.
     """
+    if q.shape[1] >= 64:
+        return chunked_gla(q, k, v, g, chunk_size=64)
     global _scripted_recurrent_gla
     if _scripted_recurrent_gla is None:
         _scripted_recurrent_gla = torch.jit.script(_recurrent_gla)

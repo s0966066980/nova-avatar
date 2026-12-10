@@ -16,6 +16,7 @@ import os
 from pathlib import Path
 import signal
 import sys
+import threading
 import time
 from typing import Any
 
@@ -190,6 +191,55 @@ def _resolve_device(raw_device: str) -> int | str:
         return "cpu"
 
 
+class _LatestFrameReader:
+    """Background camera grabber that drops stale buffered frames."""
+
+    def __init__(self, cap: Any) -> None:
+        self._cap = cap
+        self._lock = threading.Lock()
+        self._frame: np.ndarray | None = None
+        self._seq = 0
+        self._last_consumed_seq = 0
+        self._stop_event = threading.Event()
+        self._thread = threading.Thread(
+            target=self._loop,
+            name="proximity-camera-reader",
+            daemon=True,
+        )
+        self._thread.start()
+
+    def _loop(self) -> None:
+        while not self._stop_event.is_set() and self._cap.isOpened():
+            ret, frame = self._cap.read()
+            if not ret or frame is None:
+                time.sleep(0.01)
+                continue
+            with self._lock:
+                self._frame = frame
+                self._seq += 1
+
+    def read_latest(self, timeout_s: float = 0.2) -> np.ndarray | None:
+        deadline = time.monotonic() + timeout_s
+        while not self._stop_event.is_set():
+            with self._lock:
+                if self._frame is not None and self._seq > self._last_consumed_seq:
+                    self._last_consumed_seq = self._seq
+                    return self._frame.copy()
+            if time.monotonic() >= deadline:
+                with self._lock:
+                    if self._frame is not None:
+                        self._last_consumed_seq = self._seq
+                        return self._frame.copy()
+                return None
+            time.sleep(0.005)
+        return None
+
+    def stop(self) -> None:
+        self._stop_event.set()
+        self._thread.join(timeout=1.0)
+        self._cap.release()
+
+
 def run_worker(args: argparse.Namespace) -> int:
     project_root = str(Path(__file__).resolve().parents[2])
     if project_root not in sys.path:
@@ -225,6 +275,7 @@ def run_worker(args: argparse.Namespace) -> int:
 
     camera_source = _parse_camera_source(args.camera)
     cap = cv2.VideoCapture(camera_source)
+    cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
     if not cap.isOpened():
@@ -235,13 +286,13 @@ def run_worker(args: argparse.Namespace) -> int:
     interval_s = 1.0 / max(1.0, min(10.0, float(args.fps)))
     preview_path = str(args.preview_path or "").strip()
     trigger_distance_m = float(args.trigger_distance)
+    reader = _LatestFrameReader(cap)
 
     try:
         while not _STOP_REQUESTED and cap.isOpened():
             tick_start = time.monotonic()
-            ret, frame = cap.read()
-            if not ret or frame is None:
-                time.sleep(min(interval_s, 0.2))
+            frame = reader.read_latest(timeout_s=min(interval_s, 0.2))
+            if frame is None:
                 continue
 
             detections = engine.predict_person_detections(frame, conf=float(args.conf))
@@ -277,7 +328,7 @@ def run_worker(args: argparse.Namespace) -> int:
             if remaining > 0:
                 time.sleep(remaining)
     finally:
-        cap.release()
+        reader.stop()
     return 0
 
 

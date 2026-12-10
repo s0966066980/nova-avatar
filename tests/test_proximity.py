@@ -281,3 +281,20 @@ def test_libreyolo_gtr_runtime_helpers_and_defaults(monkeypatch) -> None:
     assert list(decoded["classes"]) == [0]
     assert decoded["masks"].shape == (1, 120, 160)
     assert bool(decoded["masks"][0].all()) is True
+
+
+def test_chunked_gla_matches_recurrent_gla() -> None:
+    from src.vision.gtr.attention import _recurrent_gla, chunked_gla, recurrent_gla
+
+    torch.manual_seed(42)
+    q = torch.randn(1, 130, 3, 16)
+    k = torch.randn(1, 130, 3, 16)
+    v = torch.randn(1, 130, 3, 32)
+    g = -torch.rand(1, 130, 3, 16) * 0.2
+
+    ref = _recurrent_gla(q, k, v, g)
+    fast = chunked_gla(q, k, v, g, chunk_size=64)
+    routed = recurrent_gla(q, k, v, g)
+
+    assert float((ref - fast).abs().max()) < 1e-4
+    assert float((ref - routed).abs().max()) < 1e-4

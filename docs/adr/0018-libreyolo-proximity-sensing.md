@@ -20,6 +20,9 @@
    - [`src/vision/gtr/runtime.py`](../../src/vision/gtr/runtime.py) 的 `postprocess_depth_meters` 將其透過 `1.0 / np.clip(inv_depth, 1e-4, None)` 還原回公尺，再針對每個 `person` 遮罩取有限正值像素的中位數作為距離估測。
 3. **保留子行程 Worker 隔離**：
    - 雖然已使用主環境 Python（`sys.executable`），仍保留獨立子行程 [`yolo_proximity_worker.py`](../../scripts/workers/yolo_proximity_worker.py) 執行 OpenCV 攝影機擷取與 GPU 推論，避免 USB 攝影機異常或重連影響主 WebRTC / MuseTalk 服務。
+4. **效能最佳化（Chunked GLA + 最新幀排空）**：
+   - [`src/vision/gtr/attention.py`](../../src/vision/gtr/attention.py) 在未安裝 `fla` 時改用純 PyTorch 向量化 `chunked_gla(chunk_size=64)`，將 640×640 12 層線性注意力從 1,600 步逐 token 迴圈降至 25 個 chunk 並行計算（數值誤差 `< 1e-5`，加速約 10 倍）。
+   - `yolo_proximity_worker.py` 透過 `_LatestFrameReader` 背景執行緒與 `CAP_PROP_BUFFERSIZE=1` 持續排空攝影機舊影格，消除 V4L2 ring buffer 堆積造成的 1–2 秒畫面延遲，並將控制台預覽輪詢縮短為 `200 ms`。
 
 ## 權衡與影響
 

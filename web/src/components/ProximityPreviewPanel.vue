@@ -112,7 +112,7 @@ async function pollProximity() {
 
 onMounted(() => {
   pollProximity()
-  pollTimer = setInterval(pollProximity, 400)
+  pollTimer = setInterval(pollProximity, 200)
 })
 
 onUnmounted(() => {
