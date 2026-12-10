@@ -8,12 +8,14 @@ from __future__ import annotations
 import asyncio
 import importlib.util
 from pathlib import Path
+import sys
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 from aiohttp.test_utils import TestClient, TestServer
 import numpy as np
 import pytest
+import torch
 
 from src.config import overrides
 from src.config.locale import PROXIMITY_GREETINGS_BY_LOCALE
@@ -21,10 +23,17 @@ from src.config.schema import Config, ProximityConfig
 from src.server.server import create_app
 from src.server.settings.proximity import validate_proximity_settings
 from src.server.state import state
+from src.vision.gtr.runtime import (
+    postprocess_depth_meters,
+    postprocess_seg,
+    preprocess_seg_rgb,
+    unwrap_state_dict,
+)
 from src.vision.proximity import (
     ProximityService,
     ProximityTriggerStateMachine,
     resolve_proximity_greeting,
+    resolve_yolo_python,
 )
 
 
@@ -232,3 +241,43 @@ def test_proximity_worker_preview_rendering_and_service_read(tmp_path) -> None:
     assert svc.read_preview_jpeg() is None  # worker not running
     svc._proc = SimpleNamespace(poll=lambda: None)
     assert svc.read_preview_jpeg() == raw_bytes
+
+
+def test_libreyolo_gtr_runtime_helpers_and_defaults(monkeypatch) -> None:
+    monkeypatch.delenv("NOVA_YOLO_PYTHON", raising=False)
+    assert resolve_yolo_python() == Path(sys.executable)
+
+    cfg = ProximityConfig()
+    assert cfg.seg_model == "LibreGTRs-seg.pt"
+    assert cfg.depth_model == "LibreGTRs-depth.pt"
+
+    assert unwrap_state_dict({"ema": {"module": {"w": 1}}}) == {"w": 1}
+    assert unwrap_state_dict({"model": {"w": 2}}) == {"w": 2}
+
+    rgb = np.zeros((120, 160, 3), dtype=np.uint8)
+    tensor = preprocess_seg_rgb(rgb, input_size=640)
+    assert tuple(tensor.shape) == (1, 3, 640, 640)
+
+    # Inverse-depth output of 2.0 corresponds to 0.5 metres.
+    inv_depth_tensor = torch.full((1, 32, 32), 2.0, dtype=torch.float32)
+    depth_m = postprocess_depth_meters(inv_depth_tensor, original_size=(160, 120))
+    assert depth_m.shape == (120, 160)
+    assert float(np.median(depth_m)) == pytest.approx(0.5, abs=0.01)
+
+    seg_outputs = {
+        "pred_logits": torch.tensor([[[10.0, -10.0], [-10.0, -10.0]]], dtype=torch.float32),
+        "pred_boxes": torch.tensor([[[0.5, 0.5, 0.5, 0.5], [0.1, 0.1, 0.1, 0.1]]], dtype=torch.float32),
+        "pred_masks": torch.tensor(
+            [
+                [
+                    [[5.0, 5.0], [5.0, 5.0]],
+                    [[-5.0, -5.0], [-5.0, -5.0]],
+                ]
+            ],
+            dtype=torch.float32,
+        ),
+    }
+    decoded = postprocess_seg(seg_outputs, conf_thres=0.5, original_size=(160, 120))
+    assert list(decoded["classes"]) == [0]
+    assert decoded["masks"].shape == (1, 120, 160)
+    assert bool(decoded["masks"][0].all()) is True

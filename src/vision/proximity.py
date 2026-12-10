@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -21,13 +22,13 @@ from src.utils.paths import get_models_dir, get_project_root
 
 
 def resolve_yolo_python() -> Optional[Path]:
-    """Return the Python interpreter for the opt-in .venv-yolo environment, or None."""
+    """Return the Python interpreter for the LibreYOLO proximity worker."""
     env_bin = os.environ.get("NOVA_YOLO_PYTHON", "").strip()
     if env_bin:
         candidate = Path(env_bin).expanduser()
         return candidate if candidate.is_file() else None
-    default_bin = get_project_root() / ".venv-yolo" / "bin" / "python"
-    return default_bin if default_bin.is_file() else None
+    exe = Path(sys.executable)
+    return exe if exe.is_file() else None
 
 
 def resolve_proximity_greeting(config: Any, locale: str | None = None) -> str:
@@ -318,6 +319,9 @@ class ProximityService:
 
             self._stop_unlocked()
             env = os.environ.copy()
+            root_str = str(get_project_root())
+            existing_pp = env.get("PYTHONPATH", "").strip()
+            env["PYTHONPATH"] = f"{root_str}{os.pathsep}{existing_pp}" if existing_pp else root_str
             yolo_models = get_models_dir() / "yolo"
             if yolo_models.is_dir():
                 env.setdefault("NOVA_YOLO_MODELS_DIR", str(yolo_models))

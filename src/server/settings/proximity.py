@@ -33,8 +33,8 @@ def proximity_snapshot(config, *, service=None) -> dict:
         "absent_reset_seconds": float(getattr(prox, "absent_reset_seconds", 5.0)),
         "cooldown_seconds": float(getattr(prox, "cooldown_seconds", 30.0)),
         "poll_fps": float(getattr(prox, "poll_fps", 3.0)),
-        "seg_model": str(getattr(prox, "seg_model", "yolo26n-seg.pt") or "yolo26n-seg.pt"),
-        "depth_model": str(getattr(prox, "depth_model", "yolo26n-depth.pt") or "yolo26n-depth.pt"),
+        "seg_model": str(getattr(prox, "seg_model", "LibreGTRs-seg.pt") or "LibreGTRs-seg.pt"),
+        "depth_model": str(getattr(prox, "depth_model", "LibreGTRs-depth.pt") or "LibreGTRs-depth.pt"),
         "confidence": float(getattr(prox, "confidence", 0.5)),
         "status": runtime_status,
     }

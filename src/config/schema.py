@@ -322,8 +322,8 @@ class ProximityConfig:
     absent_reset_seconds: float = 5.0
     cooldown_seconds: float = 30.0
     poll_fps: float = 3.0
-    seg_model: str = "yolo26n-seg.pt"
-    depth_model: str = "yolo26n-depth.pt"
+    seg_model: str = "LibreGTRs-seg.pt"
+    depth_model: str = "LibreGTRs-depth.pt"
     confidence: float = 0.5
 
 

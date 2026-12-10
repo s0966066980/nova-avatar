@@ -191,28 +191,36 @@ def _resolve_device(raw_device: str) -> int | str:
 
 
 def run_worker(args: argparse.Namespace) -> int:
+    project_root = str(Path(__file__).resolve().parents[2])
+    if project_root not in sys.path:
+        sys.path.insert(0, project_root)
+
     try:
         import cv2
-        from ultralytics import YOLO
+        from src.vision.gtr.runtime import GTRProximityEngine
     except Exception as exc:
-        _emit({"type": "status", "state": "error", "error": f"YOLO 依賴尚未安裝：{exc}"})
+        _emit({"type": "status", "state": "error", "error": f"視覺偵測依賴尚未就緒：{exc}"})
         return 1
 
     models_dir = args.models_dir or os.environ.get("NOVA_YOLO_MODELS_DIR", "").strip()
     if not models_dir:
-        default_dir = Path(__file__).resolve().parents[2] / "models" / "yolo"
+        default_dir = Path(project_root) / "models" / "yolo"
         if default_dir.is_dir():
             models_dir = str(default_dir)
-
-    seg_path = _resolve_model_path(args.seg_model, models_dir)
-    depth_path = _resolve_model_path(args.depth_model, models_dir)
-    device = _resolve_device(args.device)
+    cache_dir = os.environ.get("NOVA_AVATAR_CACHE_DIR", "").strip()
+    if cache_dir:
+        cache_dir = str(Path(cache_dir) / "yolo")
 
     try:
-        seg_model = YOLO(seg_path)
-        depth_model = YOLO(depth_path)
+        engine = GTRProximityEngine(
+            args.seg_model,
+            args.depth_model,
+            device=args.device,
+            models_dir=models_dir,
+            cache_dir=cache_dir,
+        )
     except Exception as exc:
-        _emit({"type": "status", "state": "error", "error": f"載入 YOLO 模型失敗：{exc}"})
+        _emit({"type": "status", "state": "error", "error": f"載入 LibreYOLO (GTR) 模型失敗：{exc}"})
         return 1
 
     camera_source = _parse_camera_source(args.camera)
@@ -223,7 +231,7 @@ def run_worker(args: argparse.Namespace) -> int:
         _emit({"type": "status", "state": "error", "error": f"無法開啟攝影機：{camera_source}"})
         return 1
 
-    _emit({"type": "status", "state": "ready", "device": str(device), "camera": str(camera_source)})
+    _emit({"type": "status", "state": "ready", "device": str(engine.device), "camera": str(camera_source)})
     interval_s = 1.0 / max(1.0, min(10.0, float(args.fps)))
     preview_path = str(args.preview_path or "").strip()
     trigger_distance_m = float(args.trigger_distance)
@@ -236,52 +244,23 @@ def run_worker(args: argparse.Namespace) -> int:
                 time.sleep(min(interval_s, 0.2))
                 continue
 
-            h, w = frame.shape[:2]
-            seg = seg_model.predict(
-                frame,
-                imgsz=640,
-                retina_masks=True,
-                conf=float(args.conf),
-                classes=[0],
-                device=device,
-                verbose=False,
-            )[0]
-
-            detections: list[dict[str, Any]] = []
-            if seg.masks is None or len(seg.masks) == 0:
-                _emit(
-                    {
-                        "type": "reading",
-                        "ts": round(time.time(), 3),
-                        "person_count": 0,
-                        "nearest_distance_m": None,
-                        "confidence": None,
-                    }
-                )
+            detections = engine.predict_person_detections(frame, conf=float(args.conf))
+            if detections:
+                nearest = min(detections, key=lambda item: item["distance_m"])
+                person_count = len(detections)
+                nearest_m: float | None = nearest["distance_m"]
+                conf: float | None = nearest["confidence"]
             else:
-                depth_res = depth_model.predict(
-                    frame,
-                    imgsz=768,
-                    device=device,
-                    verbose=False,
-                )[0]
-                detections = extract_person_detections(seg, depth_res, (h, w))
-                if detections:
-                    nearest = min(detections, key=lambda item: item["distance_m"])
-                    person_count = len(detections)
-                    nearest_m: float | None = nearest["distance_m"]
-                    conf: float | None = nearest["confidence"]
-                else:
-                    person_count, nearest_m, conf = 0, None, None
-                _emit(
-                    {
-                        "type": "reading",
-                        "ts": round(time.time(), 3),
-                        "person_count": person_count,
-                        "nearest_distance_m": nearest_m,
-                        "confidence": conf,
-                    }
-                )
+                person_count, nearest_m, conf = 0, None, None
+            _emit(
+                {
+                    "type": "reading",
+                    "ts": round(time.time(), 3),
+                    "person_count": person_count,
+                    "nearest_distance_m": nearest_m,
+                    "confidence": conf,
+                }
+            )
 
             if preview_path:
                 proc_s = max(time.monotonic() - tick_start, 1e-4)
@@ -308,8 +287,8 @@ def main() -> int:
 
     parser = argparse.ArgumentParser(description="Nova Avatar YOLO proximity worker")
     parser.add_argument("--camera", default="0")
-    parser.add_argument("--seg-model", default="yolo26n-seg.pt")
-    parser.add_argument("--depth-model", default="yolo26n-depth.pt")
+    parser.add_argument("--seg-model", default="LibreGTRs-seg.pt")
+    parser.add_argument("--depth-model", default="LibreGTRs-depth.pt")
     parser.add_argument("--models-dir", default="")
     parser.add_argument("--conf", type=float, default=0.5)
     parser.add_argument("--fps", type=float, default=3.0)

@@ -31,10 +31,8 @@ services:
       OPENCV_FOR_THREADS_NUM: "1"
       PYTHONUNBUFFERED: "1"
       TZ: ${TZ:-Asia/Taipei}
-      # Opt-in YOLO 人物靠近自動打招呼（若於宿主或額外 venv 啟用可取消註解）
-      # NOVA_YOLO_PYTHON: /app/.venv-yolo/bin/python
+      # 人物靠近偵測權重目錄與 USB 攝影機裝置（若啟用靠近打招呼可取消註解）
       # NOVA_YOLO_MODELS_DIR: /app/models/yolo
-    # 若啟用本機 USB 攝影機進行人物靠近偵測，請取消註解：
     # devices:
     #   - /dev/video0:/dev/video0
     volumes:

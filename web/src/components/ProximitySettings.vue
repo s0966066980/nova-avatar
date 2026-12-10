@@ -17,7 +17,7 @@
     <div class="setting-form-row">
       <div class="field-label-group">
         <span class="field-main-label">啟用人物靠近偵測</span>
-        <span class="field-sub-hint">需先於主機安裝隔離 `.venv-yolo` 環境並放置模型權重。</span>
+        <span class="field-sub-hint">採用內建 MIT 授權 LibreYOLO（GTR）人物分割與深度模型，無需額外隔離環境。</span>
       </div>
       <div class="field-control-area">
         <label class="std-switch">
