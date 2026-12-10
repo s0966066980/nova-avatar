@@ -89,7 +89,8 @@ def test_resolve_proximity_greeting_prefers_welcome_text_else_locale_default() -
     cfg.stage.welcome_text = "  歡迎來到智慧導覽台  "
     assert resolve_proximity_greeting(cfg, "zh-TW") == "歡迎來到智慧導覽台"
     assert resolve_proximity_greeting(cfg, "en-US") == PROXIMITY_GREETINGS_BY_LOCALE["en-US"]
-    assert resolve_proximity_initial_greeting(cfg, "zh-TW") == PROXIMITY_INITIAL_GREETINGS_BY_LOCALE["zh-TW"]
+    assert PROXIMITY_INITIAL_GREETINGS_BY_LOCALE["zh-TW"] == "請選擇使用語言"
+    assert resolve_proximity_initial_greeting(cfg, "zh-TW") == "請選擇使用語言"
 
     cfg.stage.welcome_text = ""
     for locale, expected in PROXIMITY_GREETINGS_BY_LOCALE.items():
@@ -139,11 +140,56 @@ def test_proximity_service_respects_active_turn_and_graceful_missing_env(tmp_pat
 
     monkeypatch.setattr(state, "voice_sessions", {2: idle_stage})
     asyncio.run(svc._trigger_stage_greeting())
-    assert emitted == [(("proximity_greet",), {"locale": "ja-JP"})]
+    assert emitted == [(("proximity_greet",), {"locale": "ja-JP", "text": PROXIMITY_INITIAL_GREETINGS_BY_LOCALE["ja-JP"]})]
     idle_stage.start_read_aloud_turn.assert_awaited_once_with(
         PROXIMITY_INITIAL_GREETINGS_BY_LOCALE["ja-JP"],
         interrupt=False,
     )
+
+
+def test_handle_reading_waits_for_connected_stage_and_resets_on_connect(monkeypatch) -> None:
+    svc = ProximityService()
+    svc._loop = SimpleNamespace(is_closed=lambda: False, is_running=lambda: True)
+    svc._state_machine.dwell_seconds = 0.0
+
+    # No stage connected yet: must NOT consume engaged or last_trigger_at.
+    monkeypatch.setattr(state, "voice_sessions", {})
+    assert svc.handle_reading(0.4, 1, now=10.0) is False
+    assert svc._state_machine.engaged is False
+    assert svc._state_machine.last_trigger_at is None
+
+    # Disconnected stage (_event_sink=None) also must NOT trigger.
+    pending_stage = SimpleNamespace(
+        _presenter="stage",
+        _closed=False,
+        _event_sink=None,
+        _turn_id=None,
+        _turn_task=None,
+        _output_active=False,
+        _settings_switching=False,
+    )
+    monkeypatch.setattr(state, "voice_sessions", {1: pending_stage})
+    assert svc.handle_reading(0.4, 1, now=11.0) is False
+    assert svc._state_machine.engaged is False
+
+    # Connected stage triggers cleanly, and on_stage_connected() resets state.
+    connected_stage = SimpleNamespace(
+        _presenter="stage",
+        _closed=False,
+        _event_sink=lambda _msg: None,
+        _turn_id=None,
+        _turn_task=None,
+        _output_active=False,
+        _settings_switching=False,
+    )
+    monkeypatch.setattr(state, "voice_sessions", {2: connected_stage})
+    monkeypatch.setattr(svc, "_schedule_greeting", lambda: None)
+    assert svc.handle_reading(0.4, 1, now=12.0) is True
+    assert svc._state_machine.engaged is True
+
+    svc.on_stage_connected()
+    assert svc._state_machine.engaged is False
+    assert svc._state_machine.last_trigger_at is None
 
 
 def test_proximity_locale_select_switches_locale_and_speaks_second_greeting() -> None:

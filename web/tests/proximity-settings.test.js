@@ -54,6 +54,8 @@ test('stage.html 預設隱藏語言遮罩、提供玻璃選語視窗與右上角
   assert.match(stageHtml, /id="stageLocaleBtn"/)
   assert.match(stageHtml, /id="stageLocaleMenu"/)
   assert.match(stageHtml, /id="proximityLangModal"/)
+  assert.match(stageHtml, /proximityWaiting/)
+  assert.match(stageHtml, /syncProximityMode/)
   assert.match(stageHtml, /ev\.type === 'proximity_greet'/)
   assert.match(stageHtml, /type:'proximity_locale_select'/)
   assert.match(stageHtml, />中文</)

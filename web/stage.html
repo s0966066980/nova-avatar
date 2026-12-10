@@ -605,6 +605,7 @@ import {
   const languageSelect=$('stageLocale'), languageStatus=$('languageStatus'), entryLanguages=$('entryLanguages');
   const proximityLangModal=$('proximityLangModal'), proximityLangClose=$('proximityLangClose'), proximityLangOptions=$('proximityLangOptions');
   let proximityModalTimer=null;
+  let proximityEnabled=false, proximityWaiting=false, proximityInitialized=false;
   function showProximityLangModal(){
     if(!proximityLangModal) return;
     proximityLangModal.hidden=false;
@@ -615,6 +616,10 @@ import {
     clearTimeout(proximityModalTimer);
     proximityModalTimer=null;
     if(proximityLangModal) proximityLangModal.hidden=true;
+    if(proximityWaiting){
+      proximityWaiting=false;
+      refreshAffordance();
+    }
   }
   function setLanguageMenuOpen(open){
     if(!languageMenu || !languageBtn) return;
@@ -802,6 +807,14 @@ import {
     composerState.connected=live && !languageSwitching;
     renderRecommendedPrompts();
     if(!live || languageSwitching){ mic.disabled=true; hint.textContent=t('準備中'); return; }
+    if(proximityWaiting){
+      mic.disabled=true;
+      if(micWrap) micWrap.hidden=true;
+      setCapture(false);
+      hint.textContent=t('請靠近螢幕開始互動');
+      return;
+    }
+    if(micWrap) micWrap.hidden=false;
     mic.disabled=false;
     if(!micStream){hint.textContent=t('啟用麥克風'); return;}
     if(speaking){ hint.textContent = t('點一下插話'); return; }
@@ -1181,11 +1194,36 @@ import {
     }catch(_){ /* 後台不可達時維持現有舞台設定 */ }
   }
 
+  async function syncProximityMode(){
+    try{
+      const res = await fetch('/api/proximity');
+      if(!res || !res.ok) return;
+      const json = await res.json();
+      const nextEnabled = Boolean(json?.data?.enabled);
+      proximityEnabled = nextEnabled;
+      if(nextEnabled && !proximityInitialized){
+        proximityInitialized = true;
+        proximityWaiting = true;
+        setCapture(false);
+        refreshAffordance();
+      }else if(!nextEnabled && (proximityInitialized || proximityWaiting)){
+        proximityInitialized = false;
+        proximityWaiting = false;
+        refreshAffordance();
+      }
+    }catch(_){ /* 忽略環境未提供 /api/proximity */ }
+  }
+
   // ── 會話事件 ────────────────────────────────
   function onVoiceEvent(ev){
     stageComposer?.receive(ev);
     if(ev.type === 'proximity_greet'){
-      showProximityLangModal(); return;
+      proximityWaiting = true;
+      setCapture(false);
+      if(ev.text) showReply(ev.text, null);
+      showProximityLangModal();
+      refreshAffordance();
+      return;
     }
     if(ev.type === 'conversation_settings_pending'){
       languageSwitching=true; languageSelect.disabled=true;
@@ -1231,6 +1269,11 @@ import {
       said.textContent = '';
       clearReply();
       clearLiveBoard();
+      if(proximityEnabled){
+        proximityWaiting = true;
+        setCapture(false);
+        refreshAffordance();
+      }
       return;
     }
     if(ev.type === 'assistant_board' && ev.board){
@@ -1585,6 +1628,7 @@ import {
     veilBtn.hidden = true;
     await syncVadMode();
     await syncStageSettings();
+    await syncProximityMode();
     await connect();
     await resumeStagePlayback();
     if(!autoEntry) await presentWelcomeIfNeeded();
@@ -1657,7 +1701,7 @@ import {
   addEventListener('pagehide', teardown);
 
   // 後台改 VAD 開關後，這裡最多 5 秒跟上
-  setInterval(() => { syncVadMode(); syncStageSettings(); }, 5000);
+  setInterval(() => { syncVadMode(); syncStageSettings(); syncProximityMode(); }, 5000);
   addEventListener('resize', applyBoardLayout);
   if(window.ResizeObserver){const overlayObserver=new ResizeObserver(applyBoardLayout);overlayObserver.observe(stage);overlayObserver.observe(captions);}
   hideBoardBtn?.addEventListener('click', () => { liveBoard.hidden=true; applyBoardLayout(); });

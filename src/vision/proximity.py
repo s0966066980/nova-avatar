@@ -184,6 +184,8 @@ class ProximityService:
                 continue
             if getattr(session, "_closed", False):
                 continue
+            if hasattr(session, "_event_sink") and getattr(session, "_event_sink") is None:
+                continue
             if (
                 getattr(session, "_turn_id", None) is not None
                 or getattr(session, "_turn_task", None) is not None
@@ -194,9 +196,17 @@ class ProximityService:
             return session
         return None
 
+    def on_stage_connected(self) -> None:
+        """Reset proximity trigger state when a stage DataChannel becomes ready."""
+        with self._lock:
+            self._state_machine.reset()
+            self._state_machine.last_trigger_at = None
+            logger.info("[Proximity] Stage connected; proximity trigger state reset")
+
     async def _trigger_stage_greeting(self) -> None:
         session = self._find_idle_stage_session()
         if session is None:
+            logger.info("[Proximity] Skipped stage greeting: no idle connected stage session")
             return
         conv = getattr(session, "_conversation", None)
         locale = conv.get("locale") if isinstance(conv, dict) else None
@@ -206,14 +216,14 @@ class ProximityService:
             return
         if hasattr(session, "_emit"):
             try:
-                session._emit("proximity_greet", locale=resolved)
+                session._emit("proximity_greet", locale=resolved, text=greeting)
             except Exception as exc:
                 logger.debug("[Proximity] Failed to emit proximity_greet: %s", exc)
         try:
             await session.start_read_aloud_turn(greeting, interrupt=False)
             logger.info("[Proximity] Triggered stage greeting (locale=%s)", resolved)
         except Exception as exc:
-            logger.debug("[Proximity] Skipped stage greeting: %s", exc)
+            logger.info("[Proximity] Skipped stage greeting: %s", exc)
 
     def _schedule_greeting(self) -> None:
         loop = self._loop
@@ -226,6 +236,9 @@ class ProximityService:
         with self._lock:
             self._nearest_distance_m = nearest_distance_m
             self._person_count = max(0, int(person_count))
+            if self._loop is not None and self._find_idle_stage_session() is None:
+                self._state_machine._enter_since = None
+                return False
             should_greet = self._state_machine.update(nearest_distance_m, ts)
         if should_greet:
             self._schedule_greeting()
