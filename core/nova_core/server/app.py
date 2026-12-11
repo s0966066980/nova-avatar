@@ -108,6 +108,13 @@ def _load_startup_avatar() -> None:
         state.model_ready = False
 
 
+def _avatar_prewarm_status(enabled: bool) -> bool | None:
+    """Whether the preloaded real-time avatar is ready; None when not prewarmed."""
+    if enabled and state.config.model.type in {"musetalk", "feathertalk"}:
+        return state.model_ready
+    return None
+
+
 def _load_startup_models() -> None:
     # llama-server sizes its GPU offload from the VRAM free at launch. Start it
     # before MuseTalk/TensorRT claim memory so every layer fits on the GPU.
@@ -200,8 +207,7 @@ def main():
     edge_ready = _await_edge_tts_prewarm(edge_tts_prewarm)
     state.prewarm_status = {
         "enabled": enabled,
-        "avatar": (state.model_ready if enabled and state.config.model.type
-                   == "musetalk" else None),
+        "avatar": _avatar_prewarm_status(enabled),
         "edge_tts": edge_ready if edge_tts_prewarm is not None else None,
         "local_llm": llm_ready,
         "speech_input": speech_ready,
