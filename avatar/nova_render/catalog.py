@@ -42,6 +42,12 @@ def avatars_root() -> Path:
     return get_data_dir() / "avatars"
 
 
+def stays_inside(root: Path, *paths: Path) -> bool:
+    """True when every path resolves to a location under ``root`` (symlinks followed)."""
+    base = root.resolve()
+    return all(path.resolve().is_relative_to(base) for path in paths)
+
+
 def detect_avatar_type(avatar_dir: Path) -> Optional[str]:
     """根據目錄內容判斷數字人引擎，無法判斷時回退到目錄名字首。"""
     if not avatar_dir.is_dir():
@@ -55,6 +61,12 @@ def detect_avatar_type(avatar_dir: Path) -> Optional[str]:
         and (avatar_dir / "last.pth").is_file()
         and (avatar_dir / "full_body_img" / "0.jpg").is_file()
         and (avatar_dir / "landmarks" / "0.lms").is_file()
+        and stays_inside(
+            avatar_dir,
+            avatar_dir / "last.pth",
+            avatar_dir / "full_body_img",
+            avatar_dir / "landmarks",
+        )
     ):
         return "feathertalk"
 

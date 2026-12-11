@@ -274,3 +274,53 @@ def test_engine_sources_never_unpickle_arbitrary_objects():
             if name in {"pickle.load", "pickle.loads", "pickle.Unpickler"}:
                 offenders.append(f"{where} {name}")
     assert offenders == []
+
+
+# ------------------------------------------------------ FeatherTalk assets
+
+
+def _feather_avatar(root: Path, *, link: str | None = None, outside: Path | None = None) -> Path:
+    avatar = root / "feather"
+    (avatar / "full_body_img").mkdir(parents=True)
+    (avatar / "landmarks").mkdir()
+    for index in range(2):
+        (avatar / "full_body_img" / f"{index}.jpg").write_bytes(b"jpg")
+        (avatar / "landmarks" / f"{index}.lms").write_bytes(b"lms")
+    (avatar / "last.pth").write_bytes(b"weights")
+    if link is not None and outside is not None:
+        target = avatar / link
+        if target.is_dir() and not target.is_symlink():
+            import shutil
+
+            shutil.rmtree(target)
+        else:
+            target.unlink()
+        target.symlink_to(outside)
+    return avatar
+
+
+@pytest.mark.parametrize("link", ["last.pth", "full_body_img", "landmarks"])
+def test_feathertalk_assets_may_not_link_outside_the_avatar_folder(tmp_path, monkeypatch, link):
+    from nova_render import catalog, feathertalk
+
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "payload").write_bytes(b"x")
+    for index in range(2):
+        (outside / f"{index}.jpg").write_bytes(b"jpg")
+        (outside / f"{index}.lms").write_bytes(b"lms")
+    target = outside if link != "last.pth" else outside / "payload"
+    avatar = _feather_avatar(tmp_path / "avatars", link=link, outside=target)
+    monkeypatch.setattr(feathertalk, "avatars_root", lambda: tmp_path / "avatars")
+    model = type("M", (), {"api": type("A", (), {"load_model": lambda *a: pytest.fail("loaded")})(),
+                           "device": "cpu"})()
+
+    assert catalog.detect_avatar_type(avatar) != "feathertalk"
+    with pytest.raises(ValueError):
+        feathertalk.load_avatar("feather", model)
+
+
+def test_plain_feathertalk_avatar_is_still_detected(tmp_path):
+    from nova_render import catalog
+
+    assert catalog.detect_avatar_type(_feather_avatar(tmp_path / "avatars")) == "feathertalk"
