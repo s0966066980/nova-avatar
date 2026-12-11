@@ -503,9 +503,10 @@ defineExpose({
   .unified-role-panel { display: flex; flex-direction: column; }
   .unified-role-panel > .conversation-panel { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
   .unified-role-panel > .role-settings,
-  .unified-role-panel > .kw-root,
-  .unified-role-panel > .idle-greeting-settings,
   .role-workspace > .role-page-head { flex: none; }
+  /* These pages own an inner flex: 1 1 0 body; they must fill the panel or it collapses to zero height. */
+  .unified-role-panel > .kw-root,
+  .unified-role-panel > .idle-greeting-settings { flex: 1 1 0; min-height: 0; }
   .role-workspace > .role-seg-panel:not(.settings-category-panel) { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
   .role-seg-panel > .role-settings,
   .role-seg-panel > .role-compose { flex: 1 1 0; min-height: 0; }
