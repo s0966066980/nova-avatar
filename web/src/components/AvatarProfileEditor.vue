@@ -9,11 +9,11 @@
       <p>這些設定只屬於「{{ profile.name }}」。人物素材可供其他設定檔共用。</p>
       <div class="profile-grid">
         <label>顯示名稱<input v-model="profile.name" required maxlength="80"></label>
-        <label>人物素材<select v-model="profile.avatar_id"><option v-for="a in avatars" :key="a.id" :value="a.id">{{ a.label || a.name || a.id }}</option><option v-if="!avatars.some(a => a.id === profile.avatar_id)" :value="profile.avatar_id">{{ profile.avatar_id }}</option></select></label>
-        <label>推理引擎<select v-model="profile.engine"><option value="musetalk">MuseTalk</option><option v-if="profile.engine !== 'musetalk'" :value="profile.engine">{{ profile.engine }}</option></select></label>
+        <label>人物素材<select v-model="profile.avatar_id" :disabled="!engineAvatars.length && !profile.avatar_id"><option v-for="a in engineAvatars" :key="a.id" :value="a.id">{{ a.label || a.name || a.id }}</option><option v-if="!engineAvatars.some(a => a.id === profile.avatar_id)" :value="profile.avatar_id">{{ profile.avatar_id ? `${profile.avatar_id}（不屬於此推理引擎）` : '此推理引擎尚無人物素材' }}</option></select></label>
+        <label>推理引擎<select v-model="profile.engine"><option value="musetalk">MuseTalk</option><option value="feathertalk">FeatherTalk</option><option v-if="!['musetalk', 'feathertalk'].includes(profile.engine)" :value="profile.engine">{{ profile.engine }}</option></select></label>
         <label>助手自稱<input v-model="profile.assistant_profile.assistant_name" maxlength="200"></label>
       </div>
-      <p>即時角色組合使用 MuseTalk。變更推理或語音引擎前，請先在對應設定頁載入引擎。</p>
+      <p>FeatherTalk 支援單一主數位人。選用時，請停用專門數位人的交接並重新套用組合。</p>
       <h4>場域身分</h4>
       <p>此數位人所在的場域，皆為選填且屬公開資料；網頁搜尋規劃會用它判斷問題是否在問本場域。不可填入內部資料，與下方「身分 Prompt」及網頁搜尋的允許網域各自獨立。</p>
       <p v-if="venueEmpty" class="profile-alert" role="status">未設定場域身分，網頁搜尋可能搜到其他場域的資料。</p>
@@ -165,6 +165,13 @@ function updateWeb(patch) { profile.value.web_search = { enabled: false, allowed
 const venue = computed(() => ({ name: '', description: '', official_domains: [], ...profile.value.venue_identity }))
 const venueEmpty = computed(() => !venue.value.name.trim() && !venue.value.description.trim() && !venue.value.official_domains.length)
 function updateVenue(patch) { profile.value.venue_identity = { ...venue.value, ...patch } }
+// Only avatars built for the selected inference engine can be used with it.
+const engineAvatars = computed(() => props.avatars.filter(a => !a.type || a.type === profile.value.engine))
+watch(() => profile.value.engine, () => {
+  if (!engineAvatars.value.some(a => a.id === profile.value.avatar_id) && engineAvatars.value.length) {
+    profile.value.avatar_id = engineAvatars.value[0].id
+  }
+})
 const sections = [
   { id: 'identity', icon: 'bi bi-person-badge', label: '身分與素材' },
   { id: 'model', icon: 'bi bi-cpu', label: 'AI 模型與規則' },

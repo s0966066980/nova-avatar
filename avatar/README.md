@@ -56,11 +56,32 @@ avatar/
 | 引擎 | `model.type` | 備註 |
 |---|---|---|
 | MuseTalk | `musetalk` | 授權為 MIT（Tencent Music Entertainment Group 著作權）；模型與相依套件各有授權，見 [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) |
+| FeatherTalk | `feathertalk` | 選用的單角色串流渲染器，每位角色需要專屬視覺權重 |
 | fake | `fake` | 只供測試，輸出固定畫面，不出現在控制台 |
 
 Wav2Lip 整合已於 2026-11-24 移除、不再內建；它的上游程式與權重屬 **Research / Non-commercial**，不得進入商用發行版，細節見 `THIRD_PARTY_NOTICES.md`。
 
 `nova_render/musetalk/` 帶著自己的 `pyproject.toml`（套件 `nova-avatar-musetalk`，OpenMMLab 等重型依賴），由 `nova-render` 的 `musetalk` extra 引用；其中 `utils/`、`whisper/` 是 MuseTalk 上游衍生程式，保留各檔的上游授權標示與 `Modified by HongXian0903, 2026`。
+
+## FeatherTalk 即時串流
+
+從 Nova Avatar 根目錄將 FeatherTalk 專案安裝至既有虛擬環境。
+
+```bash
+uv pip install --python .venv/bin/python --no-deps -e "/path/to/FeatherTalk"
+```
+
+將共用音訊權重 `feather_hubert.pth` 放在 `models/feathertalk/`。
+在 `data/avatars/<角色 ID>/` 放入該角色的 `last.pth`、`full_body_img/` 與
+`landmarks/`，影格及關鍵點須從 0 連續編號。角色資料可用 FeatherTalk 的
+`data_utils/process.py` 產生，專屬權重由 `train.py` 產生。
+
+重新啟動 Nova Avatar 後，在控制台的「數位人設定檔」編輯主數位人，將推理引擎選為
+FeatherTalk 並選擇對應的人物素材。儲存後到「角色組合與交接」停用專門數位人，
+再按「套用組合」。尚未套用設定檔的環境，也可直接從唇形驅動引擎設定切換。
+語音以 20 ms 的 PCM 音訊幀輸入，
+使用最多約 400 ms 的首段前瞻緩衝，並以每秒 25 張影格配對輸出到 WebRTC。
+測試首音延遲時須另外計入文字生成、TTS 與 WebRTC 開銷。
 
 ## 依賴
 

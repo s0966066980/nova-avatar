@@ -306,7 +306,7 @@ def stage(avatars):
 
 def test_the_fake_engine_boots_from_config_but_is_not_a_console_choice(avatars):
     assert avatars.bootable("fake", "any") == AvatarBootCheck(bootable=True)
-    assert [engine["id"] for engine in avatars.list_engines()] == ["musetalk"]
+    assert [engine["id"] for engine in avatars.list_engines()] == ["musetalk", "feathertalk"]
     assert not avatars.knows_engine("fake") and not avatars.can_import("fake")
     assert not avatars.uses_green_screen("any")
 

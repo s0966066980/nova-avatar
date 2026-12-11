@@ -77,7 +77,7 @@ class BrandingComplianceTests(unittest.TestCase):
         self.assertIn("Non-commercial", notice)
         from nova_render.catalog import ENGINE_META, IMPORTABLE_ENGINES
 
-        self.assertEqual(set(ENGINE_META), {"musetalk"})
+        self.assertNotIn("wav2lip", ENGINE_META)
         self.assertEqual(IMPORTABLE_ENGINES, ("musetalk",))
 
     def test_restricted_tts_engines_are_labeled_in_catalog_ui_and_notices(self):

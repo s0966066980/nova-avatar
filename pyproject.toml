@@ -319,6 +319,7 @@ protected_modules = [
     "nova_render.builder",
     "nova_render.catalog",
     "nova_render.factory",
+    "nova_render.feathertalk",
     "nova_render.fake",
     "nova_render.mouth_quality",
     "nova_render.musetalk",

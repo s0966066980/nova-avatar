@@ -35,6 +35,17 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
         </div>
         <span class="opt-detail">潛空間擴散模型，口型細緻自然，邊緣連續無抖動。</span>
       </div>
+      <button
+        type="button"
+        class="option-card-btn"
+        :class="{ selected: selectedEngine === 'feathertalk' }"
+        @click="selectEngine('feathertalk')"
+      >
+        <span class="opt-header-line">
+          <span class="opt-title">FeatherTalk</span>
+        </span>
+        <span class="opt-detail">使用角色專屬權重即時驅動唇形。</span>
+      </button>
     </div>
 
     <div class="setting-form-row">

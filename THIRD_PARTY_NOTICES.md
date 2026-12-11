@@ -34,6 +34,7 @@ the root Apache-2.0 license.
 | TTS | Edge TTS | **Development only** | Still the development default. A non-public Microsoft endpoint with no formal commercial license, and it needs Internet access. Must not be used in a commercial deployment. |
 | TTS | Google Cloud Text-to-Speech (`googletts` engine) | Optional paid cloud engine; needs server-side credentials; local monthly free-tier quota guardrail ([details](#google-cloud-text-to-speech)) | **Paid API**: usage, billing and commercial terms follow the operator's Google Cloud Platform service agreement. |
 | Avatar | MuseTalk | Supported; the path recommended by the review profile | Code is MIT; models and dependencies carry their own terms. |
+| Avatar | [FeatherTalk](https://github.com/anliyuan/FeatherTalk) | Optional external installation for single-character streaming | Upstream repository code is Apache-2.0. Review the audio weights and each character’s sources and models separately. Nova Avatar does not distribute these files. |
 | Scene | Server-side green-screen compositing (`avatar/nova_render/scene/`) | Supported for MuseTalk green-screen avatars | Background images, videos, GIFs and source assets need a separate rights review. |
 | Retrieval | Embedded Haystack (`haystack-ai`) with local Qdrant (`qdrant-haystack`) and CPU llama.cpp BGE-M3 embedding | Optional, disabled by default | Embedded in `services/llm/`; Haystack and Qdrant are Apache-2.0, `pypdf` is BSD-3-Clause, `python-docx` is MIT; review BGE-M3 and document rights. See [services/llm/README.md](services/llm/README.md). |
 

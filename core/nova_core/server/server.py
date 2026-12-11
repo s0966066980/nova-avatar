@@ -54,6 +54,11 @@ def require_frontend(frontend_dir: Path | None = None) -> Path:
 @web.middleware
 async def profile_settings_guard(request, handler):
     roles = getattr(state, "roles", None)
+    if (
+        roles and getattr(roles, "profiles_applied", False)
+        and request.method == "POST" and request.path == "/api/avatar"
+    ):
+        return web.json_response({"code": -1, "msg": "請在主數位人設定檔選擇引擎和人物素材，再套用組合"}, status=409)
     if roles and getattr(roles, "profiles_applied", False) and request.method in {"POST", "PUT"} and request.path in {
         "/api/llm/model", "/api/llm/rules", "/api/llm/behavior", "/api/knowledge/settings",
     }:

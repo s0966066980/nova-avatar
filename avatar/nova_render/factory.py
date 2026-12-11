@@ -31,6 +31,9 @@ def create_avatar(config: Any, model: Any, avatar: Any, sessionid: int) -> BaseA
     if model_type == 'musetalk':
         from .musetalk.avatar import MuseTalkAvatar
         return MuseTalkAvatar(session_config, model, avatar)
+    elif model_type == "feathertalk":
+        from .feathertalk import FeatherTalkRenderer
+        return FeatherTalkRenderer(session_config, model, avatar)
     elif model_type == FAKE_ENGINE:
         from .fake import FakeAvatarRenderer
         return FakeAvatarRenderer(session_config, model, avatar)
@@ -62,6 +65,10 @@ def prepare_avatar_model(config: Any):
         if getattr(getattr(config, "app", None), "prewarm", True):
             warm_up(config.model.batch_size, model)
         return model, avatar
+    elif model_type == "feathertalk":
+        from .feathertalk import load_avatar, load_model
+        model = load_model()
+        return model, load_avatar(config.model.avatar_id, model)
     elif model_type == FAKE_ENGINE:
         from .fake import load_avatar, load_model
         return load_model(), load_avatar(config.model.avatar_id)
@@ -76,6 +83,9 @@ def load_avatar_data(config: Any):
 
     if model_type == "musetalk":
         from .musetalk.avatar import load_avatar
+        return load_avatar(avatar_id)
+    if model_type == "feathertalk":
+        from .feathertalk import load_avatar
         return load_avatar(avatar_id)
     if model_type == FAKE_ENGINE:
         from .fake import load_avatar
