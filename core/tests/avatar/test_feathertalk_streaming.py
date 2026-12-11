@@ -63,3 +63,87 @@ def test_generation_change_during_lookahead_does_not_render_an_empty_window():
     batch, waveform, _ = stream.take()
     assert waveform is None
     assert all(frame_type == 1 for _, frame_type, _ in batch)
+
+
+def test_odd_pcm_counts_keep_the_picture_index_aligned_with_the_window():
+    parent = SimpleNamespace(accepts_media=lambda *_: True)
+    stream = StreamingPCM(parent)
+    for seq in range(3):
+        stream.put_audio_frame(np.full(PCM_CHUNK, seq + 1, dtype=np.float32),
+                               {"turn_id": "reply", "media_sequence": seq})
+    stream.first_pending_at -= START_BUFFER_SECONDS
+    _, _, first = stream.take()
+    batch, waveform, second = stream.take()
+    assert (first, second) == (0, 1)
+    # The lone trailing chunk sits at the second picture's center.
+    assert waveform[second * PCM_CHUNK * PCM_PER_PICTURE] == 3
+    assert len(batch) == PCM_PER_PICTURE
+
+
+def test_history_full_pins_the_index_at_the_history_window():
+    from nova_render.feathertalk import HISTORY_PICTURES
+
+    parent = SimpleNamespace(accepts_media=lambda *_: True)
+    stream = StreamingPCM(parent)
+    total = (HISTORY_PICTURES + FUTURE_PICTURES + 5) * PCM_PER_PICTURE
+    for seq in range(total):
+        stream.put_audio_frame(np.full(PCM_CHUNK, seq + 1, dtype=np.float32),
+                               {"turn_id": "reply", "media_sequence": seq})
+    stream.first_pending_at -= START_BUFFER_SECONDS
+    for picture in range(HISTORY_PICTURES + 3):
+        _, waveform, index = stream.take()
+        assert index == min(picture, HISTORY_PICTURES)
+        assert waveform[index * PCM_CHUNK * PCM_PER_PICTURE] == picture * PCM_PER_PICTURE + 1
+
+
+def _renderer(monkeypatch, green_screens=None):
+    from threading import Event
+
+    from nova_render import catalog
+    from nova_render.feathertalk import FeatherAssets, FeatherTalkRenderer
+
+    flags = green_screens or {}
+    monkeypatch.setattr(catalog, "avatar_uses_green_screen", lambda aid: flags.get(aid, False))
+    model = SimpleNamespace(api=SimpleNamespace(FramePicker=lambda count: SimpleNamespace(
+        next=lambda: 0, count=count)))
+    frames = [np.zeros((2, 2, 3), np.uint8)] * 2
+    config = SimpleNamespace(sessionid="s", audio=SimpleNamespace(fps=50), customopt=[],
+                             model=SimpleNamespace(avatar_id="main"))
+    renderer = FeatherTalkRenderer(config, model, FeatherAssets(frames, object()))
+    renderer.process_frames = lambda *_args: None
+    return renderer, Event(), FeatherAssets
+
+
+def test_bind_profile_follows_the_new_avatars_green_screen_flag(monkeypatch):
+    renderer, _, assets_type = _renderer(monkeypatch, {"main": False, "member": True})
+    assert renderer._green_screen is False
+    config = SimpleNamespace(sessionid=None, model=SimpleNamespace(avatar_id="member"))
+    renderer.bind_profile(config, assets_type([np.zeros((2, 2, 3), np.uint8)] * 3, object()))
+    assert renderer._green_screen is True
+    assert renderer.picker.count == 3
+
+
+def test_a_failed_prediction_keeps_the_render_loop_running(monkeypatch):
+    renderer, quit_event, _ = _renderer(monkeypatch)
+    calls = iter(range(10))
+    speaking = ([(np.zeros(PCM_CHUNK, np.float32), 0, {})] * 2, np.zeros(4, np.float32), 0)
+
+    def take():
+        if next(calls) >= 2:
+            quit_event.set()
+        return speaking
+
+    renderer.audio_stream.take = take
+    outcomes = iter([RuntimeError("cuda oom"), np.full((2, 2, 3), 7, np.uint8)])
+
+    def predict(*_args):
+        outcome = next(outcomes)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    renderer._predict = predict
+    renderer.render(quit_event)
+    first, second = renderer.res_frame_queue.get_nowait(), renderer.res_frame_queue.get_nowait()
+    assert first[0] is not None  # an idle frame keeps the speaking batch playable
+    assert second[0].max() == 7

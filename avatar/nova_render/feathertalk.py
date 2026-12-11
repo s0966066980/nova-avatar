@@ -4,6 +4,7 @@
 """FeatherTalk's windowed audio and face inference on Nova's live media tracks."""
 from __future__ import annotations
 
+import logging
 from collections import deque
 from dataclasses import dataclass
 from importlib import import_module
@@ -20,7 +21,9 @@ import torch
 from nova_core.utils.avatar_ids import is_safe_avatar_id
 from nova_core.utils.paths import get_models_dir
 from nova_render.base import BaseAvatar, put_until_quit
-from nova_render.catalog import avatars_root
+from nova_render.catalog import avatars_root, stays_inside
+
+logger = logging.getLogger(__name__)
 
 FPS = 25
 PCM_PER_PICTURE = 2
@@ -75,6 +78,15 @@ def load_avatar(avatar_id: str, model: FeatherModel | None = None) -> FeatherAss
     root = avatars_root() / avatar_id
     if root.is_symlink():
         raise ValueError("FeatherTalk 角色目錄必須位於 Nova Avatar 的角色資料夾內")
+    files = [
+        root / "last.pth",
+        root / "full_body_img",
+        root / "landmarks",
+        *(root / "full_body_img").glob("*.jpg"),
+        *(root / "landmarks").glob("*.lms"),
+    ]
+    if not stays_inside(root, *files):
+        raise ValueError("FeatherTalk 角色檔案必須位於該角色資料夾內")
     images = {path.stem for path in (root / "full_body_img").glob("*.jpg")}
     landmarks = {path.stem for path in (root / "landmarks").glob("*.lms")}
     if len(images) < 2 or images != {str(index) for index in range(len(images))} or images != landmarks:
@@ -208,10 +220,14 @@ class FeatherTalkRenderer(BaseAvatar):
         self.picker = self.model.api.FramePicker(len(assets.frames))
 
     def bind_profile(self, config: Any, assets: FeatherAssets) -> None:
+        from nova_render.catalog import avatar_uses_green_screen
+
         with self._assets_lock:
             self.flush_talk()
             config.sessionid = self.sessionid
             self.config = config
+            self._green_screen = avatar_uses_green_screen(config.model.avatar_id)
+            # A fresh picker restarts the frame cycle for the new avatar.
             self._install_assets(assets)
 
     def flush_talk(self) -> None:
@@ -247,6 +263,21 @@ class FeatherTalkRenderer(BaseAvatar):
         model.api.paste_prediction(image, prediction.byte().cpu().numpy(), face, bbox, size)
         return image
 
+    def _safe_predict(self, assets: FeatherAssets, idx: int, waveform: np.ndarray | None,
+                      index: int) -> np.ndarray | None:
+        """Predict one picture; on failure show the idle frame and keep the loop alive."""
+        if waveform is None:
+            return None
+        try:
+            return self._predict(assets, idx, waveform, index)
+        except Exception:
+            logger.exception("FeatherTalk prediction failed; showing the idle frame")
+        try:
+            return assets.frames[idx]
+        except Exception:
+            logger.exception("FeatherTalk idle frame is unreadable; using the first frame")
+            return assets.frames[0]
+
     def render(self, quit_event: Any, loop: Any = None, audio_track: Any = None,
                video_track: Any = None) -> None:
         self.init_customindex()
@@ -261,7 +292,7 @@ class FeatherTalkRenderer(BaseAvatar):
                     assets = self.assets
                     batch, waveform, index = self.audio_stream.take()
                     idx = self.picker.next() if waveform is not None else 0
-                prediction = self._predict(assets, idx, waveform, index) if waveform is not None else None
+                prediction = self._safe_predict(assets, idx, waveform, index)
                 if epoch != self._asset_epoch:
                     continue
                 if not put_until_quit(self.res_frame_queue, (prediction, idx, batch, epoch), quit_event):

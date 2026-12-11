@@ -10,7 +10,7 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
   <section class="setting-card">
     <div class="card-title-row">
       <div>
-        <div class="card-title-text"><i class="bi bi-layers-fill"></i> 唇形驅動引擎與畫質調優</div>
+        <div class="card-title-text"><i class="bi bi-layers-fill"></i> 推理引擎與畫質調優</div>
         <div class="card-subtitle-desc">選擇驅動人臉口型的神經網路架構與高清貼回參數。</div>
       </div>
       <button
@@ -142,12 +142,14 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
       <button
         type="button"
         class="btn-apply-primary btn-apply-compact"
-        :disabled="applyingAvatar"
+        :disabled="applyingAvatar || profilesApplied"
+        :title="profilesApplied ? profileOwnedHint : ''"
         @click="handleApplyAvatar"
       >
         <i class="bi bi-check2" :class="{ spin: applyingAvatar }"></i> 切換角色
       </button>
     </div>
+    <p v-if="profilesApplied" class="card-footnote" role="status" data-testid="profile-owned-hint">{{ profileOwnedHint }}</p>
 
     <div v-if="filteredCharacters.length" class="avatar-cards-grid">
       <div
@@ -241,6 +243,7 @@ import { computed, ref } from 'vue'
 import SettingsRecycleBin from './SettingsRecycleBin.vue'
 import { useI18n } from '../../composables/useI18n'
 import { useRuntimeSettings } from '../../composables/useRuntimeSettings'
+import { useRoles } from '../../composables/useRoles.js'
 
 defineProps({
   requestDeleteAvatar: { type: Function, required: true },
@@ -267,6 +270,11 @@ const {
   selectEngine,
   selectCharacter
 } = useRuntimeSettings()
+
+// Once role profiles are applied, the main profile owns the engine and avatar.
+const { libraryRuntime: roleRuntime } = useRoles()
+const profilesApplied = computed(() => Boolean(roleRuntime.profiles_applied))
+const profileOwnedHint = '已套用數位人設定檔：請到「數位人、AI 與知識設定」的主數位人設定檔選擇推理引擎和人物素材，再套用組合。'
 
 const handleApplyMouthQuality = () => emit('apply-quality')
 const handleApplyAvatar = () => emit('apply-avatar')

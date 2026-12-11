@@ -353,3 +353,81 @@ async def test_reply_failure_after_handoff_keeps_the_destination_and_flushes_unp
     finally:
         release_error.set()
         await voice.close()
+
+
+class _Engine:
+    """A weak-referenceable stand-in for a loaded model or its assets."""
+
+
+def _switch_setup(field, monkeypatch, prepare):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr("nova_render.catalog.avatar_bootable", lambda *_: (True, ""))
+    monkeypatch.setattr("nova_render.catalog.avatar_uses_green_screen", lambda *_: True)
+    field.state.model, field.state.avatar = _Engine(), _Engine()
+    field.state.model_ready = True
+    field.state.avatar_service = SimpleNamespace(
+        bootable=lambda *_: SimpleNamespace(bootable=True, reason=""),
+        uses_green_screen=lambda *_: True, prepare_model=prepare)
+    target = deepcopy(field.library)
+    target["composition"]["enabled"] = False
+    next(p for p in target["profiles"] if p["id"] == target["composition"]["main"]["profile_id"])["engine"] = "fake"
+    return target
+
+
+@async_test
+async def test_engine_switch_releases_the_old_engine(field, monkeypatch):
+    import gc
+    import weakref
+
+    new_model, new_assets = _Engine(), _Engine()
+    target = _switch_setup(field, monkeypatch, lambda config: (new_model, new_assets))
+    old_model, old_avatar = weakref.ref(field.state.model), weakref.ref(field.state.avatar)
+    collected = []
+    real_collect = gc.collect
+    monkeypatch.setattr("nova_core.profiles.coordinator.gc.collect", lambda: collected.append(1) or real_collect())
+
+    await field.apply(target)
+
+    assert field.state.model is new_model and field.state.avatar is new_assets
+    assert collected
+    assert old_model() is None and old_avatar() is None
+
+
+@async_test
+async def test_engine_switch_release_tolerates_missing_torch(field, monkeypatch):
+    import sys
+
+    monkeypatch.setitem(sys.modules, "torch", None)
+    target = _switch_setup(field, monkeypatch, lambda config: (_Engine(), _Engine()))
+    await field.apply(target)
+    assert field.phase == "disabled" and field.state.model_ready
+
+
+@async_test
+async def test_failed_engine_switch_keeps_the_old_engine_usable(field, monkeypatch):
+    def fail(config):
+        raise RuntimeError("out of memory")
+
+    target = _switch_setup(field, monkeypatch, fail)
+    old_model, old_avatar, before = field.state.model, field.state.avatar, deepcopy(field.library)
+
+    with pytest.raises(ProfileError) as error:
+        await field.apply(target)
+
+    assert error.value.status == 503
+    assert field.state.model is old_model and field.state.avatar is old_avatar
+    assert field.state.config.model.type == "musetalk" and field.state.model_ready
+    assert field.library == before
+
+
+@async_test
+async def test_transition_green_screen_message_is_not_musetalk_specific(field, monkeypatch):
+    target = _switch_setup(field, monkeypatch, lambda config: (_Engine(), _Engine()))
+    target["composition"]["enabled"] = True
+    for profile in target["profiles"]:
+        profile["engine"] = "fake"
+    field.state.avatar_service.uses_green_screen = lambda *_: False
+    with pytest.raises(ProfileError) as error:
+        await field.apply(target)
+    assert "綠幕" in str(error.value) and "MuseTalk" not in str(error.value)

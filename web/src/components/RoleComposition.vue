@@ -97,7 +97,7 @@
                     <li><i class="bi bi-arrow-left" aria-hidden="true"></i><span>訪客選擇返回，或訪客對話重置時，回到{{ nameOf(mainId) }}。</span></li>
                   </ul></div>
                 <div class="rc-block"><div class="rc-sub-title">主數位人設定</div>
-                  <dl class="rc-kv"><dt>回答模型</dt><dd class="mono">{{ llmLabel(mainProfile) }}</dd><dt>唇形引擎</dt><dd>{{ engineLabel(mainProfile) }}</dd></dl></div>
+                  <dl class="rc-kv"><dt>回答模型</dt><dd class="mono">{{ llmLabel(mainProfile) }}</dd><dt>推理引擎</dt><dd>{{ engineLabel(mainProfile) }}</dd></dl></div>
                 <div class="rc-block"><div class="rc-sub-title"><i class="bi bi-soundwave" aria-hidden="true"></i>預設聲音</div>
                   <p class="rc-hint rc-strong">尚未套用任何數位人設定檔時，數位人也使用{{ nameOf(mainId) }}的聲音：<span class="mono">{{ voiceLabel(mainProfile) }}</span>。</p>
                   <button type="button" class="rc-btn link" @click="$emit('edit-profile', mainId, 'voice')">到數位人設定檔編輯聲音</button></div>
@@ -152,7 +152,7 @@
                   <dl class="rc-kv">
                     <dt>回答模型</dt><dd class="mono">{{ llmLabel(profileOf(current.draft.profile_id)) }}</dd>
                     <dt>語音</dt><dd>{{ voiceLabel(profileOf(current.draft.profile_id)) }}</dd>
-                    <dt>唇形引擎</dt><dd>{{ engineLabel(profileOf(current.draft.profile_id)) }}</dd>
+                    <dt>推理引擎</dt><dd>{{ engineLabel(profileOf(current.draft.profile_id)) }}</dd>
                   </dl>
                 </div>
                 <div class="rc-block">
@@ -524,7 +524,7 @@ async function changeMain(id) {
       const failure = readFailure(e)
       if (!failure.disableRequired.length) throw e
       const confirmed = await ask({ title: '部分專門數位人將改為未啟用', ok: '停用並更換', danger: true, lines: [
-        `${failure.disableRequired.map(nameOf).join('、')} 與新的主數位人不相容，將改為未啟用（設定保留）。`] })
+        `${failure.disableRequired.map(nameOf).join('、')} 與新的主數位人使用的推理引擎不同，將改為未啟用（設定保留）。`] })
       if (!confirmed) return restore()
       data = await roleRequest('/composition', 'PUT', { expected_revision: library.value.composition.revision, main: id, confirm_disable: true })
     }
