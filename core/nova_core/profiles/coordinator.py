@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import contextmanager
 from copy import deepcopy
+import gc
 from pathlib import Path
 import time
 from uuid import uuid4
@@ -432,6 +433,18 @@ class ConversationRoles:
         self.voice.avatar.renderer.close_role_transition()
 
 
+def _release_gpu_memory() -> None:
+    """Collect released engine objects and return their CUDA cache; a no-op without torch or CUDA."""
+    gc.collect()
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    except Exception:
+        pass
+
+
 def profiles_path(config_path) -> Path:
     """Where the role library lives: next to the configuration file."""
     return Path(config_path or "config/config.yaml").parent / "avatar_profiles.yaml"
@@ -747,7 +760,7 @@ class RoleCoordinator:
             if not check.bootable:
                 raise self._apply_error(profile, check.reason)
             if members and not await asyncio.to_thread(avatars.uses_green_screen, aid):
-                raise self._apply_error(profile, "人物層轉場需要綠幕 MuseTalk 素材")
+                raise self._apply_error(profile, "人物層轉場需要綠幕素材")
             if aid in cache:
                 continue
             try:
@@ -767,11 +780,23 @@ class RoleCoordinator:
         # The transaction may outlive the HTTP request; settle it before
         # unlocking, so a published file and its live snapshot advance together.
         previous = self._previous_managed_model() if local is not None else None
-        cancelled = await settle_thread_mutation(self._publish_candidate, target, local, previous, startup=startup)
+        try:
+            cancelled = await settle_thread_mutation(
+                self._publish_candidate, target, local, previous, startup=startup)
+        except BaseException:
+            # The old engine stays in service; drop the one prepared for the switch.
+            if prepared_model is not None:
+                cache.clear()
+                del prepared_model
+                await asyncio.to_thread(_release_gpu_memory)
+            raise
         if prepared_model is not None:
+            old_model, old_avatar = getattr(self.state, "model", None), self.state.avatar
             self.state.model, self.state.avatar = prepared_model, cache[main["avatar_id"]]
             self.state.config.model = config.model
             self.state.model_ready = self.state.avatar is not None
+        else:
+            old_model = old_avatar = None
         self.assets, self.library = cache, target
         _adopt_main_voice(self.state.config, target)
         if not startup:
@@ -780,6 +805,10 @@ class RoleCoordinator:
         self.phase = "ready" if members else "disabled"
         self.error = ""
         self._pending_library = None
+        if prepared_model is not None:
+            # Drop every reference to the old engine before returning its memory.
+            del old_model, old_avatar, prepared_model
+            await asyncio.to_thread(_release_gpu_memory)
         if cancelled is not None:
             raise cancelled
         return dict(self.snapshot(), applying=False)

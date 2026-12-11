@@ -295,7 +295,7 @@ def test_an_incompatible_member_cannot_be_enabled_but_keeps_its_settings(store):
         if profile["id"] in {"s1", "s2"}:
             profile["engine"] = "fake"
     library = store.save_profiles(profiles, expected_revision=library["profiles_revision"])
-    assert compatibility_report(library)["s1"] == ["即時角色組合需要 MuseTalk 數位人"]
+    assert compatibility_report(library)["s1"] == ["即時角色組合需與主數位人使用相同的推理引擎"]
     assert compatibility_report(library)["s3"] == []
     library = _add(store, "s1", description="保留的介紹")
     member = _member(store, "s1")
@@ -474,3 +474,17 @@ def test_a_composition_without_members_has_only_the_main_avatar(store):
     assert library["composition"]["members"] == []
     assert live_members(library) == []
     assert profile_ids(library) == {"main"}
+
+
+def test_members_must_share_the_main_avatars_engine_whatever_it_is(store):
+    library = store.load()
+    profiles = deepcopy(library["profiles"])
+    for profile in profiles:
+        profile["engine"] = "feathertalk" if profile["id"] in {"s1", "s2"} else profile["engine"]
+    profiles[0]["engine"] = "feathertalk"
+    library = store.save_profiles(profiles, expected_revision=library["profiles_revision"])
+    main = next(p for p in library["profiles"] if p["id"] == library["composition"]["main"]["profile_id"])
+    report = compatibility_report(library)
+    assert main["engine"] == "feathertalk"
+    assert report["s1"] == [] and report["s2"] == []
+    assert report["s3"] == ["即時角色組合需與主數位人使用相同的推理引擎"]

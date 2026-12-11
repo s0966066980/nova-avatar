@@ -230,8 +230,8 @@ def main_profile_id(library: dict) -> str:
 
 def incompatibility(main: dict, profile: dict) -> list[str]:
     """Why ``profile`` cannot join ``main``'s live composition (empty when it can)."""
-    if main["engine"] != "musetalk" or profile["engine"] != "musetalk":
-        return ["即時角色組合需要 MuseTalk 數位人"]
+    if profile["engine"] != main["engine"]:
+        return ["即時角色組合需與主數位人使用相同的推理引擎"]
     return []
 
 
