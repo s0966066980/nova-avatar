@@ -37,7 +37,7 @@ function server(t, setup = () => {}) {
       transitions: { revision: 2, default: { kind: 'effect', effect: 'fade', duration: 0.6, asset_id: '' }, overrides: [] }
     }
   }
-  const compatibility = { weather: [], guide: [], transit: ['即時角色組合需要 MuseTalk 數位人'], shop: [] }
+  const compatibility = { weather: [], guide: [], transit: ['即時角色組合需與主數位人使用相同的推理引擎'], shop: [] }
   const requests = []
   const fail = { next: null }
   const dryRun = { next: { target: 'guide', target_name: '展覽導覽員', handoff: true, clarification: '', reason: '展品問題屬於導覽員', decided_by: 'model' } }
@@ -92,7 +92,7 @@ test('名單列出主數位人、啟用／不相容成員與空位，不相容�
   assert.match(text, /已啟用 3／5/)
   assert.match(textContent(slot(view.root, '接待員')), /開場／兜底/)
   assert.match(textContent(slot(view.root, '氣象員')), /已啟用.*天氣/)
-  assert.match(textContent(slot(view.root, '交通導覽')), /不相容.*需要 MuseTalk/)
+  assert.match(textContent(slot(view.root, '交通導覽')), /不相容.*相同的推理引擎/)
   assert.equal(all(view.root, n => n.type === 'button' && textContent(n).includes('空位')).length, 2)
   await open(view.root, '交通導覽')
   assert.match(textContent(view.root), /無法啟用：與主數位人不相容/)
@@ -265,4 +265,26 @@ test('沒有生效成員時交接試算停用並說明原因', async t => {
   assert.match(textContent(block), /至少啟用一位相容的專門數位人/)
   assert.ok(all(block, n => ['select', 'input', 'button'].includes(n.type)).every(n => n.props.disabled === true))
   assert.ok(field.requests.every(r => !r.path.includes('dry-run')))
+})
+
+test('不相容說明顯示「需與主數位人使用相同的推理引擎」', async t => {
+  const { view } = server(t)
+  await settle()
+  await open(view.root, '交通導覽')
+  assert.match(textContent(view.root), /無法啟用：與主數位人不相容/)
+  assert.match(textContent(view.root), /即時角色組合需與主數位人使用相同的推理引擎。設定仍可編輯與儲存/)
+  assert.doesNotMatch(textContent(view.root), /唇形引擎|唇形驅動/)
+})
+
+test('主數位人換引擎：確認視窗說明專門數位人因推理引擎不同而改為未啟用', async t => {
+  const { view, fail } = server(t)
+  await settle()
+  byId(view.root, 'rc-main-select').props.onChange({ target: { value: 'shop' } })
+  await settle()
+  fail.next = { ok: false, status: 409, json: async () => ({ code: -1, msg: '更換主數位人後「氣象員」不相容，確認後會一併停用', field: 'main', disable_required: ['weather'] }) }
+  button(view.root, '更換並儲存').props.onClick()
+  await settle()
+  const dialog = textContent(all(view.root, n => n.props.role === 'alertdialog')[0])
+  assert.match(dialog, /部分專門數位人將改為未啟用/)
+  assert.match(dialog, /氣象員.*推理引擎.*不同.*改為未啟用/)
 })

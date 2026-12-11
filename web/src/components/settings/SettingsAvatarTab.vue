@@ -10,7 +10,7 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
   <section class="setting-card">
     <div class="card-title-row">
       <div>
-        <div class="card-title-text"><i class="bi bi-layers-fill"></i> 唇形驅動引擎與畫質調優</div>
+        <div class="card-title-text"><i class="bi bi-layers-fill"></i> 推理引擎與畫質調優</div>
         <div class="card-subtitle-desc">選擇驅動人臉口型的神經網路架構與高清貼回參數。</div>
       </div>
       <button
