@@ -130,10 +130,8 @@ class BaseAvatar:
         self.config = config
         from nova_render.catalog import avatar_uses_green_screen
 
-        self._green_screen = (
-            config.model.type == "musetalk"
-            and avatar_uses_green_screen(config.model.avatar_id)
-        )
+        # The asset's own flag decides, whatever engine renders it.
+        self._green_screen = avatar_uses_green_screen(getattr(config.model, "avatar_id", ""))
         self.sample_rate = 16000
         # 每個音訊塊對應一幀影片（例如 50fps 音訊 -> 20ms 一個 chunk）
         self.chunk = self.sample_rate // config.audio.fps

@@ -97,14 +97,20 @@ def _read_avatar_info(avatar_dir: Path) -> Dict[str, Any]:
 
 
 def avatar_uses_green_screen(avatar_id: str) -> bool:
-    """Only explicitly marked MuseTalk assets are keyed against stage backgrounds."""
+    """Only explicitly marked assets are keyed against stage backgrounds.
+
+    The flag belongs to the asset, so any engine's avatar may carry it; only
+    the legacy trial asset gets a default, and only as a MuseTalk avatar.
+    """
     if not is_safe_avatar_id(avatar_id):
         return False
     avatar_dir = avatars_root() / avatar_id
-    if avatar_dir.is_symlink() or detect_avatar_type(avatar_dir) != "musetalk":
+    engine = detect_avatar_type(avatar_dir)
+    if avatar_dir.is_symlink() or engine is None:
         return False
     info = _read_avatar_info(avatar_dir)
-    return info.get("green_screen", avatar_id == CURRENT_GREEN_SCREEN_AVATAR_ID) is True
+    default = engine == "musetalk" and avatar_id == CURRENT_GREEN_SCREEN_AVATAR_ID
+    return info.get("green_screen", default) is True
 
 
 def archive_avatar(avatar_id: str) -> Path:
@@ -180,7 +186,7 @@ def list_avatar_characters() -> List[Dict[str, Any]]:
                 "id": child.name,
                 "type": engine,
                 "label": info.get("avatar_id") or child.name,
-                "green_screen": engine == "musetalk" and avatar_uses_green_screen(child.name),
+                "green_screen": avatar_uses_green_screen(child.name),
                 "has_preview": preview is not None,
                 "preview_url": f"/api/avatars/{child.name}/preview" if preview else None,
             }
