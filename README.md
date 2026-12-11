@@ -32,7 +32,7 @@ nova-avatar/
 │   ├── stt/          nova_stt：語音轉文字（faster-whisper）
 │   ├── llm/          nova_llm：回答模型、交接路由、天氣工具、Haystack+Qdrant 知識庫、網頁搜尋
 │   └── tts/          nova_tts：語音合成（Edge TTS、Google Cloud TTS）
-├── avatar/           nova_render：MuseTalk 數位人渲染與綠幕演播場景合成
+├── avatar/           nova_render：MuseTalk／FeatherTalk 數位人渲染與綠幕演播場景合成
 ├── web/              控制台與數位人舞台前端（Vue 3 + Vite）
 ├── config/           執行設定檔（機密與本機設定檔不進 git）
 ├── scripts/          跨層安裝、啟動、憑證、管理者設定與驗證腳本
@@ -46,7 +46,7 @@ nova-avatar/
 
 | 層級 | 預設引擎 | 可選項目 | 備註 |
 | --- | --- | --- | --- |
-| 數位人渲染 | MuseTalk（支援選用 TensorRT） | — | 綠幕去背與背景合成於伺服器端完成 |
+| 數位人渲染 | MuseTalk（支援選用 TensorRT）、FeatherTalk（輕量串流渲染） | — | 同一時間只常駐一個推理引擎；綠幕去背與背景合成於伺服器端完成，與引擎無關 |
 | 端點偵測（VAD） | Silero VAD（服務端串流） | — | 支援免按對話、按住說話與插話打斷 |
 | 語音辨識（STT） | faster-whisper `small` | 其他 Whisper 大小 | 中英文自動偵測 |
 | 回答模型（LLM） | llama.cpp（`models/llm/` GGUF，預設 Gemma 4 E2B） | Ollama、Claude、OpenAI GPT、Gemini、NVIDIA NIM、自訂 OpenAI 相容端點 | 核心受控啟停 `Owned llama-server` |
@@ -64,7 +64,7 @@ nova-avatar/
         ├─▶（並行）角色路由判斷 ──▶ 需交接時播放交接說明、執行轉場並切換角色回答
         ├─▶（並行）Haystack + Qdrant 本機知識庫檢索（預算 300 ms，逾時自動降級）
         └─▶ 回答模型串流生成（口語 / 看板協定）
-              └─▶ 語意片段切分 ──▶ TTS 合成 PCM ──▶ MuseTalk 嘴型渲染（音訊主時鐘）──▶ WebRTC 輸出
+              └─▶ 語意片段切分 ──▶ TTS 合成 PCM ──▶ 數位人嘴型渲染（MuseTalk／FeatherTalk，音訊主時鐘）──▶ WebRTC 輸出
 ```
 
 - **輪次隔離與已播提交**：取消或插話即丟棄未播放片段，僅將實際送出音訊的內容寫入角色對話記憶。
@@ -80,7 +80,7 @@ nova-avatar/
 
 ### 3. 角色組合、對話附件與網頁搜尋
 
-- **角色組合與交接**：由 1 位主數位人與最多 5 位專門數位人組成。每位角色可在設定檔選擇回答模型與聲音，包含語音合成引擎和中英文聲線。角色可以共用任一選項；交接說明由目前角色播放，目的角色以自己的模型和聲音繼續回答。支援任意角色直接交接、轉場特效／影片及中央氣象署（CWA）天氣工具。
+- **角色組合與交接**：由 1 位主數位人與最多 5 位專門數位人組成。每位角色可在設定檔選擇回答模型與聲音，包含語音合成引擎和中英文聲線。角色可以共用任一選項；組合內所有角色須使用同一個推理引擎，且人物素材皆為綠幕素材（非綠幕素材只能單獨作為單一角色）；切換引擎只能在管理端「套用組合」時進行，會先載入新引擎、成功後才釋放舊引擎；交接說明由目前角色播放，目的角色以自己的模型和聲音繼續回答。支援任意角色直接交接、轉場特效／影片及中央氣象署（CWA）天氣工具。
 - **對話附件**：支援 PDF、JPG、PNG、WebP 問答（本機 PDFium 擷取、Tesseract OCR 與相容 `mmproj` 視覺模型分析），附件僅屬於單場對話，不寫入永久知識庫。
 - **網頁搜尋（選用）**：可按角色開啟並限制允許網域；商用請設定 Brave Search API 金鑰（`uv run python services/llm/scripts/configure-brave.py`）。
 
