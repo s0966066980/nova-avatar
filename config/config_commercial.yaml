@@ -1,0 +1,68 @@
+# Copyright (c) 2026 HongXian0903
+# SPDX-License-Identifier: Apache-2.0
+#
+# Commercial review profile. This selects the recommended runtime path but does
+# not grant rights to models, voices, weights, datasets, or external services.
+# Review THIRD_PARTY_NOTICES.md (Software stack section) before distribution.
+
+app:
+  listenport: 8010
+  max_session: 1
+  ssl: true
+  ssl_cert: ssl_certs/localhost.crt
+  ssl_key: ssl_certs/localhost.key
+  web:  # 僅 Vite 開發伺服器（npm run dev）；正式由後端 listenport 同源提供
+    port: 3000
+    host: 127.0.0.1
+
+model:
+  # MuseTalk is the Avatar integration path.
+  type: musetalk
+  avatar_id: musetalk_1
+  batch_size: 8
+  model_path: ./models
+  mouth_sharpen: 0.5
+  paste_interpolation: lanczos
+  musetalk:
+    mouth_continuity: true
+    mouth_continuity_idle_alignment: true
+    avatar_transition: true
+    settling_enabled: true
+    settling_frames: 5
+    settling_min_frames: 4
+    settling_max_frames: 6
+
+tts:
+  # Edge TTS is development only: it uses a non-public endpoint with no formal
+  # commercial license. Replace it with a commercially licensed local engine
+  # before a commercial deployment (see THIRD_PARTY_NOTICES.md).
+  type: edgetts
+  ref_file: zh-TW-HsiaoChenNeural
+  edge_persistent_worker: true
+  edge_prefetch: true
+  edge_connection_reuse: true  # 保留並重用 Edge 連線，避開每段重新建立連線的停頓
+
+asr:
+  mode: server
+  type: whisper
+  model_size: base
+  language: zh
+  device: auto
+
+vad:
+  enabled: true
+  type: silero
+  device: cpu
+
+llm:
+  # Select either an appropriately licensed Ollama model or a llama.cpp GGUF
+  # model for the deployment. This example retains the local Ollama endpoint.
+  provider: ollama
+  api_key: ollama
+  base_url: http://localhost:11434/v1
+  model: local-model  # replace with a model name shown by `ollama list`
+  max_tokens: 128
+  response_max_chars: 120
+
+stage:
+  caption_max_chars: 120

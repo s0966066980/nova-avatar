@@ -1,0 +1,15 @@
+// Copyright (c) 2026 HongXian0903
+// SPDX-License-Identifier: Apache-2.0
+
+export function canRoleInput(role) {
+  return !role?.applying && ['ready', 'announcement', 'disabled'].includes(role?.phase || 'disabled')
+}
+
+export function canRoleReturn(role) {
+  return Boolean(role?.enabled && role.can_return && role.phase === 'ready' && !role.applying)
+}
+
+export function rolePhaseLabel(phase) {
+  return { ready: '就緒', announcement: '交接說明中', transition: '角色轉場中',
+    disabled: '單角色模式' }[phase] || '準備中'
+}

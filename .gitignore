@@ -1,0 +1,97 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+/build/
+develop-eggs/
+dist/
+/downloads/
+eggs/
+.eggs/
+/lib/
+lib64/
+/parts/
+sdist/
+/var/
+wheels/
+pip-wheel-metadata/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Virtual environments
+.venv
+venv/
+ENV/
+/env/
+.env
+.env.*
+!.env.example
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+.project
+.pydevproject
+.settings/
+*.sublime-project
+*.sublime-workspace
+
+# Project specific
+/models/
+/data/
+/logs/
+# MuseTalk runtime avatar cache (generated); the sibling models/ source is tracked
+/avatar/nova_render/musetalk/data/
+config/runtime_overrides.yaml
+config/knowledge_settings.yaml
+config/*.env
+# Listed explicitly on purpose: it holds the administrator password hash.
+config/admin.env
+!config/*.env.example
+config/*.json
+secrets/
+*service-account*.json
+*service_account*.json
+*-credentials.json
+*_credentials.json
+*-sa.json
+config/avatar_profiles.yaml
+config/avatar_profiles_active.yaml
+config/avatar_profiles.yaml.*.bak
+outputs/
+*.pt
+*.pth
+*.ckpt
+
+# Local working notes, specs, tickets and measurement output; never pushed
+.scratch/
+
+# Local-only ADRs, project status and agent notes; never pushed
+docs/
+
+# Certificates
+/ssl_certs/
+*.pem
+*.key
+*.crt
+
+# Temporary files
+*.tmp
+*.log
+.cache/
+
+# Local CUDA toolkit (used when system nvcc is missing)
+.cuda-toolkit/
+
+# Local tool installs and experiments (llama.cpp, TensorRT, training data)
+/.local/
+

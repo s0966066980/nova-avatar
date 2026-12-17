@@ -1,0 +1,168 @@
+# 預設服務配置：埠 / SSL / TTS / LLM。
+# 數字人引擎、角色、LLM 端點與模型請在網頁「設定」裡選擇，不必再換 config_musetalk.yaml。
+app:
+  prewarm: true  # 啟動時預熱本機模型與語音鏈路
+  listenport: 8010
+  max_session: 1
+  # 除 localhost 與 IP 外，管理者瀏覽器可用來連線的主機名稱；其他 Host 一律
+  # 拒絕，以防 DNS rebinding 把外部網頁當成本機舞台。例：[venue-pc.lan]
+  allowed_hosts: []
+
+  # SSL/HTTPS 配置（可選，啟用後支援遠端錄音功能）
+  ssl: true
+  ssl_cert: ssl_certs/localhost.crt 
+  ssl_key: ssl_certs/localhost.key
+
+  web:  # 僅 Vite 開發伺服器（npm run dev）；正式由後端 listenport 同源提供
+    port: 3000
+    host: 127.0.0.1
+
+model:
+  # 啟動時若該角色素材齊全會預載；否則服務仍會啟動，到設定裡再選
+  type: musetalk
+  avatar_id: musetalk_1
+  # Low-latency conversation: 8 frames = 320ms at 25fps (was 640ms at 16).
+  batch_size: 8
+  model_path: ./models
+  # 嘴型貼回：Lanczos + 適度銳化可減輕 256 口型放大後的模糊；可在設定頁調整
+  mouth_sharpen: 0.5
+  paste_interpolation: lanczos
+  musetalk:
+    # Optional local TensorRT engines; setup-tensorrt.sh saves verified paths
+    # in ignored runtime_overrides.yaml. Empty paths use PyTorch.
+    unet_engine_path: ""
+    vae_engine_path: ""
+    bbox_shift: 0
+    extra_margin: 10
+    parsing_mode: jaw
+    left_cheek_width: 90
+    right_cheek_width: 90
+    upper_boundary_ratio: 0.5
+    expand: 1.5
+    mask_blur_ratio: 0.05
+    mouth_continuity: true
+    mouth_continuity_idle_alignment: true
+    opening_frames: 2
+    avatar_transition: true
+    settling_enabled: true
+    settling_frames: 5
+    settling_min_frames: 4
+    settling_max_frames: 6
+    phase_matching_enabled: true
+    phase_temporal_penalty: 0.015
+    micro_crossfade_enabled: true
+    micro_crossfade_frames: 2
+    micro_crossfade_fullframe_max_diff: 18.0
+    gap_grace_frames: 1
+
+# TTS：第一次建立數位人設定檔時成為主數位人的初始聲音；之後預設聲音由主數位人設定檔決定
+tts:
+  type: edgetts  # edgetts | googletts（其他已移除的引擎在啟動時改用 edgetts）
+  ref_file: zh-TW-HsiaoChenNeural  # 臺灣女聲（曉臻）
+  edge_persistent_worker: true  # 重用 Edge 的本機 event loop，不是持久遠端連線
+  edge_prefetch: true  # 第一片段出聲後最多預取下一段，降低片段間空窗
+  edge_connection_reuse: true  # 保留並重用 Edge 連線，避開每段重新建立連線的停頓
+
+# ASR 配置資訊，可以改對應的模型，建議browser
+asr:
+  mode: server  # 互動麥克風固定經 WebRTC 送到服務端
+  type: whisper  # faster-whisper（唯一的 STT 引擎）
+  model_size: small
+  language: zh  # /asr 上傳辨識：zh | en | auto（auto 只在中英文間偵測）；語音輪次一律中英自動偵測
+  device: auto  # auto | cpu | cuda
+  # 輸入品質閘門：無效音訊或低可信轉寫不得觸發新的對話輪次。
+  min_speech_ms: 450
+  min_audio_rms: 0.003
+  min_confidence: 0.35
+
+# LLM：預設由後端自行啟動 llama.cpp（llama-server），不需要 11434 的 Ollama；
+# Ollama 仍列為可選端點，數位人設定檔與控制台只能選擇下列端點名稱
+llm:
+  # 自訂端點與網址在此登錄。管理者可在控制台管理該端點的金鑰；
+  # 此處的 api_key 或官方端點的主機環境變數優先於控制台設定。
+  # 自訂端點請明確指定 provider：llamacpp | ollama | openai。控制台切換 Ollama／
+  # llama.cpp 時選的就是下列端點；未設定 endpoints 時，只由下方
+  # provider / base_url / api_key 產生單一端點（名稱即 provider）。
+  # 遠端範例：remote: {provider: openai, base_url: https://llm.example/v1, api_key: ${REMOTE_LLM_KEY}}
+  endpoints:
+    llamacpp: {provider: llamacpp, base_url: http://127.0.0.1:18080/v1}
+    ollama: {provider: ollama, base_url: http://localhost:11434/v1, api_key: ollama}
+  # 預設端點由 base_url 對應上方清單決定（此處＝llamacpp）。刻意不寫 llm.endpoint：
+  # 舊版 runtime_overrides.yaml 只存 provider／base_url，仍依其網址選回原端點。
+  # 要改用 Ollama：控制台或數位人設定檔選 ollama 端點，並先用 `ollama pull` 取得模型（見 README「接入 LLM」）。
+  provider: llamacpp  # llamacpp | ollama | openai
+  # engine 預設為 OpenAI 相容客戶端；測試用 `engine: fake` 以固定文字離線回答
+  # （不連任何模型伺服器，也不會出現在控制台的端點清單）。
+  # engine: fake
+  api_key: ollama  # Ollama / llama-server 都不驗證；llamacpp 端點實際用清單中的設定
+  base_url: http://127.0.0.1:18080/v1
+  model: gemma-4-E2B_q4_0-it
+  # llama.cpp 端點的模型是 llamacpp_dir 內的 GGUF 名稱，由數位人設定檔的 llm.model 選擇。
+  # 預設資料夾是專案的 models/llm/（不進 git），內含：
+  #   gemma-4-E2B_q4_0-it    預設。Gemma 4 E2B（Apache-2.0），同目錄的 gemma-4-E2B-it-mmproj.gguf
+  #                          會自動附掛供附件看圖（品質報告見 git 歷史 b2b610b:.scratch/first-audio-latency/e2b-eval/report.md）
+  # 自行接入其他 GGUF：放進 models/llm/ 即可在控制台選用；關閉思考模式（--reasoning off，請求也帶 enable_thinking: false）。
+  llamacpp_dir: models/llm  # 相對於專案根目錄；也可寫絕對路徑
+  llamacpp_host: 127.0.0.1
+  llamacpp_port: 18080
+  llamacpp_ctx: 8192          # 容納看板協定與最近10輪，避免超長 prompt 被拒絕
+  llamacpp_threads: 0         # 0=自動用滿 CPU；有 CUDA 時主要靠 GPU
+  llamacpp_allow_partial_offload: false  # 顯存放不下全部層數時：false=啟動失敗並說明；true=接受較慢的部分卸載
+  max_tokens: 128             # 模型輸出 token 安全上限，會依回覆字數自動加緩衝，避免句中硬切
+  response_max_chars: 120     # 每次回答要在這個字數內把話說完，不是多出來再切斷
+  extra_body:
+    reasoning_effort: "none"  # 僅 Ollama：關閉思考鏈，降低首字延遲
+  board:
+    enabled: true
+    max_items: 8
+
+# 回覆語音串流是唯一的回覆模式。
+reply_streaming:
+  semantic_wait_seconds: 0.5  # 控制台可調；保留首音 P95 ≤ 2.5 秒的延遲預算
+
+# 數字人舞台字幕顯示窗口；只影響舞台顯示，不限制模型生成長度
+stage:
+  clear_display_seconds: 15  # 只清畫面，保留追問記憶與附件
+  idle_reset_seconds: 60  # 清全部訪客內容並返回主角色
+  caption_max_chars: 120
+  idle_greeting_enabled: false  # 先在主數位人設定檔填寫招呼內容並儲存套用
+  idle_greeting_seconds: 30  # 空場成立後才開始倒數，不在有紀錄時預先計時
+
+# VAD 服務端語音端點檢測：固定使用 Silero；WebRTC 負責傳輸，不負責判定語音
+vad:
+  enabled: true
+  type: silero
+  sample_rate: 16000
+  frame_ms: 0  # Silero 固定 512 點 / 32ms
+  threshold: 0.5  # silero 語音機率閾值，噪聲大就調高
+  aggressiveness: 2  # 相容舊配置，不再使用
+  device: cpu  # silero 專屬：cpu | cuda | auto
+  model_path: ''  # silero 專屬：本地 silero_vad.jit/.onnx，留空自動載入
+  use_onnx: false  # silero 專屬：用 onnxruntime 推理
+  # Silero 端點檢測引數
+  speech_start_ms: 100  # 連續多久算開口
+  min_speech_ms: 250  # 太短的片段當噪聲丟掉
+  min_silence_ms: 192  # 連續靜音多久算說完；以 Silero 32 ms 幀向上取整，192＝6 幀（設 200 會進位成 7 幀＝224 ms）
+  speech_pad_ms: 150  # 片段前後各留一點，避免吃字
+  max_speech_ms: 15000  # 單段上限，0=不限制
+
+# Audio 配置資訊，不要更改
+audio:
+  fps: 50
+  sample_rate: 16000
+  # 音影像對齊補償（毫秒）。嘴型由一段 200ms 的 mel 視窗生成，而視窗是從配對的
+  # 音訊幀往後取，等效中心在 +100ms，所以嘴型會領先聲音。正值把音訊往前拉，
+  # 用來治「聲音比嘴型慢」；覺得補過頭就往下調，0 = 完全不補償。
+  # 有效範圍 -200 ~ 160（受 l=10 / r=10 限制），超過會被夾住。
+  # 註：實測 100 對「聲音比嘴慢」無改善，已調回 0；該症狀另有原因。
+  av_offset_ms: 0
+
+# Video 配置：舞台輸出的畫面尺寸與幀率
+video:
+  width: 450
+  height: 450
+  fps: 25
+
+# CustomVideo配置資訊
+custom_video:
+  config_path: ''

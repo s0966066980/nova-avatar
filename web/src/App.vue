@@ -1,0 +1,1145 @@
+<!--
+Derived from Kedreamix/Linly-Talker-Stream.
+Copyright [Linly-talker-stream@kedreamix].
+Licensed under the Apache License, Version 2.0.
+
+Substantially modified by HongXian0903, 2026.
+See LICENSE and NOTICE.
+-->
+<template>
+  <div class="app-root-shell">
+
+    <!-- ══════════════════════════════════════════════════════════════
+         1. 應用主頂部導航列 (App Top Navbar)
+         ══════════════════════════════════════════════════════════════ -->
+    <header class="app-navbar">
+      <div class="nav-brand-group">
+        <div class="nav-logo-box">
+          <i class="bi bi-robot"></i>
+        </div>
+        <div class="nav-brand-title">
+          <span>Nova Avatar</span>
+        </div>
+      </div>
+
+      <!-- 主頁面 Tabs 切換：即時演播控制台 vs 滿板系統設定中心 -->
+      <nav class="nav-main-tabs" aria-label="主要視圖切換">
+        <button
+          class="main-tab-link"
+          id="btnViewConsole"
+          aria-label="即時演播控制台"
+          :class="{ active: currentMainView === 'console' }"
+          @click="switchMainView('console')"
+        >
+          <i class="bi bi-broadcast"></i>
+          <span>即時演播控制台</span>
+        </button>
+        <button
+          class="main-tab-link"
+          id="btnViewSettings"
+          aria-label="系統設定中心"
+          :class="{ active: currentMainView === 'settings' }"
+          @click="switchMainView('settings')"
+        >
+          <i class="bi bi-sliders2"></i>
+          <span>系統設定中心</span>
+        </button>
+      </nav>
+
+      <div class="nav-status-group">
+        <div class="webrtc-chip" :class="{ 'is-ok': isConnected, 'is-busy': connectionStatus === 'connecting' }" role="status">
+          <span class="live-dot" :class="{ 'connected': isConnected }" aria-hidden="true"></span>
+          <span>{{ isConnected ? 'WebRTC 已連線' : (connectionStatus === 'connecting' ? '連線中...' : 'WebRTC 未連線') }}</span>
+          <span class="webrtc-session-id">{{ sessionId > 0 ? '#' + sessionId : '—' }}</span>
+        </div>
+        <div v-if="voiceBadgeText" class="voice-badge-pill" id="voiceStatusBadge" role="status">
+          <i :class="isRecordingVoice ? 'bi bi-mic-fill' : 'bi bi-soundwave'"></i>
+          <span>{{ voiceBadgeText }}</span>
+        </div>
+        <button type="button" class="nav-logout-btn" aria-label="登出控制台" title="登出控制台" @click="logout">
+          <i class="bi bi-box-arrow-right"></i>
+        </button>
+      </div>
+    </header>
+
+    <!-- ══════════════════════════════════════════════════════════════
+         2. 頁面視圖容器 (Page Views)
+         ══════════════════════════════════════════════════════════════ -->
+    <div class="app-viewport">
+      <div v-if="llmPartialGpu" class="llm-gpu-warning status-banner is-warn" role="alert">
+        <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+        <span>{{ t('notifications.llmPartialGpu') }}</span>
+      </div>
+
+      <!-- ──────────────────────────────────────────────────────────
+           頁面 A：即時演播控制台 (Studio Console View)
+           ────────────────────────────────────────────────────────── -->
+      <div class="page-view" :class="{ active: currentMainView === 'console' }" id="viewConsole">
+        <div
+          v-if="googleQuotaAlert.visible"
+          id="googleTtsQuotaBanner"
+          class="google-console-quota-banner"
+          :class="googleQuotaAlert.severity === 'danger' ? 'danger' : 'warning'"
+          role="alert"
+        >
+          <div class="google-console-quota-banner-content">
+            <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+            <div>
+              <strong>{{ googleQuotaAlert.headline }}</strong>
+              <span v-if="googleQuotaAlert.details.length" class="google-console-quota-banner-details">
+                {{ googleQuotaAlert.details.join(' · ') }}
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            class="sample-btn"
+            @click="switchMainView('settings', 'interaction')"
+          >
+            <i class="bi bi-sliders" aria-hidden="true"></i> 前往額度設定
+          </button>
+        </div>
+
+        <div class="studio-layout">
+
+          <!-- 左側：對話調度與互動區 (studio-chat-panel) -->
+          <div class="studio-chat-panel">
+            <div class="chat-sub-toolbar">
+              <div class="mode-pills-wrap" role="group" aria-label="控制台操作模式">
+                <button
+                  class="mode-pill-btn"
+                  :class="{ active: activeMode === 'chat' }"
+                  :aria-pressed="activeMode === 'chat'"
+                  @click="selectMode('chat')"
+                >
+                  <i class="bi bi-chat-text"></i> 對話模式
+                </button>
+                <button
+                  class="mode-pill-btn"
+                  :class="{ active: activeMode === 'tts' }"
+                  :aria-pressed="activeMode === 'tts'"
+                  @click="selectMode('tts')"
+                >
+                  <i class="bi bi-volume-up"></i> 朗讀模式
+                </button>
+                <button
+                  class="mode-pill-btn"
+                  :class="{ active: activeMode === 'validation' }"
+                  :aria-pressed="activeMode === 'validation'"
+                  @click="selectMode('validation')"
+                >
+                  <i class="bi bi-speedometer2"></i> 語音驗證
+                </button>
+              </div>
+              <div class="console-toolbar-actions">
+                <button
+                  v-show="activeMode === 'chat'"
+                  class="sample-btn"
+                  @click="clearChatHistory"
+                  :disabled="!isConnected || !roleInputAllowed"
+                  :title="isConnected ? t('chat.clearHistory') : t('notifications.connectFirst')"
+                  style="padding: 4px 10px;"
+                >
+                  <i class="bi bi-trash"></i> 清空紀錄
+                </button>
+              </div>
+            </div>
+
+            <div class="role-console-controls" role="group" aria-label="目前控制台對話的角色操作">
+              <span>{{ activeRoleName }}<template v-if="roleRuntime.enabled"> · {{ rolePhaseLabel(roleRuntime.phase) }}</template></span>
+              <span class="console-locale-summary">回覆語系：{{ consoleLocaleLabel }}</span>
+              <button v-if="roleRuntime.can_return" type="button" class="sample-btn" :disabled="roleBusy || !canRoleReturn(roleRuntime)" @click="roleAction('/return')">返回主數位人</button>
+              <button v-if="roleRuntime.enabled" type="button" class="sample-btn" :disabled="roleBusy || roleRuntime.phase === 'transition'" @click="roleAction('/stop')">停止回答</button>
+              <label v-if="roleRuntime.enabled && activeMode === 'chat'">對話紀錄
+                <select v-model="historyProfile" aria-label="查看角色對話紀錄">
+                  <option value="">全部角色</option>
+                  <option v-for="p in roleLibrary?.profiles || []" :key="p.id" :value="p.id">{{ p.name }}</option>
+                </select>
+              </label>
+              <p v-if="!roleInputAllowed">角色準備或轉場中，請稍候。</p>
+              <p v-else-if="roleRuntime.error" role="status">{{ roleRuntime.error }}</p>
+            </div>
+
+            <!-- 快捷提問膠囊列 -->
+            <div v-show="activeMode === 'chat'" class="quick-chips-row">
+              <span class="quick-chips-label"><i class="bi bi-lightning-charge" aria-hidden="true"></i> 快捷指令:</span>
+              <button class="chip-item board-chip" @click="quickSend('請整理 Nova Avatar 三大核心技術優勢並輸出看板')">
+                <i class="bi bi-layout-text-sidebar" aria-hidden="true"></i> 核心技術優勢 (BOARD)
+              </button>
+              <button class="chip-item board-chip" @click="quickSend('請列出系統安裝部署四步驟')">
+                <i class="bi bi-layout-text-sidebar" aria-hidden="true"></i> 部署步驟 (BOARD)
+              </button>
+              <button class="chip-item" @click="quickSend('你好！請簡短自我介紹')">
+                <i class="bi bi-chat-dots" aria-hidden="true"></i> 自我介紹 (SIMPLE)
+              </button>
+              <button class="chip-item" @click="quickSend('今天台北天氣如何？')">
+                <i class="bi bi-chat-dots" aria-hidden="true"></i> 日常天氣問候
+              </button>
+            </div>
+
+            <VoiceTestPanel
+              v-if="voiceTestVisited"
+              v-show="activeMode === 'validation'"
+              ref="voiceTestPanelRef"
+              :session-id="sessionId"
+              :connected="isConnected && roleInputAllowed"
+              :busy="isThinking || ['avatar_speaking', 'tail_guard'].includes(voiceState)"
+              :voice-state="voiceState"
+              @close="selectMode('chat')"
+              @started="handleVoiceTestStarted"
+              @finished="handleVoiceTestFinished"
+              @notification="showNotification"
+            />
+
+            <!-- 對話模式：對話訊息瀑布流 -->
+            <div v-if="activeMode === 'chat'" class="chat-flow-container" id="chatFlowBox" ref="messagesRef">
+              <WebSearchSources :phase="activeWebSearch.phase" />
+              <div
+                v-for="(msg, index) in visibleChatMessages"
+                :key="index"
+                class="bubble-row"
+                :class="msg.type === 'user' ? 'user' : 'ai'"
+              >
+                <div class="bubble-avatar">
+                  <i :class="msg.type === 'user' ? 'bi bi-person-fill' : 'bi bi-robot'"></i>
+                </div>
+                <div class="bubble-card">
+                  <div v-if="msg.profileId" class="role-message-label">{{ profileName(msg.profileId) }}<span v-if="msg.handoffId"> · 交接 {{ msg.handoffId.slice(0, 8) }}</span></div>
+                  <div v-if="appSettings.showTimestamp && msg.time" style="font-size: 10.5px; opacity: 0.6; margin-bottom: 4px; font-family: var(--font-mono);">{{ msg.time }}</div>
+                  <!-- eslint-disable-next-line vue/no-v-html -- renderMarkdown drops raw HTML and runs DOMPurify -->
+                  <div v-html="renderMarkdown(msg.text)"></div>
+                  <div v-if="msg.pending" role="status" aria-live="polite" style="font-size: 12px; color: var(--text-muted);">傳送中…</div>
+                  <div
+                    v-if="msg.type === 'ai' && msg.voiceTurnId && ragByTurn[msg.voiceTurnId]
+                      && (ragByTurn[msg.voiceTurnId].status === 'unavailable'
+                        || ragByTurn[msg.voiceTurnId].status === 'timeout'
+                        || ragByTurn[msg.voiceTurnId].sources.length)"
+                    class="rag-turn-status"
+                  >
+                    <div v-if="ragByTurn[msg.voiceTurnId].status === 'unavailable'" class="rag-turn-warning" role="status">
+                      <i class="bi bi-exclamation-circle" aria-hidden="true"></i>
+                      知識庫暫時無法連線，本輪沿用一般回答。
+                    </div>
+                    <div v-else-if="ragByTurn[msg.voiceTurnId].status === 'timeout'" class="rag-turn-warning" role="status">
+                      <i class="bi bi-exclamation-circle" aria-hidden="true"></i>
+                      本輪未取得檢索：知識庫回應逾時，本輪沿用一般回答。
+                    </div>
+                    <details v-else-if="ragByTurn[msg.voiceTurnId].sources.length" class="rag-turn-references">
+                      <summary>檢索參考 · {{ ragByTurn[msg.voiceTurnId].sources.length }} 段</summary>
+                      <ol>
+                        <li v-for="(source, sourceIndex) in ragByTurn[msg.voiceTurnId].sources" :key="`${source.document_id}-${sourceIndex}`">
+                          <strong>{{ source.document_name || '未命名文件' }}</strong>
+                          <p>{{ source.content }}</p>
+                        </li>
+                      </ol>
+                    </details>
+                  </div>
+                  <WebSearchSources v-if="msg.type === 'ai' && webByTurn[msg.voiceTurnId]" :result="webByTurn[msg.voiceTurnId]" />
+                  <div v-if="msg.boardItems && msg.boardItems.length" class="inline-board-preview">
+                    <div class="inline-board-title"><i class="bi bi-stars"></i> 看板同步資料：</div>
+                    <ul class="inline-board-list">
+                      <li v-for="(bItem, bIdx) in msg.boardItems" :key="bIdx">
+                        <span class="num-tag">{{ String(bIdx + 1).padStart(2, '0') }}</span>
+                        <span><strong>{{ bItem.title }}：</strong>{{ bItem.body }}</span>
+                      </li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
+
+              <div v-if="isThinking" class="bubble-row ai">
+                <div class="bubble-avatar"><i class="bi bi-robot"></i></div>
+                <div class="bubble-card">
+                  <div style="display: flex; gap: 5px; align-items: center; padding: 4px 0;">
+                    <span style="width: 7px; height: 7px; background: currentColor; border-radius: 50%; opacity: 0.4; animation: pulse 1.2s infinite ease-in-out;"></span>
+                    <span style="width: 7px; height: 7px; background: currentColor; border-radius: 50%; opacity: 0.7; animation: pulse 1.2s infinite ease-in-out 0.2s;"></span>
+                    <span style="width: 7px; height: 7px; background: currentColor; border-radius: 50%; opacity: 1.0; animation: pulse 1.2s infinite ease-in-out 0.4s;"></span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 朗讀模式 -->
+            <div v-else-if="activeMode === 'tts'" class="tts-mode-workspace">
+              <div style="font-size: 14px; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 6px;">
+                <i class="bi bi-file-text" style="color: var(--brand-light);"></i> {{ t('chat.ttsTitle') }}
+              </div>
+              <textarea
+                v-model="ttsInput"
+                class="std-textarea"
+                :placeholder="isConnected ? t('chat.ttsInputPlaceholder') : t('chat.inputPlaceholderDisconnected')"
+                :disabled="!isConnected || !roleInputAllowed"
+                rows="10"
+                style="flex: 1; resize: none;"
+              ></textarea>
+              <button
+                class="btn-send-main"
+                @click="sendTTSMessage"
+                :disabled="!isConnected || !roleInputAllowed || !ttsInput.trim()"
+                style="align-self: flex-end; padding: 10px 24px;"
+              >
+                <i class="bi bi-play-circle-fill"></i>
+                <span>{{ t('chat.ttsButton') }}</span>
+              </button>
+            </div>
+
+            <!-- 底部輸入操作塢 -->
+            <div class="studio-input-dock" v-show="activeMode === 'chat'">
+              <ConversationComposer ref="composerRef" v-model="chatInput" :session-id="sessionId" :connected="isConnected && roleInputAllowed"
+                @submitting="onComposerSubmitting" @accepted="onComposerAccepted"
+                @submission-finished="onComposerSubmissionFinished" @editing="onComposerEditing" />
+              <div class="input-actions-bar">
+                <div class="vad-status-label">
+                  <i class="bi bi-check-circle-fill" :style="{ color: isConnected ? 'var(--success)' : 'var(--text-muted)' }"></i>
+                  <span>{{ isConnected ? (handsFreeTalk ? 'Silero VAD 免持聆聽就緒 · 靜音 650ms 自動送出' : '文字模式就緒 · 點選按住說話或輸入') : '等待 WebRTC 連線就緒...' }}</span>
+                </div>
+                <div class="dock-buttons-wrap">
+                  <button
+                    class="btn-voice-push"
+                    id="btnPushVoice"
+                    :class="{ 'active-listening': isRecordingVoice }"
+                    :disabled="!isConnected || !roleInputAllowed"
+                    @mousedown="handleVoiceButtonPress"
+                    @mouseup="handleVoiceButtonRelease"
+                    @click="handleVoiceButtonClick"
+                    @touchstart.prevent="handleVoiceButtonPress"
+                    @touchend="handleVoiceButtonRelease"
+                  >
+                    <i class="bi bi-mic-fill"></i>
+                    <span id="voicePushText">{{ voiceButtonLabel }}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 右側：9:16 數位人展示舞台 (studio-stage-panel) -->
+          <div class="studio-stage-panel">
+            <div class="stage-sub-header">
+              <div style="display: flex; align-items: center; gap: 6px;">
+                <i class="bi bi-camera-video-fill" style="color: var(--brand-light);"></i>
+                <span>數位人預覽</span>
+              </div>
+            </div>
+
+            <div class="stage-viewport-center">
+              <div class="stage-ratio-box" ref="videoWrapperRef" :data-board-style="runtime.stage.board_style || 'glass'">
+                <img
+                  v-if="!isConnected && consoleScenePreviewUrl"
+                  :src="consoleScenePreviewUrl"
+                  :alt="`${currentAvatar.label || currentAvatar.name || currentAvatar.id} 數位人預覽`"
+                  class="stage-avatar-preview"
+                />
+                <svg v-else-if="!isConnected" viewBox="0 0 200 320" style="position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;">
+                  <ellipse cx="100" cy="115" rx="36" ry="46" fill="#94a3b8"/>
+                  <path d="M45 320C40 250 55 195 80 175C90 167 110 167 120 175C145 195 160 250 155 320H45Z" fill="#1e293b"/>
+                  <ellipse cx="88" cy="108" rx="4" ry="3" fill="#0f172a"/>
+                  <ellipse cx="112" cy="108" rx="4" ry="3" fill="#0f172a"/>
+                  <path d="M92 135Q100 144 108 135Q100 139 92 135Z" fill="#f43f5e"/>
+                </svg>
+
+                <video id="video" ref="videoRef" autoplay playsinline style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 1;" :style="{ opacity: isConnected ? 1 : 0 }"></video>
+
+                <!-- 舞台回答看板 (浮層) -->
+                <div
+                  v-if="visibleBoard.items.length && !stageBoard.hidden"
+                  class="board-float-window"
+                  id="boardFloat"
+                  :style="consoleBoardStyle"
+                  style="z-index: 2;"
+                >
+                  <div class="board-window-header">
+                    <span class="board-window-title"><i class="bi bi-layout-sidebar-reverse"></i> {{ visibleBoard.title || '核心優勢看板' }}</span>
+                    <button class="btn-board-x" @click="stageBoard.hidden = true">✕</button>
+                  </div>
+                  <ul class="board-window-items">
+                    <li v-for="(item, index) in visibleBoard.items" :key="index">
+                      {{ String(index + 1).padStart(2, '0') }}. {{ item.title }}{{ item.body ? `：${item.body}` : '' }}
+                    </li>
+                  </ul>
+                </div>
+
+                <button
+                  v-if="visibleBoard.items.length"
+                  class="board-open-pill"
+                  id="boardOpenPill"
+                  type="button"
+                  :style="consoleBoardOpenPresentation.style"
+                  :data-edge="consoleBoardOpenPresentation.edge"
+                  :aria-pressed="!stageBoard.hidden"
+                  style="z-index: 2;"
+                  @click="stageBoard.hidden = !stageBoard.hidden"
+                >
+                  <span class="stage-board-open-icon" aria-hidden="true">{{ consoleBoardOpenPresentation.icon }}</span> {{ stageBoard.hidden ? '展開看板' : '收合看板' }} ({{ visibleBoard.items.length }}項)
+                </button>
+
+                <div v-if="stageCaptionText" class="stage-captions-sub" style="z-index: 2;">
+                  「{{ stageCaptionText }}」
+                </div>
+
+                <div class="recording-badge" v-if="isRecording" style="position: absolute; top: 12px; left: 12px; background: rgba(239, 68, 68, 0.9); color: #fff; padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; display: flex; align-items: center; gap: 6px; z-index: 3;">
+                  <i class="bi bi-record-circle"></i>
+                  {{ t('video.recording') }}
+                </div>
+              </div>
+            </div>
+
+            <div class="stage-dock-footer">
+              <div class="stage-footer-actions">
+                <button
+                  v-if="!isConnected"
+                  class="btn-stage-sub"
+                  @click="handleStartConnection"
+                  :disabled="!canConnect"
+                  :title="connectDisabledTitle"
+                >
+                  <i class="bi bi-play-circle" v-if="canConnect"></i>
+                  <i class="bi bi-hourglass-split spin" v-else-if="!backendReady"></i>
+                  <i class="bi bi-sliders" v-else></i>
+                  {{ connectButtonLabel }}
+                </button>
+                <button
+                  v-else
+                  class="btn-stage-sub connected-state"
+                  id="btnToggleConn"
+                  @click="handleStopConnection"
+                >
+                  <i class="bi bi-stop-circle"></i> 中斷連線
+                </button>
+
+                <button
+                  v-if="isConnected && replyPlaybackState === 'blocked'"
+                  type="button"
+                  class="btn-stage-sub"
+                  @click="resumePlayback"
+                  :title="t('video.enableSoundHint')"
+                >
+                  <i class="bi bi-volume-up" aria-hidden="true"></i>
+                  {{ t('video.enableSound') }}
+                </button>
+
+                <button
+                  class="btn-stage-sub"
+                  @click="isRecording ? handleStopRecord() : handleStartRecord()"
+                  :disabled="!isConnected"
+                >
+                  <i class="bi bi-record-circle" :style="{ color: isRecording ? 'var(--danger)' : '' }"></i>
+                  {{ isRecording ? '停止錄影' : '開始錄影' }}
+                </button>
+
+                <button
+                  v-if="lastRecordFile"
+                  class="btn-stage-sub"
+                  @click="downloadRecord"
+                >
+                  <i class="bi bi-download"></i>
+                  下載錄影
+                </button>
+              </div>
+              <button class="btn-stage-sub" @click="openStageWindow" title="在新分頁開啟獨立 9:16 舞台視窗">
+                <i class="bi bi-box-arrow-up-right"></i> 獨立舞台視窗
+              </button>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- ──────────────────────────────────────────────────────────
+           頁面 B：★ 獨立滿板系統設定中心 (Full Bleed Settings Suite)
+           ────────────────────────────────────────────────────────── -->
+      <div class="page-view" :class="{ active: currentMainView === 'settings' }" id="viewSettings">
+        <SettingsPanel
+          ref="settingsPanelRef"
+          :is-connected="isConnected || connectionStatus === 'connecting'"
+          :theme-preference="themePreference"
+          :connection-status="connectionStatus"
+          :llm-partial-gpu="llmPartialGpu"
+          :session-id="sessionId"
+          @conversation-summary="conversationSummary = $event"
+          @settings-changed="onSettingsChanged"
+          @notification="showNotification"
+          @request-disconnect="handleStopConnection"
+          @avatar-ready="onAvatarReady"
+          @close-settings="switchMainView('console')"
+        />
+      </div>
+
+    </div>
+
+    <input type="hidden" id="sessionid" :value="sessionId">
+
+    <!-- 除錯面板 -->
+    <DebugPanel
+      v-if="appSettings.showDebugPanel"
+      :connection-status="connectionStatus"
+      :session-id="sessionId"
+    />
+
+    <!-- 通知提示（狀態第四層）：圖示＋文字，左側色條依語氣 -->
+    <div class="notification-container" role="status" aria-live="polite">
+      <transition-group name="notification">
+        <div
+          v-for="notification in notifications"
+          :key="notification.id"
+          class="notification"
+          :class="notification.type"
+        >
+          <i :class="getNotificationIcon(notification.type)" aria-hidden="true"></i>
+          <span>{{ notification.message }}</span>
+        </div>
+      </transition-group>
+    </div>
+
+  </div>
+</template>
+
+<script setup>
+import WebSearchSources from './components/WebSearchSources.vue'
+import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
+import DebugPanel from './components/DebugPanel.vue'
+import SettingsPanel from './components/SettingsPanel.vue'
+import VoiceTestPanel from './components/VoiceTestPanel.vue'
+import ConversationComposer from './components/ConversationComposer.vue'
+import { useWebRTC } from './composables/useWebRTC'
+import { useI18n } from './composables/useI18n'
+import { useNotifications } from './composables/useNotifications.js'
+import { useRuntimeSettings } from './composables/useRuntimeSettings'
+import { useRoles } from './composables/useRoles.js'
+import { canRoleInput, canRoleReturn, rolePhaseLabel } from './roles/roleState.js'
+import { logout } from './adminSession.js'
+import { avatarScenePreviewUrl } from './stage/scenePreview.js'
+import { useConsoleConversation } from './composables/useConsoleConversation.js'
+import { createVoiceEventHandler } from './console/consoleVoiceEvents.js'
+import { useConsoleBoard } from './console/useConsoleBoard.js'
+import { useRecording } from './console/useRecording.js'
+import { useConsoleConnection } from './console/useConsoleConnection.js'
+import { useConsolePreferences } from './console/useConsolePreferences.js'
+import { renderMarkdown } from './markdown.js'
+import { useBackendHealth } from './console/useBackendHealth.js'
+import { useGoogleQuotaAlert } from './console/useGoogleQuotaAlert.js'
+
+const { t, setLocale, loadLocale } = useI18n()
+const { roleRuntime, roleLibrary, roleRequest, roleEvent } = useRoles()
+const roleBusy = ref(false)
+const historyProfile = ref('')
+const roleInputAllowed = computed(() => canRoleInput(roleRuntime, 'console'))
+const activeRoleName = computed(() => profileName(roleRuntime.active_profile_id))
+function profileName(id) { return roleLibrary.value?.profiles.find(p => p.id === id)?.name || id || '目前角色' }
+async function roleAction(path, body) {
+  roleBusy.value = true
+  try { await roleRequest(path, 'POST', { ...body, sessionid: sessionId.value }) }
+  catch (error) { showNotification(error.message, 'error') }
+  finally { roleBusy.value = false }
+}
+const {
+  vad,
+  vadDraft,
+  loadVadSettings,
+  applyVadSettings,
+  runtime,
+  speech,
+  loadSpeechSettings,
+  loadGoogleTtsQuota,
+  isStageConfiguring,
+  selectedBoardPreview
+} = useRuntimeSettings()
+const { activeRoleProfile, activeTtsType, googleQuotaAlert } = useGoogleQuotaAlert({ roleRuntime, roleLibrary, speech, runtime })
+const handsFreeTalk = computed(() => Boolean(vad.enabled))
+
+const sessionId = ref(0)
+const connectionStatus = ref('disconnected')
+const activeMode = ref('chat')
+const voiceTestVisited = ref(false)
+const selectMode = (mode) => {
+  if (mode === 'validation') voiceTestVisited.value = true
+  activeMode.value = mode
+}
+const conversationSummary = ref(null)
+const consoleLocaleLabel = computed(() => {
+  if (!sessionId.value) return '待連線'
+  if (conversationSummary.value?.sessionId !== sessionId.value) return '讀取中'
+  return conversationSummary.value.locale === 'en-US' ? 'English' : '繁體中文'
+})
+const chatInput = ref('')
+const composerRef = ref(null)
+const onComposerSubmitting = ({ text, requestId }) => {
+  addMessage(text, 'user', { requestId, pending: true })
+}
+const onComposerAccepted = ({ text, requestId, turnId }) => {
+  const message = chatMessages.value.find(item => item.requestId === requestId && item.pending)
+  if (message) Object.assign(message, { text, pending: false, voiceTurnId: turnId })
+  else addMessage(text, 'user', { voiceTurnId: turnId })
+  isThinking.value = true
+}
+const onComposerSubmissionFinished = ({ requestId, error }) => {
+  chatMessages.value = chatMessages.value.filter(item => !(item.requestId === requestId && item.pending))
+  if (error) showNotification(error, 'error')
+}
+let composerCaptureBefore = null
+const onComposerEditing = (editing) => {
+  if (editing) {
+    if (composerCaptureBefore === null) composerCaptureBefore = getCaptureRequested()
+    setCaptureEnabled(false)
+  } else if (composerCaptureBefore !== null) {
+    if (isConnected.value) setCaptureEnabled(composerCaptureBefore)
+    composerCaptureBefore = null
+  }
+}
+const ttsInput = ref('')
+const isThinking = ref(false)
+const isRecordingVoice = ref(false)
+const voiceState = ref('disconnected')
+const avatarSpeaking = computed(() => voiceState.value === 'avatar_speaking')
+const messagesRef = ref(null)
+const { notifications, showNotification, getNotificationIcon } = useNotifications()
+const {
+  isRecording,
+  lastRecordFile,
+  startRecord: handleStartRecord,
+  stopRecord: handleStopRecord,
+  downloadRecord
+} = useRecording({ sessionId, showNotification, t })
+
+// 設定中心與導航參照
+const settingsPanelRef = ref(null)
+const currentMainView = ref('console')
+
+const isSettingsCenterActive = computed(() => {
+  return currentMainView.value === 'settings'
+})
+const openStudioView = () => {
+  currentMainView.value = 'console'
+}
+const openSettingsCenter = (subTab = null) => {
+  currentMainView.value = 'settings'
+  if (subTab && settingsPanelRef.value?.selectSettingsTab) {
+    settingsPanelRef.value.selectSettingsTab(subTab)
+  }
+}
+const switchMainView = (viewKey, subTabKey = null) => {
+  currentMainView.value = viewKey
+  if (viewKey === 'settings' && subTabKey && settingsPanelRef.value?.selectSettingsTab) {
+    settingsPanelRef.value.selectSettingsTab(subTabKey)
+  }
+}
+const quickSend = (txt) => {
+  selectMode('chat')
+  chatInput.value = txt
+  return sendChatMessage(txt)
+}
+const openStageWindow = () => {
+  window.open('stage.html', '_blank')
+}
+
+const currentAvatar = computed(() => {
+  const characters = Array.isArray(runtime.characters) ? runtime.characters : []
+  const roleAvatar = roleRuntime.active_avatar_id
+  return characters.find(character => character.id === (roleAvatar || runtime.avatar?.avatar_id)) || null
+})
+
+const consoleScenePreviewUrl = computed(() => avatarScenePreviewUrl(
+  currentAvatar.value,
+  runtime.stage?.background_id
+))
+
+const voiceBadgeText = computed(() => {
+  if (isRecordingVoice.value) return '聆聽使用者發話中'
+  if (voiceState.value === 'avatar_speaking') return '數位人說話中'
+  return ''
+})
+
+// 快速指令選單狀態
+const showQuickCommands = ref(false)
+const quickCommands = [
+  '你好，請介紹一下自己',
+  '請用看板列出三個健康飲食原則',
+  '今天天氣如何？',
+  '講一個有趣的笑話',
+  '如何學習程式設計？'
+]
+
+// 插入快速指令
+const insertQuickCommand = (cmd) => {
+  chatInput.value = cmd
+  showQuickCommands.value = false
+  // 自動聚焦輸入框
+  nextTick(() => {
+    const textarea = document.querySelector('.textarea-wrapper textarea')
+    if (textarea) textarea.focus()
+  })
+}
+
+// 點擊外部關閉快速指令選單
+const closeQuickCommandsOnOutsideClick = (e) => {
+  if (showQuickCommands.value && !e.target.closest('.quick-commands-menu') && !e.target.closest('.btn-quick-cmd')) {
+    showQuickCommands.value = false
+  }
+}
+
+function askPreset(query) {
+  chatInput.value = query
+  return sendChatMessage(query)
+}
+const {
+  backendReady,
+  modelReady,
+  llmPartialGpu,
+  checkBackendReady,
+  onAvatarReady,
+  start: startBackendHealth,
+  stop: stopBackendHealth
+} = useBackendHealth({ showNotification, t })
+const voiceTestPanelRef = ref(null)
+const videoWrapperRef = ref(null)
+const {
+  stageBoard,
+  visibleBoard,
+  consoleBoardStyle,
+  consoleBoardOpenPresentation,
+  acknowledgeRenderedBoardItems,
+  attach: attachConsoleBoard,
+  detach: detachConsoleBoard
+} = useConsoleBoard({
+  runtime,
+  isStageConfiguring,
+  selectedBoardPreview,
+  // useWebRTC is created after handleVoiceEvent, so resolve it on first use.
+  getAcknowledgeBoardDisplay: () => acknowledgeBoardDisplay
+})
+
+const videoRef = ref(null)
+const { appSettings, themePreference, onSettingsChanged } = useConsolePreferences({ setLocale, videoRef })
+
+const isConnected = computed(() => connectionStatus.value === 'connected')
+const canConnect = computed(() => (
+  backendReady.value
+  && modelReady.value
+  && connectionStatus.value !== 'connecting'
+))
+const connectButtonLabel = computed(() => {
+  if (!backendReady.value) return t('video.backendStarting')
+  if (!modelReady.value) return t('video.selectAvatarFirst')
+  return t('video.connect')
+})
+const connectDisabledTitle = computed(() => {
+  if (!backendReady.value) return t('tooltips.connectDisabled')
+  if (!modelReady.value) return t('tooltips.selectAvatarFirst')
+  return ''
+})
+
+const statusClass = computed(() => {
+  return {
+    'status-connected': connectionStatus.value === 'connected',
+    'status-connecting': connectionStatus.value === 'connecting',
+    'status-disconnected': connectionStatus.value === 'disconnected'
+  }
+})
+
+const statusText = computed(() => {
+  const statusMap = {
+    'connected': t('header.status.connected'),
+    'connecting': t('header.status.connecting'),
+    'disconnected': t('header.status.disconnected')
+  }
+  return statusMap[connectionStatus.value] || t('header.status.disconnected')
+})
+
+const getVoiceButtonTitle = computed(() => {
+  if (!isConnected.value) {
+    return t('tooltips.voiceDisabled')
+  }
+  if (avatarSpeaking.value) return t('tooltips.voiceInterrupt')
+  if (handsFreeTalk.value) {
+    return isRecordingVoice.value ? t('tooltips.voiceRecording') : t('tooltips.voiceContinuous')
+  }
+  return t('tooltips.voiceHold')
+})
+
+const voiceButtonLabel = computed(() => {
+  if (avatarSpeaking.value) return t('chat.voiceButtonInterrupt')
+  if (handsFreeTalk.value) {
+    return isRecordingVoice.value
+      ? t('chat.voiceButtonRecordingContinuous')
+      : t('chat.voiceButtonContinuous')
+  }
+  return isRecordingVoice.value
+    ? t('chat.voiceButtonRecording')
+    : t('chat.voiceButton')
+})
+
+const voiceStateLabel = computed(() => {
+  const known = new Set([
+    'preparing', 'listening', 'speech_detected', 'stt', 'llm', 'tts_ready',
+    'avatar_speaking', 'tail_guard', 'paused', 'degraded', 'reconnecting', 'error'
+  ])
+  const key = known.has(voiceState.value) ? voiceState.value : 'paused'
+  return t(`voiceStates.${key}`)
+})
+
+const {
+  chatMessages,
+  captionEpoch,
+  visibleChatMessages,
+  ragByTurn,
+  webByTurn,
+  activeWebSearch,
+  assistantStreamState,
+  getCurrentTime,
+  scrollMessagesToEnd,
+  addMessage,
+  resetChatMessages,
+  clearChatHistory,
+  stageCaptionText
+} = useConsoleConversation({ roleRuntime, historyProfile, sessionId, isConnected, messagesRef, showNotification, t })
+
+const { handleVoiceEvent, handleVoiceTestStarted, handleVoiceTestFinished } = createVoiceEventHandler({
+  composerRef, activeWebSearch, webByTurn, roleEvent, voiceTestPanelRef,
+  voiceState, isRecordingVoice, isThinking, chatMessages, assistantStreamState,
+  ragByTurn, captionEpoch, stageBoard, activeTtsType, loadGoogleTtsQuota,
+  scrollMessagesToEnd, addMessage, getCurrentTime, showNotification, t,
+  acknowledgeRenderedBoardItems
+})
+
+const replyPlaybackState = ref('idle')
+
+const webrtc = useWebRTC({
+  onNotification: showNotification,
+  onVoiceEvent: handleVoiceEvent,
+  onPlaybackState: (state) => {
+    replyPlaybackState.value = state
+  },
+  onSessionId: (id) => {
+    sessionId.value = id
+  },
+  onConnectionState: (state) => {
+    if (state === 'connected') connectionStatus.value = 'connected'
+    if (state === 'failed') connectionStatus.value = 'disconnected'
+    if (state === 'preparing' || state === 'reconnecting') {
+      connectionStatus.value = 'connecting'
+      voiceState.value = 'reconnecting'
+    }
+    if (state === 'text_only') voiceState.value = 'degraded'
+  }
+})
+const {
+  startPlay,
+  stopPlay,
+  resumePlayback,
+  setCaptureEnabled,
+  getCaptureRequested,
+  acknowledgeBoardDisplay,
+} = webrtc
+const {
+  handleStartConnection,
+  handleStopConnection,
+  handleVoiceButtonPress,
+  handleVoiceButtonRelease,
+  handleVoiceButtonClick
+} = useConsoleConnection({
+  webrtc,
+  openSession: () => startPlay(null, false),
+  connectionStatus,
+  sessionId,
+  voiceState,
+  isRecordingVoice,
+  handsFreeTalk,
+  roleInputAllowed,
+  isConnected,
+  avatarSpeaking,
+  backendReady,
+  modelReady,
+  appSettings,
+  startRecord: handleStartRecord,
+  showNotification,
+  t
+})
+
+// 清空輸入框
+const clearInput = () => {
+  chatInput.value = ''
+}
+
+const sendChatMessage = async (message) => {
+  // Let the connection/mode props settle; the question itself is passed
+  // explicitly instead of being read back through the v-model watchers.
+  await nextTick()
+  if (!isConnected.value) {
+    showNotification(t('notifications.connectFirst'), 'warning')
+    return
+  }
+  if (!roleInputAllowed.value) {
+    showNotification('角色準備或轉場中，請稍候再送出。', 'warning')
+    return
+  }
+  const composer = composerRef.value
+  if (!composer) {
+    showNotification('對話輸入尚未就緒，請稍後再試。', 'warning')
+    return
+  }
+  return composer.send(message)
+}
+
+const sendTTSMessage = async () => {
+  if (!ttsInput.value.trim()) return
+  if (!roleInputAllowed.value) return
+  
+  // 檢查是否已連線
+  if (!isConnected.value) {
+    showNotification(t('notifications.connectFirst'), 'warning')
+    return
+  }
+  
+  const message = ttsInput.value
+  
+  try {
+    const response = await fetch('/human', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text: message,
+        type: 'echo',
+        interrupt: true,
+        sessionid: sessionId.value
+      })
+    })
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok || data.code === -1) {
+      throw new Error(data.msg || `HTTP ${response.status}`)
+    }
+    
+    addMessage(`已傳送朗讀請求：${message.substring(0, 50)}${message.length > 50 ? '...' : ''}`, 'system')
+    ttsInput.value = ''
+  } catch (error) {
+    console.error('Failed to send TTS message:', error)
+    showNotification(t('notifications.ttsFailed'), 'error')
+  }
+}
+
+onUnmounted(() => {
+  stopBackendHealth()
+  stopPlay()
+  detachConsoleBoard()
+})
+
+
+onMounted(async () => {
+  roleRequest().catch(error => showNotification(error.message, 'error'))
+  console.log('✅ Vue 應用已掛載')
+  console.log('後端 API 地址: /offer (通過 Vite proxy 轉發到 localhost:8010)')
+  
+  // 載入語言設定
+  loadLocale()
+  
+  
+  attachConsoleBoard(videoWrapperRef.value)
+
+  // 拉一次 VAD / 識別來源，決定錄音走瀏覽器識別還是後端（後端才過 VAD）
+  loadVadSettings().then(async () => {
+    vadDraft.type = 'silero'
+    if (vad.type !== 'silero' || (vad.enabled && vad.asr_mode !== 'server')) {
+      await applyVadSettings()
+    }
+  }).catch((error) => {
+    console.warn('讀取 VAD 設定失敗，按瀏覽器識別處理:', error.message)
+  })
+  void loadSpeechSettings?.().catch(() => {})
+
+  // 開始輪詢檢查後端是否就緒
+  startBackendHealth()
+})
+</script>
+
+<style>
+.llm-gpu-warning { margin: 12px 24px 0; }
+.quick-chips-label { font-size: 12px; color: var(--text-3); font-weight: 700; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
+
+.role-console-controls {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 12px;
+}
+.role-console-controls label { display: flex; align-items: center; gap: 6px; }
+.console-locale-summary { color: var(--text-secondary); }
+.console-toolbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tts-mode-workspace { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; padding: 18px; gap: 12px; overflow: auto; }
+.tts-mode-workspace .std-textarea { min-height: 100px; }
+.studio-input-dock > .conversation-composer { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.studio-input-dock .composer-body { min-height: 0; overflow: auto; }
+.studio-input-dock .composer-label, .studio-input-dock .composer-actions, .studio-input-dock .input-actions-bar { flex-shrink: 0; }
+.bubble-card pre, .bubble-card table { display: block; max-width: 100%; overflow-x: auto; }
+.bubble-card pre { white-space: pre; }
+.bubble-card img { max-width: 100%; height: auto; }
+.role-console-controls p { width: 100%; margin: 0; color: var(--text-secondary); }
+.role-console-controls select {
+  background: var(--bg-input);
+  color: var(--text-primary);
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+  padding: 6px;
+}
+.role-message-label { font-size: 11px; color: var(--text-secondary); margin-bottom: 6px; }
+.nav-logout-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px; border-radius: 999px; cursor: pointer;
+  background: transparent; border: 1px solid var(--border-default); color: var(--text-secondary);
+}
+.nav-logout-btn:hover { color: var(--text-primary); background: var(--bg-surface-hover); }
+
+.app-root-shell {
+  height: 100dvh;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+}
+
+@media (max-width: 820px) {
+  .app-root-shell { height: auto; min-height: 100dvh; overflow: visible; }
+}
+
+.stage-ratio-box video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 1;
+}
+
+.video-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 11, 17, 0.75);
+  backdrop-filter: blur(8px);
+  z-index: 5;
+  text-align: center;
+  padding: 20px;
+}
+
+.notification-container {
+  position: fixed;
+  top: 68px;
+  right: 24px;
+  z-index: 10000;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.notification {
+  pointer-events: auto;
+  width: min(26rem, calc(100vw - 2rem));
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--brand);
+  box-shadow: var(--shadow-2);
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-primary);
+  animation: slideIn 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.notification i { font-size: 18px; line-height: 1.2; color: var(--brand); flex: none; }
+
+.notification.success { border-left-color: var(--ok); }
+.notification.success i { color: var(--ok); }
+
+.notification.warning { border-left-color: var(--warn-bar); }
+.notification.warning i { color: var(--warn); }
+
+.notification.error { border-left-color: var(--danger); background: var(--danger-surface); border-color: var(--danger-border); border-left-color: var(--danger); }
+.notification.error i { color: var(--danger); }
+
+.rag-turn-status { margin-top: 12px; border-top: 1px solid var(--border-subtle); padding-top: 10px; font-size: 12px; }
+.rag-turn-warning { color: var(--warning); display: flex; align-items: center; gap: 6px; }
+.rag-turn-references summary { cursor: pointer; color: var(--brand-ink); font-weight: 700; }
+.rag-turn-references ol { padding-left: 20px; display: grid; gap: 8px; max-height: 240px; overflow: auto; }
+.rag-turn-references li { overflow-wrap: anywhere; }
+.rag-turn-references p { white-space: pre-wrap; color: var(--text-secondary); margin: 3px 0 0; line-height: 1.45; }
+
+.google-console-quota-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  margin: 10px 16px 0;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  flex-shrink: 0;
+  color: var(--text);
+}
+
+.google-console-quota-banner.warning {
+  background: var(--warn-surface);
+  border: 1px solid var(--warn-border);
+}
+
+.google-console-quota-banner.warning i {
+  color: var(--warn);
+}
+
+.google-console-quota-banner.danger {
+  background: var(--danger-surface);
+  border: 1px solid var(--danger-border);
+}
+
+.google-console-quota-banner.danger i {
+  color: var(--danger);
+}
+
+.google-console-quota-banner-content {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.google-console-quota-banner-details {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+@keyframes slideIn {
+  from {
+    transform: translateY(8px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+.spin {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 0.3; }
+  50% { opacity: 1; }
+}
+</style>

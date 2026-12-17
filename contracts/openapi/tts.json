@@ -1,0 +1,368 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Nova Avatar TTS service",
+    "description": "Loopback speech synthesis. The core cancels a request by closing its connection.",
+    "version": "1"
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "health",
+        "summary": "Contract version and readiness",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceHealth"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused or failed; `detail` is shown to operators",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/engine": {
+      "put": {
+        "operationId": "apply_engine",
+        "summary": "Load an engine, then switch to it; the current one stays on failure",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TtsEngineSettings"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TtsEngineSettings"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused or failed; `detail` is shown to operators",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/voices/prepare": {
+      "post": {
+        "operationId": "prepare_voice",
+        "summary": "Warm the voice's connection",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoicePreparation"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TtsVoice"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused or failed; `detail` is shown to operators",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/synthesize": {
+      "post": {
+        "operationId": "synthesize",
+        "summary": "Synthesize one playable fragment",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SynthesisRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "audio/L16;rate=16000": {
+                "description": "Chunked 16 kHz mono s16le PCM of the fragment",
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused or failed; `detail` is shown to operators",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ErrorBody": {
+        "additionalProperties": false,
+        "description": "The JSON body of every non-2xx response; ``detail`` is shown to operators.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ErrorBody",
+        "type": "object"
+      },
+      "FragmentEnvelope": {
+        "additionalProperties": false,
+        "description": "The turn identity a fragment carries; built from the core's TurnEnvelope.",
+        "properties": {
+          "turn_id": {
+            "title": "Turn Id",
+            "type": "string"
+          },
+          "generation": {
+            "title": "Generation",
+            "type": "integer"
+          },
+          "sequence": {
+            "title": "Sequence",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "turn_id",
+          "generation",
+          "sequence"
+        ],
+        "title": "FragmentEnvelope",
+        "type": "object"
+      },
+      "PlayableFragment": {
+        "additionalProperties": false,
+        "description": "A reply fragment the core cut and the TTS layer synthesizes.",
+        "properties": {
+          "envelope": {
+            "$ref": "#/components/schemas/FragmentEnvelope"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "estimated_seconds": {
+            "minimum": 0,
+            "title": "Estimated Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "envelope",
+          "text",
+          "estimated_seconds"
+        ],
+        "title": "PlayableFragment",
+        "type": "object"
+      },
+      "ServiceHealth": {
+        "additionalProperties": false,
+        "description": "``GET /health`` of a processing-layer service (ADR 0027).",
+        "properties": {
+          "contract_version": {
+            "title": "Contract Version",
+            "type": "string"
+          },
+          "engine": {
+            "title": "Engine",
+            "type": "string"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "contract_version",
+          "engine",
+          "ready"
+        ],
+        "title": "ServiceHealth",
+        "type": "object"
+      },
+      "SynthesisRequest": {
+        "additionalProperties": false,
+        "description": "One playable fragment in one voice.",
+        "properties": {
+          "fragment": {
+            "$ref": "#/components/schemas/PlayableFragment"
+          },
+          "voice": {
+            "$ref": "#/components/schemas/TtsVoice"
+          },
+          "max_seconds": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Max Seconds"
+          }
+        },
+        "required": [
+          "fragment",
+          "voice"
+        ],
+        "title": "SynthesisRequest",
+        "type": "object"
+      },
+      "TtsEngineSettings": {
+        "additionalProperties": false,
+        "description": "What every voice of the process shares (``PUT /engine``).",
+        "properties": {
+          "frames_per_second": {
+            "default": 50,
+            "maximum": 1000,
+            "minimum": 1,
+            "title": "Frames Per Second",
+            "type": "integer"
+          }
+        },
+        "title": "TtsEngineSettings",
+        "type": "object"
+      },
+      "TtsVoice": {
+        "additionalProperties": false,
+        "description": "The voice a role speaks with: its engine and what that engine needs.\n\n``voice`` is an Edge voice name or a Google Cloud voice name, one the core\nvalidated (AGENTS.md Coding Standards rule 1), never a path.",
+        "properties": {
+          "engine": {
+            "enum": [
+              "edgetts",
+              "googletts",
+              "fake"
+            ],
+            "title": "Engine",
+            "type": "string"
+          },
+          "voice": {
+            "default": "",
+            "title": "Voice",
+            "type": "string"
+          },
+          "speaking_rate": {
+            "default": 1.0,
+            "maximum": 4.0,
+            "minimum": 0.25,
+            "title": "Speaking Rate",
+            "type": "number"
+          },
+          "edge_persistent_worker": {
+            "default": true,
+            "title": "Edge Persistent Worker",
+            "type": "boolean"
+          },
+          "edge_prefetch": {
+            "default": true,
+            "title": "Edge Prefetch",
+            "type": "boolean"
+          },
+          "edge_connection_reuse": {
+            "default": true,
+            "title": "Edge Connection Reuse",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "engine"
+        ],
+        "title": "TtsVoice",
+        "type": "object"
+      },
+      "VoicePreparation": {
+        "additionalProperties": false,
+        "description": "Make a voice ready to speak: warm Edge's connection.",
+        "properties": {
+          "voice": {
+            "$ref": "#/components/schemas/TtsVoice"
+          },
+          "timeout_seconds": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Timeout Seconds"
+          }
+        },
+        "required": [
+          "voice"
+        ],
+        "title": "VoicePreparation",
+        "type": "object"
+      }
+    }
+  }
+}

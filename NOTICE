@@ -1,0 +1,24 @@
+NOTICE
+======
+
+Nova Avatar
+Copyright (c) 2026 HongXian0903
+
+This project is an independently maintained derivative work based in part on:
+
+Linly-Talker-Stream
+Copyright (c) Kedreamix
+Licensed under the Apache License, Version 2.0.
+
+Portions of the real-time avatar and WebRTC architecture are based on or
+adapted from LiveTalking.
+Licensed under the Apache License, Version 2.0.
+
+This project also contains, integrates, adapts, or interfaces with third-party
+software and models including MuseTalk, Wav2Lip, Whisper, FunASR, ER-NeRF,
+TalkingGaussian and others. Those components and their models remain subject
+to their own terms. In particular, the bundled Wav2Lip integration is for
+research, academic, and personal use only and is not permitted for commercial
+use under the upstream open-source terms.
+
+See THIRD_PARTY_NOTICES.md for additional license and attribution information.
