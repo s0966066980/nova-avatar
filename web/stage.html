@@ -1,0 +1,1676 @@
+<!--
+Derived from Kedreamix/Linly-Talker-Stream.
+Copyright [Linly-talker-stream@kedreamix].
+Licensed under the Apache License, Version 2.0.
+
+Modified by HongXian0903, 2026.
+See LICENSE and NOTICE.
+-->
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="description" content="Nova Avatar 數位人舞台">
+<title>數位人舞台 · Nova Avatar</title>
+<style>
+  :root{
+    --bg:#08090c;
+    --stage-shadow: 0 40px 120px -20px rgba(0,0,0,.9);
+    --ink:#f4f6fa;
+    --ink-dim:rgba(244,246,250,.55);
+    --idle:#8fa3bf;
+    --hear:#3ddc97;
+    --think:#f2b544;
+    --speak:#7c9cff;
+    --halt:#6b7280;
+    --bad:#ff6b6b;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    background:var(--bg);
+    color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Noto Sans TC","PingFang TC","Microsoft JhengHei",Segoe UI,sans-serif;
+    overflow:hidden;
+    -webkit-font-smoothing:antialiased;
+  }
+
+  /* 深色場地 + 極淡徑向光暈，把視線收斂到中央舞台 */
+  .room{
+    position:fixed; inset:0;
+    display:flex; align-items:center; justify-content:center;
+    background:
+      radial-gradient(ellipse 60% 55% at 50% 42%, rgba(124,156,255,.10), transparent 70%),
+      radial-gradient(ellipse 80% 60% at 50% 100%, rgba(61,220,151,.05), transparent 70%);
+  }
+
+  /* 9:16 舞台：高度吃滿可用空間，寬度由比例決定 */
+  .stage{
+    position:relative;
+    height:min(100vh - 32px, 100vh);
+    aspect-ratio:9/16;
+    max-width:calc(100vw - 32px);
+    border-radius:20px;
+    overflow:hidden;
+    background:#000;
+    box-shadow:var(--stage-shadow);
+    isolation:isolate;
+  }
+  .stage video{
+    width:100%; height:100%;
+    object-fit:cover;      /* 各角色原始比例不一，統一裁切成 9:16 */
+    display:block;
+    background:#000;
+  }
+  .stage-language{position:absolute;right:12px;top:12px;z-index:4;display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+  .stage-language-btn{
+    appearance:none; width:32px; height:32px; border-radius:999px;
+    border:1px solid rgba(255,255,255,.22);
+    background:rgba(12,16,28,.55); color:var(--ink);
+    backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
+    display:inline-flex; align-items:center; justify-content:center;
+    cursor:pointer; transition:background .18s, border-color .18s, transform .12s;
+  }
+  .stage-language-btn:hover:not(:disabled){background:rgba(255,255,255,.16); border-color:rgba(255,255,255,.38)}
+  .stage-language-btn:disabled{opacity:.5; cursor:not-allowed}
+  .stage-language-btn:focus-visible,.stage-language-menu button:focus-visible,.proximity-lang-btn:focus-visible{outline:2px solid #9eb9ff;outline-offset:2px}
+  .stage-language-menu{
+    min-width:136px; padding:6px; border-radius:14px;
+    border:1px solid rgba(255,255,255,.22);
+    background:rgba(12,16,28,.64);
+    backdrop-filter:blur(16px) saturate(160%); -webkit-backdrop-filter:blur(16px) saturate(160%);
+    box-shadow:0 12px 32px rgba(0,0,0,.42);
+    display:flex; flex-direction:column; gap:4px;
+  }
+  .stage-language-menu[hidden]{display:none}
+  .stage-language-menu button{
+    appearance:none; border:none; border-radius:10px;
+    background:transparent; color:var(--ink);
+    padding:8px 12px; text-align:left; font:inherit; font-size:13px;
+    cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:8px;
+    transition:background .15s;
+  }
+  .stage-language-menu button:hover{background:rgba(255,255,255,.12)}
+  .stage-language-menu button[aria-checked="true"]{background:rgba(124,156,255,.24); color:#fff; font-weight:600}
+  .stage-language-status{max-width:180px;font-size:12px;line-height:1.4;color:var(--ink);background:rgba(12,16,28,.72);padding:4px 8px;border-radius:8px}
+  .stage-language-status:empty{display:none}
+
+  /* ── 靠近偵測透明毛玻璃語言視窗 ────────── */
+  .proximity-lang-modal{
+    position:absolute; inset:0; z-index:4;
+    display:flex; align-items:center; justify-content:center; padding:24px;
+    pointer-events:none;
+  }
+  .proximity-lang-modal[hidden]{display:none}
+  .proximity-lang-card{
+    pointer-events:auto; width:min(320px, 100%);
+    padding:18px 18px 20px; border-radius:20px;
+    border:1px solid rgba(255,255,255,.26);
+    background:rgba(12,16,28,.46);
+    backdrop-filter:blur(18px) saturate(150%); -webkit-backdrop-filter:blur(18px) saturate(150%);
+    box-shadow:0 18px 44px rgba(0,0,0,.38);
+    display:flex; flex-direction:column; gap:14px; text-align:center;
+  }
+  .proximity-lang-header{
+    display:flex; align-items:center; justify-content:space-between; gap:8px;
+    font-size:13px; font-weight:600; color:rgba(241,244,250,.92); letter-spacing:.04em;
+  }
+  .proximity-lang-close{
+    appearance:none; border:none; background:rgba(255,255,255,.1); color:var(--ink);
+    width:28px; height:28px; border-radius:999px; cursor:pointer; font-size:14px; line-height:1;
+  }
+  .proximity-lang-close:hover{background:rgba(255,255,255,.2)}
+  .proximity-lang-grid{
+    display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px;
+  }
+  .proximity-lang-btn{
+    appearance:none; min-height:48px; padding:10px 12px; border-radius:14px;
+    border:1px solid rgba(255,255,255,.24);
+    background:rgba(255,255,255,.1); color:#fff;
+    font:inherit; font-size:15px; font-weight:600; cursor:pointer;
+    transition:background .16s, border-color .16s, transform .12s;
+  }
+  .proximity-lang-btn:hover{background:rgba(124,156,255,.28); border-color:rgba(158,185,255,.65)}
+  .proximity-lang-btn:active{transform:scale(.97)}
+  /* 下緣微淡漸層，配合半透明毛玻璃回覆框，兼顧透視感與清晰度 */
+  .stage::after{
+    content:""; position:absolute; inset:auto 0 0 0; height:32%;
+    background:linear-gradient(to top, rgba(4,5,8,.75) 0%, rgba(4,5,8,.25) 55%, transparent 100%);
+    pointer-events:none; z-index:1;
+  }
+
+  /* ── 中央收音按鈕 ─────────────────────────── */
+  .mic-wrap{
+    /* 臉部框底端在畫面 49.2%、嘴巴約 43.8%，按鈕中心壓到 62% 才不會擋住對嘴 */
+    position:absolute; top:62%; left:50%;
+    transform:translate(-50%,-50%);
+    z-index:3;
+    display:flex; flex-direction:column; align-items:center; gap:14px;
+  }
+  .mic{
+    position:relative;
+    width:68px; height:68px;
+    border-radius:50%;
+    border:1.5px solid rgba(255,255,255,.30);
+    background:rgba(12,15,22,.62);
+    color:var(--ink);
+    cursor:pointer;
+    display:grid; place-items:center;
+    transition:transform .18s cubic-bezier(.2,.8,.3,1), background .25s, border-color .25s, opacity .25s;
+    touch-action:none;
+    -webkit-tap-highlight-color:transparent;
+  }
+  .mic:disabled{opacity:.35; cursor:not-allowed}
+  .mic:active:not(:disabled){transform:scale(.94)}
+  .mic svg{width:24px;height:24px;fill:currentColor;pointer-events:none}
+
+  /* 呼吸光環：顏色就是狀態語言，不用文字狀態列 */
+  .ring{
+    position:absolute; inset:-9px;
+    border-radius:50%;
+    border:2px solid var(--ring, var(--idle));
+    opacity:.5;
+    pointer-events:none;
+    will-change:transform,opacity;
+    animation:breathe var(--ring-speed,3.4s) ease-in-out infinite;
+  }
+  .ring.b{inset:-17px; opacity:.22; animation-delay:-1.1s}
+  @keyframes breathe{
+    0%,100%{transform:scale(.94); opacity:.18}
+    50%    {transform:scale(1.06); opacity:.55}
+  }
+  .mic-hint{
+    font-size:12.5px; letter-spacing:.06em;
+    color:rgba(255,255,255,.78);
+    background:rgba(8,10,14,.68);
+    padding:5px 12px; border-radius:999px;
+    white-space:nowrap;
+    transition:opacity .25s;
+  }
+
+  /* 狀態配色 */
+  .stage[data-voice="idle"]      .mic-wrap{--ring:var(--idle)}
+  .stage[data-voice="hearing"]   .mic-wrap{--ring:var(--hear); --ring-speed:1.2s}
+  .stage[data-voice="thinking"]  .mic-wrap{--ring:var(--think); --ring-speed:1.8s}
+  .stage[data-voice="speaking"]  .mic-wrap{--ring:var(--speak); --ring-speed:2.2s}
+  .stage[data-voice="paused"]    .mic-wrap{--ring:var(--halt); --ring-speed:5s}
+  .stage[data-voice="hearing"] .mic{background:rgba(61,220,151,.16); border-color:rgba(61,220,151,.5)}
+  .stage[data-voice="speaking"] .mic{opacity:.42}
+  .stage[data-voice="speaking"] .mic:hover{opacity:1}
+
+  /* ── 字幕（正中間下方）───────────────────── */
+  .captions{
+    position:absolute; left:50%; top:90%; width:100%;
+    transform:translate(-50%,-50%);
+    z-index:2;
+    padding:0 20px 28px;
+    display:flex; flex-direction:column; align-items:center; gap:10px;
+    pointer-events:none; text-align:center;
+  }
+  .said{
+    font-size:12.5px; line-height:1.5;
+    color:var(--ink-dim);
+    max-width:92%;
+    opacity:0; transform:translateY(6px);
+    transition:opacity .3s, transform .3s;
+    background:rgba(8,10,16,.55);
+    backdrop-filter:blur(10px);
+    -webkit-backdrop-filter:blur(10px);
+    padding:4px 14px;
+    border-radius:999px;
+    border:1px solid rgba(255,255,255,.08);
+  }
+  .said.on{opacity:1; transform:none}
+  .said::before{content:"「"} .said::after{content:"」"}
+  .reply-wrap{
+    position:relative;
+    width:100%;
+    max-width:100%;
+    display:flex;
+    justify-content:center;
+    opacity:0;
+    transform:translateY(10px);
+    transition:opacity .35s cubic-bezier(.2,.8,.3,1), transform .35s cubic-bezier(.2,.8,.3,1);
+    background:rgba(10,14,24,.65);
+    backdrop-filter:blur(16px) saturate(160%);
+    -webkit-backdrop-filter:blur(16px) saturate(160%);
+    border:1px solid rgba(255,255,255,.12);
+    box-shadow:0 14px 40px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.10);
+    border-radius:18px;
+    padding:16px 20px;
+    pointer-events:none;
+  }
+  .reply-wrap:has(.reply.on),
+  .reply-wrap.on{
+    opacity:1;
+    transform:none;
+  }
+  .reply{
+    font-size:clamp(16px, 2.2vh, 21px);
+    line-height:1.62;
+    font-weight:500;
+    letter-spacing:.01em;
+    text-shadow:0 2px 14px rgba(0,0,0,.75);
+    --caption-lines:5;
+    max-height:calc(var(--caption-lines) * 1.62em);
+    overflow:clip;
+    width:100%;
+  }
+  .reply-fragment{
+    display:inline;
+  }
+  .reply-exit-layer{
+    position:absolute; inset:16px 20px;
+    pointer-events:none; text-align:center; z-index:1;
+  }
+  .reply-fragment-exit{
+    position:absolute; left:0; right:0;
+    opacity:1; transition:opacity .22s ease;
+  }
+  .reply-fragment-exit.is-exiting{
+    opacity:0;
+  }
+
+  /* ── 模式徽章 ─────────────────────────────── */
+  .mode{
+    position:absolute; top:14px; left:50%; transform:translateX(-50%);
+    z-index:3;
+    font-size:11px; letter-spacing:.08em;
+    padding:4px 10px; border-radius:999px;
+    background:rgba(8,10,14,.66);
+    border:1px solid rgba(255,255,255,.12);
+    color:rgba(255,255,255,.7);
+    display:flex; align-items:center; gap:6px;
+    white-space:nowrap;
+  }
+  .dot{width:6px;height:6px;border-radius:50%;background:var(--ring,var(--idle));
+       box-shadow:0 0 10px var(--ring,var(--idle))}
+  .audio-unlock{
+    position:absolute; top:56px; left:50%; transform:translateX(-50%);
+    z-index:4; display:inline-flex; align-items:center; justify-content:center;
+    min-height:40px; padding:8px 16px; border-radius:999px;
+    border:1px solid rgba(124,156,255,.55);
+    background:rgba(15,23,42,.88); color:var(--ink);
+    font-size:13px; font-family:inherit; cursor:pointer;
+    box-shadow:0 8px 24px rgba(0,0,0,.45);
+  }
+  .audio-unlock[hidden]{display:none}
+  .stage-notice{
+    position:absolute; top:56px; left:50%; transform:translateX(-50%);
+    z-index:4; display:flex; align-items:center; gap:8px; max-width:min(92%, 420px);
+    padding:8px 12px; border-radius:14px;
+    background:rgba(20,14,18,.9); border:1px solid rgba(248,113,113,.45);
+    color:#fee2e2; font-size:12.5px; line-height:1.45;
+    box-shadow:0 10px 30px rgba(0,0,0,.5);
+  }
+  .stage-notice[hidden]{display:none}
+  .stage-notice-text{flex:1; min-width:0}
+  .stage-notice-btn{
+    flex:0 0 auto; border:1px solid rgba(255,255,255,.28); border-radius:999px;
+    background:rgba(255,255,255,.12); color:#fff; font-size:11.5px;
+    padding:4px 10px; cursor:pointer; white-space:nowrap;
+  }
+  .stage-notice-btn[hidden]{display:none}
+  .stage-notice-close{
+    flex:0 0 auto; border:0; background:transparent; color:rgba(255,255,255,.72);
+    cursor:pointer; font-size:13px; padding:2px 4px;
+  }
+  .recommended-prompts{
+    display:flex; flex-wrap:wrap; justify-content:center; gap:8px;
+    width:100%; max-width:100%; pointer-events:auto;
+  }
+  .recommended-prompts[hidden]{display:none}
+  .recommended-prompt-pill{
+    appearance:none; border:1px solid rgba(255,255,255,.22);
+    background:rgba(12,16,28,.76); color:var(--ink);
+    backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+    padding:6px 13px; border-radius:999px;
+    font-size:12.5px; line-height:1.35; font-family:inherit; cursor:pointer;
+    max-width:100%; text-align:left;
+    transition:background .18s, border-color .18s, transform .12s;
+  }
+  .recommended-prompt-pill:hover:not(:disabled){background:rgba(124,156,255,.24); border-color:rgba(124,156,255,.55)}
+  .recommended-prompt-pill:disabled{opacity:.45; cursor:not-allowed}
+
+  /* ── 覆蓋層（開場 / 錯誤）────────────────── */
+  .veil{
+    position:absolute; inset:0; z-index:5;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px;
+    padding:32px; text-align:center;
+    background:rgba(6,7,10,.9);
+    backdrop-filter:blur(8px);
+  }
+  .veil[hidden]{display:none}
+  .veil h1{font-size:20px; font-weight:600; letter-spacing:.02em}
+  .veil p{font-size:13.5px; line-height:1.7; color:var(--ink-dim); max-width:30ch}
+  .veil .err{color:var(--bad)}
+  .btn{
+    appearance:none; border:1px solid rgba(255,255,255,.22);
+    background:rgba(255,255,255,.07); color:var(--ink);
+    padding:11px 26px; border-radius:999px;
+    font-size:14px; font-family:inherit; cursor:pointer;
+    transition:background .2s, transform .15s;
+  }
+  .btn:hover{background:rgba(255,255,255,.14)}
+  .btn:active{transform:scale(.97)}
+  .btn.ghost{border-color:rgba(255,255,255,.12); background:transparent; color:var(--ink-dim); font-size:12.5px; padding:8px 18px}
+
+  .spinner{
+    width:26px;height:26px;border-radius:50%;
+    border:2px solid rgba(255,255,255,.16);
+    border-top-color:rgba(255,255,255,.75);
+    animation:spin .8s linear infinite;
+  }
+  @keyframes spin{to{transform:rotate(360deg)}}
+
+  /* ── 浮動看板（控制台套用後疊在影像上） ── */
+  .float-board{
+    position:absolute; z-index:4;
+    display:flex; flex-direction:column; min-width:0; min-height:0;
+    color:var(--ink);
+    background:rgb(10 14 24 / var(--board-alpha,.72));
+    backdrop-filter:blur(var(--board-blur,7px)) saturate(160%);
+    -webkit-backdrop-filter:blur(var(--board-blur,7px)) saturate(160%);
+    border:1px solid rgba(255,255,255,.14);
+    box-shadow:0 18px 50px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.12);
+    border-radius:18px;
+    overflow:hidden;
+    pointer-events:auto;
+  }
+  .board-close{
+    border:0; background:transparent; color:rgba(255,255,255,.75);
+    width:28px; height:28px; border-radius:8px; cursor:pointer;
+  }
+  .float-board[hidden]{display:none!important}
+  .float-board .board-head{
+    display:flex; align-items:center; justify-content:space-between;
+    min-height:40px; padding:8px 12px;
+    border-bottom:1px solid rgba(255,255,255,.08);
+    font-size:13px; font-weight:650; letter-spacing:.04em;
+  }
+  .float-board .count-pill{
+    font-size:11px; padding:2px 8px; border-radius:999px;
+    background:rgba(61,220,151,.16); color:var(--hear);
+    border:1px solid rgba(61,220,151,.28);
+  }
+  .float-board .board-heading{padding:10px 14px 6px}
+  .float-board .board-kicker{font-size:10px; letter-spacing:1.4px; color:var(--hear); margin-bottom:4px}
+  .float-board .board-heading h3{font-size:16px; line-height:1.4; text-shadow:0 1px 4px #000b}
+  .float-board .board-source{font-size:11px; color:var(--ink-dim); margin-top:4px}
+  .float-board .board-scroll{min-height:0; flex:1; overflow:auto; padding:4px 14px 10px; scrollbar-color:#4a6277 transparent}
+  .float-board .board-list{list-style:none}
+  .float-board .board-item{display:flex; align-items:flex-start; gap:10px; padding:10px 0; border-bottom:1px solid rgba(255,255,255,.08)}
+  .float-board .board-item:last-child{border:0}
+  .float-board .item-number{
+    font:11px/24px ui-monospace,monospace; width:24px; height:24px; flex-shrink:0;
+    text-align:center; border-radius:7px;
+    background:rgba(61,220,151,.12); border:1px solid rgba(61,220,151,.28); color:var(--hear);
+  }
+  .float-board .item-title{font-size:13.5px; font-weight:650; margin-bottom:3px; text-shadow:0 1px 3px #000c}
+  .float-board .item-body{font-size:12px; line-height:1.7; color:#e4ecf6; text-shadow:0 1px 3px #000c}
+  .stage[data-board-style="slate"] .float-board{
+    border-radius:4px; border:1px solid rgba(242,181,68,.38);
+    background:rgb(8 9 12 / var(--board-alpha,.72));
+    box-shadow:4px 0 0 var(--think) inset, 0 16px 40px rgba(0,0,0,.5);
+  }
+  .stage[data-board-style="slate"] .float-board .board-head{background:rgba(242,181,68,.1); text-transform:uppercase; letter-spacing:.14em}
+  .stage[data-board-style="slate"] .float-board .board-kicker{color:var(--think)}
+  .stage[data-board-style="slate"] .float-board .item-number{border-radius:0; background:var(--think); color:#1a1408; border:0; font-weight:700}
+  .stage[data-board-style="slate"] .float-board .board-item{border-bottom:1px dashed rgba(242,181,68,.22)}
+  .stage[data-board-style="cue"] .float-board{
+    border:0; box-shadow:none; background:rgb(6 8 14 / var(--board-alpha,.72));
+    border-radius:22px;
+  }
+  .stage[data-board-style="cue"] .float-board .board-head{border:0; background:transparent}
+  .stage[data-board-style="cue"] .float-board .board-item{
+    border:0; background:rgba(255,255,255,.07); border-radius:14px; padding:12px; margin:0 0 8px;
+  }
+  .stage[data-board-style="cue"] .float-board .item-number{border-radius:999px}
+
+  @media (max-width:520px){
+    .stage{border-radius:0; height:100vh; max-width:100vw}
+    .mic{width:60px;height:60px}
+  }
+  @media (prefers-reduced-motion:reduce){
+    .ring{animation:none; opacity:.4}
+    .spinner{animation-duration:2s}
+  }
+</style>
+</head>
+<body>
+<div class="room">
+  <main class="stage" id="stage" data-composer-canvas data-voice="idle">
+    <video id="video" autoplay playsinline></video>
+    <div class="stage-language" id="stageLanguageWrap">
+      <button
+        class="stage-language-btn"
+        id="stageLocaleBtn"
+        type="button"
+        aria-label="舞台語系"
+        aria-haspopup="menu"
+        aria-expanded="false"
+      >
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9"/>
+          <path d="M3.6 9h16.8M3.6 15h16.8"/>
+          <path d="M12 3a14.5 14.5 0 0 1 0 18M12 3a14.5 14.5 0 0 0 0 18"/>
+        </svg>
+      </button>
+      <div class="stage-language-menu" id="stageLocaleMenu" role="menu" aria-label="舞台語系" hidden>
+        <button type="button" role="menuitemradio" aria-checked="true" data-locale="zh-TW" lang="zh-TW"><span>中文</span></button>
+        <button type="button" role="menuitemradio" aria-checked="false" data-locale="en-US" lang="en"><span>English</span></button>
+        <button type="button" role="menuitemradio" aria-checked="false" data-locale="ja-JP" lang="ja"><span>日本語</span></button>
+        <button type="button" role="menuitemradio" aria-checked="false" data-locale="ko-KR" lang="ko"><span>한국어</span></button>
+      </div>
+      <select id="stageLocale" aria-label="舞台語系" hidden><option value="zh-TW">繁體中文</option><option value="en-US">English</option><option value="ja-JP">日本語</option><option value="ko-KR">한국어</option></select>
+      <span id="languageStatus" class="stage-language-status" role="status" aria-live="polite"></span>
+    </div>
+
+    <div class="mode" id="mode"><span class="dot"></span><span id="modeText">連線中</span></div>
+    <button class="audio-unlock" id="audioUnlock" type="button" hidden>點擊開啟聲音</button>
+    <div class="stage-notice" id="stageNotice" hidden role="status" aria-live="polite">
+      <span class="stage-notice-text" id="stageNoticeText"></span>
+      <button class="stage-notice-btn" id="stageNoticeAction" type="button" hidden></button>
+      <button class="stage-notice-close" id="stageNoticeDismiss" type="button" aria-label="關閉提示">✕</button>
+    </div>
+
+    <div class="mic-wrap" id="micWrap">
+      <button class="mic" id="mic" disabled aria-label="收音">
+        <span class="ring"></span><span class="ring b"></span>
+        <svg id="micIcon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 1 0-7 0v6A3.5 3.5 0 0 0 12 15Z"/>
+          <path d="M18.5 11.5a.9.9 0 0 0-1.8 0 4.7 4.7 0 0 1-9.4 0 .9.9 0 0 0-1.8 0 6.5 6.5 0 0 0 5.6 6.43V21h-2.2a.9.9 0 0 0 0 1.8h6.2a.9.9 0 0 0 0-1.8h-2.2v-3.07a6.5 6.5 0 0 0 5.6-6.43Z"/>
+        </svg>
+      </button>
+      <div class="mic-hint" id="hint">準備中</div>
+    </div>
+
+    <div class="captions" id="captions">
+      <div class="recommended-prompts" id="recommendedPrompts" hidden aria-label="推薦提問"></div>
+      <div class="said" id="said"></div>
+      <div class="reply-wrap" id="replyWrap">
+        <div class="reply-exit-layer" id="replyExitLayer" aria-hidden="true"></div>
+        <div class="reply" id="reply"></div>
+      </div>
+    </div>
+
+    <section class="float-board" id="board" hidden aria-label="回答看板">
+      <div class="board-head">
+        <span id="boardLabel">回答看板</span>
+        <span style="display:flex;align-items:center;gap:6px">
+          <span class="count-pill" id="boardBadge">0 項</span>
+          <button class="board-close" id="hideBoard" type="button" aria-label="關閉看板">✕</button>
+        </span>
+      </div>
+      <div class="board-heading">
+        <div class="board-kicker" id="boardKicker">DETAILS TO KEEP</div>
+        <h3 id="boardTitle"></h3>
+        <p class="board-source" id="boardSource"></p>
+      </div>
+      <div class="board-scroll">
+        <ol class="board-list" id="boardList"></ol>
+      </div>
+    </section>
+
+    <div id="conversationComposer"></div>
+    <div class="proximity-lang-modal" id="proximityLangModal" hidden role="dialog" aria-modal="false" aria-label="Language">
+      <div class="proximity-lang-card">
+        <div class="proximity-lang-header">
+          <span>Language / 語言</span>
+          <button class="proximity-lang-close" id="proximityLangClose" type="button" aria-label="關閉">✕</button>
+        </div>
+        <div class="proximity-lang-grid" id="proximityLangOptions">
+          <button class="proximity-lang-btn" type="button" data-locale="zh-TW" lang="zh-TW">中文</button>
+          <button class="proximity-lang-btn" type="button" data-locale="en-US" lang="en">English</button>
+          <button class="proximity-lang-btn" type="button" data-locale="ja-JP" lang="ja">日本語</button>
+          <button class="proximity-lang-btn" type="button" data-locale="ko-KR" lang="ko">한국어</button>
+        </div>
+      </div>
+    </div>
+    <div class="veil" id="veil" hidden>
+      <h1 id="veilTitle">數字人舞台</h1>
+      <p id="veilText">正在連線數字人…</p>
+      <button class="btn" id="veilBtn" hidden>重試</button>
+    </div>
+  </main>
+</div>
+
+<script type="module">
+import { createApp, h, reactive } from 'vue';
+import ConversationComposer from '/src/components/ConversationComposer.vue';
+import { composerSettings } from '/src/conversationAttachments.js';
+import { normalizeStageLocale, stageText, stageItemCount, stageErrorGuidance, stageExportProgress } from '/src/stageLocale.js';
+import {
+  DEFAULT_STAGE_CAPTION_MAX_CHARS,
+  StageCaptionWindow
+} from '/src/stageCaptionWindow.js';
+import { StageCaptionView } from '/src/stageCaptionView.js';
+import { shouldFadeStageReply } from '/src/stageReplyLifecycle.js';
+import { configureReplyPlayout } from '/src/replyPlayout.js';
+import { mountPresentation, presentationPlayer, exportSceneRecording } from '/src/prerecordedPlayer.js';
+import { downloadMedia } from '/src/mediaDownload.js';
+import { newClientId, releaseSession, avatarIsReady } from '/src/sessionTransport.js';
+const stageClientId = newClientId('stage');
+let stageGeneration = 0, stageRelease = Promise.resolve(), stageRetry = null, connectingPromise = null;
+import {
+  placeStageCaption,
+  previewScale,
+  STAGE_CAPTION_RATIO,
+  STAGE_BOARD_PREVIEW_ITEMS,
+  STAGE_BOARD_PREVIEW_TITLE,
+  placeStageBoard
+} from '/src/stageBoardLayout.js';
+
+(() => {
+  'use strict';
+
+  const $ = (id) => document.getElementById(id);
+  const stage=$('stage'), video=$('video'), mic=$('mic'), hint=$('hint'), audioUnlock=$('audioUnlock');
+  const stageNotice=$('stageNotice'), stageNoticeText=$('stageNoticeText'), stageNoticeAction=$('stageNoticeAction'), stageNoticeDismiss=$('stageNoticeDismiss');
+  const recommendedPrompts=$('recommendedPrompts');
+  const said=$('said'), replyWrap=$('replyWrap'), reply=$('reply'), replyExitLayer=$('replyExitLayer'), modeText=$('modeText');
+  const veil=$('veil'), veilTitle=$('veilTitle'), veilText=$('veilText'),
+        veilBtn=$('veilBtn');
+  const board=$('board'), boardList=$('boardList'), boardKicker=$('boardKicker'),
+        boardBadge=$('boardBadge'), captions=$('captions'), micWrap=$('micWrap'),
+        hideBoardBtn=$('hideBoard'),
+        boardTitle=$('boardTitle'), boardSource=$('boardSource');
+
+  // ── 連線狀態 ────────────────────────────────
+  let pc=null, chan=null, micStream=null, stageAudioContext=null;
+  let sessionId=0, lastSeq=0;
+  let stageLocale='zh-TW', languageSwitching=false, hasConnected=false;
+  let stageComposer=null, microphoneRequest=null, enablingMicrophonePress=false, composerCaptureBefore=null, composerBox=null;
+  let stageWelcome={text:'', speak:false}, stageRecommendedPrompts=[], pendingWelcome=false, welcomeTurnId=null;
+  const composerState=reactive({stage:true, sessionId:0, clientId:stageClientId, connected:false, enabled:false,
+    locale:'zh-TW', settings:composerSettings()});
+  createApp({render:()=>h(ConversationComposer, {...composerState,
+    ref: instance=>{stageComposer=instance;}, onLayout:box=>{composerBox=box;queueMicrotask(applyBoardLayout);}, onAccepted:({text})=>showSaid(text),
+    onEditing: editing=>{
+      if(editing){ hideProximityLangModal(); if(composerCaptureBefore === null) composerCaptureBefore=Boolean(micStream?.getAudioTracks()[0]?.enabled); setCapture(false); }
+      else if(composerCaptureBefore !== null){setCapture(composerCaptureBefore);composerCaptureBefore=null;}
+    }})}).mount('#conversationComposer');
+  const languageWrap=$('stageLanguageWrap'), languageBtn=$('stageLocaleBtn'), languageMenu=$('stageLocaleMenu');
+  const languageSelect=$('stageLocale'), languageStatus=$('languageStatus'), entryLanguages=$('entryLanguages');
+  const proximityLangModal=$('proximityLangModal'), proximityLangClose=$('proximityLangClose'), proximityLangOptions=$('proximityLangOptions');
+  let proximityModalTimer=null;
+  let proximityEnabled=false, proximityWaiting=false, proximityInitialized=false;
+  function showProximityLangModal(){
+    if(!proximityLangModal) return;
+    proximityLangModal.hidden=false;
+    clearTimeout(proximityModalTimer);
+    proximityModalTimer=setTimeout(hideProximityLangModal, 20000);
+  }
+  function hideProximityLangModal(){
+    clearTimeout(proximityModalTimer);
+    proximityModalTimer=null;
+    if(proximityLangModal) proximityLangModal.hidden=true;
+    if(proximityWaiting){
+      proximityWaiting=false;
+      refreshAffordance();
+    }
+  }
+  function setLanguageMenuOpen(open){
+    if(!languageMenu || !languageBtn) return;
+    languageMenu.hidden=!open;
+    languageBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+  const t = text => stageText(text, stageLocale);
+  function applyLocale(locale){
+    stageLocale = normalizeStageLocale(locale);
+    composerState.locale=stageLocale;
+    languageSelect.value = stageLocale;
+    if(languageBtn) languageBtn.setAttribute('aria-label', t('舞台語系'));
+    if(languageMenu){
+      languageMenu.setAttribute('aria-label', t('舞台語系'));
+      languageMenu.querySelectorAll?.('[data-locale]').forEach(btn => {
+        btn.setAttribute('aria-checked', btn.dataset.locale === stageLocale ? 'true' : 'false');
+      });
+    }
+    document.documentElement?.setAttribute('lang', stageLocale);
+    document.title = `${t('數字人舞台')} · Nova Avatar`;
+    languageSelect.setAttribute('aria-label', t('舞台語系'));
+    mic.setAttribute('aria-label', t('收音'));
+    board.setAttribute('aria-label', t('回答看板'));
+    hideBoardBtn.setAttribute('aria-label', t('關閉看板'));
+    $('boardLabel').textContent=t('回答看板');
+    if(audioUnlock) audioUnlock.textContent=t('點擊開啟聲音');
+    if(recommendedPrompts) recommendedPrompts.setAttribute('aria-label', t('推薦提問'));
+    if(stageNoticeDismiss) stageNoticeDismiss.setAttribute('aria-label', t('關閉提示'));
+    setMode(); refreshAffordance(); renderRecommendedPrompts(); renderBoardItems(); applyBoardLayout();
+  }
+  function finishLanguageSwitch(locale, failed=false){
+    languageSwitching=false;
+    languageSelect.disabled=false;
+    if(languageBtn) languageBtn.disabled=false;
+    applyLocale(locale);
+    languageStatus.textContent=failed ? t('語系切換失敗，已保留原設定') : '';
+    micStream?.getAudioTracks().forEach(track => { track.enabled=autoMode && !autoPaused; });
+    refreshAffordance();
+  }
+  let autoMode=false;        // 後台 VAD 開啟 → 自動收音
+  let autoPaused=false;      // 自動模式下使用者主動暫停收音
+  let holding=false;         // 按鍵收音進行中
+  let interruptedPress=false;// 插話按下後，鬆開仍屬於同一次操作
+  let speaking=false;        // 數字人正在說話
+  let live=false;
+  let replyTimer=null, saidTimer=null;
+  let replyTurnId=null, replyRevision=0;
+  let configuredCaptionMaxChars=DEFAULT_STAGE_CAPTION_MAX_CHARS;
+  let captionWindow=null;
+  let captionView=null;
+  const BOARD_KICKERS={glass:'DETAILS TO KEEP',slate:'CALL SHEET',cue:'ON SCREEN'};
+  const boardLayout={
+    style:'glass', width:252, height:300, transparency:28,
+    x:100, y:0, preset:'tr', preview:false
+  };
+  const micLayout={x:50, y:62, preset:'custom'};
+  const boardOpenLayout={x:50, y:8};
+  const captionLayout={x:50, y:90, width:100};
+  const liveBoard={title:'', items:[], hidden:false, turnId:null};
+  const displayedBoardReceipts=new Set();
+
+  function acknowledgeBoardDisplay(ev, itemIndex){
+    const turnId=String(ev.turn_id||'');
+    const boardId=String(ev.board_id||turnId);
+    if(!turnId || boardId!==turnId || !Number.isInteger(itemIndex) || itemIndex<0) return;
+    const receiptKey=`${turnId}:${boardId}:${itemIndex}`;
+    if(displayedBoardReceipts.has(receiptKey)) return;
+    requestAnimationFrame(()=>{
+      if(displayedBoardReceipts.has(receiptKey)) return;
+      if(send({type:'board_displayed', turn_id:turnId, board_id:boardId, item_index:itemIndex, presenter:'stage'})){
+        displayedBoardReceipts.add(receiptKey);
+      }
+    });
+  }
+
+  function displayBoard(){
+    if(liveBoard.items.length){
+      return {title:liveBoard.title, items:liveBoard.items, preview:false};
+    }
+    if(boardLayout.preview){
+      return {title:t(STAGE_BOARD_PREVIEW_TITLE), items:STAGE_BOARD_PREVIEW_ITEMS.map(item => ({title:t(item.title), body:t(item.body)})), preview:true};
+    }
+    return {title:'', items:[], preview:false};
+  }
+  function renderBoardItems(){
+    if(!boardList) return;
+    const shown=displayBoard();
+    boardList.textContent='';
+    shown.items.forEach((item,n)=>{
+      const li=document.createElement('li');
+      li.className='board-item';
+      const num=document.createElement('span');
+      num.className='item-number';
+      num.textContent=String(n+1).padStart(2,'0');
+      const content=document.createElement('div');
+      const titleEl=document.createElement('div');
+      titleEl.className='item-title';
+      titleEl.textContent=String(item?.title ?? '');
+      const bodyEl=document.createElement('p');
+      bodyEl.className='item-body';
+      bodyEl.textContent=String(item?.body || '');
+      content.appendChild(titleEl);
+      content.appendChild(bodyEl);
+      li.appendChild(num);
+      li.appendChild(content);
+      boardList.appendChild(li);
+    });
+    if(boardBadge) boardBadge.textContent=shown.preview ? t('預覽') : stageItemCount(shown.items.length, stageLocale);
+    if(boardTitle) boardTitle.textContent=shown.title;
+    if(boardSource) boardSource.textContent=shown.preview ? t('控制台預覽 · 對位置與大小，非本輪回答') : (shown.items.length ? t('本輪條列 · 可關閉後再展開') : '');
+  }
+  function clearLiveBoard(){
+    liveBoard.title='';
+    liveBoard.items=[];
+    liveBoard.hidden=false;
+    liveBoard.turnId=null;
+    renderBoardItems();
+    applyBoardLayout();
+  }
+  function applyBoardLayout(){
+    if(micWrap){
+      micWrap.style.left=`${micLayout.x}%`;
+      micWrap.style.top=`${micLayout.y}%`;
+      micWrap.style.transform='translate(-50%,-50%)';
+    }
+    if(captions) Object.assign(captions.style, placeStageCaption({
+      stageW:stage.clientWidth, stageH:stage.clientHeight,
+      x:captionLayout.x, y:captionLayout.y, width:captionLayout.width,
+      captionH:Math.max(captions.offsetHeight || 0, captions.scrollHeight || 0),
+      composer:composerState.enabled ? composerBox : null
+    }));
+    if(!board || !captions) return;
+    stage.dataset.boardStyle=boardLayout.style || 'glass';
+    boardKicker.textContent=BOARD_KICKERS[boardLayout.style] || BOARD_KICKERS.glass;
+    renderBoardItems();
+    const shown=displayBoard();
+    const hasItems=shown.items.length>0;
+    const show=hasItems && !liveBoard.hidden;
+    board.hidden=!show;
+    if(!hasItems) return;
+    const scale=previewScale(stage.clientWidth, stage.clientHeight);
+    const box=placeStageBoard({
+      stageW:stage.clientWidth,
+      stageH:stage.clientHeight,
+      targetW:boardLayout.width,
+      targetH:boardLayout.height,
+      x:boardLayout.x,
+      y:boardLayout.y,
+      scale,
+      captionRatio: STAGE_CAPTION_RATIO
+    });
+    Object.assign(board.style,{
+      width:`${box.width}px`, height:`${box.height}px`,
+      left:`${box.left}px`, top:`${box.top}px`
+    });
+    board.style.setProperty('--board-alpha', 1-boardLayout.transparency/100);
+    board.style.setProperty('--board-blur', `${(1-boardLayout.transparency/100)*12}px`);
+  }
+
+  // ── 舞台狀態 ────────────────────────────────
+  // 後端 12 種 state 壓成 4 種視覺語言，異常態走覆蓋層
+  const VISUAL = {
+    listening:'idle', preparing:'idle',
+    speech_detected:'hearing',
+    stt:'thinking', llm:'thinking', tts_ready:'thinking',
+    avatar_speaking:'speaking', tail_guard:'speaking',
+    paused:'paused'
+  };
+
+  function setVisual(v){ stage.dataset.voice = v; }
+
+  function refreshAffordance(){
+    composerState.connected=live && !languageSwitching;
+    renderRecommendedPrompts();
+    if(!live || languageSwitching){ mic.disabled=true; hint.textContent=t('準備中'); return; }
+    if(proximityWaiting){
+      mic.disabled=true;
+      if(micWrap) micWrap.hidden=true;
+      setCapture(false);
+      hint.textContent=t('請靠近螢幕開始互動');
+      return;
+    }
+    if(micWrap) micWrap.hidden=false;
+    mic.disabled=false;
+    if(!micStream){hint.textContent=t('啟用麥克風'); return;}
+    if(speaking){ hint.textContent = t('點一下插話'); return; }
+    if(autoMode){ hint.textContent = t(autoPaused ? '已暫停收音，點一下恢復' : '直接說話'); return; }
+    hint.textContent = t(holding ? '放開送出' : '按住說話');
+  }
+
+  function hideNotice(){
+    if(stageNotice) stageNotice.hidden=true;
+    if(stageNoticeText) stageNoticeText.textContent='';
+    if(stageNoticeAction){ stageNoticeAction.hidden=true; stageNoticeAction.onclick=null; }
+  }
+  if(stageNoticeDismiss) stageNoticeDismiss.onclick = hideNotice;
+
+  function showRecoveryNotice(code, {retryPrompt=''}={}){
+    if(!stageNotice || !stageNoticeText) return;
+    const resolveGuidance = (key) => typeof stageErrorGuidance === 'function'
+      ? stageErrorGuidance(key, stageLocale)
+      : { message: t(String(key || 'pipeline_error')), actionKind: 'dismiss', actionLabel: t('關閉') };
+    const guidance = resolveGuidance(code);
+    stageNoticeText.textContent = guidance.message;
+    stageNotice.hidden = false;
+    if(stageNoticeAction){
+      stageNoticeAction.textContent = guidance.actionLabel || t('再試一次');
+      stageNoticeAction.hidden = false;
+      stageNoticeAction.onclick = async () => {
+        if(guidance.actionKind === 'retry_mic'){
+          await enableMicrophone();
+          return;
+        }
+        if(guidance.actionKind === 'retry_speech'){
+          hideNotice();
+          if(live && autoMode){
+            autoPaused = false;
+            setCapture(true);
+            setVisual('idle');
+            setMode();
+            refreshAffordance();
+          }
+          return;
+        }
+        if(guidance.actionKind === 'reset_conversation'){
+          hideNotice();
+          if(sessionId){
+            try{
+              await fetch('/clear_history', {
+                method:'POST',
+                headers:{'Content-Type':'application/json', 'X-Client-Id':stageClientId},
+                body:JSON.stringify({sessionid:sessionId, client_id:stageClientId})
+              });
+            }catch(_){}
+          }
+          return;
+        }
+        if(guidance.actionKind === 'reconnect_or_retry'){
+          hideNotice();
+          if(retryPrompt){
+            await sendRecommendedPrompt(retryPrompt);
+            return;
+          }
+          if(!live) await connect();
+          return;
+        }
+        hideNotice();
+      };
+    }
+  }
+
+  function renderRecommendedPrompts(){
+    if(!recommendedPrompts) return;
+    recommendedPrompts.textContent='';
+    const items=Array.isArray(stageRecommendedPrompts)
+      ? stageRecommendedPrompts.map(item => String(item || '').trim()).filter(Boolean).slice(0,4)
+      : [];
+    if(!live || !items.length){
+      recommendedPrompts.hidden=true;
+      return;
+    }
+    recommendedPrompts.hidden=false;
+    items.forEach((promptText) => {
+      const btn=document.createElement('button');
+      btn.type='button';
+      btn.className='recommended-prompt-pill';
+      btn.textContent=promptText;
+      btn.disabled=!live || languageSwitching;
+      btn.onclick=() => sendRecommendedPrompt(promptText);
+      recommendedPrompts.appendChild(btn);
+    });
+  }
+
+  async function sendRecommendedPrompt(promptText){
+    const text=String(promptText || '').trim();
+    if(!text || !live || !sessionId || languageSwitching) return;
+    hideNotice();
+    showSaid(text);
+    try{
+      const res=await fetch('/human', {
+        method:'POST',
+        headers:{'Content-Type':'application/json', 'X-Client-Id':stageClientId},
+        body:JSON.stringify({
+          type:'chat',
+          sessionid:sessionId,
+          client_id:stageClientId,
+          text,
+          attachments:[],
+          interrupt:true
+        })
+      });
+      if(!res.ok) throw new Error(await res.text().catch(() => `HTTP ${res.status}`));
+      const payload=await res.json().catch(() => ({}));
+      if(payload.code === -1) throw new Error(payload.msg || 'prompt_send_failed');
+    }catch(_){
+      showRecoveryNotice('prompt_send_failed', {retryPrompt:text});
+    }
+  }
+
+  async function presentWelcomeIfNeeded(){
+    if(!pendingWelcome || !live || !chan || chan.readyState !== 'open') return;
+    pendingWelcome=false;
+    const text=String(stageWelcome.text || '').trim();
+    if(!text) return;
+    showReply(text, 'welcome');
+    if(!stageWelcome.speak || !sessionId) return;
+    try{
+      const res=await fetch('/human', {
+        method:'POST',
+        headers:{'Content-Type':'application/json', 'X-Client-Id':stageClientId},
+        body:JSON.stringify({
+          type:'echo',
+          sessionid:sessionId,
+          client_id:stageClientId,
+          text,
+          interrupt:false
+        })
+      });
+      if(res.ok){
+        const payload=await res.json().catch(() => ({}));
+        if(payload?.turn_id){
+          welcomeTurnId=payload.turn_id;
+          if(replyTurnId === 'welcome') replyTurnId=payload.turn_id;
+        }
+      }
+    }catch(_){ /* Keep text welcome visible even if welcome speech fails. */ }
+  }
+
+  function setMode(){
+    modeText.textContent = t(!live ? '連線中'
+      : autoMode ? (autoPaused ? '自動收音・已暫停' : '自動收音')
+      : '按鍵收音');
+  }
+
+  function showReply(text, turnId){
+    clearTimeout(replyTimer);
+    const normalizedTurnId = turnId || null;
+    const newTurn = normalizedTurnId !== replyTurnId;
+    if(newTurn){
+      clearReply();
+      replyTurnId = normalizedTurnId;
+      captionWindow = new StageCaptionWindow(configuredCaptionMaxChars);
+      captionView = new StageCaptionView({
+        container:reply,
+        exitLayer:replyExitLayer,
+        captionWindow
+      });
+    }
+    if(!captionWindow || !captionView){
+      captionWindow = new StageCaptionWindow(configuredCaptionMaxChars);
+      captionView = new StageCaptionView({
+        container:reply,
+        exitLayer:replyExitLayer,
+        captionWindow
+      });
+      replyTurnId = normalizedTurnId;
+    }
+    captionView.append(text, normalizedTurnId);
+    replyRevision++;
+    reply.classList.add('on');
+    replyWrap?.classList.add('on');
+  }
+  function fadeReply(turnId=replyTurnId){
+    clearTimeout(replyTimer);
+    const revision = replyRevision;
+    replyTimer = setTimeout(() => {
+      if(revision === replyRevision && turnId === replyTurnId){
+        reply.classList.remove('on');
+        replyWrap?.classList.remove('on');
+      }
+    }, 3000);
+  }
+  function clearReply(){
+    clearTimeout(replyTimer);
+    replyRevision++;
+    replyTurnId = null;
+    captionWindow = null;
+    captionView?.clear();
+    captionView?.destroy();
+    captionView = null;
+    reply.textContent = '';
+    replyExitLayer.textContent = '';
+    reply.classList.remove('on');
+    replyWrap?.classList.remove('on');
+  }
+  function showSaid(text){
+    clearTimeout(saidTimer);
+    said.textContent = text;
+    said.classList.add('on');
+    saidTimer = setTimeout(() => said.classList.remove('on'), 4500);
+  }
+
+  function showVeil(title, text, {isError=false, btn='重試', onBtn=null}={}){
+    veilTitle.textContent = t(title);
+    veilText.textContent = t(text);
+    veilText.classList.toggle('err', isError);
+    veilBtn.textContent = t(btn);
+    veilBtn.hidden = !onBtn;
+    veilBtn.onclick = onBtn;
+    veil.hidden = false;
+  }
+  const hideVeil = () => { veil.hidden = true; };
+
+  function unlockAudioContext(){
+    const Ctx = globalThis.AudioContext || globalThis.webkitAudioContext;
+    if(!Ctx) return;
+    try{
+      if(!stageAudioContext) stageAudioContext = new Ctx();
+      if(stageAudioContext.state === 'suspended') void stageAudioContext.resume()?.catch?.(()=>{});
+    }catch(_){}
+  }
+
+  function setAudioUnlockVisible(visible){
+    if(!audioUnlock) return;
+    audioUnlock.textContent = t('點擊開啟聲音');
+    audioUnlock.hidden = !visible;
+  }
+
+  async function resumeStagePlayback(){
+    const stream = video?.srcObject;
+    if(!stream || !video.play) return false;
+    video.muted = false;
+    if(video.volume === 0) video.volume = 1;
+    try{
+      unlockAudioContext();
+      await video.play();
+      if(video.srcObject !== stream) return false;
+      const blocked = Boolean(video.paused || video.muted || video.volume === 0);
+      setAudioUnlockVisible(blocked);
+      return !blocked;
+    }catch(_){
+      if(video.srcObject !== stream) return false;
+      setAudioUnlockVisible(true);
+      return false;
+    }
+  }
+
+  if(audioUnlock) audioUnlock.onclick = () => resumeStagePlayback();
+
+  async function requestStageMicrophone(){
+    if(!navigator.mediaDevices?.getUserMedia){
+      const err = new Error('MediaDevices unavailable');
+      err.code = globalThis.isSecureContext === false ? 'insecure_context' : 'unsupported';
+      throw err;
+    }
+    try{
+      return await navigator.mediaDevices.getUserMedia({
+        audio:{echoCancellation:true, noiseSuppression:true, autoGainControl:true, channelCount:1}
+      });
+    }catch(err){
+      if(err?.name === 'OverconstrainedError' || err?.name === 'TypeError'){
+        return navigator.mediaDevices.getUserMedia({audio:true});
+      }
+      throw err;
+    }
+  }
+
+  function classifyMicError(err){
+    if(err?.code === 'insecure_context' || globalThis.isSecureContext === false || !navigator.mediaDevices?.getUserMedia){
+      return 'mic_insecure_context';
+    }
+    if(err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError'){
+      return 'mic_permission_denied';
+    }
+    return 'mic_unavailable';
+  }
+
+  function microphoneFailureMessage(err, {watchFallback=true}={}){
+    const micCode = classifyMicError(err);
+    if(micCode === 'mic_insecure_context'){
+      return t(watchFallback
+        ? '需要受信任的 HTTPS 連線才能使用麥克風，目前為純觀看'
+        : '需要受信任的 HTTPS 連線才能啟用麥克風，仍可使用文字與附件。');
+    }
+    if(micCode === 'mic_permission_denied'){
+      return t(watchFallback
+        ? '麥克風權限未允許，請在瀏覽器設定允許麥克風，目前為純觀看'
+        : '麥克風權限未允許，請在瀏覽器設定允許麥克風，仍可使用文字與附件。');
+    }
+    return t(watchFallback ? '麥克風無法使用，目前為純觀看' : '無法啟用麥克風，仍可使用文字與附件。');
+  }
+
+  // ── 控制訊息 ────────────────────────────────
+  function send(msg){
+    if(!chan || chan.readyState !== 'open') return false;
+    chan.send(JSON.stringify(msg));
+    return true;
+  }
+  function setCapture(enabled, finalize=false){
+    micStream?.getAudioTracks().forEach(t => { t.enabled = Boolean(enabled); });
+    return send({type:'capture', enabled:Boolean(enabled), finalize});
+  }
+  function interrupt(){
+    autoPaused = false;
+    setCapture(true);
+    setMode();
+    return send({type:'interrupt'});
+  }
+
+  // ── 收音模式：跟著後台 VAD 開關走 ────────────
+  async function syncVadMode(){
+    try{
+      const r = await fetch('/api/vad', {cache:'no-store'});
+      if(!r.ok) return;
+      const payload = await r.json();
+      const next = Boolean(payload?.data?.enabled);
+      if(next === autoMode) return;
+      autoMode = next;
+      autoPaused = false;
+      holding = false;
+      if(live) setCapture(autoMode && !speaking);
+      setMode(); refreshAffordance();
+    }catch(_){ /* 後台不可達時維持現有模式 */ }
+  }
+
+  async function syncStageSettings(){
+    try{
+      const r = await fetch('/api/stage', {cache:'no-store'});
+      if(!r.ok) return;
+      const payload = await r.json();
+      const data = payload?.data || {};
+      composerState.settings=composerSettings(data);
+      composerState.enabled=Boolean(data.composer_enabled);
+      const next = Number(data.caption_max_chars);
+      if(Number.isInteger(next) && next >= 20 && next <= 2000){
+        configuredCaptionMaxChars = next;
+      }
+      const captionX=Number(data.caption_x), captionY=Number(data.caption_y), captionWidth=Number(data.caption_width);
+      if(Number.isInteger(captionX) && captionX>=0 && captionX<=100) captionLayout.x=captionX;
+      if(Number.isInteger(captionY) && captionY>=0 && captionY<=100) captionLayout.y=captionY;
+      if(Number.isInteger(captionWidth) && captionWidth>=40 && captionWidth<=100) captionLayout.width=captionWidth;
+      const style = String(data.board_style || 'glass');
+      if(['glass','slate','cue'].includes(style)) boardLayout.style = style;
+      const width = Number(data.board_width);
+      const height = Number(data.board_height);
+      const transparency = Number(data.board_transparency);
+      const x = Number(data.board_x);
+      const y = Number(data.board_y);
+      if(Number.isInteger(width) && width >= 200 && width <= 720) boardLayout.width = width;
+      if(Number.isInteger(height) && height >= 180 && height <= 720) boardLayout.height = height;
+      if(Number.isInteger(transparency) && transparency >= 0 && transparency <= 100) boardLayout.transparency = transparency;
+      if(Number.isInteger(x) && x >= 0 && x <= 100) boardLayout.x = x;
+      if(Number.isInteger(y) && y >= 0 && y <= 100) boardLayout.y = y;
+      if(typeof data.board_preset === 'string') boardLayout.preset = data.board_preset;
+      boardLayout.preview = Boolean(data.board_preview);
+      const boardOpenX=Number(data.board_open_x), boardOpenY=Number(data.board_open_y);
+      if(Number.isInteger(boardOpenX) && boardOpenX>=0 && boardOpenX<=100) boardOpenLayout.x=boardOpenX;
+      if(Number.isInteger(boardOpenY) && boardOpenY>=0 && boardOpenY<=100) boardOpenLayout.y=boardOpenY;
+      const micX=Number(data.mic_x), micY=Number(data.mic_y);
+      if(Number.isInteger(micX) && micX>=0 && micX<=100) micLayout.x=micX;
+      if(Number.isInteger(micY) && micY>=0 && micY<=100) micLayout.y=micY;
+      if(typeof data.mic_preset === 'string') micLayout.preset=data.mic_preset;
+      stageWelcome.text = String(data.welcome_text || '').trim();
+      stageWelcome.speak = Boolean(data.welcome_speak);
+      stageRecommendedPrompts = Array.isArray(data.recommended_prompts)
+        ? data.recommended_prompts.map(item => String(item || '').trim()).filter(Boolean).slice(0,4)
+        : [];
+      renderRecommendedPrompts();
+      applyBoardLayout();
+    }catch(_){ /* 後台不可達時維持現有舞台設定 */ }
+  }
+
+  async function syncProximityMode(){
+    try{
+      const res = await fetch('/api/proximity');
+      if(!res || !res.ok) return;
+      const json = await res.json();
+      const nextEnabled = Boolean(json?.data?.enabled);
+      proximityEnabled = nextEnabled;
+      if(nextEnabled && !proximityInitialized){
+        proximityInitialized = true;
+        proximityWaiting = true;
+        setCapture(false);
+        refreshAffordance();
+      }else if(!nextEnabled && (proximityInitialized || proximityWaiting)){
+        proximityInitialized = false;
+        proximityWaiting = false;
+        refreshAffordance();
+      }
+    }catch(_){ /* 忽略環境未提供 /api/proximity */ }
+  }
+
+  // ── 會話事件 ────────────────────────────────
+  function onVoiceEvent(ev){
+    stageComposer?.receive(ev);
+    if(ev.type === 'proximity_greet'){
+      proximityWaiting = true;
+      setCapture(false);
+      if(ev.text) showReply(ev.text, null);
+      showProximityLangModal();
+      refreshAffordance();
+      return;
+    }
+    if(ev.type === 'conversation_settings_pending'){
+      languageSwitching=true; languageSelect.disabled=true;
+      if(languageBtn) languageBtn.disabled=true;
+      setLanguageMenuOpen(false);
+      languageStatus.textContent=t('正在切換語系…');
+      holding=false;
+      micStream?.getAudioTracks().forEach(track => { track.enabled=false; });
+      refreshAffordance(); return;
+    }
+    if(ev.type === 'conversation_settings'){
+      finishLanguageSwitch(ev.locale); return;
+    }
+    if(ev.type === 'conversation_settings_error'){
+      finishLanguageSwitch(ev.locale || stageLocale, true);
+      if(ev.error) languageStatus.textContent=t(ev.error);
+      return;
+    }
+    if(ev.type === 'state'){
+      if(ev.state === 'error' || ev.state === 'degraded'){
+        const errCode = String(ev.error || 'pipeline_error');
+        showRecoveryNotice(errCode);
+        if(ev.error) showReply(t(errCode), null);
+        fadeReply();
+      }
+      const v = VISUAL[ev.state];
+      if(v) setVisual(v);
+      if(ev.state === 'listening'){ speaking = false; }
+      if(ev.state === 'hearing'){ hideProximityLangModal(); }
+      refreshAffordance();
+      return;
+    }
+    if(ev.type === 'speech_rejected'){
+      showRecoveryNotice(String(ev.reason || 'empty_transcript'));
+      return;
+    }
+    if(ev.type === 'user_transcript' && ev.text){ showSaid(ev.text); return; }
+    if(ev.type === 'board_clear'){ clearLiveBoard(); return; }
+    if(ev.type === 'answer_clear'){ clearReply(); return; }
+    if(ev.type === 'conversation_reset'){
+      clearTimeout(saidTimer);
+      said.classList.remove('on');
+      said.textContent = '';
+      clearReply();
+      clearLiveBoard();
+      if(proximityEnabled){
+        proximityWaiting = true;
+        setCapture(false);
+        refreshAffordance();
+      }
+      return;
+    }
+    if(ev.type === 'assistant_board' && ev.board){
+      liveBoard.turnId=ev.turn_id||null;
+      liveBoard.title=ev.board.title||'';
+      liveBoard.items=Array.isArray(ev.board.items)?ev.board.items:[];
+      liveBoard.hidden=false;
+      renderBoardItems(); applyBoardLayout();
+      liveBoard.items.forEach((_item,index)=>acknowledgeBoardDisplay(ev,index));
+      return;
+    }
+    if(ev.type === 'board_begin'){
+      liveBoard.turnId=ev.turn_id||null;
+      liveBoard.title=ev.title||'';
+      liveBoard.items=[];
+      liveBoard.hidden=false;
+      renderBoardItems(); applyBoardLayout(); return;
+    }
+    if(ev.type === 'board_item'){
+      liveBoard.items.push({title:ev.title||'', body:ev.body||''});
+      renderBoardItems(); applyBoardLayout(); acknowledgeBoardDisplay(ev, Number(ev.index)); return;
+    }
+    if(ev.type === 'board_end'){ applyBoardLayout(); return; }
+    if(ev.type === 'assistant_fragment' && ev.text){
+      showReply(ev.text, ev.turn_id); return;
+    }
+    if(ev.type === 'assistant_fragment_end'){
+      return;
+    }
+    if(ev.type === 'speaking_start'){
+      clearTimeout(replyTimer);
+      if(reply.textContent){
+        reply.classList.add('on');
+        replyWrap?.classList.add('on');
+      }
+      speaking = true; setVisual('speaking'); refreshAffordance(); return;
+    }
+    if(ev.type === 'speaking_end'){
+      speaking = false;
+      if(shouldFadeStageReply(ev.type)) fadeReply(ev.turn_id);
+      setVisual(autoMode && !autoPaused ? 'idle' : 'paused');
+      refreshAffordance(); return;
+    }
+    if(ev.type === 'turn_committed'){
+      if(shouldFadeStageReply(ev.type)) fadeReply(ev.turn_id);
+      return;
+    }
+    if(ev.type === 'turn_cancelled'){
+      speaking = false; clearReply(); refreshAffordance();
+    }
+  }
+
+  // ── 建立 WebRTC 連線 ────────────────────────
+  function connect(options={}){
+    if(connectingPromise) return connectingPromise;
+    const pending = connectOnce(options);
+    connectingPromise = pending;
+    const clear = () => { if(connectingPromise === pending) connectingPromise = null; };
+    pending.then(clear, clear);
+    return pending;
+  }
+
+  function scheduleStageReconnect(){
+    if(stageRetry) return;
+    setCapture(false);
+    stageRetry = setTimeout(async () => {
+      stageRetry = null;
+      if(!(await avatarIsReady())) { scheduleStageReconnect(); return; }
+      await connect();
+      if(!pc) scheduleStageReconnect();
+    }, 1000);
+  }
+
+  async function connectOnce({takeover=false}={}){
+    teardown();
+    if(entryLanguages) entryLanguages.hidden=true;
+    const attempt = stageGeneration;
+    const checkCurrent = () => { if(attempt !== stageGeneration) throw new DOMException('連線已取消','AbortError'); };
+    showVeil('連線中', '正在建立與數字人的即時通道。', {btn:'', onBtn:null});
+    veilBtn.hidden = true;
+
+    const peer = new RTCPeerConnection({iceServers:[]});
+    pc = peer;
+
+    const remote = new MediaStream();
+    // 只綁一次 srcObject。音軌與視訊軌是分開抵達的，每次 ontrack 都重綁會讓
+    // 元素重新接管已在播放的音訊管線，兩軌可能因此跑在各自的時鐘上。
+    video.srcObject = remote;
+    const syncAudioUnlockButton = () => {
+      if(video.srcObject !== remote || !remote.getTracks().length) return;
+      setAudioUnlockVisible(Boolean(video.paused || video.muted || video.volume === 0));
+    };
+    video.onplaying = syncAudioUnlockButton;
+    video.onpause = syncAudioUnlockButton;
+    video.onvolumechange = syncAudioUnlockButton;
+    pc.ontrack = (e) => {
+      if(attempt !== stageGeneration) return;
+      configureReplyPlayout(e);
+      if(!remote.getTracks().some(t => t.id === e.track.id)) remote.addTrack(e.track);
+      void resumeStagePlayback();
+    };
+    pc.onconnectionstatechange = () => {
+      if(attempt !== stageGeneration) return;
+      const s = peer.connectionState;
+      if(s === 'connected'){ live = true; hideVeil(); setMode(); refreshAffordance(); void presentWelcomeIfNeeded(); }
+      if(s === 'failed' || s === 'disconnected'){
+        live = false; refreshAffordance();
+        scheduleStageReconnect();
+        showVeil('連線中斷', '與數字人的通道已斷開。', {isError:true, btn:'重新連線', onBtn:connect});
+      }
+    };
+
+    chan = pc.createDataChannel('voice-events', {ordered:true});
+    chan.onopen = () => { if(attempt === stageGeneration){ setCapture(autoMode && !autoPaused && Boolean(micStream)); void presentWelcomeIfNeeded(); } };
+    chan.onclose = () => { if(attempt === stageGeneration) scheduleStageReconnect(); };
+    chan.onmessage = (e) => {
+      if(attempt !== stageGeneration) return;
+      try{
+        const msg = JSON.parse(e.data);
+        if(!Number.isFinite(msg.seq) || msg.seq <= lastSeq) return;
+        lastSeq = msg.seq;
+        if(msg.type === 'presentation_changing') { showVeil('切換呈現方式', '正在準備數位人，完成後會自動重新連線。', {btn:''}); scheduleStageReconnect(); return; }
+        if(msg.type === 'session_displaced') {
+          teardown({release:false});
+          showVeil('舞台已由其他裝置接管', '此舞台連線已中斷。如需在此裝置繼續使用，請重新接管舞台。', {
+            btn:'重新接管此舞台', onBtn:() => connect({takeover:true})
+          });
+          return;
+        }
+        presentationPlayer(video)?.receive(msg);
+        onVoiceEvent(msg);
+      }catch(_){ /* 壞掉的事件直接丟掉 */ }
+    };
+
+    // 麥克風拿不到也要能看數字人，退成純觀看
+    try{
+      if(composerState.enabled){
+        // Reserve an outgoing audio sender; permission can be requested later
+        // without replacing the peer connection or losing this conversation.
+        pc.addTransceiver('audio', {direction:'sendrecv'});
+      }else{
+      const microphone = await requestStageMicrophone();
+      if(attempt !== stageGeneration) { microphone.getTracks().forEach(t=>t.stop()); return; }
+      micStream = microphone;
+      pc.addTrack(micStream.getAudioTracks()[0], micStream);
+      micStream.getAudioTracks()[0].enabled = false;
+      }
+    }catch(err){
+      if(attempt !== stageGeneration) return;
+      micStream = null;
+      pc.addTransceiver('audio', {direction:'recvonly'});
+      showSaid(microphoneFailureMessage(err, {watchFallback:true}));
+      showRecoveryNotice(classifyMicError(err));
+    }
+    pc.addTransceiver('video', {direction:'recvonly'});
+
+    try{
+      await stageRelease; checkCurrent();
+      const offer = await peer.createOffer(); checkCurrent();
+      await peer.setLocalDescription(offer); checkCurrent();
+      const res = await fetch('/offer', {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({
+          client_role:'stage', client_id:stageClientId,
+          locale:stageLocale,
+          ...(takeover ? {takeover:true} : {}),
+          sdp:peer.localDescription.sdp,
+          type:peer.localDescription.type
+        })
+      });
+      if(!res.ok){
+        let m = `HTTP ${res.status}`, code = null;
+        try{
+          const payload = await res.json();
+          m = payload.msg || m;
+          code = payload.code ?? null;
+        }catch(_){}
+        if(res.status === 409 && code === 'stage_occupied'){
+          teardown({release:false});
+          showVeil('舞台使用中', m, {btn:'接管此舞台', onBtn:() => connect({takeover:true})});
+          return;
+        }
+        if(res.status === 409){
+          teardown();
+          showVeil('數字人尚未就緒', m, {btn:'重試', onBtn:connect});
+          scheduleStageReconnect();
+          return;
+        }
+        const error = new Error(m);
+        error.retryable = [429,503].includes(res.status);
+        throw error;
+      }
+      const data = await res.json();
+      if(attempt !== stageGeneration) { await releaseSession(data.sessionid, stageClientId); return; }
+      sessionId = data.sessionid;
+      composerState.sessionId=sessionId;
+      if(hasConnected) showSaid(t('已重新連線，已建立新的對話，先前記憶已清空'));
+      hasConnected=true;
+      await peer.setRemoteDescription(new RTCSessionDescription({sdp:data.sdp, type:data.type}));
+      checkCurrent();
+      await mountPresentation(video, data.presentation, (message) => showSaid(message), peer);
+      checkCurrent();
+    }catch(err){
+      if(attempt !== stageGeneration) return;
+      teardown();
+      showVeil('無法連線', String(err.message || err), {isError:true, btn:'重試', onBtn:connect});
+      if(err.retryable) scheduleStageReconnect();
+    }
+  }
+
+  function teardown({release=true}={}){
+    stageGeneration++;
+    if(stageRetry) clearTimeout(stageRetry);
+    stageRetry = null;
+    if(sessionId && release) stageRelease = releaseSession(sessionId, stageClientId);
+    sessionId = 0;
+    composerState.connected=false;
+    presentationPlayer(video)?.dispose();
+    live = false; speaking = false; holding = false; interruptedPress = false; lastSeq = 0;
+    languageSwitching=false; languageSelect.disabled=false; languageStatus.textContent='';
+    clearReply();
+    if(chan){ chan.onopen=null; chan.onmessage=null; chan.onclose=null; chan.onerror=null; try{chan.close();}catch(_){} }
+    chan = null;
+    if(pc){ pc.ontrack=null; pc.onconnectionstatechange=null; try{pc.close();}catch(_){} }
+    pc = null;
+    micStream?.getTracks().forEach(t => t.stop());
+    micStream = null;
+    setAudioUnlockVisible(false);
+    if(video){
+      video.onplaying = null;
+      video.onpause = null;
+      video.onvolumechange = null;
+      video.srcObject = null;
+    }
+    setVisual('idle');
+    refreshAffordance();
+  }
+
+  // ── 中央按鈕：按鍵收音 / 自動模式開關 / 插話 ──
+  async function enableMicrophone(){
+    if(microphoneRequest || !pc) return;
+    const peer=pc;
+    microphoneRequest=typeof requestStageMicrophone === 'function'
+      ? requestStageMicrophone()
+      : navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}});
+    try{
+      const stream=await microphoneRequest;
+      if(peer !== pc){stream.getTracks().forEach(track=>track.stop());return;}
+      const sender=peer.getTransceivers().find(item=>item.receiver.track.kind === 'audio')?.sender;
+      if(!sender){stream.getTracks().forEach(track=>track.stop());throw new Error('Audio sender unavailable');}
+      await sender.replaceTrack(stream.getAudioTracks()[0]);
+      micStream=stream; autoPaused=false;
+      if(typeof hideNotice === 'function') hideNotice();
+      setCapture(autoMode); setMode(); refreshAffordance();
+    }catch(err){showSaid(typeof microphoneFailureMessage === 'function'
+      ? microphoneFailureMessage(err, {watchFallback:false})
+      : t('無法啟用麥克風，仍可使用文字與附件。'));
+      if(typeof showRecoveryNotice === 'function'){
+        showRecoveryNotice(typeof classifyMicError === 'function' ? classifyMicError(err) : 'mic_unavailable');
+      }
+    }
+    finally{microphoneRequest=null;}
+  }
+  mic.addEventListener('pointerdown', (e) => {
+    if(mic.disabled) return;
+    e.preventDefault();
+    if(typeof hideProximityLangModal === 'function') hideProximityLangModal();
+    if(typeof audioUnlock !== 'undefined' && audioUnlock && !audioUnlock.hidden && typeof resumeStagePlayback === 'function') void resumeStagePlayback();
+    if(!micStream){enablingMicrophonePress=true;enableMicrophone();return;}
+    interruptedPress = false;
+    if(speaking){ interruptedPress = true; interrupt(); return; }
+    if(autoMode) return;                 // 自動模式在 pointerup 才切換
+    holding = true;
+    setCapture(true);
+    setVisual('hearing');
+    refreshAffordance();
+  });
+
+  const release = () => {
+    if(!holding) return;
+    holding = false;
+    setCapture(false, true);             // finalize：把這段發話收尾送去 STT
+    setVisual('thinking');
+    refreshAffordance();
+  };
+  mic.addEventListener('pointerup', (e) => {
+    if(mic.disabled) return;
+    e.preventDefault();
+    if(enablingMicrophonePress){enablingMicrophonePress=false;return;}
+    if(!micStream || microphoneRequest) return;
+    if(interruptedPress){ interruptedPress = false; return; }
+    if(autoMode && !speaking){
+      autoPaused = !autoPaused;
+      setCapture(!autoPaused);
+      setVisual(autoPaused ? 'paused' : 'idle');
+      setMode(); refreshAffordance();
+      return;
+    }
+    release();
+  });
+  mic.addEventListener('pointercancel', release);
+  mic.addEventListener('pointerleave', release);
+
+  // 空白鍵 = 同一顆按鈕
+  addEventListener('keydown', (e) => {
+    if(e.target?.closest?.('select,input,textarea,a') || (e.target?.closest?.('button') && e.target !== mic)) return;
+    if(e.code !== 'Space' || e.repeat || mic.disabled) return;
+    e.preventDefault();
+    mic.dispatchEvent(new PointerEvent('pointerdown', {bubbles:true}));
+  });
+  addEventListener('keyup', (e) => {
+    if(e.target?.closest?.('select,input,textarea,a') || (e.target?.closest?.('button') && e.target !== mic)) return;
+    if(e.code !== 'Space' || mic.disabled) return;
+    e.preventDefault();
+    mic.dispatchEvent(new PointerEvent('pointerup', {bubbles:true}));
+  });
+
+  // ── 初始自動連線顯示數字人，並綁定語言選單與靠近偵測玻璃視窗 ──
+  async function enterStage(locale=stageLocale, {autoEntry=false}={}){
+    applyLocale(locale);
+    if(!autoEntry) unlockAudioContext();
+    pendingWelcome = !autoEntry;
+    if(entryLanguages) entryLanguages.hidden=true;
+    veilBtn.hidden = true;
+    await syncVadMode();
+    await syncStageSettings();
+    await syncProximityMode();
+    await connect();
+    await resumeStagePlayback();
+    if(!autoEntry) await presentWelcomeIfNeeded();
+  }
+  veilBtn.onclick = () => enterStage();
+  entryLanguages?.querySelectorAll?.('[data-locale]').forEach(button => {
+    button.onclick=() => enterStage(button.dataset.locale);
+  });
+  languageBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if(languageSwitching) return;
+    setLanguageMenuOpen(Boolean(languageMenu?.hidden));
+  });
+  languageMenu?.querySelectorAll?.('[data-locale]').forEach(button => {
+    button.onclick = () => {
+      const selected = button.dataset.locale;
+      setLanguageMenuOpen(false);
+      if(!selected || selected === stageLocale) return;
+      languageSelect.value = selected;
+      languageSelect.onchange();
+    };
+  });
+  proximityLangClose?.addEventListener('click', () => {
+    hideProximityLangModal();
+    if(live && !micStream) void enableMicrophone();
+  });
+  proximityLangOptions?.querySelectorAll?.('[data-locale]').forEach(button => {
+    button.onclick = () => {
+      const selected = button.dataset.locale;
+      unlockAudioContext();
+      void resumeStagePlayback();
+      proximityWaiting = false;
+      hideProximityLangModal();
+      refreshAffordance();
+      if(live){
+        if(!micStream) void enableMicrophone();
+        else if(autoMode && !autoPaused) setCapture(true);
+      }
+      if(!selected) return;
+      if(!live){
+        applyLocale(selected);
+        return;
+      }
+      send({type:'proximity_locale_select', locale:selected});
+    };
+  });
+  if(typeof document.addEventListener === 'function'){
+    document.addEventListener('click', (e) => {
+      if(languageMenu && !languageMenu.hidden && !languageWrap?.contains?.(e.target)){
+        setLanguageMenuOpen(false);
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if(e.key === 'Escape'){
+        setLanguageMenuOpen(false);
+        hideProximityLangModal();
+      }
+    });
+  }
+  languageSelect.onchange=() => {
+    const selected=languageSelect.value;
+    if(!live){
+      applyLocale(selected);
+      return;
+    }
+    languageSelect.value=stageLocale;
+    languageSwitching=true; languageSelect.disabled=true;
+    if(languageBtn) languageBtn.disabled=true;
+    holding=false;
+    languageStatus.textContent=t('正在切換語系…');
+    micStream?.getAudioTracks().forEach(track => { track.enabled=false; });
+    refreshAffordance();
+    if(!send({type:'conversation_settings', settings:{locale:selected}})){
+      finishLanguageSwitch(stageLocale, true);
+    }
+  };
+
+  addEventListener('beforeunload', teardown);
+  addEventListener('pagehide', teardown);
+
+  // 後台改 VAD 開關後，這裡最多 5 秒跟上
+  setInterval(() => { syncVadMode(); syncStageSettings(); syncProximityMode(); }, 5000);
+  addEventListener('resize', applyBoardLayout);
+  if(window.ResizeObserver){const overlayObserver=new ResizeObserver(applyBoardLayout);overlayObserver.observe(stage);overlayObserver.observe(captions);}
+  hideBoardBtn?.addEventListener('click', () => { liveBoard.hidden=true; applyBoardLayout(); });
+  setMode();
+  applyBoardLayout();
+  if(typeof document.addEventListener === 'function' && typeof window.RTCPeerConnection === 'function'){
+    void enterStage(stageLocale, {autoEntry:true});
+  }
+})();
+</script>
+</body>
+</html>

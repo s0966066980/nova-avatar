@@ -1,0 +1,350 @@
+# Derived from Kedreamix/Linly-Talker-Stream.
+# Licensed under the Apache License, Version 2.0.
+# Modified by HongXian0903, 2026. See LICENSE and NOTICE.
+
+"""配置資料結構定義"""
+from dataclasses import dataclass, field
+from typing import Optional, List, Dict, Any
+
+
+@dataclass
+class WebConfig:
+    """前端 Web 配置"""
+    port: int = 3000
+    host: str = "0.0.0.0"
+
+
+@dataclass
+class AppConfig:
+    """應用配置"""
+    listenport: int = 8010
+    listenhost: str = "0.0.0.0"  # 監聽地址：0.0.0.0 允許外部訪問，127.0.0.1 僅本地
+    max_session: int = 1
+    
+    # SSL/HTTPS 配置
+    ssl: bool = False  # 主開關：true 啟用 HTTPS，false 使用 HTTP
+    ssl_cert: Optional[str] = None  # SSL 證書檔案路徑（.pem 或 .crt）
+    ssl_key: Optional[str] = None   # SSL 私鑰檔案路徑（.key）
+
+    # 前端配置（可選，支援巢狀字典或 WebConfig 物件）
+    web: Optional[Dict[str, Any]] = field(default_factory=lambda: {"port": 3000, "host": "0.0.0.0"})
+
+
+@dataclass
+class MuseTalkQualityConfig:
+    """MuseTalk 角色製作時寫入素材的臉框與融合參數。"""
+    bbox_shift: int = 0
+    extra_margin: int = 10
+    parsing_mode: str = "jaw"
+    left_cheek_width: int = 90
+    right_cheek_width: int = 90
+    upper_boundary_ratio: float = 0.5
+    expand: float = 1.5
+    mask_blur_ratio: float = 0.05
+    # Keep the generated mouth temporally continuous across streamed fragments.
+    mouth_continuity: bool = True
+    # Align the final generated mouth to the moving idle-frame ROI during close.
+    mouth_continuity_idle_alignment: bool = True
+    opening_frames: int = 2
+    settling_enabled: bool = True
+    avatar_transition: bool = True
+    settling_frames: int = 5
+    settling_min_frames: int = 4
+    settling_max_frames: int = 6
+    phase_matching_enabled: bool = True
+    phase_temporal_penalty: float = 0.015
+    micro_crossfade_enabled: bool = True
+    micro_crossfade_frames: int = 2
+    micro_crossfade_fullframe_max_diff: float = 18.0
+    max_tts_audio_wait_seconds: float = 0.35
+    gap_grace_frames: int = 1
+    closing_frames: int = 4
+    # Opt-in, locally built decoder engine; empty keeps the original VAE.
+    vae_engine_path: str = ""
+    # Approximate local TAESD decoder; empty preserves the original decoder.
+    tiny_vae_path: str = ""
+    # Optional local zero-step FP16 predictor engine.
+    unet_engine_path: str = ""
+
+
+@dataclass
+class ModelConfig:
+    """模型配置"""
+    type: str = "musetalk"
+    avatar_id: str = "avator_1"
+    presentation_modes: dict[str, str] = field(default_factory=dict)
+    batch_size: int = 16
+    model_path: str = "./models"
+    # 256 口型貼回時的觀感；不需重新製作角色
+    mouth_sharpen: float = 0.5
+    paste_interpolation: str = "lanczos"  # lanczos | cubic | linear
+
+    # 模型專屬配置
+    musetalk: MuseTalkQualityConfig = field(default_factory=MuseTalkQualityConfig)
+
+
+@dataclass
+class TTSConfig:
+    """TTS 配置"""
+    type: str = "edgetts"  # edgetts | googletts
+    mode: str = "auto"
+    ref_file: str = "zh-TW-HsiaoChenNeural"
+    ref_text: Optional[str] = None
+    tts_server: str = "http://127.0.0.1:9880"
+    model: str = ""
+    language: str = "Chinese"
+    speaker: str = "Vivian"
+    instruct: str = ""
+    device: str = "auto"  # auto | cpu | cuda
+    num_threads: int = 4
+    length_scale: float = 1.0
+    noise_scale: float = 0.667
+    speaking_rate: float = 1.0
+    edge_persistent_worker: bool = True
+    edge_prefetch: bool = True
+    edge_connection_reuse: bool = True
+
+
+@dataclass
+class ASRConfig:
+    """ASR 語音識別配置"""
+    mode: str = "server"  # 互動麥克風固定由 WebRTC 傳到伺服器
+    type: str = "whisper"  # faster-whisper, the only STT engine
+    model_size: str = "base"  # engine-specific model name or Hugging Face/local path
+    language: str = "zh"  # zh | en | auto
+    device: str = "auto"  # auto | cpu | cuda
+    min_speech_ms: int = 450  # 短促咳嗽、敲擊等不送入 ASR／LLM
+    min_audio_rms: float = 0.003  # int16 正規化後的最低音量
+    min_confidence: float = 0.35  # 引擎提供信心分數時的最低接受值
+
+
+@dataclass
+class VADConfig:
+    """VAD 語音活動檢測配置（服務端端點檢測）"""
+    enabled: bool = True
+    type: str = "silero"
+    sample_rate: int = 16000
+    frame_ms: int = 0  # Silero 固定使用 32ms/512 點
+    threshold: float = 0.5
+    aggressiveness: int = 2  # 保留用於讀取舊配置，不再暴露為可選引擎
+    device: str = "cpu"  # silero 專屬：cpu | cuda | auto
+    model_path: str = ""  # silero 專屬：本地 silero_vad.jit/.onnx，留空自動載入
+    use_onnx: bool = False  # silero 專屬：用 onnxruntime 推理
+
+    # 端點檢測引數（與引擎無關）
+    speech_start_ms: int = 100  # 連續多久判定為語音才算開口
+    min_speech_ms: int = 250  # 短於此時長的片段當噪聲丟棄
+    min_silence_ms: int = 500  # 連續靜音多久判定說完（端點）
+    speech_pad_ms: int = 150  # 片段前後各留多少音訊，避免吃字
+    max_speech_ms: int = 15000  # 單段上限，超過強制切斷；0 = 不限制
+
+
+@dataclass
+class ResponseRouterConfig:
+    """回覆路由配置"""
+    enabled: bool = True
+    rule_first: bool = True
+    llm_fallback: bool = True
+    board_threshold: float = 3.0
+    simple_threshold: float = 0.0
+    classifier_max_tokens: int = 4
+
+
+@dataclass
+class BoardConfig:
+    """看板配置"""
+    enabled: bool = True
+    max_items: int = 8
+
+
+@dataclass
+class ReplyRulesConfig:
+    """提供給單一 LLM 的自然語言回覆規則。"""
+    revision: int = 1
+    activation: str = ""
+    speech: str = ""
+    board: str = ""
+
+
+@dataclass
+class AssistantProfileConfig:
+    """使用者從控制台管理的助手身分與輸出偏好。"""
+    assistant_name: str = ""
+    system_prompt: str = ""
+    restriction_prompt: str = ""
+    output_locale: str = "zh-TW"
+    enforce_output_locale: bool = True
+    forbidden_self_names: List[str] = field(default_factory=list)
+
+
+@dataclass
+class LLMConfig:
+    """LLM 配置"""
+    api_key: str = ""
+    base_url: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+    model: str = "qwen-plus"
+    # ollama | llamacpp | openai
+    provider: str = "ollama"
+    llamacpp_dir: str = ""
+    llamacpp_host: str = "127.0.0.1"
+    llamacpp_port: int = 8080
+    llamacpp_ctx: int = 8192
+    llamacpp_threads: int = 0  # 0 = 自動用滿 CPU
+    max_tokens: int = 128  # 語音對話宜短，顯著降低尾端延遲
+    response_max_chars: int = 120  # 每次回答的約略字數上限
+    # Legacy compatibility only. New writes use assistant_profile.system_prompt.
+    system_prompt: str = ""
+    # 透傳給 OpenAI 相容介面的額外請求體引數
+    # 例如 Ollama 關閉思考鏈：{"reasoning_effort": "none"}
+    extra_body: Dict[str, Any] = field(default_factory=dict)
+    response_router: ResponseRouterConfig = field(default_factory=ResponseRouterConfig)
+    board: BoardConfig = field(default_factory=BoardConfig)
+    reply_rules: ReplyRulesConfig = field(default_factory=ReplyRulesConfig)
+    assistant_profile: AssistantProfileConfig = field(default_factory=AssistantProfileConfig)
+
+
+@dataclass
+class AudioConfig:
+    """音訊配置"""
+    fps: int = 50
+    sample_rate: int = 16000
+    # 滑動視窗配置
+    l: int = 10  # left length
+    m: int = 8   # middle length
+    r: int = 10  # right length
+    # 音影像對齊補償（毫秒）。嘴型是用一段 200ms 的 mel 視窗生成的，而該視窗
+    # 從配對的音訊幀「開始」往後取，等效中心落在 +100ms，因此嘴型會領先聲音。
+    # 正值把音訊輸出往前推（治「聲音比嘴慢」），負值往後延。0 = 不補償。
+    av_offset_ms: int = 0
+
+
+@dataclass
+class VideoConfig:
+    """影片配置"""
+    width: int = 450
+    height: int = 450
+    fps: int = 25
+    # Zero preserves source size. Apply after mouth/transition geometry and
+    # before scene compositing and encoding; never stretch or upscale.
+    max_height: int = 0
+
+    def __post_init__(self):
+        if self.max_height != 0 and self.max_height < 2:
+            raise ValueError("video.max_height must be zero or at least 2")
+
+
+@dataclass
+class CustomVideoConfig:
+    """自定義影片配置"""
+    config_path: str = ""
+
+
+@dataclass
+class ReplyStreamingConfig:
+    """回覆語音串流配置"""
+    # Phase 10 direct PCM fan-out has not passed the real-device A/V and
+    # listening-quality gates. Keep the validated renderer-owned audio path
+    # unless an isolated soak explicitly opts into the experiment.
+    decoupled_audio_clock: bool = False
+    inter_fragment_timeout_seconds: float = 5.0
+    weak_min_chars: int = 24
+    soft_limit_chars: int = 72
+    hard_limit_chars: int = 120
+    # Strong punctuation only emits a fragment after this many content chars.
+    # Raising it joins short sentences and reduces separate TTS requests.
+    strong_min_chars: int = 1
+    semantic_wait_seconds: float = 0.5
+
+
+@dataclass
+class StageConfig:
+    """數字人舞台顯示配置。"""
+    background_id: str = ""
+    caption_max_chars: int = 120
+    idle_reset_seconds: int = 3
+    composer_enabled: bool = False
+    composer_x: int = 50
+    composer_y: int = 78
+    composer_width: int = 90
+    composer_height: int = 220
+    composer_font_size: int = 16
+    composer_opacity: int = 92
+    composer_placeholder_zh: str = '輸入問題，或附上 PDF／圖片'
+    composer_placeholder_en: str = 'Ask a question or attach a PDF / image'
+    caption_x: int = 50
+    caption_y: int = 90
+    caption_width: int = 100
+    board_style: str = "glass"
+    board_width: int = 252
+    board_height: int = 300
+    board_transparency: int = 28
+    board_x: int = 100
+    board_y: int = 0
+    board_preset: str = "tr"
+    board_preview: bool = False
+    board_open_x: int = 50
+    board_open_y: int = 8
+    mic_x: int = 50
+    mic_y: int = 62
+    mic_preset: str = "custom"
+    welcome_text: str = ""
+    welcome_speak: bool = False
+    recommended_prompts: List[str] = field(default_factory=list)
+
+
+@dataclass
+class ConversationConfig:
+    """New-session defaults, separate from the assistant's identity."""
+    locale: str = "zh-TW"
+    history_max_messages: int = 20
+    voice_zh_tw: str = "zh-TW-HsiaoChenNeural"
+    voice_en_us: str = "en-US-JennyNeural"
+    voice_ja_jp: str = "ja-JP-NanamiNeural"
+    voice_ko_kr: str = "ko-KR-SunHiNeural"
+
+
+@dataclass
+class WeatherConfig:
+    """中央氣象署（CWA）氣候查詢與場域預設地點配置。"""
+    enabled: bool = True
+    county: str = ""
+    town: str = ""
+
+
+@dataclass
+class ProximityConfig:
+    """YOLO 人物靠近偵測與自動打招呼配置（opt-in）。"""
+    enabled: bool = False
+    camera_source: str = "0"
+    trigger_distance_m: float = 0.5
+    leave_distance_m: float = 0.8
+    dwell_seconds: float = 0.8
+    absent_reset_seconds: float = 5.0
+    cooldown_seconds: float = 30.0
+    poll_fps: float = 3.0
+    seg_model: str = "LibreGTRs-seg.pt"
+    depth_model: str = "LibreGTRs-depth.pt"
+    confidence: float = 0.5
+
+
+@dataclass
+class Config:
+    """全域性配置"""
+    app: AppConfig = field(default_factory=AppConfig)
+    model: ModelConfig = field(default_factory=ModelConfig)
+    tts: TTSConfig = field(default_factory=TTSConfig)
+    asr: ASRConfig = field(default_factory=ASRConfig)
+    vad: VADConfig = field(default_factory=VADConfig)
+    llm: LLMConfig = field(default_factory=LLMConfig)
+    audio: AudioConfig = field(default_factory=AudioConfig)
+    video: VideoConfig = field(default_factory=VideoConfig)
+    custom_video: CustomVideoConfig = field(default_factory=CustomVideoConfig)
+    reply_streaming: ReplyStreamingConfig = field(default_factory=ReplyStreamingConfig)
+    stage: StageConfig = field(default_factory=StageConfig)
+    conversation: ConversationConfig = field(default_factory=ConversationConfig)
+    weather: WeatherConfig = field(default_factory=WeatherConfig)
+    proximity: ProximityConfig = field(default_factory=ProximityConfig)
+    
+    # 其他動態配置
+    sessionid: int = 0
+    customopt: List = field(default_factory=list)
