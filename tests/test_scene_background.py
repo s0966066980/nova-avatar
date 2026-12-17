@@ -238,3 +238,37 @@ def test_active_background_cannot_be_deleted(tmp_path, monkeypatch):
     response = asyncio.run(settings_routes.delete_background(request))
     assert response.status == 409
     assert [entry["id"] for entry in service.list_backgrounds()] == [item["id"]]
+
+
+def test_cached_chroma_compose_matches_uncached_for_idle_speaking_and_switch(tmp_path, monkeypatch):
+    monkeypatch.setattr(service, "backgrounds_root", lambda: tmp_path / "backgrounds")
+    bg1_path = tmp_path / "bg1.png"
+    bg2_path = tmp_path / "bg2.png"
+    bg1 = np.full((64, 64, 3), (200, 40, 20), np.uint8)
+    bg2 = np.full((64, 64, 3), (10, 120, 210), np.uint8)
+    assert cv2.imwrite(str(bg1_path), bg1)
+    assert cv2.imwrite(str(bg2_path), bg2)
+    item1 = service.add_background(bg1_path, "bg1.png")
+    item2 = service.add_background(bg2_path, "bg2.png")
+
+    fg_idle = np.full((64, 64, 3), (52, 185, 53), np.uint8)
+    fg_idle[16:48, 16:48] = (40, 40, 200)
+    fg_speech = fg_idle.copy()
+    fg_speech[24:40, 24:40] = (90, 90, 240)
+
+    scene = service.SceneService()
+    try:
+        scene.select(item1["id"], fade_seconds=0)
+        cached_idle = scene.compose(fg_idle, green_screen=True, cache_key=("asset", 0), changed_bbox=())
+        assert np.array_equal(cached_idle, service.chroma_composite(fg_idle, bg1))
+
+        cached_speech = scene.compose(
+            fg_speech, green_screen=True, cache_key=("asset", 0), changed_bbox=(20, 20, 44, 44)
+        )
+        assert np.array_equal(cached_speech, service.chroma_composite(fg_speech, bg1))
+
+        scene.select(item2["id"], fade_seconds=0)
+        switched = scene.compose(fg_idle, green_screen=True, cache_key=("asset", 0), changed_bbox=())
+        assert np.array_equal(switched, service.chroma_composite(fg_idle, bg2))
+    finally:
+        scene.close()

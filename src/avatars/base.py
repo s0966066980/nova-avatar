@@ -210,6 +210,11 @@ class BaseAvatar:
         if callable(enable):
             enable()
 
+    def scene_compose_hint(self, idx: int, is_speech: bool):
+        """Return optional (cache_key, changed_bbox) for fast green-screen compositing."""
+        del idx, is_speech
+        return None, None
+
     @property
     def direct_audio_enabled(self) -> bool:
         return (
@@ -555,10 +560,12 @@ class BaseAvatar:
                 if audio_enqueue_failed:
                     break
             
+            custom_frame = False
             if audio_frames[0][1]!=0 and audio_frames[1][1]!=0:  # 靜音時使用靜態幀或自定義影片
                 self.speaking = False
                 audiotype = audio_frames[0][1]
                 if self.custom_index.get(audiotype) is not None: #有自定義影片
+                    custom_frame = True
                     mirindex = self.mirror_index(len(self.custom_img_cycle[audiotype]),self.custom_index[audiotype])
                     target_frame = self.custom_img_cycle[audiotype][mirindex]
                     self.custom_index[audiotype] += 1
@@ -583,6 +590,7 @@ class BaseAvatar:
                 frame_type=0 if self.speaking else audiotype,
                 eventpoint=video_eventpoint,
             )
+            orig_h, orig_w = combine_frame.shape[:2]
             combine_frame = limit_video_height(
                 combine_frame,
                 getattr(getattr(self.config, "video", None), "max_height", 0),
@@ -590,7 +598,28 @@ class BaseAvatar:
             if getattr(self, "_green_screen", False):
                 from src.scene.service import scene_service
 
-                combine_frame = scene_service.compose(combine_frame, green_screen=True)
+                if custom_frame:
+                    cache_key, changed_bbox = None, None
+                else:
+                    cache_key, changed_bbox = self.scene_compose_hint(
+                        idx, self.speaking and res_frame is not None
+                    )
+                if isinstance(changed_bbox, tuple) and len(changed_bbox) == 4:
+                    new_h, new_w = combine_frame.shape[:2]
+                    if (new_h, new_w) != (orig_h, orig_w) and orig_w > 0 and orig_h > 0:
+                        sx, sy = new_w / orig_w, new_h / orig_h
+                        changed_bbox = (
+                            max(0, int(changed_bbox[0] * sx) - 2),
+                            max(0, int(changed_bbox[1] * sy) - 2),
+                            min(new_w, int(round(changed_bbox[2] * sx)) + 2),
+                            min(new_h, int(round(changed_bbox[3] * sy)) + 2),
+                        )
+                combine_frame = scene_service.compose(
+                    combine_frame,
+                    green_screen=True,
+                    cache_key=cache_key,
+                    changed_bbox=changed_bbox,
+                )
             cv2.putText(combine_frame, "Nova Avatar", (10, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.3, (128,128,128), 1)
            
             image = combine_frame

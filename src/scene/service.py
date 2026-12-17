@@ -4,6 +4,8 @@
 """One shared stage background, decoded away from the avatar render thread."""
 from __future__ import annotations
 
+from collections import OrderedDict
+from dataclasses import dataclass
 import json
 import re
 import threading
@@ -354,31 +356,52 @@ _DESPILL_RADIUS_RATIO = 0.01
 _DESPILL_CORE_PX = 2.0
 
 
-def chroma_composite(foreground: np.ndarray, background: np.ndarray) -> np.ndarray:
-    """Soft green key on the *final* MuseTalk frame, including its visual transition."""
-    if foreground.shape != background.shape:
-        raise ValueError("人物與背景尺寸不一致")
-    # This runs on the render thread for every frame (40ms budget at 25fps), so
-    # full-frame work stays in uint8 OpenCV ops; float math touches only the
-    # silhouette band (~5% of a portrait frame) that is blended or despilled.
+_MATTE_CACHE_MAX = 320
+
+
+@dataclass(slots=True)
+class _ChromaMatte:
+    height: int
+    width: int
+    despilled_fg: np.ndarray
+    opaque_mask: np.ndarray
+    blend_indices: np.ndarray
+    blend_fg_scaled: np.ndarray
+    blend_inv_alpha: np.ndarray
+    from_idle: bool = True
+
+
+def _extract_chroma_matte(
+    foreground: np.ndarray, *, from_idle: bool = True, copy_fg: bool = True
+) -> _ChromaMatte:
+    """Compute despilled foreground, opaque mask, and pre-scaled edge blend coefficients."""
+    height, width = foreground.shape[:2]
     blue, green, red = cv2.split(foreground)
     excess = cv2.subtract(green, cv2.max(blue, red))
     raw_alpha = cv2.LUT(excess, _ALPHA_LUT)
     alpha = cv2.GaussianBlur(raw_alpha, (5, 5), 1.0)
+    opaque_mask = cv2.compare(alpha, 255, cv2.CMP_EQ)
+    despilled_fg = foreground.copy() if copy_fg else foreground
 
-    # Ambient green spill bleeds well beyond the alpha transition itself, so
-    # despill strength falls off with distance from any keyed pixel.
-    radius = float(np.clip(foreground.shape[0] * _DESPILL_RADIUS_RATIO,
+    radius = float(np.clip(height * _DESPILL_RADIUS_RATIO,
                            _DESPILL_RADIUS_MIN, _DESPILL_RADIUS_MAX))
-    x, y, width, height = cv2.boundingRect(alpha)
-    if width == 0 or height == 0:
-        return background.copy()
-    # Pixels outside the visible silhouette have alpha=0 and never enter the
-    # blend. Keep a keyed border around its bounds so the cropped distance
-    # transform has exactly the same nearest zero pixels as the full frame.
-    left, top = max(0, x - 1), max(0, y - 1)
-    right = min(alpha.shape[1], x + width + 1)
-    bottom = min(alpha.shape[0], y + height + 1)
+    rx, ry, rw, rh = cv2.boundingRect(alpha)
+    if rw == 0 or rh == 0:
+        empty_idx = np.empty(0, dtype=np.int32)
+        return _ChromaMatte(
+            height=height,
+            width=width,
+            despilled_fg=despilled_fg,
+            opaque_mask=opaque_mask,
+            blend_indices=empty_idx,
+            blend_fg_scaled=np.empty((0, 3), dtype=np.float32),
+            blend_inv_alpha=np.empty((0, 1), dtype=np.float32),
+            from_idle=from_idle,
+        )
+
+    left, top = max(0, rx - 1), max(0, ry - 1)
+    right = min(width, rx + rw + 1)
+    bottom = min(height, ry + rh + 1)
     region = np.s_[top:bottom, left:right]
     region_alpha = alpha[region]
     distance = cv2.distanceTransform(
@@ -389,15 +412,22 @@ def chroma_composite(foreground: np.ndarray, background: np.ndarray) -> np.ndarr
         cv2.bitwise_or(cv2.inRange(region_alpha, 1, 254), near_edge),
         cv2.compare(region_alpha, 0, cv2.CMP_GT),
     )
-
-    out = background.copy()
-    cv2.copyTo(foreground, cv2.compare(alpha, 255, cv2.CMP_EQ), out)
-    # OpenCV's vectorized scan avoids NumPy's full-frame nonzero pass on ARM.
     points = cv2.findNonZero(band)
     if points is None:
-        return out
+        empty_idx = np.empty(0, dtype=np.int32)
+        return _ChromaMatte(
+            height=height,
+            width=width,
+            despilled_fg=despilled_fg,
+            opaque_mask=opaque_mask,
+            blend_indices=empty_idx,
+            blend_fg_scaled=np.empty((0, 3), dtype=np.float32),
+            blend_inv_alpha=np.empty((0, 1), dtype=np.float32),
+            from_idle=from_idle,
+        )
+
     ys, xs = points[:, 0, 1], points[:, 0, 0]
-    indices = (ys + top) * foreground.shape[1] + xs + left
+    indices = ((ys + top) * width + xs + left).astype(np.int32)
     pixels = foreground.reshape(-1, 3)[indices].astype(np.float32)
     bg_strength = 1.0 - raw_alpha[region][ys, xs].astype(np.float32) / 255.0
     tapered = np.maximum(0.0, distance[ys, xs] - _DESPILL_CORE_PX)
@@ -405,10 +435,42 @@ def chroma_composite(foreground: np.ndarray, background: np.ndarray) -> np.ndarr
     green_px = pixels[:, 1]
     clean_green = np.minimum(green_px, np.maximum(pixels[:, 0], pixels[:, 2]))
     pixels[:, 1] = green_px * (1.0 - despill) + clean_green * despill
+
     weight = (region_alpha[ys, xs].astype(np.float32) / 255.0)[:, None]
-    blended = pixels * weight + background.reshape(-1, 3)[indices].astype(np.float32) * (1.0 - weight)
-    out.reshape(-1, 3)[indices] = np.clip(np.rint(blended), 0, 255).astype(np.uint8)
+    return _ChromaMatte(
+        height=height,
+        width=width,
+        despilled_fg=despilled_fg,
+        opaque_mask=opaque_mask,
+        blend_indices=indices,
+        blend_fg_scaled=pixels * weight,
+        blend_inv_alpha=1.0 - weight,
+        from_idle=from_idle,
+    )
+
+
+def _composite_from_matte(matte: _ChromaMatte, background: np.ndarray) -> np.ndarray:
+    out = background.copy()
+    cv2.copyTo(matte.despilled_fg, matte.opaque_mask, out)
+    if matte.blend_indices.size:
+        bg_flat = background.reshape(-1, 3)
+        blended = matte.blend_fg_scaled + bg_flat[matte.blend_indices].astype(np.float32) * matte.blend_inv_alpha
+        out.reshape(-1, 3)[matte.blend_indices] = np.clip(np.rint(blended), 0, 255).astype(np.uint8)
     return out
+
+
+def chroma_composite(foreground: np.ndarray, background: np.ndarray) -> np.ndarray:
+    """Soft green key on the *final* MuseTalk frame against the stage background."""
+    if foreground.shape != background.shape:
+        raise ValueError("人物與背景尺寸不一致")
+    return _composite_from_matte(_extract_chroma_matte(foreground, copy_fg=False), background)
+
+
+def _put_lru(cache: OrderedDict, key: Any, value: Any, max_items: int = _MATTE_CACHE_MAX) -> None:
+    cache[key] = value
+    cache.move_to_end(key)
+    while len(cache) > max_items:
+        cache.popitem(last=False)
 
 
 class SceneService:
@@ -421,6 +483,8 @@ class SceneService:
         self._changed_at = 0.0
         self._fade_seconds = 0.2
         self._revision = 0
+        self._matte_cache: OrderedDict[Any, _ChromaMatte] = OrderedDict()
+        self._static_cache: OrderedDict[Any, tuple[np.ndarray, bool]] = OrderedDict()
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
@@ -445,6 +509,7 @@ class SceneService:
             if fade_seconds is not None:
                 self._fade_seconds = max(0.0, min(1.0, float(fade_seconds)))
             self._revision += 1
+            self._static_cache.clear()
             result = self.snapshot()
         if previous is not None:
             previous.close()
@@ -466,13 +531,85 @@ class SceneService:
         ratio = max(0.0, min(1.0, elapsed / fade_seconds))
         return cv2.addWeighted(old, 1 - ratio, current, ratio, 0)
 
-    def compose(self, frame: np.ndarray, *, green_screen: bool, preview: bool = False) -> np.ndarray:
+    def _is_static_ready(self) -> tuple[bool, str, int]:
+        with self._lock:
+            source = self._source
+            if source is None or source.kind != "image":
+                return False, self._background_id, self._revision
+            if self._previous_frame is not None and self._fade_seconds > 0:
+                if time.monotonic() - self._changed_at < self._fade_seconds:
+                    return False, self._background_id, self._revision
+            return True, self._background_id, self._revision
+
+    @staticmethod
+    def _apply_changed_roi(
+        out: np.ndarray,
+        frame: np.ndarray,
+        background: np.ndarray,
+        matte: _ChromaMatte,
+        changed_bbox: tuple[int, int, int, int],
+    ) -> None:
+        height, width = frame.shape[:2]
+        x1 = max(0, min(width, int(changed_bbox[0])))
+        y1 = max(0, min(height, int(changed_bbox[1])))
+        x2 = max(x1, min(width, int(changed_bbox[2])))
+        y2 = max(y1, min(height, int(changed_bbox[3])))
+        if x2 <= x1 or y2 <= y1:
+            return
+        if np.all(matte.opaque_mask[y1:y2, x1:x2] == 255):
+            out[y1:y2, x1:x2] = frame[y1:y2, x1:x2]
+        else:
+            out[y1:y2, x1:x2] = chroma_composite(frame[y1:y2, x1:x2], background[y1:y2, x1:x2])
+
+    def compose(
+        self,
+        frame: np.ndarray,
+        *,
+        green_screen: bool,
+        preview: bool = False,
+        cache_key: Any = None,
+        changed_bbox: tuple[int, int, int, int] | tuple[()] | None = None,
+    ) -> np.ndarray:
         if not green_screen:
             return frame
-        background = self.background_frame(frame.shape[1], frame.shape[0], transition=not preview)
+        height, width = frame.shape[:2]
+        background = self.background_frame(width, height, transition=not preview)
         if background is None:
             return frame
-        return chroma_composite(frame, background)
+        if cache_key is None or preview:
+            return chroma_composite(frame, background)
+
+        is_idle = changed_bbox == ()
+        matte_key = (cache_key, height, width)
+        with self._lock:
+            matte = self._matte_cache.get(matte_key)
+            if matte is not None:
+                self._matte_cache.move_to_end(matte_key)
+        if matte is None or (is_idle and not matte.from_idle):
+            matte = _extract_chroma_matte(frame, from_idle=is_idle)
+            with self._lock:
+                _put_lru(self._matte_cache, matte_key, matte)
+
+        static_ready, bg_id, revision = self._is_static_ready()
+        if static_ready:
+            static_key = (cache_key, height, width, bg_id, revision)
+            with self._lock:
+                entry = self._static_cache.get(static_key)
+                if entry is not None:
+                    self._static_cache.move_to_end(static_key)
+            if entry is None or (is_idle and not entry[1]):
+                base_composed = _composite_from_matte(matte, background)
+                with self._lock:
+                    _put_lru(self._static_cache, static_key, (base_composed, matte.from_idle))
+            else:
+                base_composed = entry[0]
+            out = base_composed.copy()
+        else:
+            out = _composite_from_matte(matte, background)
+
+        if isinstance(changed_bbox, tuple) and len(changed_bbox) == 4:
+            self._apply_changed_roi(out, frame, background, matte, changed_bbox)
+        return out
 
     def close(self) -> None:
         with self._lock:

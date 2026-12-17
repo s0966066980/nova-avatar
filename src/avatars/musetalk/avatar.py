@@ -549,9 +549,27 @@ class MuseTalkAvatar(BaseAvatar):
         recon = self.vae.decode_latents(pred_latents)
       
 
+    def scene_compose_hint(self, idx: int, is_speech: bool):
+        frames = getattr(self, "frame_list_cycle", None)
+        if not frames:
+            return None, None
+        frame_idx = idx % len(frames)
+        transition = getattr(self, "_avatar_transition", None)
+        state = getattr(transition, "state", None)
+        state_val = state.value if hasattr(state, "value") else state
+        if state_val == "crossfading":
+            return None, None
+        cache_key = (id(frames), frame_idx)
+        is_active = bool(is_speech) or (state_val in {"speaking", "settling", "phase_matching"})
+        if not is_active:
+            return cache_key, ()
+        x1, y1, x2, y2 = self.coord_list_cycle[frame_idx]
+        mx1, my1, mx2, my2 = self.mask_coords_list_cycle[frame_idx]
+        return cache_key, (int(min(x1, mx1)), int(min(y1, my1)), int(max(x2, mx2)), int(max(y2, my2)))
+
     def paste_back_frame(self,pred_frame,idx:int):
         bbox = self.coord_list_cycle[idx]
-        ori_frame = copy.deepcopy(self.frame_list_cycle[idx])
+        ori_frame = self.frame_list_cycle[idx]
         x1, y1, x2, y2 = bbox
 
         res_frame = enhance_from_config(

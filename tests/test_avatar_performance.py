@@ -214,3 +214,49 @@ def test_accelerated_vae_falls_back_for_unsupported_inputs():
     assert decoder.decode_latents(latents) is expected
     assert len(original_calls) == 2
     assert decoder.scaling_factor == 0.18215
+
+
+def test_musetalk_roi_blending_matches_pil_and_scene_compose_hint():
+    from PIL import Image
+    from src.avatars.musetalk.avatar import MuseTalkAvatar
+    from src.avatars.musetalk.avatar_transition import TransitionState
+    from src.avatars.musetalk.utils.blending import get_image_blending
+
+    rng = np.random.default_rng(7)
+    image = rng.integers(0, 256, (160, 120, 3), dtype=np.uint8)
+    snapshot = image.copy()
+    face_box = (30, 50, 78, 98)
+    crop_box = (20, 38, 90, 108)
+    face = rng.integers(0, 256, (48, 48, 3), dtype=np.uint8)
+    mask = np.zeros((70, 70), dtype=np.uint8)
+    mask[18:52, 16:54] = 180
+    mask[22:48, 20:50] = 255
+
+    # Reference PIL output matching legacy implementation.
+    body = Image.fromarray(image[:, :, ::-1])
+    face_pil = Image.fromarray(face[:, :, ::-1])
+    face_large = body.crop(crop_box)
+    face_large.paste(face_pil, (face_box[0] - crop_box[0], face_box[1] - crop_box[1], face_box[2] - crop_box[0], face_box[3] - crop_box[1]))
+    body.paste(face_large, crop_box[:2], Image.fromarray(mask).convert("L"))
+    expected = np.array(body)[:, :, ::-1]
+
+    actual = get_image_blending(image, face, face_box, mask, crop_box)
+    np.testing.assert_array_equal(image, snapshot)
+    assert int(np.max(np.abs(actual.astype(np.int16) - expected.astype(np.int16)))) <= 1
+
+    avatar = MuseTalkAvatar.__new__(MuseTalkAvatar)
+    avatar.frame_list_cycle = [image]
+    avatar.coord_list_cycle = [face_box]
+    avatar.mask_coords_list_cycle = [crop_box]
+    avatar._avatar_transition = SimpleNamespace(state=TransitionState.IDLE)
+
+    key_idle, bbox_idle = avatar.scene_compose_hint(0, False)
+    assert key_idle == (id(avatar.frame_list_cycle), 0)
+    assert bbox_idle == ()
+
+    key_speech, bbox_speech = avatar.scene_compose_hint(0, True)
+    assert key_speech == (id(avatar.frame_list_cycle), 0)
+    assert bbox_speech == (20, 38, 90, 108)
+
+    avatar._avatar_transition.state = TransitionState.CROSSFADING
+    assert avatar.scene_compose_hint(0, True) == (None, None)

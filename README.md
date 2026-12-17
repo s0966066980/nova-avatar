@@ -184,6 +184,7 @@ Nova Avatar 自行撰寫的程式碼採 [Apache-2.0](LICENSE) 授權。MuseTalk 
 
 ## 最近更新紀錄
 
+- **2026-12-17**：最佳化 MuseTalk 即時嘴型貼回（`get_image_blending` 改為純 NumPy/OpenCV ROI 融合，與原 PIL 輸出最大像素差為 `0`）並於 `SceneService` 加入綠幕遮罩與靜態背景快取及局部 ROI 合成，使 Jetson AGX Orin 在 `720×1280` 含綠幕換背景串流由 `~69.3 ms` 降至 `22.7 ms/幀`（`44.1 FPS`）。
 - **2026-12-17**：作為 `jetson-orin` 分支初版重整提交，新增 MuseTalk v1.5 UNet ONNX 匯出與 Jetson FP16/INT8 TensorRT 引擎建置／基準測試腳本（`scripts/ops/build_musetalk_tensorrt.py`）、更新權重下載腳本，並修正控制台即時／預錄呈現標籤與設定子分頁顯示。
 - **2026-12-15**：移除 FeatherTalk 實驗性整合並完整還原 **MuseTalk v1.5** 即時嘴型推論、預錄呈現雙模式切換、角色影片匯入與唇邊畫質參數；保留新版即時演播控制台、五大重點分類系統設定與 `bash scripts/dev/start-jetson.sh` 啟動方式。
 - **2026-12-14**：重新設計即時演播控制台（精簡對話／朗讀切換、工具選單、單一診斷面板與舞台角色徽章）、將系統設定重構為五大重點分類與頂部水平子分頁，並移除專案內 Docker / Compose 部署層（[ADR-0024](docs/adr/0024-jetson-docker-deployment.md) 改為 `retired`），統一回復使用 `bash scripts/dev/start-jetson.sh`（或 `--prod`）啟動。

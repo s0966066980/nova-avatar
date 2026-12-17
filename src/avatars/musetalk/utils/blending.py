@@ -99,19 +99,33 @@ def get_image(image, face, face_box, upper_boundary_ratio=0.5, expand=1.5, mode=
 
 
 def get_image_blending(image, face, face_box, mask_array, crop_box):
-    body = Image.fromarray(image[:,:,::-1])
-    face = Image.fromarray(face[:,:,::-1])
+    out = image.copy()
+    x, y, x1, y1 = (int(v) for v in face_box)
+    x_s, y_s, x_e, y_e = (int(v) for v in crop_box)
+    img_h, img_w = out.shape[:2]
+    face_h, face_w = face.shape[:2]
+    mask_h, mask_w = mask_array.shape[:2]
 
-    x, y, x1, y1 = face_box
-    x_s, y_s, x_e, y_e = crop_box
-    face_large = body.crop(crop_box)
+    ix1 = max(0, x, x_s)
+    iy1 = max(0, y, y_s)
+    ix2 = min(img_w, x + face_w, x_s + mask_w, x1, x_e)
+    iy2 = min(img_h, y + face_h, y_s + mask_h, y1, y_e)
+    if ix2 <= ix1 or iy2 <= iy1:
+        return out
 
-    mask_image = Image.fromarray(mask_array)
-    mask_image = mask_image.convert("L")
-    face_large.paste(face, (x-x_s, y-y_s, x1-x_s, y1-y_s))
-    body.paste(face_large, crop_box[:2], mask_image)
-    body = np.array(body)
-    return body[:,:,::-1]
+    face_roi = face[iy1 - y : iy2 - y, ix1 - x : ix2 - x]
+    body_roi = out[iy1:iy2, ix1:ix2]
+    mask_roi = mask_array[iy1 - y_s : iy2 - y_s, ix1 - x_s : ix2 - x_s]
+    if mask_roi.ndim == 3:
+        mask_roi = cv2.cvtColor(mask_roi, cv2.COLOR_RGB2GRAY)
+
+    alpha = mask_roi.astype(np.float32)[..., None] * (1.0 / 255.0)
+    blended = (
+        face_roi.astype(np.float32) * alpha
+        + body_roi.astype(np.float32) * (1.0 - alpha)
+    )
+    out[iy1:iy2, ix1:ix2] = np.clip(np.rint(blended), 0, 255).astype(np.uint8)
+    return out
 
 
 def get_image_prepare_material(
