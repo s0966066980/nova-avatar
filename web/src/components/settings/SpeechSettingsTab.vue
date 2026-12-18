@@ -266,8 +266,8 @@
         </div>
         <div class="setting-form-row">
           <div class="field-label-group">
-            <label for="tts-override-zh-tw" class="field-main-label">繁體中文覆寫 (zh-TW)</label>
-            <span class="field-sub-hint">可保留跟隨主引擎，或掛載台灣國語 BlueMagpie-TTS V1 / V2</span>
+            <label for="tts-override-zh-tw" class="field-main-label">{{ t('settings.speech.overrideZhTwLabel') }}</label>
+            <span class="field-sub-hint">{{ t('settings.speech.overrideZhTwHint') }}</span>
           </div>
           <div class="field-control-area">
             <select
@@ -277,15 +277,15 @@
               @change="handleLocaleOverrideChange('zh-TW', $event.target.value)"
             >
               <option value="">{{ t('settings.speech.overrideFollowMain') }}</option>
-              <option value="bluemagpie:v1">BlueMagpie-TTS V1（台灣國語 / 中英夾雜）</option>
-              <option value="bluemagpie:v2">BlueMagpie-TTS V2（實驗對照）</option>
+              <option value="bluemagpie:v1">{{ t('settings.speech.overrideBlueMagpieV1') }}</option>
+              <option value="bluemagpie:v2">{{ t('settings.speech.overrideBlueMagpieV2') }}</option>
             </select>
           </div>
         </div>
         <div class="setting-form-row">
           <div class="field-label-group">
-            <label for="tts-override-en-us" class="field-main-label">美式英語覆寫 (en-US)</label>
-            <span class="field-sub-hint">可保留跟隨主引擎，或掛載 Chatterbox-Turbo 低延遲英語模型</span>
+            <label for="tts-override-en-us" class="field-main-label">{{ t('settings.speech.overrideEnUsLabel') }}</label>
+            <span class="field-sub-hint">{{ t('settings.speech.overrideEnUsHint') }}</span>
           </div>
           <div class="field-control-area">
             <select
@@ -295,7 +295,7 @@
               @change="handleLocaleOverrideChange('en-US', $event.target.value)"
             >
               <option value="">{{ t('settings.speech.overrideFollowMain') }}</option>
-              <option value="chatterbox:turbo">Chatterbox-Turbo（350M 英語低延遲）</option>
+              <option value="chatterbox:turbo">{{ t('settings.speech.overrideChatterboxTurbo') }}</option>
             </select>
           </div>
         </div>
@@ -359,7 +359,7 @@
       </div>
 
       <!-- Google Cloud TTS / MeloTTS / 神經語音語速設定 -->
-      <template v-if="ttsDraft.type === 'googletts' || ttsDraft.type === 'melotts'">
+      <template v-if="ttsDraft.type === 'googletts' || ttsDraft.type === 'melotts' || ttsDraft.type === 'chatterbox' || hasActiveBlueMagpieOverride">
         <div class="setting-form-row">
           <div class="field-label-group">
             <label for="tts-google-speaking-rate" class="field-main-label">語速倍率 (speaking_rate)</label>
@@ -421,7 +421,7 @@
               <strong>{{ voice.label || voice.voice_id }}</strong>
               <span class="field-sub-hint">
                 {{ voice.voice_id }} · {{ Number(voice.duration_s || 0).toFixed(1) }}s
-                <template v-if="voice.has_centroid"> · 已預抽語者向量</template>
+                <template v-if="voice.has_centroid"> · {{ t('settings.speech.customVoiceCentroidReady') }}</template>
               </span>
             </div>
             <div class="custom-voice-actions">
@@ -443,7 +443,7 @@
             </div>
           </div>
         </div>
-        <p v-else class="field-sub-hint">尚未上傳自訂參考聲線；上傳 3–10 秒 WAV 後即可於上方下拉選單選用。</p>
+        <p v-else class="field-sub-hint">{{ t('settings.speech.customVoicesEmpty') }}</p>
       </div>
     </section>
   </div>
@@ -514,6 +514,10 @@ const enUsOverridePreset = computed(() => {
   if (!ov?.type) return ''
   return `${ov.type}:${ov.variant || 'turbo'}`
 })
+
+const hasActiveBlueMagpieOverride = computed(() => (
+  ttsDraft.locale_overrides?.['zh-TW']?.type === 'bluemagpie'
+))
 
 const selectedNeuralReadinessWarning = computed(() => {
   const engines = Array.isArray(speech.tts.engines) ? speech.tts.engines : []

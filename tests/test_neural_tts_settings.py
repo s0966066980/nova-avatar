@@ -422,3 +422,99 @@ def test_conversations_and_http_routes_support_chatterbox_bluemagpie_overrides_a
                 assert ok_data["locale_overrides"] == {"zh-TW": {"type": "bluemagpie", "variant": "v2"}}
 
     asyncio.run(run_http())
+
+
+def test_apply_tts_settings_infers_preview_locale_for_override_and_warm_voice_passes_locale_and_explicit_empty_voice(
+    tmp_path: Path, monkeypatch
+) -> None:
+    voices_dir = tmp_path / "voices"
+    monkeypatch.setattr(voice_store, "voices_root", lambda root=None: Path(root) if root is not None else voices_dir)
+    voice_store.save_voice("alice", _make_wav_bytes(), label="Alice", root=voices_dir)
+    monkeypatch.setattr(overrides, "RUNTIME_OVERRIDES_FILE", tmp_path / "runtime_overrides.yaml")
+
+    fake_wav = _make_wav_bytes(duration_s=0.5, sample_rate=16000)
+
+    # 1. Editing en-US override (chatterbox:turbo + custom voice) while conversation.locale == zh-TW
+    #    must infer preview_locale == "en-US" across all engines (e.g. edgetts main).
+    cfg = Config()
+    cfg.tts.type = "edgetts"
+    cfg.conversation.locale = "zh-TW"
+    cfg.conversation.voice_zh_tw = "zh-TW-HsiaoChenNeural"
+    cfg.conversation.voice_en_us = "en-US-JennyNeural"
+    cfg.conversation.voice_ja_jp = "ja-JP-NanamiNeural"
+    cfg.conversation.voice_ko_kr = "ko-KR-SunHiNeural"
+
+    cb_preview_calls: list[dict] = []
+    with patch("src.tts.engines.chatterbox.resolve_chatterbox_python", return_value=tmp_path / "cb"), patch(
+        "src.tts.engines.chatterbox.synthesize_wav_bytes",
+        side_effect=lambda text, **kw: cb_preview_calls.append({"text": text, **kw}) or fake_wav,
+    ):
+        res = apply_tts_settings(
+            cfg,
+            {
+                "type": "edgetts",
+                "locale_overrides": {"en-US": {"type": "chatterbox", "variant": "turbo"}},
+                "voice_zh_tw": "zh-TW-HsiaoChenNeural",
+                "voice_en_us": "alice",
+                "voice_ja_jp": "ja-JP-NanamiNeural",
+                "voice_ko_kr": "ko-KR-SunHiNeural",
+            },
+            session_count=0,
+        )
+    assert res["preview_audio"].startswith("data:audio/wav;base64,")
+    assert len(cb_preview_calls) == 1
+    assert cb_preview_calls[0]["locale"] == "en-US"
+    assert cb_preview_calls[0]["variant"] == "turbo"
+    assert cb_preview_calls[0]["voice"] == "alice"
+
+    # 2. warm_voice switching from en-US to zh-TW passes locale="zh-TW" to BlueMagpieTTS.prewarm
+    from src.tts.engines.bluemagpie import BlueMagpieTTS, synthesize_wav_bytes as bm_synth_wav
+    from src.tts.engines.chatterbox import resolve_chatterbox_reference_wav, synthesize_wav_bytes as cb_synth_wav
+
+    bm_cfg = Config()
+    bm_cfg.tts.type = "edgetts"
+    bm_cfg.tts.locale_overrides = {"zh-TW": {"type": "bluemagpie", "variant": "v1"}}
+    bm_cfg.conversation.locale = "en-US"
+
+    bm_worker_reqs: list[dict] = []
+
+    class _FakeWorker:
+        def request(self, payload: dict):
+            bm_worker_reqs.append(dict(payload))
+            pcm = np.full(2400, 0.2, dtype=np.float32).astype("<f4").tobytes()
+            return {"ok": True, "sample_rate": 24000, "num_samples": 2400}, pcm
+
+    bm_engine = BlueMagpieTTS(bm_cfg, None, worker=_FakeWorker())
+    assert bm_engine.prewarm(voice="alice", variant="v1", locale="zh-TW") is True
+    assert bm_worker_reqs[-1]["locale"] == "zh-TW"
+    assert bm_worker_reqs[-1]["voice"] == "alice"
+
+    with patch("src.tts.engines.bluemagpie.resolve_bluemagpie_python", return_value=tmp_path / "bm"), patch(
+        "src.tts.engines.bluemagpie.BlueMagpieTTS.prewarm", return_value=True
+    ) as bm_prewarm:
+        asyncio.run(conversations.warm_voice(bm_cfg, {"locale": "zh-TW", "voice_zh_tw": "alice"}))
+        bm_prewarm.assert_called_once_with(voice="alice", variant="v1", locale="zh-TW")
+
+    # 3. Explicit voice="" uses default speaker (never falls back to config.tts.ref_file); voice=None uses config.
+    ref_cfg = Config()
+    ref_cfg.tts.type = "chatterbox"
+    ref_cfg.tts.ref_file = "alice"
+    ref_cfg.conversation.locale = "zh-TW"
+
+    assert resolve_chatterbox_reference_wav(ref_cfg, locale="zh-TW", voice="") is None
+    assert resolve_chatterbox_reference_wav(ref_cfg, locale="zh-TW", voice=None) == str(
+        voices_dir / "alice" / "reference.wav"
+    )
+
+    cb_worker = _FakeWorker()
+    cb_synth_wav("hello", config=ref_cfg, locale="en-US", voice="", worker=cb_worker)
+    assert "reference_wav_path" not in bm_worker_reqs[-1]
+    cb_synth_wav("hello", config=ref_cfg, locale="en-US", voice=None, worker=cb_worker)
+    assert bm_worker_reqs[-1]["reference_wav_path"] == str(voices_dir / "alice" / "reference.wav")
+
+    bm_synth_wav("你好", config=ref_cfg, locale="zh-TW", voice="", worker=cb_worker)
+    assert bm_worker_reqs[-1]["voice"] == ""
+    assert bm_worker_reqs[-1]["ref_wav"] is None
+    bm_synth_wav("你好", config=ref_cfg, locale="zh-TW", voice=None, worker=cb_worker)
+    assert bm_worker_reqs[-1]["voice"] == "alice"
+    assert bm_worker_reqs[-1]["ref_wav"] == str(voices_dir / "alice" / "reference.wav")

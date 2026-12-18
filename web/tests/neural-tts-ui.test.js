@@ -87,6 +87,7 @@ async function withNeuralSpeechFetch(run) {
       return { ok: true, status: 200, json: async () => ({ code: 0, data: body }) }
     }
     if (url === '/api/settings/tts/voices' && method === 'GET') {
+      assert.equal(headers['X-Client-Role'], 'console')
       return { ok: true, status: 200, json: async () => ({ code: 0, data: { voices: [...customVoices] } }) }
     }
     if (url === '/api/settings/tts/voices' && method === 'POST') {
@@ -264,10 +265,30 @@ test('SpeechSettingsTab 提供 Chatterbox 主引擎、語系語音覆寫與控�
   assert.match(panel, /handlePreviewCustomVoice/)
   assert.match(panel, /handleDeleteCustomVoice/)
 
-  for (const key of ['localeOverridesTitle', 'customVoicesTitle', 'customVoiceUpload']) {
+  for (const key of [
+    'localeOverridesTitle',
+    'overrideZhTwLabel',
+    'overrideZhTwHint',
+    'overrideBlueMagpieV1',
+    'overrideBlueMagpieV2',
+    'overrideEnUsLabel',
+    'overrideEnUsHint',
+    'overrideChatterboxTurbo',
+    'customVoicesTitle',
+    'customVoiceUpload',
+    'customVoiceCentroidReady',
+    'customVoicesEmpty',
+  ]) {
     assert.ok(zhTW.settings.speech[key], `Missing zh-TW i18n key: ${key}`)
     assert.ok(enUS.settings.speech[key], `Missing en-US i18n key: ${key}`)
   }
+
+  assert.match(panel, /ttsDraft\.type === 'chatterbox'/)
+  assert.match(panel, /hasActiveBlueMagpieOverride/)
+  assert.match(panel, /t\('settings\.speech\.overrideZhTwLabel'\)/)
+  assert.match(panel, /t\('settings\.speech\.overrideEnUsLabel'\)/)
+  assert.match(panel, /t\('settings\.speech\.customVoicesEmpty'\)/)
+  assert.doesNotMatch(panel, /繁體中文覆寫|美式英語覆寫|尚未上傳自訂參考聲線/)
 
   assert.doesNotMatch(stageHtml, /\/api\/settings\/tts\/voices|custom-voice-file|customVoice|uploadCustomVoice/i)
   assert.doesNotMatch(stageLocale, /\/api\/settings\/tts\/voices|custom-voice-file|customVoice|uploadCustomVoice/i)

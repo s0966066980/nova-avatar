@@ -13,12 +13,15 @@ from typing import Any
 
 from aiohttp import web
 
+from src.server.request_origin import is_loopback_request
 from src.server.session_guard import extract_client_id, extract_client_role
 from src.server.state import state
+from src.tts.engines import bluemagpie as bluemagpie_engine
 from src.tts.voice_store import (
     MAX_UPLOAD_BYTES,
     VoiceStoreError,
     delete_voice,
+    get_voice,
     list_voices,
     resolve_reference_wav,
     save_voice,
@@ -26,6 +29,7 @@ from src.tts.voice_store import (
 from src.utils.logging import logger
 
 _MAX_AUDIO_B64_CHARS = ((MAX_UPLOAD_BYTES + 2) // 3) * 4 + 64
+_CONSOLE_ONLY_MSG = "僅控制台可管理自訂聲線"
 
 
 def _json(payload: dict[str, Any], status: int = 200) -> web.Response:
@@ -50,10 +54,12 @@ def _is_stage_client_id(client_id: str) -> bool:
 def _guard_console_access(request: web.Request, payload: Any = None) -> web.Response | None:
     role = extract_client_role(request, payload)
     if role and role != "console":
-        return _json({"code": -1, "msg": "僅限控制台管理自訂參考聲線"}, status=403)
+        return _json({"code": -1, "msg": _CONSOLE_ONLY_MSG}, status=403)
     client_id = extract_client_id(request, payload)
     if _is_stage_client_id(client_id):
-        return _json({"code": -1, "msg": "僅限控制台管理自訂參考聲線"}, status=403)
+        return _json({"code": -1, "msg": _CONSOLE_ONLY_MSG}, status=403)
+    if role != "console" and not is_loopback_request(request):
+        return _json({"code": -1, "msg": _CONSOLE_ONLY_MSG}, status=403)
     return None
 
 
@@ -155,9 +161,11 @@ class _ForbiddenPayloadError(Exception):
 
 async def list_custom_voices(request: web.Request) -> web.Response:
     """List available normalized custom reference voices."""
-    del request
+    if (forbidden := _guard_console_access(request)) is not None:
+        return forbidden
     try:
-        voices = list_voices()
+        loop = asyncio.get_running_loop()
+        voices = await loop.run_in_executor(None, list_voices)
         return _json({"code": 0, "data": {"voices": voices}})
     except VoiceStoreError as exc:
         return _json({"code": -1, "msg": exc.message}, status=exc.status)
@@ -188,6 +196,24 @@ async def upload_custom_voice(request: web.Request) -> web.Response:
                 overwrite=parsed["overwrite"],
             ),
         )
+        centroid_ready = bool(saved.get("has_centroid", False))
+        if bluemagpie_engine.resolve_bluemagpie_python() is not None:
+            try:
+                await loop.run_in_executor(
+                    None,
+                    bluemagpie_engine.extract_custom_voice_centroid,
+                    saved["voice_id"],
+                )
+                saved = await loop.run_in_executor(None, get_voice, saved["voice_id"])
+                centroid_ready = bool(saved.get("has_centroid", False))
+            except Exception as exc:
+                logger.warning(
+                    "自動抽取自訂參考聲線 %s 語者向量失敗（將於首次合成時再抽取）: %s",
+                    saved["voice_id"],
+                    exc,
+                )
+                centroid_ready = False
+        saved = {**saved, "centroid_ready": centroid_ready}
         return _json({"code": 0, "msg": "ok", "data": saved})
     except _ForbiddenPayloadError as exc:
         return exc.response
@@ -220,7 +246,8 @@ async def get_custom_voice_audio(request: web.Request) -> web.StreamResponse:
         return forbidden
     voice_id = request.match_info.get("voice_id", "")
     try:
-        wav_path = resolve_reference_wav(voice_id)
+        loop = asyncio.get_running_loop()
+        wav_path = await loop.run_in_executor(None, resolve_reference_wav, voice_id)
         return web.FileResponse(
             wav_path,
             headers={"Content-Type": "audio/wav", "Cache-Control": "no-store"},

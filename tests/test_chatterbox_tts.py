@@ -561,6 +561,40 @@ def test_chatterbox_worker_client_real_subprocess_ping_unload_and_close(
     assert client.is_running() is False
 
 
+def test_chatterbox_worker_client_keeps_healthy_worker_alive_on_app_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.tts.engines.chatterbox import _ChatterboxWorkerClient, _WorkerAppError
+
+    monkeypatch.setenv("NOVA_CHATTERBOX_PYTHON", sys.executable)
+    monkeypatch.setenv("NOVA_CHATTERBOX_DEVICE", "cpu")
+
+    client = _ChatterboxWorkerClient()
+    try:
+        ping_hdr, _ = client.request({"cmd": "ping"})
+        assert ping_hdr["ok"] is True
+        assert client._proc is not None
+        original_pid = client._proc.pid
+
+        # App error on request() must raise _WorkerAppError without killing worker
+        with pytest.raises(_WorkerAppError):
+            client.request({"cmd": "unknown_cmd"})
+        assert client.is_running() is True
+        assert client._proc is not None and client._proc.pid == original_pid
+
+        # App error on stream_synthesize() (e.g. invalid turbo locale) must also keep worker alive
+        with pytest.raises(_WorkerAppError):
+            list(client.stream_synthesize("錯語系", variant="turbo", locale="zh-TW"))
+        assert client.is_running() is True
+        assert client._proc is not None and client._proc.pid == original_pid
+
+        # Worker still responds cleanly afterwards
+        ping_after, _ = client.request({"cmd": "ping"})
+        assert ping_after["ok"] is True
+    finally:
+        client.close()
+
+
 
 
 

@@ -272,13 +272,22 @@ export default {
       localeOverridesTitle: 'Locale voice overrides',
       localeOverridesDesc: 'Attach a dedicated neural TTS variant to a supported locale slot; non-overridden locales follow the main engine.',
       overrideFollowMain: 'Follow main engine',
+      overrideZhTwLabel: 'Traditional Chinese override (zh-TW)',
+      overrideZhTwHint: 'Follow the main engine, or attach Taiwanese Mandarin BlueMagpie-TTS V1 / V2',
+      overrideBlueMagpieV1: 'BlueMagpie-TTS V1 (Taiwan Mandarin / code-switching)',
+      overrideBlueMagpieV2: 'BlueMagpie-TTS V2 (experimental)',
+      overrideEnUsLabel: 'US English override (en-US)',
+      overrideEnUsHint: 'Follow the main engine, or attach Chatterbox-Turbo low-latency English',
+      overrideChatterboxTurbo: 'Chatterbox-Turbo (350M low-latency English)',
       customVoicesTitle: 'Custom reference voices',
       customVoicesDesc: 'Console-only management. Upload a 3–10s reference WAV to share across Chatterbox and BlueMagpie.',
       customVoiceLabel: 'Display name',
       customVoiceFile: 'Reference WAV file',
       customVoiceUpload: 'Upload voice',
       customVoicePreview: 'Preview reference',
-      customVoiceDelete: 'Delete voice'
+      customVoiceDelete: 'Delete voice',
+      customVoiceCentroidReady: 'Speaker centroid cached',
+      customVoicesEmpty: 'No custom reference voices yet; upload a 3–10s WAV to select it above.'
     },
 
     vad: {

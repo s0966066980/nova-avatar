@@ -411,3 +411,78 @@ def test_locale_routing_tts_never_falls_back_on_override_failure(monkeypatch) ->
     router.txt_to_audio(("こんにちは", {"locale": "ja-JP", "turn_id": "t-ja"}))
     assert main_calls == ["こんにちは"]
 
+
+def test_locale_routing_tts_flush_talk_prevents_stale_child_state_overwrite() -> None:
+    import threading
+    import time
+
+    started_calls: list[str] = []
+
+    class _RaceChildTTS(BaseTTS):
+        def txt_to_audio(self, msg: tuple[str, dict]) -> None:
+            if self.state != State.RUNNING:
+                return
+            started_calls.append(msg[0])
+
+    parent = _FakeParent()
+    cfg = Config()
+    cfg.tts.type = "edgetts"
+    cfg.tts.locale_overrides = {"zh-TW": {"type": "bluemagpie", "variant": "v1"}}
+    cfg.conversation.locale = "zh-TW"
+
+    in_factory = Event()
+    release_factory = Event()
+
+    def _factory(engine_type: str, child_config, child_parent):
+        in_factory.set()
+        assert release_factory.wait(timeout=2.0)
+        return _RaceChildTTS(child_config, child_parent)
+
+    router = LocaleRoutingTTS(cfg, parent, engine_factory=_factory)
+    assert hasattr(router, "_state_lock")
+
+    # 1. flush_talk() arriving while txt_to_audio is creating child prevents synthesis
+    t = threading.Thread(
+        target=router.txt_to_audio,
+        args=(("取消的句子", {"locale": "zh-TW", "turn_id": "t-cancelled"}),),
+        daemon=True,
+    )
+    t.start()
+    assert in_factory.wait(timeout=2.0)
+    t_flush = threading.Thread(target=router.flush_talk, daemon=True)
+    t_flush.start()
+    time.sleep(0.02)
+    release_factory.set()
+    t_flush.join(timeout=2.0)
+    t.join(timeout=2.0)
+    assert started_calls == []
+    assert router.state == State.PAUSE
+
+    # 2. If flush_talk() holds _state_lock while txt_to_audio runs, child.state cannot be overwritten to RUNNING
+    child = router._list_engines()[0]
+    child.state = State.RUNNING
+    router.state = State.RUNNING
+
+    entered_child_check = Event()
+    lock_acquired = router._state_lock.acquire(timeout=2.0)
+    assert lock_acquired
+    try:
+        t2 = threading.Thread(
+            target=lambda: (
+                entered_child_check.set(),
+                router.txt_to_audio(("競態測試", {"locale": "zh-TW", "turn_id": "t-race"})),
+            ),
+            daemon=True,
+        )
+        t2.start()
+        assert entered_child_check.wait(timeout=2.0)
+        time.sleep(0.02)
+        # Simulate flush_talk completing while holding _state_lock
+        router.state = State.PAUSE
+        child.flush_talk()
+    finally:
+        router._state_lock.release()
+    t2.join(timeout=2.0)
+    assert child.state == State.PAUSE
+    assert started_calls == []
+

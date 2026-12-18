@@ -272,13 +272,22 @@ export default {
       localeOverridesTitle: '語系語音覆寫',
       localeOverridesDesc: '為特定語系掛載獨立神經語音變體；未覆寫語系維持跟隨主引擎。',
       overrideFollowMain: '跟隨主引擎',
+      overrideZhTwLabel: '繁體中文覆寫 (zh-TW)',
+      overrideZhTwHint: '可保留跟隨主引擎，或掛載台灣國語 BlueMagpie-TTS V1 / V2',
+      overrideBlueMagpieV1: 'BlueMagpie-TTS V1（台灣國語 / 中英夾雜）',
+      overrideBlueMagpieV2: 'BlueMagpie-TTS V2（實驗對照）',
+      overrideEnUsLabel: '美式英語覆寫 (en-US)',
+      overrideEnUsHint: '可保留跟隨主引擎，或掛載 Chatterbox-Turbo 低延遲英語模型',
+      overrideChatterboxTurbo: 'Chatterbox-Turbo（350M 英語低延遲）',
       customVoicesTitle: '自訂參考聲線',
       customVoicesDesc: '僅限控制台管理。上傳 3–10 秒參考 WAV 後，可供 Chatterbox 與 BlueMagpie 跨引擎選用。',
       customVoiceLabel: '顯示名稱',
       customVoiceFile: '參考 WAV 檔案',
       customVoiceUpload: '上傳聲線',
       customVoicePreview: '試聽參考音訊',
-      customVoiceDelete: '刪除聲線'
+      customVoiceDelete: '刪除聲線',
+      customVoiceCentroidReady: '已預抽語者向量',
+      customVoicesEmpty: '尚未上傳自訂參考聲線；上傳 3–10 秒 WAV 後即可於上方下拉選單選用。'
     },
 
     vad: {

@@ -7,10 +7,10 @@ from __future__ import annotations
 import atexit
 from collections import deque
 from concurrent.futures import Future, ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
+import inspect
 import io
 import itertools
 import json
-import math
 import os
 from pathlib import Path
 from queue import Empty
@@ -21,7 +21,6 @@ from typing import Iterator, Optional
 import wave
 
 import numpy as np
-from scipy.signal import resample_poly
 
 from src.config.locale import (
     DEFAULT_LOCALE,
@@ -30,6 +29,7 @@ from src.config.locale import (
     normalize_locale,
 )
 from src.tts.base import BaseTTS, State
+from src.tts.engines._neural_common import WorkerAppError, resample_pcm
 from src.tts.pcm_emitter import DirectFrameSink, TurnPCMEmitter
 from src.tts.voice_store import (
     RESERVED_VOICE_IDS,
@@ -104,31 +104,7 @@ def _is_non_custom_builtin_voice(voice_id: str) -> bool:
     return False
 
 
-def resample_pcm(
-    samples: np.ndarray,
-    src_sr: int,
-    target_sr: int = TARGET_SAMPLE_RATE,
-) -> np.ndarray:
-    """Resample mono float32 PCM from src_sr (typically 48 kHz) to target_sr (16 kHz)."""
-    arr = np.asarray(samples, dtype=np.float32).reshape(-1)
-    if arr.size == 0 or int(src_sr) == int(target_sr):
-        return np.ascontiguousarray(arr, dtype=np.float32)
-    src = int(src_sr)
-    dst = int(target_sr)
-    if src <= 0 or dst <= 0:
-        raise ValueError(f"Invalid sample rate conversion: {src_sr} -> {target_sr}")
-    divisor = math.gcd(src, dst)
-    up = dst // divisor
-    down = src // divisor
-    if max(up, down) <= 512:
-        out = resample_poly(arr, up, down, padtype="line").astype(np.float32, copy=False)
-    else:
-        duration = arr.size / float(src)
-        out_len = max(1, int(round(duration * dst)))
-        x_old = np.linspace(0.0, 1.0, num=arr.size, endpoint=False)
-        x_new = np.linspace(0.0, 1.0, num=out_len, endpoint=False)
-        out = np.interp(x_new, x_old, arr).astype(np.float32)
-    return np.ascontiguousarray(np.clip(out, -1.0, 1.0), dtype=np.float32)
+_WorkerAppError = WorkerAppError
 
 
 def _read_exact(stream, expected_bytes: int) -> bytes:
@@ -142,10 +118,6 @@ def _read_exact(stream, expected_bytes: int) -> bytes:
             raise RuntimeError("BlueMagpie-TTS worker closed pipe mid-frame")
         buf.extend(chunk)
     return bytes(buf)
-
-
-class _WorkerAppError(RuntimeError):
-    """Application-level error returned by a healthy worker subprocess."""
 
 
 class _BlueMagpieWorkerClient:
@@ -247,12 +219,15 @@ class _BlueMagpieWorkerClient:
         centroid_path: str | None = None,
         speed: float = 1.0,
         cancel_event: threading.Event | None = None,
+        on_req_id=None,
     ) -> Iterator[np.ndarray]:
         """Yield incremental 16 kHz float32 chunks resampled immediately from worker 48 kHz chunks."""
         with self._lock:
             proc = self._ensure_started()
             assert proc.stdin is not None and proc.stdout is not None
             req_id = f"bluemagpie-{next(self._req_counter)}"
+            if callable(on_req_id):
+                on_req_id(req_id)
             done_seen = False
             pipe_failed = False
             cancel_sent = False
@@ -381,6 +356,37 @@ def unload_bluemagpie_tts(*, worker: _BlueMagpieWorkerClient | None = None) -> b
 atexit.register(shutdown_bluemagpie_tts)
 
 
+def resolve_bluemagpie_voice(
+    config=None,
+    datainfo: dict | None = None,
+    *,
+    voice: object = None,
+) -> str:
+    """Resolve optional BlueMagpie custom voice ID, treating explicit ``''`` as default voice."""
+    if voice is not None:
+        cleaned = str(voice).strip()
+        _reject_reserved_voice(cleaned)
+        return cleaned
+    if isinstance(datainfo, dict):
+        for key in ("voice", "ref_file"):
+            if key in datainfo and datainfo[key] is not None:
+                cleaned = str(datainfo[key]).strip()
+                _reject_reserved_voice(cleaned)
+                return cleaned
+    if config is not None:
+        ref_file = str(getattr(getattr(config, "tts", None), "ref_file", "") or "").strip()
+        if ref_file:
+            _reject_reserved_voice(ref_file)
+            return ref_file
+        conv_voice = str(
+            getattr(getattr(config, "conversation", None), "voice_zh_tw", "") or ""
+        ).strip()
+        if conv_voice:
+            _reject_reserved_voice(conv_voice)
+            return conv_voice
+    return ""
+
+
 def _resolve_custom_voice_assets(
     voice_id: str,
     *,
@@ -480,6 +486,7 @@ class BlueMagpieTTS(BaseTTS):
         self._active_lock = threading.Lock()
         self._pending_jobs = 0
         self._active_cancel_events: set[threading.Event] = set()
+        self._active_req_id: str | None = None
         self._playback_complete_event = threading.Event()
         self._playback_complete_event.set()
         self._prefetch_jobs: deque[dict] = deque()
@@ -502,20 +509,7 @@ class BlueMagpieTTS(BaseTTS):
         return validate_bluemagpie_locale(candidate, config=self.config)
 
     def _resolve_voice_id(self, datainfo: dict | None = None, explicit_voice: object = None) -> str:
-        if explicit_voice is not None and str(explicit_voice).strip():
-            _reject_reserved_voice(explicit_voice)
-            return str(explicit_voice).strip()
-        if isinstance(datainfo, dict):
-            for key in ("voice", "ref_file"):
-                val = datainfo.get(key)
-                if val is not None and str(val).strip():
-                    _reject_reserved_voice(val)
-                    return str(val).strip()
-        ref_file = str(getattr(getattr(self.config, "tts", None), "ref_file", "") or "").strip()
-        if ref_file:
-            _reject_reserved_voice(ref_file)
-            return ref_file
-        return ""
+        return resolve_bluemagpie_voice(self.config, datainfo, voice=explicit_voice)
 
     def _ensure_synth_executor(self) -> ThreadPoolExecutor:
         with self._executor_lock:
@@ -546,16 +540,30 @@ class BlueMagpieTTS(BaseTTS):
         cancel_event: threading.Event | None = None,
     ) -> Iterator[np.ndarray]:
         if hasattr(self._worker, "stream_synthesize"):
-            yield from self._worker.stream_synthesize(
-                text,
-                variant=variant,
-                locale=locale,
-                voice=voice_id,
-                ref_wav=ref_wav,
-                centroid_path=centroid_path,
-                speed=speaking_rate,
-                cancel_event=cancel_event,
-            )
+            def _capture_req_id(req_id: str) -> None:
+                with self._active_lock:
+                    self._active_req_id = req_id
+
+            stream_kwargs: dict[str, object] = {
+                "variant": variant,
+                "locale": locale,
+                "voice": voice_id,
+                "ref_wav": ref_wav,
+                "centroid_path": centroid_path,
+                "speed": speaking_rate,
+                "cancel_event": cancel_event,
+            }
+            try:
+                sig = inspect.signature(self._worker.stream_synthesize)
+                if any(
+                    p.kind is inspect.Parameter.VAR_KEYWORD or p.name == "on_req_id"
+                    for p in sig.parameters.values()
+                ):
+                    stream_kwargs["on_req_id"] = _capture_req_id
+            except (TypeError, ValueError):
+                pass
+
+            yield from self._worker.stream_synthesize(text, **stream_kwargs)
             return
         header, raw_pcm = self._worker.request(
             {
@@ -616,9 +624,15 @@ class BlueMagpieTTS(BaseTTS):
             return chunks[0]
         return np.concatenate(chunks)
 
-    def prewarm(self, voice: str | None = None, *, variant: str | None = None) -> bool:
+    def prewarm(
+        self,
+        voice: str | None = None,
+        *,
+        variant: str | None = None,
+        locale: str | None = None,
+    ) -> bool:
         """Lazy-load the active variant and run a short warmup pass."""
-        resolved_locale = self._resolve_locale()
+        resolved_locale = self._resolve_locale(explicit_locale=locale)
         resolved_variant = resolve_bluemagpie_variant(variant, config=self.config)
         raw_voice = self._resolve_voice_id(explicit_voice=voice)
         voice_id, ref_wav, centroid_path = _resolve_custom_voice_assets(raw_voice)
@@ -640,7 +654,10 @@ class BlueMagpieTTS(BaseTTS):
         with self._active_lock:
             for ev in self._active_cancel_events:
                 ev.set()
+            req_id = self._active_req_id
             self._playback_complete_event.set()
+        if req_id and hasattr(self._worker, "cancel"):
+            self._worker.cancel(req_id)
         current = self._current_job
         if current is not None:
             current["cancel_event"].set()
@@ -673,9 +690,15 @@ class BlueMagpieTTS(BaseTTS):
         event_dict = dict(raw_event or {}) if isinstance(raw_event, dict) else {}
         is_preview = bool(event_dict.get("preview"))
         if event_dict.get("prewarm"):
+            prewarm_voice = (
+                event_dict.get("voice")
+                if "voice" in event_dict
+                else event_dict.get("ref_file")
+            )
             self.prewarm(
-                event_dict.get("voice") or event_dict.get("ref_file"),
+                prewarm_voice,
                 variant=event_dict.get("variant"),
+                locale=event_dict.get("locale"),
             )
             return
 
@@ -689,6 +712,7 @@ class BlueMagpieTTS(BaseTTS):
         start_time = time.time()
         emitter = TurnPCMEmitter(self, str(text or ""), event_dict, frame_sink=sink)
         slice_size = max(self.chunk * 4, 1280)
+        notified = False
         try:
             resolved_locale = self._resolve_locale(event_dict)
             resolved_variant = resolve_bluemagpie_variant(event_dict.get("variant"), config=self.config)
@@ -717,6 +741,10 @@ class BlueMagpieTTS(BaseTTS):
                     break
             if self.state == State.RUNNING and not cancel_event.is_set() and not emitter.cancelled:
                 emitter.finish_pcm()
+                if not emitter.emitted:
+                    self.notify_fragment_synthesis_failed(event_dict, "BlueMagpie-TTS 未產生音訊")
+                    notified = True
+                    raise RuntimeError("BlueMagpie-TTS 未產生音訊")
                 logger.info(
                     f"[BlueMagpie:{resolved_variant}] synthesized in {time.time() - start_time:.3f}s"
                 )
@@ -724,13 +752,14 @@ class BlueMagpieTTS(BaseTTS):
             logger.error(f"[BlueMagpie] synthesis failed: {exc}")
             if is_preview:
                 raise
-            if not emitter.emitted and event_dict:
+            if not notified and not emitter.emitted and event_dict:
                 self.notify_fragment_synthesis_failed(event_dict, "tts_synthesis_failed")
         finally:
             with self._active_lock:
                 self._active_cancel_events.discard(cancel_event)
                 self._pending_jobs = max(0, self._pending_jobs - 1)
                 if self._pending_jobs == 0:
+                    self._active_req_id = None
                     self._playback_complete_event.set()
 
     def _launch_stream(self, msg: tuple[str, dict], *, gated: bool) -> dict:
@@ -806,9 +835,15 @@ class BlueMagpieTTS(BaseTTS):
                         except Empty:
                             continue
                         if isinstance(msg[1], dict) and msg[1].get("prewarm"):
+                            prewarm_voice = (
+                                msg[1].get("voice")
+                                if "voice" in msg[1]
+                                else msg[1].get("ref_file")
+                            )
                             self.prewarm(
-                                msg[1].get("voice") or msg[1].get("ref_file"),
+                                prewarm_voice,
                                 variant=msg[1].get("variant"),
+                                locale=msg[1].get("locale"),
                             )
                             continue
                         self.state = State.RUNNING
@@ -862,14 +897,7 @@ def synthesize_wav_bytes(
     """Synthesize a short text phrase into 16 kHz mono 16-bit PCM WAV bytes."""
     validate_bluemagpie_locale(locale, config=config)
     resolved_variant = resolve_bluemagpie_variant(variant, config=config)
-    if voice is not None and str(voice).strip():
-        _reject_reserved_voice(voice)
-        raw_voice = str(voice).strip()
-    elif config is not None:
-        raw_voice = str(getattr(getattr(config, "tts", None), "ref_file", "") or "").strip()
-        _reject_reserved_voice(raw_voice)
-    else:
-        raw_voice = ""
+    raw_voice = resolve_bluemagpie_voice(config, voice=voice)
     voice_id, ref_wav, centroid_path = _resolve_custom_voice_assets(raw_voice)
 
     target = worker or _SHARED_WORKER

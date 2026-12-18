@@ -8,7 +8,6 @@ import atexit
 import io
 import itertools
 import json
-import math
 import os
 from pathlib import Path
 import subprocess
@@ -18,7 +17,6 @@ from typing import Iterator, Optional
 import wave
 
 import numpy as np
-from scipy.signal import resample, resample_poly
 
 from src.config.locale import (
     EDGE_TTS_VOICE_IDS,
@@ -32,6 +30,7 @@ from src.config.locale import (
 )
 from src.tts import voice_store
 from src.tts.base import BaseTTS, State, sanitize_speech_text
+from src.tts.engines._neural_common import WorkerAppError, resample_pcm
 from src.tts.pcm_emitter import DirectFrameSink, TurnPCMEmitter
 from src.utils.logging import logger
 from src.utils.paths import get_cache_dir, get_models_dir, get_project_root
@@ -143,21 +142,19 @@ def resolve_chatterbox_reference_wav(
     if direct_path is not None and str(direct_path).strip():
         return str(direct_path).strip()
 
-    explicit_candidates: list[str] = []
-    if voice is not None and str(voice).strip():
-        explicit_candidates.append(str(voice).strip())
-    elif isinstance(datainfo, dict):
-        for key in ("voice", "ref_file", "voice_id"):
-            val = datainfo.get(key)
-            if isinstance(val, str) and val.strip():
-                explicit_candidates.append(val.strip())
-                break
-
-    if explicit_candidates:
-        candidate = explicit_candidates[0]
-        if _is_builtin_non_custom_voice(candidate):
+    if voice is not None:
+        candidate = str(voice).strip()
+        if not candidate or _is_builtin_non_custom_voice(candidate):
             return None
         return str(voice_store.resolve_reference_wav(candidate))
+
+    if isinstance(datainfo, dict):
+        for key in ("voice", "ref_file", "voice_id"):
+            if key in datainfo and datainfo[key] is not None:
+                candidate = str(datainfo[key]).strip()
+                if not candidate or _is_builtin_non_custom_voice(candidate):
+                    return None
+                return str(voice_store.resolve_reference_wav(candidate))
 
     if config is None:
         return None
@@ -175,24 +172,8 @@ def resolve_chatterbox_reference_wav(
     return None
 
 
-def _resample_pcm(
-    audio: np.ndarray,
-    orig_sr: int,
-    target_sr: int = TARGET_SAMPLE_RATE,
-) -> np.ndarray:
-    arr = np.asarray(audio, dtype=np.float32).reshape(-1)
-    if arr.size == 0:
-        return np.zeros(0, dtype=np.float32)
-    if int(orig_sr) != int(target_sr) and int(orig_sr) > 0:
-        g = math.gcd(int(orig_sr), int(target_sr))
-        up = int(target_sr) // g
-        down = int(orig_sr) // g
-        if max(up, down) <= 512:
-            arr = resample_poly(arr, up, down).astype(np.float32, copy=False)
-        else:
-            out_len = max(1, int(round(arr.size * int(target_sr) / float(orig_sr))))
-            arr = resample(arr, out_len).astype(np.float32, copy=False)
-    return np.clip(np.ascontiguousarray(arr, dtype=np.float32), -1.0, 1.0)
+_WorkerAppError = WorkerAppError
+_resample_pcm = resample_pcm
 
 
 def _read_exact(stream, expected_bytes: int) -> bytes:
@@ -283,7 +264,7 @@ class _ChatterboxWorkerClient:
                     raise RuntimeError("Chatterbox worker exited unexpectedly")
                 header = json.loads(header_raw.decode("utf-8"))
                 if not header.get("ok"):
-                    raise RuntimeError(header.get("error") or "Chatterbox worker request failed")
+                    raise WorkerAppError(header.get("error") or "Chatterbox worker request failed")
                 if header.get("format") == "wav":
                     num_bytes = int(header.get("num_bytes") or 0)
                     return header, _read_exact(proc.stdout, num_bytes)
@@ -291,6 +272,8 @@ class _ChatterboxWorkerClient:
                 if num_samples <= 0:
                     return header, b""
                 return header, _read_exact(proc.stdout, num_samples * 4)
+            except WorkerAppError:
+                raise
             except Exception:
                 self.close_unlocked()
                 raise
@@ -343,7 +326,7 @@ class _ChatterboxWorkerClient:
                     header = json.loads(header_raw.decode("utf-8"))
                     if not header.get("ok"):
                         done_seen = True
-                        raise RuntimeError(header.get("error") or "Chatterbox synthesis failed")
+                        raise WorkerAppError(header.get("error") or "Chatterbox synthesis failed")
                     if header.get("type") == "done":
                         done_seen = True
                         return
@@ -355,6 +338,8 @@ class _ChatterboxWorkerClient:
                         continue
                     if raw_pcm:
                         yield np.frombuffer(raw_pcm, dtype="<f4").copy(), src_sr
+            except WorkerAppError:
+                raise
             except Exception:
                 pipe_failed = True
                 self.close_unlocked()
@@ -630,10 +615,15 @@ class ChatterboxTTS(BaseTTS):
         event_dict = dict(textevent) if isinstance(textevent, dict) else {}
         is_preview = bool(event_dict.get("preview"))
         if event_dict.get("prewarm"):
+            prewarm_voice = (
+                event_dict.get("voice")
+                if "voice" in event_dict
+                else event_dict.get("ref_file")
+            )
             self.prewarm(
                 variant=event_dict.get("variant"),
                 locale=event_dict.get("locale"),
-                voice=event_dict.get("voice"),
+                voice=prewarm_voice,
             )
             return
 

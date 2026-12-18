@@ -510,22 +510,44 @@ def apply_tts_settings(config, params: Dict[str, Any], *, session_count: int) ->
     )
     preview_locale = explicit_preview_locale
     has_voice_params = any(field in params for field in VOICE_FIELDS)
+    prev_type = str(getattr(config.tts, "type", "edgetts") or "edgetts").strip().lower()
+    prev_overrides = getattr(config.tts, "locale_overrides", None) or {}
+    prev_ref_file = str(getattr(config.tts, "ref_file", "") or "").strip()
+    custom_voice_ids = {item["voice_id"] for item in voice_store.list_voices()}
+    baseline_voices = _resolve_snapshot_voices(
+        config,
+        tts_type=prev_type,
+        ref_file=prev_ref_file,
+        raw_overrides=prev_overrides,
+        custom_voice_ids=custom_voice_ids,
+    )
     prev_voices = {
-        spec.voice_field: str(getattr(conv, spec.voice_field, spec.default_edge_voice) or spec.default_edge_voice).strip()
+        spec.voice_field: (
+            baseline_voices[spec.voice_field]
+            if (isinstance(prev_overrides, dict) and prev_overrides.get(spec.code, {}).get("type") in {"chatterbox", "bluemagpie"})
+            else str(getattr(conv, spec.voice_field, spec.default_edge_voice) or spec.default_edge_voice).strip()
+        )
         for spec in LOCALE_SPECS
     }
     voices_by_field = {
-        spec.voice_field: str(params.get(spec.voice_field) or prev_voices[spec.voice_field]).strip()
+        spec.voice_field: str(
+            params[spec.voice_field] if spec.voice_field in params else prev_voices[spec.voice_field]
+        ).strip()
         for spec in LOCALE_SPECS
     }
     preview_ref_file = ref_file
-    custom_voice_ids = {item["voice_id"] for item in voice_store.list_voices()}
 
     def _is_neural_override(locale_code: str) -> bool:
         ov = validated_overrides.get(locale_code)
         return bool(ov and ov.get("type") in {"chatterbox", "bluemagpie"})
 
-    if explicit_preview_locale and _is_neural_override(explicit_preview_locale) and bool(params.get("preview_only")):
+    neural_override_locales = {spec.code for spec in LOCALE_SPECS if _is_neural_override(spec.code)}
+    override_preview_only = bool(
+        explicit_preview_locale and _is_neural_override(explicit_preview_locale) and bool(params.get("preview_only"))
+    )
+
+    if override_preview_only:
+        assert explicit_preview_locale is not None
         ov_entry = validated_overrides[explicit_preview_locale]
         explicit_ov_ref = ov_entry.get("ref_file") or ov_entry.get("voice") or ""
         candidate_ref = ref_file if "ref_file" in params else explicit_ov_ref
@@ -538,6 +560,8 @@ def apply_tts_settings(config, params: Dict[str, Any], *, session_count: int) ->
                         voices_by_field[spec.voice_field] = _validate_neural_voice_choice(params.get(spec.voice_field))
                     elif voices_by_field[spec.voice_field] not in EDGE_TTS_VOICE_IDS_BY_LOCALE[spec.code]:
                         raise SettingsError(f"請選擇可用的 Edge TTS {spec.zh_label}聲線")
+                elif not _is_neural_override(spec.code) and voices_by_field[spec.voice_field] not in EDGE_TTS_VOICE_IDS_BY_LOCALE[spec.code]:
+                    voices_by_field[spec.voice_field] = spec.default_edge_voice
             if (
                 not _is_neural_override("zh-TW")
                 and ref_file in EDGE_TTS_VOICE_IDS_BY_LOCALE["zh-TW"]
@@ -555,14 +579,22 @@ def apply_tts_settings(config, params: Dict[str, Any], *, session_count: int) ->
                 voices_by_field[LOCALE_REGISTRY[detected_locale].voice_field] = ref_file
     elif engine == "googletts":
         ref_file, preview_ref_file, voices_by_field, speaking_rate = _resolve_google_tts_settings(
-            config, params, ref_file=ref_file
+            config,
+            params,
+            ref_file=ref_file,
+            neural_override_locales=neural_override_locales,
+            validate_neural_voice=_validate_neural_voice_choice,
         )
     elif engine == "melotts":
         speaking_rate = _parse_google_speaking_rate(
             params.get("speaking_rate", getattr(config.tts, "speaking_rate", 1.0))
         )
         melo_prev = {
-            spec.voice_field: _resolve_melotts_voice_default(getattr(conv, spec.voice_field, None), "", locale=spec.code)
+            spec.voice_field: (
+                baseline_voices[spec.voice_field]
+                if _is_neural_override(spec.code)
+                else _resolve_melotts_voice_default(getattr(conv, spec.voice_field, None), "", locale=spec.code)
+            )
             for spec in LOCALE_SPECS
         }
         if has_voice_params:
@@ -604,13 +636,6 @@ def apply_tts_settings(config, params: Dict[str, Any], *, session_count: int) ->
                 if spec.voice_field in params:
                     voices_by_field[spec.voice_field] = _validate_neural_voice_choice(params.get(spec.voice_field))
             preview_ref_file = _pick_preview_voice(voices_by_field, cb_prev, active_locale=active_locale)
-            if preview_locale is None:
-                changed_fields = [
-                    spec.code
-                    for spec in LOCALE_SPECS
-                    if voices_by_field[spec.voice_field] != cb_prev[spec.voice_field]
-                ]
-                preview_locale = changed_fields[0] if len(changed_fields) == 1 else active_locale
             ref_file = voices_by_field[LOCALE_REGISTRY[active_locale].voice_field]
         else:
             validated_ref = _validate_neural_voice_choice(ref_file if "ref_file" in params else "")
@@ -621,6 +646,43 @@ def apply_tts_settings(config, params: Dict[str, Any], *, session_count: int) ->
             ref_file = validated_ref
             if preview_locale is None:
                 preview_locale = active_locale
+
+    if not override_preview_only:
+        changed_overrides = [
+            spec.code
+            for spec in LOCALE_SPECS
+            if validated_overrides.get(spec.code) != prev_overrides.get(spec.code)
+        ]
+        if preview_locale is None:
+            changed_fields = (
+                [
+                    spec.code
+                    for spec in LOCALE_SPECS
+                    if voices_by_field[spec.voice_field] != baseline_voices[spec.voice_field]
+                ]
+                if has_voice_params
+                else []
+            )
+            if len(changed_fields) == 1:
+                preview_locale = changed_fields[0]
+            elif active_locale in changed_fields:
+                preview_locale = active_locale
+            elif changed_fields:
+                preview_locale = changed_fields[0]
+            elif len(changed_overrides) == 1:
+                preview_locale = changed_overrides[0]
+            elif active_locale in changed_overrides:
+                preview_locale = active_locale
+            elif changed_overrides:
+                preview_locale = changed_overrides[0]
+            elif engine == "chatterbox":
+                preview_locale = active_locale
+        if preview_locale is not None:
+            if has_voice_params:
+                preview_ref_file = voices_by_field[LOCALE_REGISTRY[preview_locale].voice_field]
+            elif changed_overrides and preview_locale in validated_overrides and "ref_file" not in params:
+                ov_entry = validated_overrides[preview_locale]
+                preview_ref_file = ov_entry.get("ref_file") or ov_entry.get("voice") or ""
 
     preview_audio = resolve_dep("_preview_tts", _preview_tts)(
         config,

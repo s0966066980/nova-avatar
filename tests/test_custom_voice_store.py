@@ -422,4 +422,150 @@ def test_voice_routes_admin_auth_boundary_audio_preview_and_delete(tmp_path: Pat
     asyncio.run(run())
 
 
+def test_voice_routes_reject_headerless_non_loopback_and_offload_to_executor(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from src.server.server import create_app
+    from src.tts import voice_store
+
+    monkeypatch.setattr(voice_store, "voices_root", lambda root=None: Path(root) if root is not None else tmp_path)
+
+    wav_bytes = _make_wav_bytes(duration_s=4.0, sample_rate=24000, channels=1)
+    b64_wav = base64.b64encode(wav_bytes).decode("ascii")
+    remote_headers = {"X-Forwarded-For": "203.0.113.10"}
+
+    async def run() -> None:
+        app = create_app()
+        async with TestClient(TestServer(app)) as client:
+            # Headerless non-loopback requests must be rejected with 403 and exact console message.
+            for resp in (
+                await client.get("/api/settings/tts/voices", headers=remote_headers),
+                await client.post(
+                    "/api/settings/tts/voices",
+                    headers=remote_headers,
+                    json={"voice_id": "remote_voice", "audio_b64": b64_wav},
+                ),
+                await client.get("/api/settings/tts/voices/any/audio", headers=remote_headers),
+                await client.delete("/api/settings/tts/voices/any", headers=remote_headers),
+            ):
+                assert resp.status == 403
+                body = await resp.json()
+                assert body == {"code": -1, "msg": "僅控制台可管理自訂聲線"}
+
+            # Remote request with explicit X-Client-Role: console succeeds, and list/audio/delete run via executor.
+            loop = asyncio.get_running_loop()
+            executor_fns: list[str] = []
+            orig_run_in_executor = loop.run_in_executor
+
+            def _spy_run_in_executor(executor, func, *args):
+                executor_fns.append(getattr(func, "__name__", repr(func)))
+                return orig_run_in_executor(executor, func, *args)
+
+            monkeypatch.setattr(loop, "run_in_executor", _spy_run_in_executor)
+
+            console_remote = {**remote_headers, "X-Client-Role": "console"}
+            create_resp = await client.post(
+                "/api/settings/tts/voices",
+                headers=console_remote,
+                json={"voice_id": "remote_console", "audio_b64": b64_wav},
+            )
+            assert create_resp.status == 200
+            list_resp = await client.get("/api/settings/tts/voices", headers=console_remote)
+            assert list_resp.status == 200
+            audio_resp = await client.get(
+                "/api/settings/tts/voices/remote_console/audio",
+                headers=console_remote,
+            )
+            assert audio_resp.status == 200
+            del_resp = await client.delete(
+                "/api/settings/tts/voices/remote_console",
+                headers=console_remote,
+            )
+            assert del_resp.status == 200
+            assert "list_voices" in executor_fns
+            assert "resolve_reference_wav" in executor_fns
+            assert "delete_voice" in executor_fns
+
+    asyncio.run(run())
+
+
+def test_upload_custom_voice_auto_extracts_bluemagpie_centroid_or_skips_gracefully(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from src.server.server import create_app
+    from src.tts import voice_store
+    from src.tts.engines import bluemagpie as bm_mod
+
+    monkeypatch.setattr(voice_store, "voices_root", lambda root=None: Path(root) if root is not None else tmp_path)
+
+    wav_bytes = _make_wav_bytes(duration_s=3.5, sample_rate=24000, channels=1)
+    b64_wav = base64.b64encode(wav_bytes).decode("ascii")
+
+    async def run() -> None:
+        app = create_app()
+        async with TestClient(TestServer(app)) as client:
+            # 1. BlueMagpie python absent -> graceful skip, centroid_ready is False
+            extract_calls: list[str] = []
+            monkeypatch.setattr(bm_mod, "resolve_bluemagpie_python", lambda: None)
+            monkeypatch.setattr(
+                bm_mod,
+                "extract_custom_voice_centroid",
+                lambda voice_id, **kw: extract_calls.append(voice_id),
+            )
+            resp_skip = await client.post(
+                "/api/settings/tts/voices",
+                headers={"X-Client-Role": "console"},
+                json={"voice_id": "skip_centroid", "audio_b64": b64_wav},
+            )
+            assert resp_skip.status == 200
+            skip_data = (await resp_skip.json())["data"]
+            assert skip_data["centroid_ready"] is False
+            assert skip_data["has_centroid"] is False
+            assert extract_calls == []
+
+            # 2. BlueMagpie python available -> extracts centroid in executor and refreshes get_voice
+            fake_python = tmp_path / "bm-python"
+            fake_python.write_text("#!/bin/sh\n", encoding="utf-8")
+            monkeypatch.setattr(bm_mod, "resolve_bluemagpie_python", lambda: fake_python)
+
+            def _fake_extract(voice_id: str, **kw) -> Path:
+                extract_calls.append(voice_id)
+                cpath = voice_store.resolve_centroid_path(voice_id, must_exist=False)
+                assert cpath is not None
+                cpath.write_bytes(b"centroid-192")
+                return cpath
+
+            monkeypatch.setattr(bm_mod, "extract_custom_voice_centroid", _fake_extract)
+            resp_ok = await client.post(
+                "/api/settings/tts/voices",
+                headers={"X-Client-Role": "console"},
+                json={"voice_id": "ready_centroid", "audio_b64": b64_wav},
+            )
+            assert resp_ok.status == 200
+            ok_data = (await resp_ok.json())["data"]
+            assert extract_calls == ["ready_centroid"]
+            assert ok_data["centroid_ready"] is True
+            assert ok_data["has_centroid"] is True
+            assert ok_data["centroid_path"] == str(tmp_path / "ready_centroid" / "centroid.pt")
+
+            # 3. Non-fatal extraction error (e.g. missing downloaded weights) -> upload still succeeds
+            def _failing_extract(voice_id: str, **kw) -> Path:
+                extract_calls.append(f"fail:{voice_id}")
+                raise RuntimeError("model weights not downloaded yet")
+
+            monkeypatch.setattr(bm_mod, "extract_custom_voice_centroid", _failing_extract)
+            resp_warn = await client.post(
+                "/api/settings/tts/voices",
+                headers={"X-Client-Role": "console"},
+                json={"voice_id": "warn_centroid", "audio_b64": b64_wav},
+            )
+            assert resp_warn.status == 200
+            warn_data = (await resp_warn.json())["data"]
+            assert extract_calls == ["ready_centroid", "fail:warn_centroid"]
+            assert warn_data["centroid_ready"] is False
+            assert warn_data["has_centroid"] is False
+
+    asyncio.run(run())
+
+
 
