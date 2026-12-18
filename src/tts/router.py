@@ -47,6 +47,7 @@ class LocaleRoutingTTS(BaseTTS):
         self._engine_factory = engine_factory
         self._engines: dict[tuple[str, str], BaseTTS] = {}
         self._engines_lock = threading.RLock()
+        self._state_lock = threading.Lock()
 
     def _list_engines(self) -> list[BaseTTS]:
         with self._engines_lock:
@@ -90,8 +91,9 @@ class LocaleRoutingTTS(BaseTTS):
         text, raw_event = msg
         textevent = dict(raw_event or {}) if isinstance(raw_event, dict) else {}
         is_preview = bool(textevent.get("preview"))
-        if self.state != State.RUNNING:
-            return
+        with self._state_lock:
+            if self.state != State.RUNNING:
+                return
 
         locale = self._resolve_locale(textevent)
         try:
@@ -114,9 +116,10 @@ class LocaleRoutingTTS(BaseTTS):
         if "locale" not in textevent or not str(textevent.get("locale") or "").strip():
             textevent["locale"] = effective.locale
 
-        if self.state != State.RUNNING:
-            return
-        child.state = State.RUNNING
+        with self._state_lock:
+            if self.state != State.RUNNING:
+                return
+            child.state = State.RUNNING
 
         try:
             child.txt_to_audio((text, textevent))
@@ -132,11 +135,12 @@ class LocaleRoutingTTS(BaseTTS):
             self.notify_fragment_synthesis_failed(textevent, "tts_synthesis_failed")
 
     def flush_talk(self) -> None:
-        super().flush_talk()
-        for engine in self._list_engines():
-            flush = getattr(engine, "flush_talk", None)
-            if callable(flush):
-                flush()
+        with self._state_lock:
+            super().flush_talk()
+            for engine in self._list_engines():
+                flush = getattr(engine, "flush_talk", None)
+                if callable(flush):
+                    flush()
 
     def has_pending_work(self) -> bool:
         if super().has_pending_work():

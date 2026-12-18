@@ -790,6 +790,68 @@ def test_bluemagpie_rejects_missing_custom_voice_and_works_in_locale_router(
     assert isinstance(child, BlueMagpieTTS)
 
 
+def test_bluemagpie_empty_audio_notifies_and_raises_and_flush_talk_cancels_worker() -> None:
+    import threading
+    import numpy as np
+    from src.config.schema import Config
+    from src.tts.base import State
+    from src.tts.engines.bluemagpie import BlueMagpieTTS
+
+    class _EmptyThenInterruptWorker:
+        def __init__(self) -> None:
+            self.cancelled_ids: list[str] = []
+            self.mode = "empty"
+            self.engine_ref = None
+
+        def cancel(self, req_id: str) -> None:
+            self.cancelled_ids.append(req_id)
+
+        def stream_synthesize(self, text: str, *, on_req_id=None, **kwargs):
+            if callable(on_req_id):
+                on_req_id("bm-req-42")
+            if self.mode == "empty":
+                return
+                yield  # pragma: no cover
+            yield np.full(1600, 0.25, dtype=np.float32)
+            assert self.engine_ref is not None
+            self.engine_ref.flush_talk()
+            yield np.full(1600, 0.25, dtype=np.float32)
+
+    failures: list[tuple[dict, str]] = []
+    frames: list[tuple[np.ndarray, dict]] = []
+    parent = SimpleNamespace(
+        put_audio_frame=lambda chunk, info=None: frames.append((chunk, dict(info or {}))),
+        notify_fragment_synthesis_failed=lambda ev, reason: failures.append((dict(ev), str(reason))),
+    )
+
+    cfg = Config()
+    cfg.tts.type = "bluemagpie"
+    cfg.tts.variant = "v1"
+    cfg.conversation.locale = "zh-TW"
+
+    worker = _EmptyThenInterruptWorker()
+    engine = BlueMagpieTTS(cfg, parent, worker=worker)
+    worker.engine_ref = engine
+    engine.state = State.RUNNING
+
+    # 1. Empty audio in normal mode notifies with exact message once
+    engine.txt_to_audio(("空音訊", {"turn_id": "t-empty", "generation": 1, "fragment_sequence": 0}))
+    assert len(failures) == 1
+    assert failures[0][0]["turn_id"] == "t-empty"
+    assert failures[0][1] == "BlueMagpie-TTS 未產生音訊"
+
+    # 2. Empty audio in preview mode raises RuntimeError("BlueMagpie-TTS 未產生音訊")
+    with pytest.raises(RuntimeError, match="BlueMagpie-TTS 未產生音訊"):
+        engine.txt_to_audio(("空音訊", {"preview": True}))
+
+    # 3. flush_talk() immediately invokes worker.cancel(req_id)
+    worker.mode = "interrupt"
+    frames.clear()
+    engine.txt_to_audio(("中斷測試", {"turn_id": "t-cancel", "generation": 2, "fragment_sequence": 0}))
+    assert worker.cancelled_ids == ["bm-req-42"]
+    assert not any(ev.get("fragment_end") for _, ev in frames)
+
+
 
 
 

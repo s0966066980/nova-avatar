@@ -303,6 +303,7 @@ async def warm_voice(config, values: dict) -> None:
             lambda: BlueMagpieTTS(config, None).prewarm(
                 voice=voice,
                 variant=variant or None,
+                locale=locale,
             )
         )
         if not ready:

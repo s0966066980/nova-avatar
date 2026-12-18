@@ -149,6 +149,8 @@ def _resolve_google_tts_settings(
     params: Dict[str, Any],
     *,
     ref_file: str,
+    neural_override_locales: set[str] | frozenset[str] = frozenset(),
+    validate_neural_voice=None,
 ) -> tuple[str, str, dict[str, str], float]:
     cred = google_auth.credentials_status()
     if not cred.get("ready"):
@@ -165,8 +167,12 @@ def _resolve_google_tts_settings(
     locale = normalize_locale(getattr(conv, "locale", None))
     active_spec = LOCALE_REGISTRY[locale]
     prev_voices = {
-        spec.voice_field: _resolve_google_voice_default(
-            getattr(conv, spec.voice_field, None), "", locale=spec.code
+        spec.voice_field: (
+            str(getattr(conv, spec.voice_field, "") or "").strip()
+            if spec.code in neural_override_locales
+            else _resolve_google_voice_default(
+                getattr(conv, spec.voice_field, None), "", locale=spec.code
+            )
         )
         for spec in LOCALE_SPECS
     }
@@ -176,18 +182,23 @@ def _resolve_google_tts_settings(
         resolved = dict(prev_voices)
         for spec in LOCALE_SPECS:
             if spec.voice_field in params:
-                candidate = str(params.get(spec.voice_field) or "").strip()
-                _validate_google_voice_choice(candidate, locale=spec.code, catalog=catalog)
-                resolved[spec.voice_field] = candidate
+                if spec.code in neural_override_locales and callable(validate_neural_voice):
+                    resolved[spec.voice_field] = validate_neural_voice(params.get(spec.voice_field))
+                else:
+                    candidate = str(params.get(spec.voice_field) or "").strip()
+                    _validate_google_voice_choice(candidate, locale=spec.code, catalog=catalog)
+                    resolved[spec.voice_field] = candidate
             elif (
                 spec.code == "zh-TW"
+                and spec.code not in neural_override_locales
                 and _is_usable_google_voice(ref_file)
                 and ref_file.startswith(spec.google_prefix)
             ):
                 resolved[spec.voice_field] = ref_file
         preview_ref_file = _pick_preview_voice(resolved, prev_voices, active_locale=locale)
         preview_locale = locale_for_google_voice(preview_ref_file) or locale
-        _validate_google_voice_choice(preview_ref_file, locale=preview_locale, catalog=catalog)
+        if preview_locale not in neural_override_locales:
+            _validate_google_voice_choice(preview_ref_file, locale=preview_locale, catalog=catalog)
         final_ref_file = resolved[active_spec.voice_field]
         return final_ref_file, preview_ref_file, resolved, speaking_rate
 
