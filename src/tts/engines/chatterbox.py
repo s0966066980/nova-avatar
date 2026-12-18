@@ -5,11 +5,14 @@
 from __future__ import annotations
 
 import atexit
+from collections import deque
+from concurrent.futures import Future, ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 import io
 import itertools
 import json
 import os
 from pathlib import Path
+from queue import Empty
 import subprocess
 import threading
 import time
@@ -39,6 +42,7 @@ DEFAULT_CHATTERBOX_VARIANT = "multilingual"
 SUPPORTED_CHATTERBOX_VARIANTS = frozenset({"multilingual", "turbo"})
 DEFAULT_WORKER_SAMPLE_RATE = 24000
 TARGET_SAMPLE_RATE = 16000
+CHATTERBOX_MAX_PREFETCH_JOBS = 2
 
 _BUILTIN_VOICE_SENTINELS = frozenset(
     {
@@ -460,16 +464,83 @@ def synthesize_wav_bytes(
     return buf.getvalue()
 
 
+class _ChatterboxGatedFrameSink:
+    """Buffer a prefetched fragment until the playback barrier permits release."""
+
+    def __init__(self, parent) -> None:
+        self.parent = parent
+        self.first_pcm = threading.Event()
+        self._buffer: deque[tuple[np.ndarray, dict]] = deque()
+        self._lock = threading.Lock()
+        self._released = False
+        self._cancelled = False
+
+    def emit(self, samples: np.ndarray, eventpoint: dict) -> None:
+        live = False
+        with self._lock:
+            if self._cancelled:
+                return
+            if self._released:
+                live = True
+            else:
+                self._buffer.append(
+                    (np.asarray(samples, dtype=np.float32).copy(), dict(eventpoint))
+                )
+        if live:
+            self.parent.put_audio_frame(samples, eventpoint)
+            self.first_pcm.set()
+
+    def release(self) -> None:
+        while True:
+            with self._lock:
+                if self._cancelled:
+                    return
+                if not self._buffer:
+                    self._released = True
+                    return
+                samples, eventpoint = self._buffer.popleft()
+            self.parent.put_audio_frame(samples, eventpoint)
+            self.first_pcm.set()
+
+    def cancel(self) -> None:
+        with self._lock:
+            self._cancelled = True
+            self._buffer.clear()
+
+
 class ChatterboxTTS(BaseTTS):
     """Local Chatterbox TTS engine supporting Multilingual (4 locales) and Turbo (en-US)."""
 
     def __init__(self, opt, parent, *, worker: _ChatterboxWorkerClient | None = None):
         super().__init__(opt, parent)
         self._worker = worker or _SHARED_WORKER
+        self._owns_worker = worker is not None
         self._active_lock = threading.Lock()
         self._pending_jobs = 0
-        self._active_cancel: threading.Event | None = None
+        self._active_cancel_events: set[threading.Event] = set()
         self._active_req_id: str | None = None
+        self._playback_complete_event = threading.Event()
+        self._playback_complete_event.set()
+        self._prefetch_jobs: deque[dict] = deque()
+        self._current_job: dict | None = None
+        self._executor_lock = threading.Lock()
+        self._synth_executor: ThreadPoolExecutor | None = None
+
+    def _ensure_synth_executor(self) -> ThreadPoolExecutor:
+        with self._executor_lock:
+            if self._synth_executor is None:
+                self._synth_executor = ThreadPoolExecutor(
+                    max_workers=1,
+                    thread_name_prefix="chatterbox-synth",
+                )
+            return self._synth_executor
+
+    def _close_synth_executor(self) -> None:
+        with self._executor_lock:
+            executor = self._synth_executor
+            self._synth_executor = None
+        if executor is not None:
+            executor.shutdown(wait=False, cancel_futures=True)
 
     def _iter_pcm_chunks(
         self,
@@ -595,22 +666,40 @@ class ChatterboxTTS(BaseTTS):
     def flush_talk(self) -> None:
         super().flush_talk()
         with self._active_lock:
-            cancel_ev = self._active_cancel
+            for ev in self._active_cancel_events:
+                ev.set()
             req_id = self._active_req_id
-        if cancel_ev is not None:
-            cancel_ev.set()
+            self._playback_complete_event.set()
         if req_id and hasattr(self._worker, "cancel"):
             self._worker.cancel(req_id)
+        current = self._current_job
+        if current is not None:
+            current["cancel_event"].set()
+            current["sink"].cancel()
+        for job in list(self._prefetch_jobs):
+            job["cancel_event"].set()
+            job["sink"].cancel()
 
     def has_pending_work(self) -> bool:
         with self._active_lock:
-            pending = self._pending_jobs > 0
-        return pending or super().has_pending_work()
+            pending = self._pending_jobs > 0 or not self._playback_complete_event.is_set()
+        return pending or bool(self._prefetch_jobs) or super().has_pending_work()
 
     def close(self) -> None:
         self.flush_talk()
+        self._cancel_job(self._current_job)
+        self._current_job = None
+        self._cancel_prefetch_jobs()
+        self._close_synth_executor()
+        if self._owns_worker and hasattr(self._worker, "close"):
+            self._worker.close()
 
-    def txt_to_audio(self, msg: tuple[str, dict]) -> None:
+    def _synthesize_to_sink(
+        self,
+        msg: tuple[str, dict],
+        sink,
+        cancel_event: threading.Event,
+    ) -> None:
         text, textevent = msg
         event_dict = dict(textevent) if isinstance(textevent, dict) else {}
         is_preview = bool(event_dict.get("preview"))
@@ -637,18 +726,20 @@ class ChatterboxTTS(BaseTTS):
             self.notify_fragment_synthesis_failed(event_dict, "tts_empty_audio")
             return
 
-        cancel_event = threading.Event()
+        turn_id = event_dict.get("turn_id")
         with self._active_lock:
             self._pending_jobs += 1
-            self._active_cancel = cancel_event
+            self._active_cancel_events.add(cancel_event)
             self._active_req_id = None
+            if turn_id is not None:
+                self._playback_complete_event.clear()
 
         start_time = time.perf_counter()
         emitter = TurnPCMEmitter(
             self,
             speech_text,
             event_dict,
-            frame_sink=DirectFrameSink(self.parent),
+            frame_sink=sink,
         )
         slice_size = max(self.chunk * 4, 1280)
         try:
@@ -695,7 +786,129 @@ class ChatterboxTTS(BaseTTS):
                 self.notify_fragment_synthesis_failed(event_dict, "tts_synthesis_failed")
         finally:
             with self._active_lock:
+                self._active_cancel_events.discard(cancel_event)
                 self._pending_jobs = max(0, self._pending_jobs - 1)
-                if self._active_cancel is cancel_event:
-                    self._active_cancel = None
+                if self._pending_jobs == 0:
                     self._active_req_id = None
+                    self._playback_complete_event.set()
+
+    def _launch_stream(self, msg: tuple[str, dict], *, gated: bool) -> dict:
+        sink = _ChatterboxGatedFrameSink(self.parent) if gated else DirectFrameSink(self.parent)
+        cancel_event = threading.Event()
+        future: Future = self._ensure_synth_executor().submit(
+            self._synthesize_to_sink,
+            msg,
+            sink,
+            cancel_event,
+        )
+        return {"msg": msg, "sink": sink, "cancel_event": cancel_event, "future": future}
+
+    def _finish_job(self, job: dict) -> bool:
+        try:
+            job["future"].result(timeout=0.05)
+        except FuturesTimeoutError:
+            return False
+        except Exception:
+            logger.exception("[ChatterboxTTS] prefetch job failed")
+        return True
+
+    def _playback_ended(self, job: dict) -> bool:
+        eventpoint = job["msg"][1]
+        if not isinstance(eventpoint, dict) or not eventpoint.get("turn_id"):
+            return True
+        ended = getattr(self.parent, "fragment_playback_ended", None)
+        return bool(ended(eventpoint)) if callable(ended) else True
+
+    def _cancel_job(self, job: Optional[dict]) -> None:
+        if job is None:
+            return
+        job["cancel_event"].set()
+        job["sink"].cancel()
+        try:
+            job["future"].result(timeout=2)
+        except Exception:
+            pass
+
+    def _cancel_prefetch_jobs(self) -> None:
+        while self._prefetch_jobs:
+            self._cancel_job(self._prefetch_jobs.popleft())
+
+    def _launch_queued_prefetches(self) -> None:
+        while (
+            self.state == State.RUNNING
+            and len(self._prefetch_jobs) < CHATTERBOX_MAX_PREFETCH_JOBS
+        ):
+            try:
+                msg = self.msgqueue.get_nowait()
+            except Empty:
+                return
+            self._prefetch_jobs.append(self._launch_stream(msg, gated=True))
+
+    def process_tts(self, quit_event) -> None:
+        current: dict | None = None
+        try:
+            while not quit_event.is_set():
+                if current is None:
+                    if self._prefetch_jobs:
+                        current = self._prefetch_jobs.popleft()
+                        self._current_job = current
+                        if self.state != State.RUNNING:
+                            self._cancel_job(current)
+                            current = None
+                            self._current_job = None
+                            self._synthesis_active.clear()
+                            continue
+                        current["sink"].release()
+                    else:
+                        try:
+                            msg = self.msgqueue.get(block=True, timeout=1)
+                        except Empty:
+                            continue
+                        if isinstance(msg[1], dict) and msg[1].get("prewarm"):
+                            prewarm_voice = (
+                                msg[1].get("voice")
+                                if "voice" in msg[1]
+                                else msg[1].get("ref_file")
+                            )
+                            self.prewarm(
+                                variant=msg[1].get("variant"),
+                                locale=msg[1].get("locale"),
+                                voice=prewarm_voice,
+                            )
+                            continue
+                        self.state = State.RUNNING
+                        self._synthesis_active.set()
+                        current = self._launch_stream(msg, gated=False)
+                        self._current_job = current
+
+                if self.state == State.RUNNING and current["sink"].first_pcm.is_set():
+                    self._launch_queued_prefetches()
+
+                if self.state != State.RUNNING:
+                    self._cancel_job(current)
+                    self._cancel_prefetch_jobs()
+                    current = None
+                    self._current_job = None
+                    self._synthesis_active.clear()
+                    continue
+
+                if not self._finish_job(current):
+                    continue
+                self._launch_queued_prefetches()
+                if not self._prefetch_jobs and not self._playback_ended(current):
+                    time.sleep(0.01)
+                    continue
+                current = None
+                self._current_job = None
+                if not self._prefetch_jobs and self.msgqueue.empty():
+                    self._synthesis_active.clear()
+        finally:
+            self._cancel_job(current)
+            self._current_job = None
+            self._cancel_prefetch_jobs()
+            self._close_synth_executor()
+            self._synthesis_active.clear()
+            logger.info("ttsreal thread stop")
+
+    def txt_to_audio(self, msg: tuple[str, dict]) -> None:
+        self._synthesize_to_sink(msg, DirectFrameSink(self.parent), threading.Event())

@@ -852,6 +852,58 @@ def test_bluemagpie_empty_audio_notifies_and_raises_and_flush_talk_cancels_worke
     assert not any(ev.get("fragment_end") for _, ev in frames)
 
 
+def test_bluemagpie_iter_stream_marks_variant_warmed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import sys
+    import types
+    import numpy as np
+
+    worker_mod = _load_bluemagpie_worker_module()
+    synth_calls: list[str] = []
+
+    class _FakeModel:
+        sample_rate = 48000
+
+        def generate_streaming(self, **kwargs):
+            synth_calls.append(str(kwargs.get("target_text")))
+            yield np.full(480, 0.1, dtype=np.float32)
+
+    model_dir = tmp_path / "hf_v1"
+    model_dir.mkdir()
+    (model_dir / "tokenizer.json").write_text("{}", encoding="utf-8")
+
+    monkeypatch.setitem(
+        sys.modules,
+        "bluemagpie",
+        types.SimpleNamespace(
+            BlueMagpieModel=types.SimpleNamespace(from_local=lambda *a, **kw: _FakeModel()),
+            extract_speaker_centroid=lambda *a, **kw: None,
+            speaker_embedding_from_wav=lambda *a, **kw: None,
+        ),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "transformers",
+        types.SimpleNamespace(PreTrainedTokenizerFast=lambda tokenizer_file: object()),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "huggingface_hub",
+        types.SimpleNamespace(snapshot_download=lambda *a, **kw: str(model_dir), get_token=lambda: None),
+    )
+
+    pool = worker_mod._BlueMagpiePool(device="cpu")
+    chunks = list(pool.iter_stream("試聽測試", variant="v1", locale="zh-TW"))
+    assert len(chunks) == 1
+    assert len(synth_calls) == 1
+    # Subsequent prewarm hits cache without running a redundant synthesis
+    assert pool.prewarm("v1") is True
+    assert len(synth_calls) == 1
+
+
+
 
 
 

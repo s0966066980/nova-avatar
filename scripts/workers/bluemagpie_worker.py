@@ -348,14 +348,19 @@ class _BlueMagpiePool:
         speed: float = 1.0,
     ) -> Iterator[np.ndarray]:
         _validate_zh_tw_locale(locale)
-        model = self._ensure_model(variant)
+        norm_variant = _normalize_variant(variant)
+        model = self._ensure_model(norm_variant)
         centroid = self._resolve_centroid(voice=voice, ref_wav=ref_wav, centroid_path=centroid_path)
         kwargs = self._build_generate_kwargs(model, text, centroid=centroid, speed=speed)
+        emitted = False
         with contextlib.redirect_stdout(sys.stderr):
             for piece in model.generate_streaming(**kwargs):
                 arr = _to_mono_float32(piece)
                 if arr.size > 0:
+                    emitted = True
                     yield arr
+        if emitted and self._active_variant == norm_variant:
+            self._warmed_variants.add(norm_variant)
 
     def synthesize(
         self,

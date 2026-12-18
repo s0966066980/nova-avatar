@@ -192,6 +192,7 @@ Nova Avatar 自行撰寫的程式碼採 [Apache-2.0](LICENSE) 授權。MuseTalk 
 
 ## 最近更新紀錄
 
+- **2026-12-18**：修正 Chatterbox／BlueMagpie TTS 預熱與首音逾時（`playback_error_before_commit`）問題：於 `synthesize()`／`iter_stream()` 完成後標記已預熱避免重複執行 `prewarm()`（實測預熱命中降至 `0.0003s`）、新增 `estimate_max_new_tokens()` 動態上限防止 Chatterbox T3 幻覺卡死、`prepare_conditionals()` 快取不再重複觸發、`split_clauses()` 收緊子句切分並為 `ChatterboxTTS` 加入跨片段預取。
 - **2026-12-18**：完成神經語音整合雙軸審查修正：強化自訂聲線 API 非本機控制台權限與執行緒池卸載、上傳時自動預抽 BlueMagpie 192 維語者向量、為 `LocaleRoutingTTS` 加入 `_state_lock` 防止跨輪次狀態競態、抽出共用 `_neural_common.py`（`resample_pcm`／`WorkerAppError`）並修正 Chatterbox／BlueMagpie 錯誤／取消／空音訊／`voice=""` 處理、全引擎覆寫試聽語系推斷、`warm_voice` 語系傳遞與控制台語速／多語系標籤。
 - **2026-12-18**：完成 **Chatterbox**（`multilingual`／`turbo`，MIT + `resemble-perth`）與 **BlueMagpie-TTS**（`v1`／`v2`，Apache-2.0）本機神經語音整合與 Jetson Orin `aarch64` Phase 1 環境相容性驗證：新增單一 `.venv-neural-tts` 安裝／基準腳本（`scripts/ops/setup-neural-tts.sh`、`scripts/ops/bench_neural_tts.py`）、語系語音覆寫路由（`src/tts/router.py`）、跨引擎自訂參考聲線與向量預抽（`src/tts/voice_store.py`、`models/tts/voices/`，封鎖研究聲線 `hung_yi_lee`）、隔離常駐 worker（`scripts/workers/chatterbox_worker.py`、`scripts/workers/bluemagpie_worker.py`）、控制台設定／試聽介面，並同步更新授權聲明、模型文件與 [ADR-0025](docs/adr/0025-neural-tts-chatterbox-and-bluemagpie.md)。
 - **2026-12-17**：最佳化 MuseTalk 即時嘴型貼回（`get_image_blending` 改為純 NumPy/OpenCV ROI 融合，與原 PIL 輸出最大像素差為 `0`）並於 `SceneService` 加入綠幕遮罩與靜態背景快取及局部 ROI 合成，使 Jetson AGX Orin 在 `720×1280` 含綠幕換背景串流由 `~69.3 ms` 降至 `22.7 ms/幀`（`44.1 FPS`）。

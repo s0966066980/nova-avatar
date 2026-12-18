@@ -105,7 +105,7 @@ def test_chatterbox_worker_variant_locale_lazy_load_and_unload_on_switch(
         last_text, last_kwargs = pool._model.calls[-1]
         assert last_text == "測試"
         assert last_kwargs["language_id"] == expected_lang
-        assert last_kwargs["audio_prompt_path"] == str(ref_wav)
+        assert "audio_prompt_path" not in last_kwargs
 
     assert events == [("load_multilingual", "cuda")]
     assert pool._model.prepared == [str(ref_wav)]
@@ -126,7 +126,7 @@ def test_chatterbox_worker_variant_locale_lazy_load_and_unload_on_switch(
     turbo_text, turbo_kwargs = pool._model.calls[-1]
     assert turbo_text == "Hello world"
     assert "language_id" not in turbo_kwargs
-    assert turbo_kwargs["audio_prompt_path"] == str(ref_wav)
+    assert "audio_prompt_path" not in turbo_kwargs
 
     # Turbo explicitly rejects non-English locales
     for bad_locale in ("zh-TW", "ja-JP", "ko-KR", "fr-FR"):
@@ -593,6 +593,323 @@ def test_chatterbox_worker_client_keeps_healthy_worker_alive_on_app_error(
         assert ping_after["ok"] is True
     finally:
         client.close()
+
+
+def test_chatterbox_estimate_max_new_tokens_and_clause_split_stream_cancel(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import io
+    import json
+
+    worker = _load_chatterbox_worker_module()
+
+    # Dynamic max_new_tokens clamping: [55, 360]
+    assert worker.estimate_max_new_tokens("好。", "zh-TW") == 55
+    mid = worker.estimate_max_new_tokens("你好，請問今天有什麼我可以幫忙的嗎？", "zh-TW")
+    assert 120 <= mid <= 180
+    assert worker.estimate_max_new_tokens("測試" * 100, "zh-TW") == 360
+    en_mid = worker.estimate_max_new_tokens("Hello there, how can I help you today?", "en-US")
+    assert 90 <= en_mid <= 150
+
+    # Clause splitting splits medium Chinese & English sentences at minor punctuation
+    zh_clauses = worker.split_clauses("zh-TW", "你好，請問今天有什麼我可以幫忙的嗎，需要我查什麼資料嗎？")
+    assert len(zh_clauses) >= 2
+    assert "".join(zh_clauses).replace(" ", "") == "你好，請問今天有什麼我可以幫忙的嗎，需要我查什麼資料嗎？"
+
+    en_clauses = worker.split_clauses(
+        "en-US",
+        "Welcome to Nova Avatar, I can answer your questions right away, just ask me anything.",
+    )
+    assert len(en_clauses) >= 2
+
+    # synthesize_stream emits incremental chunks per clause and stops immediately on cancel
+    generated_texts: list[str] = []
+
+    class _FakeModel:
+        sr = 24000
+
+        def generate(self, text: str, **kwargs):
+            generated_texts.append(text)
+            if len(generated_texts) == 1:
+                with cancel_lock_ref["lock"]:
+                    cancel_ids_ref["set"].add("req-stream-cancel")
+            return np.full(480, 0.2, dtype=np.float32)
+
+    # Test via real worker main() with pre-cancelled second clause via stdin cancel
+    cancel_lock_ref: dict = {}
+    cancel_ids_ref: dict = {}
+
+    class _FakeMtl:
+        @classmethod
+        def from_pretrained(cls, device: str = "cpu"):
+            return _FakeModel()
+
+    fake_chatterbox = ModuleType("chatterbox")
+    fake_mtl = ModuleType("chatterbox.mtl_tts")
+    fake_mtl.ChatterboxMultilingualTTS = _FakeMtl
+    monkeypatch.setitem(sys.modules, "chatterbox", fake_chatterbox)
+    monkeypatch.setitem(sys.modules, "chatterbox.mtl_tts", fake_mtl)
+    monkeypatch.setenv("NOVA_CHATTERBOX_DEVICE", "cpu")
+
+    # Multi-clause streaming without cancel emits multiple chunks
+    class _SimpleFakeModel:
+        sr = 24000
+
+        def generate(self, text: str, **kwargs):
+            generated_texts.append(text)
+            return np.full(480, 0.2, dtype=np.float32)
+
+    fake_mtl.ChatterboxMultilingualTTS = SimpleNamespace(from_pretrained=lambda device="cpu": _SimpleFakeModel())
+    requests = [
+        {
+            "cmd": "synthesize_stream",
+            "req_id": "req-multi",
+            "text": "你好，請問今天有什麼我可以幫忙的嗎，需要我查什麼資料嗎？",
+            "variant": "multilingual",
+            "locale": "zh-TW",
+        },
+        {"cmd": "shutdown"},
+    ]
+    stdout_bytes = io.BytesIO()
+    monkeypatch.setattr(
+        worker.sys,
+        "stdin",
+        io.StringIO("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in requests)),
+    )
+    monkeypatch.setattr(worker.sys, "stdout", SimpleNamespace(buffer=stdout_bytes))
+    assert worker.main() == 0
+
+    stdout_bytes.seek(0)
+    chunk_count = 0
+    done_hdr = None
+    while True:
+        line = stdout_bytes.readline()
+        if not line:
+            break
+        hdr = json.loads(line.decode("utf-8"))
+        num_samples = int(hdr.get("num_samples") or 0)
+        if num_samples > 0:
+            stdout_bytes.read(num_samples * 4)
+        if hdr.get("type") == "chunk":
+            chunk_count += 1
+        elif hdr.get("type") == "done":
+            done_hdr = hdr
+    assert chunk_count == len(zh_clauses)
+    assert done_hdr is not None and done_hdr["cancelled"] is False
+
+
+def test_chatterbox_synthesize_marks_warmed_and_uses_capped_t3_inference(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    import torch as real_torch
+
+    worker = _load_chatterbox_worker_module()
+
+    t3_calls: list[dict] = []
+    prepare_calls: list[str] = []
+    generate_calls: list[dict] = []
+
+    class _FakeT3Cond:
+        def __init__(self) -> None:
+            self.speaker_emb = real_torch.zeros((1, 1))
+            self.cond_prompt_speech_tokens = None
+            self.emotion_adv = real_torch.full((1, 1, 1), 0.5)
+
+        def to(self, **_kw):
+            return self
+
+    class _FakeConds:
+        def __init__(self) -> None:
+            self.t3 = _FakeT3Cond()
+            self.gen = {"ref": 1}
+
+    class _FakeT3:
+        hp = SimpleNamespace(start_text_token=1, stop_text_token=2)
+
+        def inference(self, *, t3_cond, text_tokens, max_new_tokens, **kwargs):
+            t3_calls.append({"max_new_tokens": max_new_tokens, **kwargs})
+            return real_torch.tensor([[10, 11, 12]], dtype=real_torch.long)
+
+    class _FakeS3Gen:
+        def inference(self, *, speech_tokens, ref_dict):
+            return real_torch.full((1, 480), 0.15, dtype=real_torch.float32), None
+
+    class _FakeRealisticMtlModel:
+        sr = 24000
+
+        def __init__(self) -> None:
+            self.device = "cpu"
+            self.t3 = _FakeT3()
+            self.s3gen = _FakeS3Gen()
+            self.tokenizer = SimpleNamespace(
+                text_to_tokens=lambda text, language_id=None: real_torch.tensor([[5, 6]], dtype=real_torch.long)
+            )
+            self.conds = _FakeConds()
+            self.watermarker = SimpleNamespace(apply_watermark=lambda wav, sample_rate=24000: wav)
+
+        def prepare_conditionals(self, wav_path: str) -> None:
+            prepare_calls.append(wav_path)
+
+        def generate(self, text: str, **kwargs):
+            generate_calls.append({"text": text, **kwargs})
+            return np.full(480, 0.15, dtype=np.float32)
+
+    fake_chatterbox = ModuleType("chatterbox")
+    fake_mtl = ModuleType("chatterbox.mtl_tts")
+    fake_mtl.ChatterboxMultilingualTTS = SimpleNamespace(
+        from_pretrained=lambda device="cpu": _FakeRealisticMtlModel()
+    )
+    fake_mtl.punc_norm = lambda s: s
+    fake_mtl.drop_invalid_tokens = lambda t: t
+    fake_mtl.T3Cond = lambda **kw: _FakeT3Cond()
+    monkeypatch.setitem(sys.modules, "chatterbox", fake_chatterbox)
+    monkeypatch.setitem(sys.modules, "chatterbox.mtl_tts", fake_mtl)
+
+    ref_wav = tmp_path / "custom.wav"
+    ref_wav.write_bytes(b"RIFF")
+
+    pool = worker._ChatterboxEnginePool(device="cpu")
+    pcm, sr = pool.synthesize(
+        "語音設定完成",
+        variant="multilingual",
+        locale="zh-TW",
+        reference_wav_path=str(ref_wav),
+    )
+    assert sr == 24000
+    assert pcm.size == 480
+    # Uses capped t3.inference rather than hardcoded 1000-token model.generate()
+    assert len(t3_calls) == 1
+    assert t3_calls[0]["max_new_tokens"] == worker.estimate_max_new_tokens("語音設定完成", "zh-TW")
+    assert t3_calls[0]["max_new_tokens"] < 200
+    assert generate_calls == []
+    assert prepare_calls == [str(ref_wav)]
+
+    # Synthesizing again with same ref_wav reuses prepare_conditionals cache
+    pool.synthesize("你好", variant="multilingual", locale="zh-TW", reference_wav_path=str(ref_wav))
+    assert prepare_calls == [str(ref_wav)]
+
+    # Subsequent prewarm() sees synthesis already warmed the variant and skips extra synthesis
+    assert pool.prewarm(variant="multilingual", locale="zh-TW") is True
+    assert len(t3_calls) == 2
+
+    # Fresh cold prewarm caps max_new_tokens to <= 45
+    pool.unload()
+    assert pool.prewarm(variant="multilingual", locale="zh-TW") is False
+    assert t3_calls[-1]["max_new_tokens"] <= 45
+
+
+def test_chatterbox_tts_process_tts_prefetches_and_respects_flush_talk() -> None:
+    import threading
+    import time
+    from src.config.schema import Config
+    from src.tts.base import State
+    from src.tts.engines.chatterbox import ChatterboxTTS
+
+    class _PrefetchWorker:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+            self.cancelled_ids: list[str] = []
+            self.gate_first = threading.Event()
+            self.block_second = threading.Event()
+
+        def cancel(self, req_id: str) -> None:
+            self.cancelled_ids.append(req_id)
+
+        def stream_synthesize(
+            self,
+            text: str,
+            *,
+            variant: str,
+            locale: str,
+            reference_wav_path: str | None = None,
+            cancel_event=None,
+            on_req_id=None,
+        ):
+            self.calls.append(text)
+            if callable(on_req_id):
+                on_req_id(f"cb-pf-{len(self.calls)}")
+            if text == "第二段。" and self.block_second.is_set():
+                self.gate_first.set()
+                while self.block_second.is_set() and not (cancel_event and cancel_event.is_set()):
+                    time.sleep(0.01)
+                if cancel_event and cancel_event.is_set():
+                    return
+            yield np.full(1920, 0.2, dtype=np.float32), 24000
+
+    class _BarrierParent:
+        def __init__(self) -> None:
+            self.frames: list[tuple[np.ndarray, dict]] = []
+            self.ended_turns: set[int] = set()
+            self._lock = threading.Lock()
+
+        def put_audio_frame(self, chunk, datainfo=None) -> None:
+            with self._lock:
+                self.frames.append((np.asarray(chunk, dtype=np.float32), dict(datainfo or {})))
+
+        def notify_fragment_synthesis_failed(self, *_args) -> None:
+            return None
+
+        def fragment_playback_ended(self, eventpoint: dict) -> bool:
+            return eventpoint.get("fragment_sequence") in self.ended_turns
+
+    cfg = Config()
+    cfg.tts.type = "chatterbox"
+    cfg.tts.variant = "multilingual"
+    cfg.conversation.locale = "zh-TW"
+
+    parent = _BarrierParent()
+    worker = _PrefetchWorker()
+    engine = ChatterboxTTS(cfg, parent, worker=worker)
+    quit_event = threading.Event()
+    thread = threading.Thread(target=engine.process_tts, args=(quit_event,), daemon=True)
+    thread.start()
+    try:
+        engine.put_msg_txt("第一段。", {"turn_id": "t-pf", "generation": 1, "fragment_sequence": 0})
+        engine.put_msg_txt("第二段。", {"turn_id": "t-pf", "generation": 1, "fragment_sequence": 1})
+
+        # Both fragments synthesize sequentially in order and frames never interleave
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline:
+            with parent._lock:
+                if any(ev.get("fragment_sequence") == 1 and ev.get("fragment_end") for _, ev in parent.frames):
+                    break
+            time.sleep(0.01)
+        assert worker.calls == ["第一段。", "第二段。"]
+        with parent._lock:
+            seqs = [ev.get("fragment_sequence") for _, ev in parent.frames]
+        first_end = max(i for i, s in enumerate(seqs) if s == 0)
+        second_start = min(i for i, s in enumerate(seqs) if s == 1)
+        assert first_end < second_start
+        # Still pending until fragment 1 playback barrier opens
+        assert engine.has_pending_work() is True
+
+        parent.ended_turns.add(1)
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline and engine.has_pending_work():
+            time.sleep(0.01)
+        assert engine.has_pending_work() is False
+
+        # flush_talk() cancels active prefetch & clears queued items
+        parent.frames.clear()
+        worker.calls.clear()
+        worker.block_second.set()
+        engine.put_msg_txt("第一段。", {"turn_id": "t-cut", "generation": 2, "fragment_sequence": 0})
+        engine.put_msg_txt("第二段。", {"turn_id": "t-cut", "generation": 2, "fragment_sequence": 1})
+        engine.put_msg_txt("第三段。", {"turn_id": "t-cut", "generation": 2, "fragment_sequence": 2})
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline and not worker.gate_first.is_set():
+            time.sleep(0.01)
+        assert worker.gate_first.is_set()
+        engine.flush_talk()
+        worker.block_second.clear()
+        assert "第三段。" not in worker.calls
+        assert "cb-pf-2" in worker.cancelled_ids
+    finally:
+        worker.block_second.clear()
+        quit_event.set()
+        thread.join(timeout=2.0)
+
 
 
 

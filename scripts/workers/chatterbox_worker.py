@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import gc
+import inspect
 import io
 import json
 import os
@@ -50,6 +51,18 @@ _WARMUP_TEXT_BY_LOCALE: dict[str, str] = {
 _STRONG_SPLIT_RE = re.compile(r"([。！？!?\n]+)")
 _MINOR_SPLIT_RE = re.compile(r"([；;：:，,、]+)")
 _HAS_SPEAKABLE_RE = re.compile(r"[^\W_]", re.UNICODE)
+_CJK_CHAR_RE = re.compile(r"[\u4e00-\u9fff\u3400-\u4dbf\u3040-\u30ff\uac00-\ud7af\u3130-\u318f]")
+_LATIN_WORD_RE = re.compile(r"[A-Za-z0-9']+")
+
+
+def estimate_max_new_tokens(text: str, locale: str | None = None) -> int:
+    """Estimate a safe speech-token ceiling to prevent T3 runaway hallucinations."""
+    del locale
+    cleaned = str(text or "").strip()
+    cjk_count = len(_CJK_CHAR_RE.findall(cleaned))
+    latin_words = len(_LATIN_WORD_RE.findall(cleaned))
+    estimated = cjk_count * 7 + latin_words * 10 + 25
+    return max(55, min(360, estimated))
 
 
 def _resolve_device() -> str:
@@ -136,8 +149,8 @@ def split_clauses(locale: str, text: str) -> list[str]:
     if not cleaned:
         return []
     is_en = locale == "en-US"
-    max_len = 120 if is_en else 42
-    min_len = 32 if is_en else 12
+    max_len = 65 if is_en else 18
+    min_len = 18 if is_en else 8
 
     raw_sentences = _split_keeping_delimiter(_STRONG_SPLIT_RE, cleaned) or [cleaned]
     candidates: list[str] = []
@@ -157,8 +170,8 @@ def split_clauses(locale: str, text: str) -> list[str]:
                 sentence_clauses.append(buf)
                 buf = ""
         if buf:
-            if sentence_clauses:
-                sep = " " if is_en else ""
+            sep = " " if is_en else ""
+            if sentence_clauses and (len(sentence_clauses[-1]) + len(sep) + len(buf)) <= max_len:
                 sentence_clauses[-1] = f"{sentence_clauses[-1]}{sep}{buf}"
             else:
                 sentence_clauses.append(buf)
@@ -228,6 +241,61 @@ class _ChatterboxEnginePool:
         self._prepared_ref_wav = None
         return model
 
+    @staticmethod
+    def _supports_capped_multilingual_inference(model: Any, lang_id: str | None) -> bool:
+        if lang_id is None:
+            return False
+        if not all(hasattr(model, attr) for attr in ("t3", "s3gen", "tokenizer", "conds", "watermarker")):
+            return False
+        conds = getattr(model, "conds", None)
+        return (
+            hasattr(model.t3, "inference")
+            and hasattr(model.t3, "hp")
+            and hasattr(model.s3gen, "inference")
+            and getattr(conds, "t3", None) is not None
+            and getattr(conds, "gen", None) is not None
+        )
+
+    def _generate_multilingual_capped(
+        self,
+        model: Any,
+        text: str,
+        *,
+        language_id: str,
+        max_new_tokens: int,
+    ) -> Any:
+        import torch
+        import torch.nn.functional as F
+        from chatterbox.mtl_tts import drop_invalid_tokens, punc_norm
+
+        norm_text = punc_norm(text)
+        text_tokens = model.tokenizer.text_to_tokens(
+            norm_text,
+            language_id=language_id.lower(),
+        ).to(model.device)
+        text_tokens = torch.cat([text_tokens, text_tokens], dim=0)
+        text_tokens = F.pad(text_tokens, (1, 0), value=model.t3.hp.start_text_token)
+        text_tokens = F.pad(text_tokens, (0, 1), value=model.t3.hp.stop_text_token)
+
+        with torch.inference_mode():
+            speech_tokens = model.t3.inference(
+                t3_cond=model.conds.t3,
+                text_tokens=text_tokens,
+                max_new_tokens=int(max_new_tokens),
+                temperature=0.8,
+                cfg_weight=0.5,
+                repetition_penalty=2.0,
+                min_p=0.05,
+                top_p=1.0,
+            )
+            speech_tokens = drop_invalid_tokens(speech_tokens[0]).to(model.device)
+            wav, _ = model.s3gen.inference(
+                speech_tokens=speech_tokens,
+                ref_dict=model.conds.gen,
+            )
+            wav_np = wav.squeeze(0).detach().cpu().numpy()
+            return model.watermarker.apply_watermark(wav_np, sample_rate=self._sample_rate)
+
     def synthesize(
         self,
         text: str,
@@ -235,25 +303,51 @@ class _ChatterboxEnginePool:
         variant: str = "multilingual",
         locale: str | None = None,
         reference_wav_path: str | None = None,
+        max_new_tokens: int | None = None,
     ) -> tuple[np.ndarray, int]:
-        resolved_variant, _, lang_id = resolve_variant_and_language(variant, locale)
+        resolved_variant, canonical_locale, lang_id = resolve_variant_and_language(variant, locale)
         model = self._get_model(resolved_variant)
         ref_wav = str(reference_wav_path or "").strip() or None
+        capped_tokens = (
+            max(1, int(max_new_tokens))
+            if max_new_tokens is not None
+            else estimate_max_new_tokens(text, canonical_locale)
+        )
 
         with contextlib.redirect_stdout(sys.stderr):
-            if ref_wav is not None and hasattr(model, "prepare_conditionals"):
+            has_prepare = hasattr(model, "prepare_conditionals")
+            if ref_wav is not None and has_prepare:
                 if self._prepared_ref_wav != ref_wav:
                     model.prepare_conditionals(ref_wav)
                     self._prepared_ref_wav = ref_wav
-            kwargs: dict[str, Any] = {}
-            if ref_wav is not None:
-                kwargs["audio_prompt_path"] = ref_wav
-            if lang_id is not None:
-                wav = model.generate(text, language_id=lang_id, **kwargs)
-            else:
-                wav = model.generate(text, **kwargs)
 
-        return _to_mono_float32(wav), self._sample_rate
+            if self._supports_capped_multilingual_inference(model, lang_id):
+                assert lang_id is not None
+                wav = self._generate_multilingual_capped(
+                    model,
+                    text,
+                    language_id=lang_id,
+                    max_new_tokens=capped_tokens,
+                )
+            else:
+                kwargs: dict[str, Any] = {}
+                if ref_wav is not None and not has_prepare:
+                    kwargs["audio_prompt_path"] = ref_wav
+                try:
+                    sig = inspect.signature(model.generate)
+                    if "max_new_tokens" in sig.parameters:
+                        kwargs["max_new_tokens"] = capped_tokens
+                except (TypeError, ValueError):
+                    pass
+                if lang_id is not None:
+                    wav = model.generate(text, language_id=lang_id, **kwargs)
+                else:
+                    wav = model.generate(text, **kwargs)
+
+        pcm = _to_mono_float32(wav)
+        if pcm.size > 0 and self._active_variant == resolved_variant:
+            self._warmed_variant = resolved_variant
+        return pcm, self._sample_rate
 
     def prewarm(
         self,
@@ -276,6 +370,7 @@ class _ChatterboxEnginePool:
             variant=resolved_variant,
             locale=canonical_locale,
             reference_wav_path=reference_wav_path,
+            max_new_tokens=45,
         )
         self._warmed_variant = resolved_variant
         return False
