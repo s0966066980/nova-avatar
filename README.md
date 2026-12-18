@@ -112,6 +112,9 @@ cd web && npm ci && npm run build && cd ..
 # 2. 若需啟用本機離線 MeloTTS，建立隔離環境
 bash scripts/ops/setup-melotts.sh
 
+# 2b. （選用）建立 Chatterbox / BlueMagpie-TTS 隔離環境與 Phase 1 基準腳本
+# bash scripts/ops/setup-neural-tts.sh
+
 # 3. 產生多 SAN HTTPS 憑證（可加 --host <網域或Tailscale主機名稱>）
 bash scripts/ops/create_ssl_certs.sh
 ```
@@ -184,6 +187,7 @@ Nova Avatar 自行撰寫的程式碼採 [Apache-2.0](LICENSE) 授權。MuseTalk 
 
 ## 最近更新紀錄
 
+- **2026-12-18**：新增 Chatterbox 與 BlueMagpie-TTS Phase 1 隔離環境安裝腳本（`scripts/ops/setup-neural-tts.sh`，預設單一 `.venv-neural-tts` 並支援 `--split` 與 `--cpu-only`）與基準測試腳本（`scripts/ops/bench_neural_tts.py`），並完成 Jetson Orin `aarch64` 套件共存與匯入相容性驗證。
 - **2026-12-17**：最佳化 MuseTalk 即時嘴型貼回（`get_image_blending` 改為純 NumPy/OpenCV ROI 融合，與原 PIL 輸出最大像素差為 `0`）並於 `SceneService` 加入綠幕遮罩與靜態背景快取及局部 ROI 合成，使 Jetson AGX Orin 在 `720×1280` 含綠幕換背景串流由 `~69.3 ms` 降至 `22.7 ms/幀`（`44.1 FPS`）。
 - **2026-12-17**：作為 `jetson-orin` 分支初版重整提交，新增 MuseTalk v1.5 UNet ONNX 匯出與 Jetson FP16/INT8 TensorRT 引擎建置／基準測試腳本（`scripts/ops/build_musetalk_tensorrt.py`）、更新權重下載腳本，並修正控制台即時／預錄呈現標籤與設定子分頁顯示。
 - **2026-12-15**：移除 FeatherTalk 實驗性整合並完整還原 **MuseTalk v1.5** 即時嘴型推論、預錄呈現雙模式切換、角色影片匯入與唇邊畫質參數；保留新版即時演播控制台、五大重點分類系統設定與 `bash scripts/dev/start-jetson.sh` 啟動方式。
