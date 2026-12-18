@@ -4,7 +4,7 @@ SPDX-License-Identifier: Apache-2.0
 -->
 
 ---
-status: proposed
+status: accepted
 ---
 
 # 採隔離環境與語系語音覆寫導入 Chatterbox 與 BlueMagpie-TTS 本機神經語音
@@ -23,3 +23,16 @@ status: proposed
 - **導入 `microsoft/VibeVoice`**：`VibeVoice-Realtime-0.5B` 僅正式支援英文且不保證中文穩定；`VibeVoice-1.5B` / `7B` 雖支援中英文但缺日／韓四語系、顯存需求高（~7–19 GB）且非低延遲對話設計，加上微軟曾因防濫用考量調整／下架部分 TTS 程式碼與權重存取，維護與商用風險較高。
 - **直接安裝進主 `.venv`**：將 `chatterbox-tts` 或 `BlueMagpie-TTS` 直接裝入根環境會與 MuseTalk 鎖定的 `transformers==4.46.0`、`diffusers==0.30.2` 與 `numpy<2` 產生依賴衝突風險。
 - **允許單語系引擎作為全站主引擎**：將 `bluemagpie` 或 `Chatterbox-Turbo` 設為全域唯一引擎會導致切換至其他**舞台語系**時無法發聲，或被迫靜默退回其他引擎而破壞語音一致性。
+
+## Phase 1 實機環境驗證結果（2026-12-18）
+
+已於 Jetson Orin `aarch64`（`Linux 6.8.12-1029-tegra aarch64`，GPU compute capability 8.7，Python `3.11.16`，`uv 0.12.21`）完成單一虛擬環境（`.venv-neural-tts`）依賴解析與匯入驗證（`scripts/ops/setup-neural-tts.sh` 安裝耗時 `17s`，`--split` 保留作雙環境備援）：
+
+- **關鍵共存套件版本**：`torch==2.11.0+cu130`（`torch.cuda.is_available() == True`、`device == "Orin"`）、`torchaudio==2.11.0+cu130`、`numpy==1.26.4`、`transformers==5.2.0`、`diffusers==0.29.0`、`resemble-perth==1.1.0`、`speechbrain==1.1.2`、`barbet==0.1.0`、`chatterbox-tts==0.1.7`（`--no-deps`）與 `bluemagpie-tts==0.1.0`（`--no-deps`，由 Git 安裝，未上 PyPI）。
+- **匯入與相依檢查**：`ChatterboxMultilingualTTS`（23 語）、`ChatterboxTurboTTS`、`BlueMagpieModel`、`extract_speaker_centroid`、`perth`、`barbet`、`speechbrain` 皆匯入成功；`uv pip check` 對 `bluemagpie-tts` / `barbet` / `speechbrain` / `transformers==5.2.0` 回報 0 衝突，僅 `chatterbox-tts` 存在 3 項預期之 `--no-deps` 覆寫（改用 `torch==2.11.0+cu130`、`torchaudio==2.11.0+cu130` 並略過示範相依 `gradio==6.8.0`）。
+- **Hugging Face 權重存取邊界**：`OpenFormosa/BlueMagpie-TTS-v2` 經 Hugging Face API 驗證為 `gated=auto`，下載權重前須先完成模型授權同意並設定 `HF_TOKEN`。
+
+## Phase 2 實作狀態與待驗證項目
+
+- **已完成系統整合**：`LocaleRoutingTTS`（`src/tts/router.py`）、語系覆寫規則與設定（`src/config/{locale,schema,loader,overrides}.py`）、跨引擎自訂參考聲線儲存與向量預抽（`src/tts/voice_store.py`、`models/tts/voices/`，封鎖保留研究聲線 `hung_yi_lee`）、隔離 worker 與引擎（`scripts/workers/{chatterbox,bluemagpie}_worker.py`、`src/tts/engines/{chatterbox,bluemagpie}.py`），以及控制台設定與試聽 UI 均已實作並通過離線單元與整合測試。
+- **待權重與 `HF_TOKEN` 到位後執行**：因未於本次環境下載 ~20+ GB 模型權重且未注入 `HF_TOKEN`，實機 GPU **RTF**（Real-Time Factor）、VRAM/RSS 峰值、首音 chunk 延遲及跨引擎參考聲線試聽基準（`scripts/ops/bench_neural_tts.py --save-wav`）仍待權重與 `HF_TOKEN` 備妥後補測。

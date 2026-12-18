@@ -145,9 +145,9 @@ controlling for those files.
 
 ## Optional TTS backends
 
-Edge TTS, Google Cloud TTS, and MeloTTS are the integrated TTS backends. Verify the exact
-code, service, voice, model, and contract terms before redistribution or
-commercial packaging.
+Edge TTS, Google Cloud TTS, MeloTTS, Chatterbox, and BlueMagpie-TTS are the
+integrated TTS backends. Verify the exact code, service, voice, model, and
+contract terms before redistribution or commercial packaging.
 
 - **Edge TTS (`edge-tts` >=7.4.2)**: package metadata classifier declares
   **LGPLv3**. It connects to Microsoft's online Edge read-aloud endpoint; online
@@ -157,6 +157,41 @@ commercial packaging.
 - **MeloTTS (`myshell-ai/MeloTTS`)**: **MIT License**. Runs inside an isolated
   `.venv-melotts` subprocess worker (`scripts/workers/melotts_worker.py`) for local
   offline ZH / EN / JP / KR speech synthesis.
+- **Chatterbox (`resemble-ai/chatterbox`)**: **MIT License**
+  (<https://github.com/resemble-ai/chatterbox>, `chatterbox-tts==0.1.7`,
+  covering `multilingual` 500M and `turbo` 350M variants). Runs inside an isolated
+  `.venv-neural-tts` (or fallback `.venv-chatterbox`) subprocess worker
+  (`scripts/workers/chatterbox_worker.py`).
+  - **Neural audio watermarking (`resemble-perth`)**: `chatterbox-tts` depends
+    on and applies **Perth (`resemble-perth==1.1.0`, MIT License,
+    <https://github.com/resemble-ai/Perth>)** imperceptible neural watermarking
+    to generated audio by default. Retain the upstream MIT notice and verify
+    watermark compliance/disclosure requirements for your deployment.
+  - **Model weights & custom reference voices**: Model weights and custom
+    reference voice WAVs stored under `models/tts/voices/` are **not audited**
+    for training-data provenance or voice-rights clearance in this repository.
+    Operators must hold explicit written consent and rights for every reference
+    voice used.
+- **BlueMagpie-TTS (`OpenFormosa/BlueMagpie-TTS`)**: **Apache-2.0 License**
+  (<https://github.com/OpenFormosa/BlueMagpie-TTS>, `bluemagpie-tts==0.1.0`,
+  covering `OpenFormosa/BlueMagpie-TTS` V1 and `OpenFormosa/BlueMagpie-TTS-v2`;
+  supporting dependencies `OpenFormosa/Barbet` and `speechbrain` also declare
+  Apache-2.0). Runs inside an isolated `.venv-neural-tts` (or fallback
+  `.venv-bluemagpie`) subprocess worker (`scripts/workers/bluemagpie_worker.py`)
+  for `zh-TW` speech synthesis.
+  - **Hugging Face Acceptable Use Policy (AUP) & voice authorization notice**:
+    `OpenFormosa/BlueMagpie-TTS` V1 and `OpenFormosa/BlueMagpie-TTS-v2`
+    (`gated=auto`, requiring accepted Hugging Face model gate terms and
+    `HF_TOKEN` for download) are governed by the Hugging Face Acceptable Use
+    Policy and prohibit unauthorized voice cloning, impersonation, or deceptive
+    speech synthesis. Operators must obtain explicit speaker authorization for
+    every custom reference voice in `models/tts/voices/`.
+  - **Research-only speaker restriction (`hung_yi_lee`)**: The upstream
+    demonstration speaker vector `hung_yi_lee` is strictly **research-only /
+    non-commercial demonstration** and must **not** be shipped, selectable, or
+    used as a commercial default voice in Nova Avatar (blocked as a reserved
+    voice ID in `src/tts/voice_store.py` and
+    `scripts/workers/bluemagpie_worker.py`).
 
 ## Built-in vision / proximity backend (`src/vision/gtr/`)
 

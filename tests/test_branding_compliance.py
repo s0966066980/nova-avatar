@@ -300,6 +300,92 @@ class BrandingComplianceTests(unittest.TestCase):
         if tracked.returncode == 0:
             self.assertEqual(tracked.stdout.strip(), "")
 
+    def test_neural_tts_notices_and_docs_are_synced(self):
+        third_party = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+        models_doc = (ROOT / "docs/models.md").read_text(encoding="utf-8")
+        checklist = (ROOT / "docs/commercial-release-checklist.md").read_text(encoding="utf-8")
+        adr_0025 = (ROOT / "docs/adr/0025-neural-tts-chatterbox-and-bluemagpie.md").read_text(
+            encoding="utf-8"
+        )
+        docs_readme = (ROOT / "docs/README.md").read_text(encoding="utf-8")
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+
+        for required in (
+            "resemble-ai/chatterbox",
+            "MIT License",
+            "resemble-perth",
+            "OpenFormosa/BlueMagpie-TTS",
+            "BlueMagpie-TTS-v2",
+            "Apache-2.0",
+            "Acceptable Use Policy",
+            "hung_yi_lee",
+        ):
+            with self.subTest(third_party=required):
+                self.assertIn(required, third_party)
+
+        for required in (
+            "Chatterbox",
+            "multilingual",
+            "turbo",
+            "BlueMagpie-TTS",
+            "v1",
+            "v2",
+            ".venv-neural-tts",
+            "models/tts/voices/",
+            "resemble-perth",
+            "hung_yi_lee",
+            "HF_TOKEN",
+        ):
+            with self.subTest(models_doc=required):
+                self.assertIn(required, models_doc)
+
+        for required in (
+            "Chatterbox",
+            "multilingual",
+            "turbo",
+            "BlueMagpie-TTS",
+            "v1",
+            "v2",
+            "resemble-perth",
+            "hung_yi_lee",
+            "models/tts/voices/",
+            "AUP",
+        ):
+            with self.subTest(checklist=required):
+                self.assertIn(required, checklist)
+
+        self.assertIn("status: accepted", adr_0025)
+        for required in (
+            ".venv-neural-tts",
+            "torch==2.11.0+cu130",
+            "chatterbox-tts==0.1.7",
+            "bluemagpie-tts==0.1.0",
+            "gated=auto",
+            "HF_TOKEN",
+            "RTF",
+        ):
+            with self.subTest(adr_0025=required):
+                self.assertIn(required, adr_0025)
+
+        self.assertNotIn("（proposed）", docs_readme)
+        self.assertIn("0025", docs_readme)
+        self.assertIn("Phase 1", docs_readme)
+
+        for required in (
+            "src/tts/router.py",
+            "src/tts/voice_store.py",
+            "scripts/ops/setup-neural-tts.sh",
+            "scripts/ops/bench_neural_tts.py",
+            "scripts/workers/chatterbox_worker.py",
+            "scripts/workers/bluemagpie_worker.py",
+            "models/tts/voices/",
+            "Chatterbox",
+            "BlueMagpie-TTS",
+            "2026-12-18",
+        ):
+            with self.subTest(readme=required):
+                self.assertIn(required, readme)
+
 
 if __name__ == "__main__":
     unittest.main()
