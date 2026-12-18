@@ -23,6 +23,7 @@ AREA_BY_FILE = {
     "test_branding_compliance.py": "governance",
     "test_cloud_llm.py": "llm",
     "test_concurrent_preparation.py": "conversation",
+    "test_custom_voice_store.py": "speech",
     "test_cwa_weather.py": "conversation",
     "test_daily_log.py": "runtime",
     "test_docker_deployment_contract.py": "governance",
