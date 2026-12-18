@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 
@@ -280,3 +281,161 @@ def supported_locales_payload() -> list[dict[str, str]]:
         }
         for spec in LOCALE_SPECS
     ]
+
+
+FOUR_LOCALE_MAIN_TTS_ENGINES: tuple[str, ...] = (
+    "edgetts",
+    "googletts",
+    "melotts",
+    "chatterbox",
+)
+
+TTS_OVERRIDE_ALLOWED_LOCALES: dict[tuple[str, str], frozenset[str]] = {
+    ("edgetts", ""): frozenset(SUPPORTED_LOCALES),
+    ("googletts", ""): frozenset(SUPPORTED_LOCALES),
+    ("melotts", ""): frozenset(SUPPORTED_LOCALES),
+    ("chatterbox", ""): frozenset(SUPPORTED_LOCALES),
+    ("chatterbox", "multilingual"): frozenset(SUPPORTED_LOCALES),
+    ("chatterbox", "turbo"): frozenset({"en-US"}),
+    ("bluemagpie", ""): frozenset({"zh-TW"}),
+    ("bluemagpie", "v1"): frozenset({"zh-TW"}),
+    ("bluemagpie", "v2"): frozenset({"zh-TW"}),
+}
+
+
+def validate_tts_locale_overrides(
+    main_engine: object,
+    overrides: object,
+    *,
+    main_variant: object = "",
+) -> dict[str, dict[str, str]]:
+    """Validate main TTS engine and per-locale override compatibility rules."""
+    engine = str(main_engine or "").strip().lower()
+    variant = str(main_variant or "").strip().lower()
+    if engine not in FOUR_LOCALE_MAIN_TTS_ENGINES:
+        raise ValueError(
+            f"主 TTS 引擎僅支援四語系引擎 {FOUR_LOCALE_MAIN_TTS_ENGINES}，不可使用 {main_engine!r}"
+        )
+    allowed_main_locales = TTS_OVERRIDE_ALLOWED_LOCALES.get((engine, variant))
+    if allowed_main_locales != frozenset(SUPPORTED_LOCALES):
+        raise ValueError(
+            f"主 TTS 引擎組合 ({engine!r}, {variant!r}) 不支援全部四個舞台語系"
+        )
+
+    if overrides is None or overrides == {}:
+        return {}
+    if not isinstance(overrides, Mapping):
+        raise ValueError("語系語音覆寫設定須為字典")
+
+    normalized: dict[str, dict[str, str]] = {}
+    for raw_locale, raw_entry in overrides.items():
+        locale = validate_locale(raw_locale)
+        if raw_entry is None:
+            continue
+        if not isinstance(raw_entry, Mapping):
+            raise ValueError(f"語系 {locale} 的覆寫設定須為字典")
+        if not raw_entry:
+            continue
+
+        ov_engine = str(raw_entry.get("type") or "").strip().lower()
+        ov_variant = str(raw_entry.get("variant") or "").strip().lower()
+        if not ov_engine:
+            if ov_variant or any(
+                v is not None and str(v).strip() for v in raw_entry.values()
+            ):
+                raise ValueError(f"語系 {locale} 的覆寫設定缺少引擎 type")
+            continue
+
+        allowed_locales = TTS_OVERRIDE_ALLOWED_LOCALES.get((ov_engine, ov_variant))
+        if allowed_locales is None:
+            raise ValueError(
+                f"不支援的語系覆寫引擎或變體: ({ov_engine!r}, {ov_variant!r})"
+            )
+        if locale not in allowed_locales:
+            raise ValueError(
+                f"引擎 ({ov_engine}, {ov_variant or 'default'}) 僅支援 {sorted(allowed_locales)}，不可覆寫 {locale}"
+            )
+
+        entry: dict[str, str] = {"type": ov_engine}
+        if ov_variant:
+            entry["variant"] = ov_variant
+        for extra_key in ("ref_file", "voice"):
+            extra_val = raw_entry.get(extra_key)
+            if extra_val is not None and str(extra_val).strip():
+                entry[extra_key] = str(extra_val).strip()
+        normalized[locale] = entry
+
+    return normalized
+
+
+@dataclass(frozen=True)
+class EffectiveTTSSpec:
+    """Resolved TTS engine, variant, and voice reference for one stage locale."""
+
+    locale: str
+    type: str
+    variant: str = ""
+    overridden: bool = False
+    ref_file: str = ""
+    has_explicit_ref: bool = False
+
+    @property
+    def signature(self) -> tuple[str, str]:
+        """Return the cache key for lazy child engine instantiation."""
+        return (self.type, self.variant)
+
+
+def resolve_effective_tts_for_locale(
+    config: object,
+    locale: object = None,
+    *,
+    main_engine: str | None = None,
+) -> EffectiveTTSSpec:
+    """Resolve the effective TTS engine and variant for a target stage locale."""
+    tts_cfg = getattr(config, "tts", None)
+    conv_cfg = getattr(config, "conversation", None)
+    conv_locale = normalize_locale(getattr(conv_cfg, "locale", None))
+    target_locale = (
+        normalize_locale(locale, default=conv_locale)
+        if isinstance(locale, str) and locale.strip()
+        else conv_locale
+    )
+
+    resolved_main = str(
+        main_engine if main_engine is not None else getattr(tts_cfg, "type", "edgetts") or "edgetts"
+    ).strip().lower()
+    main_variant = str(getattr(tts_cfg, "variant", "") or "").strip().lower()
+    raw_overrides = getattr(tts_cfg, "locale_overrides", None) or {}
+    normalized_overrides = validate_tts_locale_overrides(
+        resolved_main,
+        raw_overrides,
+        main_variant=main_variant,
+    )
+
+    voice_field = voice_field_for_locale(target_locale)
+    default_ref = str(
+        getattr(conv_cfg, voice_field, "") or getattr(tts_cfg, "ref_file", "") or ""
+    ).strip()
+
+    override_entry = normalized_overrides.get(target_locale)
+    if override_entry is not None:
+        explicit_ref = str(
+            override_entry.get("ref_file") or override_entry.get("voice") or ""
+        ).strip()
+        return EffectiveTTSSpec(
+            locale=target_locale,
+            type=override_entry["type"],
+            variant=override_entry.get("variant", ""),
+            overridden=True,
+            ref_file=explicit_ref or default_ref,
+            has_explicit_ref=bool(explicit_ref),
+        )
+
+    return EffectiveTTSSpec(
+        locale=target_locale,
+        type=resolved_main,
+        variant=main_variant,
+        overridden=False,
+        ref_file=default_ref,
+        has_explicit_ref=False,
+    )
