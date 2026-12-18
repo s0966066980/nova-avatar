@@ -77,6 +77,12 @@ from .settings import (
     import_avatar,
     import_avatar_status,
 )
+from .voices import (
+    list_custom_voices,
+    upload_custom_voice,
+    delete_custom_voice,
+    get_custom_voice_audio,
+)
 
 __all__ = [
     'offer',
@@ -153,4 +159,8 @@ __all__ = [
     'delete_archived_avatar_permanently',
     'import_avatar',
     'import_avatar_status',
+    'list_custom_voices',
+    'upload_custom_voice',
+    'delete_custom_voice',
+    'get_custom_voice_audio',
 ]
