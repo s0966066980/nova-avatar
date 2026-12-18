@@ -46,7 +46,17 @@ class IntegrationCheckTests(unittest.TestCase):
         self.assertIn("docs/software-stack.md", integration_check.REQUIRED_FILES)
         self.assertIn("docs/models.md", integration_check.REQUIRED_FILES)
         self.assertIn("docs/commercial-release-checklist.md", integration_check.REQUIRED_FILES)
-        for keyword in ("Haystack", "Qdrant", "pypdf", "python-docx", "BGE-M3"):
+        for keyword in (
+            "Haystack",
+            "Qdrant",
+            "pypdf",
+            "python-docx",
+            "BGE-M3",
+            "resemble-ai/chatterbox",
+            "resemble-perth",
+            "OpenFormosa/BlueMagpie-TTS",
+            "hung_yi_lee",
+        ):
             self.assertIn(keyword, integration_check.REQUIRED_FILES["THIRD_PARTY_NOTICES.md"])
         integration_check.check_project_contract()
 
