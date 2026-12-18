@@ -268,7 +268,17 @@ export default {
       sttApplied: 'STT applied; reconnect when ready',
       ttsApplied: 'TTS applied; reconnect when ready',
       confirmTitle: 'Switch voice engine?',
-      confirmMessage: 'The current connection and turn will stop first. Settings are saved only after validation; reconnect manually afterward.'
+      confirmMessage: 'The current connection and turn will stop first. Settings are saved only after validation; reconnect manually afterward.',
+      localeOverridesTitle: 'Locale voice overrides',
+      localeOverridesDesc: 'Attach a dedicated neural TTS variant to a supported locale slot; non-overridden locales follow the main engine.',
+      overrideFollowMain: 'Follow main engine',
+      customVoicesTitle: 'Custom reference voices',
+      customVoicesDesc: 'Console-only management. Upload a 3–10s reference WAV to share across Chatterbox and BlueMagpie.',
+      customVoiceLabel: 'Display name',
+      customVoiceFile: 'Reference WAV file',
+      customVoiceUpload: 'Upload voice',
+      customVoicePreview: 'Preview reference',
+      customVoiceDelete: 'Delete voice'
     },
 
     vad: {
