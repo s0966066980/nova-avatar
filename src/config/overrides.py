@@ -219,8 +219,22 @@ def persist_runtime_overrides(config) -> None:
         }
     tts = getattr(config, "tts", None)
     if tts is not None:
+        raw_overrides = getattr(tts, "locale_overrides", None)
+        persisted_overrides: dict[str, dict[str, str]] = {}
+        if isinstance(raw_overrides, dict):
+            for loc, entry in raw_overrides.items():
+                if isinstance(entry, dict) and entry:
+                    cleaned_entry = {
+                        str(k): str(v)
+                        for k, v in entry.items()
+                        if v is not None and str(v) != ""
+                    }
+                    if cleaned_entry:
+                        persisted_overrides[str(loc)] = cleaned_entry
         payload["tts"] = {
             "type": tts.type,
+            "variant": str(getattr(tts, "variant", "") or ""),
+            "locale_overrides": persisted_overrides,
             "mode": getattr(tts, "mode", "auto"),
             "ref_file": tts.ref_file,
             "ref_text": tts.ref_text,

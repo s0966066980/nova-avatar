@@ -99,7 +99,21 @@ def dict_to_config(config_dict: Dict) -> Config:
         musetalk=musetalk_config,
     )
     
-    tts_config = TTSConfig(**config_dict.get('tts', {}))
+    tts_dict = dict(config_dict.get('tts', {}) or {})
+    if tts_dict.get('variant') is None:
+        tts_dict['variant'] = ""
+    else:
+        tts_dict['variant'] = str(tts_dict['variant'])
+    raw_overrides = tts_dict.get('locale_overrides')
+    if raw_overrides is None:
+        tts_dict['locale_overrides'] = {}
+    elif isinstance(raw_overrides, dict):
+        tts_dict['locale_overrides'] = {
+            str(loc): {str(k): str(v) for k, v in entry.items() if v is not None}
+            for loc, entry in raw_overrides.items()
+            if isinstance(entry, dict)
+        }
+    tts_config = TTSConfig(**tts_dict)
     asr_dict = dict(config_dict.get('asr', {}) or {})
     # FunASR and its output_script field were removed; saved settings may still
     # name them.
