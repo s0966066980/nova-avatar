@@ -60,6 +60,7 @@ AREA_BY_FILE = {
     "test_multilingual_llm_stt.py": "llm",
     "test_multilingual_tts.py": "speech",
     "test_musetalk_preprocessing.py": "avatar",
+    "test_neural_tts_settings.py": "speech",
     "test_neural_tts_setup.py": "speech",
     "test_optional_runtime_extras.py": "runtime",
     "test_playback_commit.py": "conversation",

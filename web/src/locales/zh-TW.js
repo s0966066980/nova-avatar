@@ -268,7 +268,17 @@ export default {
       sttApplied: 'STT 已套用，請重新連線',
       ttsApplied: 'TTS 已套用，請重新連線',
       confirmTitle: '切換語音引擎？',
-      confirmMessage: '目前連線與進行中的輪次會先停止。新引擎驗證成功後才會儲存，完成後請手動重新連線。'
+      confirmMessage: '目前連線與進行中的輪次會先停止。新引擎驗證成功後才會儲存，完成後請手動重新連線。',
+      localeOverridesTitle: '語系語音覆寫',
+      localeOverridesDesc: '為特定語系掛載獨立神經語音變體；未覆寫語系維持跟隨主引擎。',
+      overrideFollowMain: '跟隨主引擎',
+      customVoicesTitle: '自訂參考聲線',
+      customVoicesDesc: '僅限控制台管理。上傳 3–10 秒參考 WAV 後，可供 Chatterbox 與 BlueMagpie 跨引擎選用。',
+      customVoiceLabel: '顯示名稱',
+      customVoiceFile: '參考 WAV 檔案',
+      customVoiceUpload: '上傳聲線',
+      customVoicePreview: '試聽參考音訊',
+      customVoiceDelete: '刪除聲線'
     },
 
     vad: {

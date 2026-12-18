@@ -244,7 +244,7 @@ class VoiceTurnSession:
     async def apply_conversation(
         self, values: dict, *, skip_melo_warm: bool = False
     ) -> None:
-        from src.config.locale import LOCALE_SPECS, VOICE_FIELDS
+        from src.config.locale import FOUR_LOCALE_MAIN_TTS_ENGINES, LOCALE_SPECS, VOICE_FIELDS
         from src.llm.service import set_session_history_limit
         from src.server.conversations import (
             check_language_support,
@@ -264,7 +264,7 @@ class VoiceTurnSession:
             if language_change:
                 tts_type = getattr(self.config.tts, "type", "")
                 if (
-                    tts_type not in {"edgetts", "googletts", "melotts"}
+                    tts_type not in set(FOUR_LOCALE_MAIN_TTS_ENGINES)
                     and any(candidate[key] != self._conversation[key] for key in VOICE_FIELDS)
                 ):
                     raise ValueError("voice_controls_require_edge_tts")

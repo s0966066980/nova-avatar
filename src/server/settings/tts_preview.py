@@ -9,6 +9,7 @@ import math
 from copy import deepcopy
 from io import BytesIO
 from typing import Any, Dict
+import wave
 
 from src.config.locale import (
     EDGE_TTS_VOICE_IDS_BY_LOCALE,
@@ -16,9 +17,12 @@ from src.config.locale import (
     LOCALE_SPECS,
     MELOTTS_VOICE_IDS_BY_LOCALE,
     VOICE_FIELDS,
+    locale_for_edge_voice,
     locale_for_google_voice,
+    locale_for_melotts_voice,
     normalize_locale,
     preview_text_for_voice,
+    resolve_effective_tts_for_locale,
 )
 from src.server.settings.common import SettingsError, register_dep
 from src.tts import google_auth
@@ -73,6 +77,19 @@ def _resolve_melotts_voice_default(raw_voice: object, ref_file: str, *, locale: 
     if ref_file in allowed:
         return ref_file
     return spec.default_melotts_voice
+
+
+def _resolve_neural_voice_default(
+    raw_voice: object,
+    ref_file: str,
+    *,
+    custom_voice_ids: set[str] | frozenset[str] = frozenset(),
+) -> str:
+    for item in (raw_voice, ref_file):
+        candidate = str(item or "").strip()
+        if candidate and candidate in custom_voice_ids:
+            return candidate
+    return ""
 
 
 def _parse_google_speaking_rate(raw_value: object) -> float:
@@ -189,6 +206,17 @@ def _resolve_google_tts_settings(
     return final_ref_file, final_ref_file, prev_voices, speaking_rate
 
 
+def _preview_wav_data_uri(wav_bytes: bytes) -> str:
+    try:
+        with wave.open(BytesIO(wav_bytes), "rb") as wf:
+            has_audio = wf.getnframes() > 0
+    except Exception:
+        has_audio = False
+    if not has_audio:
+        raise SettingsError("TTS 試聽沒有產生音訊，請檢查服務與參考資料", status=502)
+    return "data:audio/wav;base64," + base64.b64encode(wav_bytes).decode("ascii")
+
+
 def _preview_tts(
     config,
     *,
@@ -203,10 +231,15 @@ def _preview_tts(
     instruct: str,
     device: str,
     speaking_rate: float = 1.0,
+    variant: str = "",
+    locale_overrides: Dict[str, Dict[str, str]] | None = None,
+    preview_locale: str | None = None,
 ) -> str:
     """Run the real engine against a bounded phrase and return a WAV data URI."""
     pending = deepcopy(config)
     pending.tts.type = engine
+    pending.tts.variant = variant
+    pending.tts.locale_overrides = deepcopy(locale_overrides or {})
     pending.tts.ref_file = ref_file
     pending.tts.ref_text = ref_text or None
     pending.tts.tts_server = tts_server
@@ -217,6 +250,74 @@ def _preview_tts(
     pending.tts.instruct = instruct
     pending.tts.device = device
     pending.tts.speaking_rate = speaking_rate
+
+    conv_locale = normalize_locale(getattr(getattr(pending, "conversation", None), "locale", None))
+    if isinstance(preview_locale, str) and preview_locale.strip():
+        target_locale = normalize_locale(preview_locale, default=conv_locale)
+        if hasattr(pending, "conversation"):
+            pending.conversation.locale = target_locale
+        preview_text = LOCALE_REGISTRY[target_locale].preview_text
+    else:
+        inferred = (
+            locale_for_edge_voice(ref_file)
+            or locale_for_google_voice(ref_file)
+            or locale_for_melotts_voice(ref_file)
+        )
+        target_locale = inferred or conv_locale
+        preview_text = preview_text_for_voice(ref_file)
+
+    if pending.tts.locale_overrides:
+        effective = resolve_effective_tts_for_locale(pending, target_locale, main_engine=engine)
+        eff_engine = effective.type
+        eff_variant = effective.variant
+        if effective.overridden:
+            eff_ref = (
+                ref_file
+                if preview_locale is not None
+                else (effective.ref_file if effective.has_explicit_ref else "")
+            )
+        else:
+            eff_ref = ref_file or effective.ref_file
+    else:
+        eff_engine = engine
+        eff_variant = variant
+        eff_ref = ref_file
+
+    if eff_engine == "chatterbox":
+        from src.tts.engines.chatterbox import synthesize_wav_bytes as chatterbox_synthesize_wav
+
+        try:
+            wav_bytes = chatterbox_synthesize_wav(
+                preview_text,
+                config=pending,
+                variant=eff_variant or "multilingual",
+                locale=target_locale,
+                voice=eff_ref,
+            )
+        except Exception as exc:
+            raise SettingsError(f"TTS 連線或試聽失敗: {exc}", status=502) from exc
+        return _preview_wav_data_uri(wav_bytes)
+
+    if eff_engine == "bluemagpie":
+        from src.tts.engines.bluemagpie import synthesize_wav_bytes as bluemagpie_synthesize_wav
+
+        try:
+            wav_bytes = bluemagpie_synthesize_wav(
+                preview_text,
+                variant=eff_variant or "v1",
+                voice=eff_ref,
+                locale=target_locale,
+                speaking_rate=speaking_rate,
+                config=pending,
+            )
+        except Exception as exc:
+            raise SettingsError(f"TTS 連線或試聽失敗: {exc}", status=502) from exc
+        return _preview_wav_data_uri(wav_bytes)
+
+    pending.tts.type = eff_engine
+    pending.tts.variant = eff_variant
+    pending.tts.locale_overrides = {}
+    pending.tts.ref_file = eff_ref
 
     class PreviewSink:
         def __init__(self):
@@ -230,10 +331,9 @@ def _preview_tts(
     from src.tts.factory import create_tts_engine
 
     sink = PreviewSink()
-    preview_text = preview_text_for_voice(ref_file)
     try:
-        candidate = create_tts_engine(engine, pending, sink)
-        candidate.txt_to_audio((preview_text, {"preview": True}))
+        candidate = create_tts_engine(eff_engine, pending, sink)
+        candidate.txt_to_audio((preview_text, {"preview": True, "locale": target_locale}))
     except Exception as exc:
         raise SettingsError(f"TTS 連線或試聽失敗: {exc}", status=502) from exc
     if not sink.frames:

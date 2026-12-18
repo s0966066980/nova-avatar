@@ -123,3 +123,37 @@ export async function parseJson(response) {
   }
   return data.data
 }
+
+const CONSOLE_VOICE_HEADERS = { 'X-Client-Role': 'console' }
+
+export async function listCustomVoiceAssets() {
+  const data = await parseJson(await fetch('/api/settings/tts/voices', {
+    headers: CONSOLE_VOICE_HEADERS
+  }))
+  return Array.isArray(data?.voices) ? data.voices : []
+}
+
+export async function uploadCustomVoiceAsset(formData) {
+  return parseJson(await fetch('/api/settings/tts/voices', {
+    method: 'POST',
+    headers: CONSOLE_VOICE_HEADERS,
+    body: formData
+  }))
+}
+
+export async function deleteCustomVoiceAsset(voiceId) {
+  return parseJson(await fetch(`/api/settings/tts/voices/${encodeURIComponent(voiceId)}`, {
+    method: 'DELETE',
+    headers: CONSOLE_VOICE_HEADERS
+  }))
+}
+
+export async function fetchCustomVoiceAudioBlob(voiceId) {
+  const response = await fetch(`/api/settings/tts/voices/${encodeURIComponent(voiceId)}/audio`, {
+    headers: CONSOLE_VOICE_HEADERS
+  })
+  if (!response.ok) {
+    await parseJson(response)
+  }
+  return response.blob()
+}
