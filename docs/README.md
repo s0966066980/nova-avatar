@@ -75,3 +75,4 @@ SPDX-License-Identifier: Apache-2.0
 | [0022](adr/0022-use-embedded-haystack-qdrant-knowledge.md) | 改採內嵌 Haystack + Qdrant 與 CPU llama-server 提供本機知識庫檢索 |
 | [0023](adr/0023-allow-credentialed-cloud-llm-via-openai-api.md) | 允許具備伺服器端憑證隔離之 opt-in 雲端 OpenAI 相容對話模型 |
 | [0024](adr/0024-jetson-docker-deployment.md) | Jetson AGX Orin 採單一應用容器與生命週期分層之 Docker 部署標準（已於 2026-12-14 停用） |
+| [0025](adr/0025-neural-tts-chatterbox-and-bluemagpie.md) | 採隔離環境與語系語音覆寫導入 Chatterbox 與 BlueMagpie-TTS 本機神經語音（proposed） |
