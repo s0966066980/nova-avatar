@@ -36,11 +36,15 @@ async def on_shutdown(app):
     """伺服器關閉時的清理操作"""
     state.server_ready = False
     from src.server.routes.webrtc import close_sessions
+    from src.tts.engines.bluemagpie import shutdown_bluemagpie_tts
     from src.tts.engines.chatterbox import shutdown_chatterbox_tts
     from src.tts.engines.edge import shutdown_edge_tts
 
     async def _close_edge_tts():
         await asyncio.to_thread(shutdown_edge_tts)
+
+    async def _close_bluemagpie_tts():
+        await asyncio.to_thread(shutdown_bluemagpie_tts)
 
     async def _close_chatterbox_tts():
         await asyncio.to_thread(shutdown_chatterbox_tts)
@@ -48,6 +52,7 @@ async def on_shutdown(app):
     for label, step in (
         ("WebRTC 會話", close_sessions),
         ("Edge TTS 連線池", _close_edge_tts),
+        ("BlueMagpie-TTS worker", _close_bluemagpie_tts),
         ("Chatterbox TTS Worker", _close_chatterbox_tts),
     ):
         try:

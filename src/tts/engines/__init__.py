@@ -10,6 +10,7 @@
 """
 
 from src.tts.base import BaseTTS, State
+from .bluemagpie import BlueMagpieTTS
 from .chatterbox import ChatterboxTTS
 from .edge import EdgeTTS
 from .google import GoogleCloudTTS
@@ -18,6 +19,7 @@ from .melo import MeloTTS
 __all__ = [
     "BaseTTS",
     "State",
+    "BlueMagpieTTS",
     "ChatterboxTTS",
     "EdgeTTS",
     "GoogleCloudTTS",
