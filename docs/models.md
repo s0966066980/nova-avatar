@@ -40,15 +40,20 @@ SPDX-License-Identifier: Apache-2.0
 | 語音合成（TTS） | Edge TTS | `tts.type: edgetts`；需要網路，不在本機推論 | `edge-tts` 7.2.8 套件 classifier 標示 LGPLv3；線上服務與聲音條款未過商用審查，**僅限內部 POC 試用，對外商用 Blocking 必換** |
 | 數位人嘴型 | MuseTalk v1.5 | `models/musetalk/musetalkV15/unet.pth`，開發測試角色 `musetalk_1` 位於 `data/avatars/` | 程式碼 MIT（Copyright 2024 Tencent Music Entertainment Group）；權重未稽核；`musetalk_1` 標記為 `user_upload` 且無肖像／聲音授權，**對外商用 Blocking 必換**，Phase A 改採預錄呈現 |
 | 嘴型推論加速 | MuseTalk UNet FP16 TensorRT engine | `.local/jetson/musetalk-unet-fp16.engine`，在 Orin 上由目前 UNet 建置，不入 Git | 衍生自 MuseTalk UNet 權重，該權重條款未稽核 |
-| 嘴型輕量解碼 | TAESD（`madebyollin/taesd`） | `.local/jetson/taesd/`，固定 revision `614f76814bbe30edbe2e627ace1c2234c81a2c0e` | MIT，Copyright (c) 2023 Ollin Boer Bohan（見 THIRD_PARTY_NOTICES） |
+| 嘴型輕量解碼 | TAESD（`madebyollin/taesd`） | `.local/jetson/taesd/`，固定 revision `614f76814bbe30edbe2e627ace1c2234c81a2c0e`（作為 TensorRT 回退來源） | MIT，Copyright (c) 2023 Ollin Boer Bohan（見 THIRD_PARTY_NOTICES） |
+| 嘴型輕量解碼加速 | TAESD FP16 TensorRT engine | `.local/jetson/musetalk-taesd-fp16.engine`（`2.61 MB`），由 `build_musetalk_tensorrt.py --taesd-all` 建置，不入 Git | 衍生自 `madebyollin/taesd`（MIT） |
 
 說明：
 
-- MuseTalk 仍使用原本的 `models/sd-vae/` 編碼角色素材，並使用 `models/musetalk/` 下的
+- 即時運行期啟用 `unet_engine_path` 與 `tiny_vae_engine_path` 時，不載入或常駐閒置的
+  PyTorch UNet 與 SD-VAE（見 [ADR-0026](adr/0026-musetalk-trt-taesd-and-on-demand-vae.md)）。
+  角色製作／匯入才按需載入 Encoder-only SD-VAE（`models/sd-vae/`）產生 `latents.pt`，
+  編碼完成後立即卸載並釋放 GPU 記憶體；另外仍使用 `models/musetalk/` 下的
   Whisper 音訊特徵提取器、`dwpose`、`s3fd` 與 `models/face-parse-bisent/` 人臉解析權重。
   這些權重的授權同樣未在 THIRD_PARTY_NOTICES 逐項列載，列為未稽核。
-- TAESD 是近似解碼，牙齒與唇部細節會略柔化。TensorRT engine 初始化或執行失敗時回退
-  PyTorch UNet，輕量解碼失敗時回退原 VAE；回退保留功能，但可能無法維持即時速度。
+- TAESD 是近似解碼，牙齒與唇部細節會略柔化。啟動期失敗依序回退
+  （TAESD TRT → PyTorch TAESD → SD-VAE；UNet TRT → PyTorch UNet），
+  推論期失敗則釋放引擎並按需延遲載入回退模型；回退保留功能，但可能無法維持即時速度。
 - 出廠預設的 `reply_streaming.enabled` 為 `false`，也就是使用**舊有回覆模式**。
   控制台可改為**回覆語音串流**。
 

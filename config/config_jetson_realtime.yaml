@@ -42,6 +42,7 @@ model:
     micro_crossfade_fullframe_max_diff: 18.0
     gap_grace_frames: 1
     tiny_vae_path: .local/jetson/taesd
+    tiny_vae_engine_path: .local/jetson/musetalk-taesd-fp16.engine
     vae_engine_path: ''
     unet_engine_path: .local/jetson/musetalk-unet-fp16.engine
 tts:

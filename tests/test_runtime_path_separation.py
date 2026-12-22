@@ -256,6 +256,7 @@ def test_musetalk_cache_paths_follow_cache_dir_without_breaking_defaults(tmp_pat
     cfg_default = load_config("config/config_jetson.yaml")
     assert cfg_default.model.musetalk.unet_engine_path == ".local/jetson/musetalk-unet-fp16.engine"
     assert cfg_default.model.musetalk.tiny_vae_path == ".local/jetson/taesd"
+    assert cfg_default.model.musetalk.tiny_vae_engine_path == ".local/jetson/musetalk-taesd-fp16.engine"
 
     cache_dir = tmp_path / "cache" / "jetson"
     monkeypatch.setenv("NOVA_AVATAR_CACHE_DIR", str(cache_dir))
@@ -265,6 +266,9 @@ def test_musetalk_cache_paths_follow_cache_dir_without_breaking_defaults(tmp_pat
         cache_dir / "musetalk-unet-fp16.engine"
     )
     assert cfg_override.model.musetalk.tiny_vae_path == str(cache_dir / "taesd")
+    assert cfg_override.model.musetalk.tiny_vae_engine_path == str(
+        cache_dir / "musetalk-taesd-fp16.engine"
+    )
 
 
 def test_google_tts_resolves_config_prefixed_sa_path_from_secrets_dir(tmp_path: Path, monkeypatch):

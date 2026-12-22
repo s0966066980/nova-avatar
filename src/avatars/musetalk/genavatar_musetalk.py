@@ -5,6 +5,7 @@
 # See third_party/licenses/MuseTalk-LICENSE.txt.
 
 import argparse
+import gc
 import glob
 import json
 import os
@@ -26,7 +27,7 @@ for _path in (current_dir, project_root):
 from src.avatars.asset_io import save_coords
 from utils.preprocessing import get_landmark_and_bbox, read_imgs
 from utils.blending import get_image_prepare_material
-from utils.utils import load_all_model
+from utils.utils import load_sd_vae_model
 from utils.face_parsing import FaceParsing
 
 
@@ -56,7 +57,7 @@ def create_dir(dir_path):
         os.makedirs(dir_path)
 
 
-def create_musetalk_human(file, avatar_id):
+def create_musetalk_human(file, avatar_id, vae):
     # Must match load_avatar(): ./data/avatars/{avatar_id} relative to project root
     save_path = os.path.join(project_root, "data", "avatars", avatar_id)
     save_full_path = os.path.join(save_path, "full_imgs")
@@ -94,19 +95,28 @@ def create_musetalk_human(file, avatar_id):
     idx = -1
     # maker if the bbox is not sufficient
     coord_placeholder = (0.0, 0.0, 0.0, 0.0)
-    for bbox, frame in zip(coord_list, frame_list):
-        idx = idx + 1
-        if bbox == coord_placeholder:
-            continue
-        x1, y1, x2, y2 = bbox
-        if args.version == "v15":
-            y2 = y2 + args.extra_margin
-            y2 = min(y2, frame.shape[0])
-            coord_list[idx] = [x1, y1, x2, y2]  # 更新coord_list中的bbox
-        crop_frame = frame[y1:y2, x1:x2]
-        resized_crop_frame = cv2.resize(crop_frame, (256, 256), interpolation=cv2.INTER_LANCZOS4)
-        latents = vae.get_latents_for_unet(resized_crop_frame)
-        input_latent_list.append(latents)
+    try:
+        for bbox, frame in zip(coord_list, frame_list):
+            idx = idx + 1
+            if bbox == coord_placeholder:
+                continue
+            x1, y1, x2, y2 = bbox
+            if args.version == "v15":
+                y2 = y2 + args.extra_margin
+                y2 = min(y2, frame.shape[0])
+                coord_list[idx] = [x1, y1, x2, y2]  # 更新coord_list中的bbox
+            crop_frame = frame[y1:y2, x1:x2]
+            resized_crop_frame = cv2.resize(crop_frame, (256, 256), interpolation=cv2.INTER_LANCZOS4)
+            latents = vae.get_latents_for_unet(resized_crop_frame)
+            input_latent_list.append(latents)
+    finally:
+        # Unload SD-VAE encoder right after latent cache generation.
+        if vae is not None and hasattr(vae, "release"):
+            vae.release()
+        del vae
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
 
     frame_list_cycle = frame_list #+ frame_list[::-1]
     coord_list_cycle = coord_list #+ coord_list[::-1]
@@ -166,11 +176,12 @@ if __name__ == '__main__':
     # Set computing device
     device = torch.device(f"cuda:{args.gpu_id}" if torch.cuda.is_available() else "cpu")
 
-    # Load model weights
-    vae, unet, pe = load_all_model(
-        device=device
+    # Load SD-VAE encoder only (skip UNet and decoder weights entirely)
+    vae = load_sd_vae_model(
+        device=device,
+        use_float16=True,
+        encoder_only=True,
     )
-    vae.vae = vae.vae.half().to(device)
     # Initialize face parser with configurable parameters based on version
     if args.version == "v15":
         fp = FaceParsing(
@@ -180,4 +191,8 @@ if __name__ == '__main__':
     else:  # v1
         fp = FaceParsing()
 
-    create_musetalk_human(args.file, args.avatar_id)
+    create_musetalk_human(args.file, args.avatar_id, vae)
+    del fp
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()

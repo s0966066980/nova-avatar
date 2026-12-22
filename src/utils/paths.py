@@ -23,6 +23,7 @@ CONFIG_DIR = PROJECT_ROOT / "config"
 MUSETALK_CACHE_PATH_FIELDS: tuple[str, ...] = (
     "vae_engine_path",
     "tiny_vae_path",
+    "tiny_vae_engine_path",
     "unet_engine_path",
 )
 

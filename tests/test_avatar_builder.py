@@ -139,6 +139,92 @@ def test_musetalk_vae_loads_vae_only_without_unet_when_runtime_model_absent(tmp_
     assert loaded["half"] is True
 
 
+def test_musetalk_vae_skips_taesd_wrapper_and_releases_encoder_before_face_parsing(tmp_path):
+    events = []
+
+    class FakeWrapper:
+        def __init__(self):
+            self.original = None
+
+        def __getattr__(self, name):
+            raise AssertionError(f"must not probe wrapper attr {name}")
+
+    class FakeInnerModule:
+        def half(self):
+            return self
+
+        def to(self, _device):
+            return self
+
+    class FakeVAE:
+        def __init__(self, model_path):
+            events.append(("load_vae", Path(model_path).name))
+            self.vae = FakeInnerModule()
+
+        def drop_decoder(self):
+            events.append("drop_decoder")
+
+        def get_latents_for_unet(self, _crop):
+            events.append("encode")
+            return torch.zeros((1, 8, 32, 32), dtype=torch.float16)
+
+        def release(self):
+            events.append("release_vae")
+            self.vae = None
+
+    class FakeFaceParsing:
+        def __init__(self, **_kwargs):
+            events.append("face_parsing_init")
+
+    frame = np.full((256, 256, 3), 120, dtype=np.uint8)
+    work_dir = tmp_path / "work"
+    (work_dir / "full_imgs").mkdir(parents=True)
+    cv2.imwrite(str(work_dir / "full_imgs" / "00000000.png"), frame)
+    fake_state = SimpleNamespace(
+        config=SimpleNamespace(model=SimpleNamespace(type="musetalk")),
+        model=(FakeWrapper(),),
+    )
+    options = {
+        "green_screen": False,
+        "mouth_sharpen": 0.5,
+        "paste_interpolation": "lanczos",
+        "musetalk": {
+            "bbox_shift": 0,
+            "extra_margin": 10,
+            "parsing_mode": "jaw",
+            "left_cheek_width": 90,
+            "right_cheek_width": 90,
+            "upper_boundary_ratio": 0.5,
+            "expand": 1.5,
+            "mask_blur_ratio": 0.05,
+        },
+    }
+    mask = np.zeros((256, 256), dtype=np.uint8)
+    with (
+        patch("src.server.state.state", fake_state),
+        patch("src.avatars.musetalk.models.vae.VAE", FakeVAE),
+        patch(
+            "src.avatars.musetalk.utils.preprocessing.get_landmark_and_bbox",
+            return_value=([(0, 0, 200, 200)], [frame]),
+        ),
+        patch("src.avatars.musetalk.utils.face_parsing.FaceParsing", FakeFaceParsing),
+        patch(
+            "src.avatars.musetalk.utils.blending.get_image_prepare_material",
+            return_value=(mask, (0, 0, 200, 200)),
+        ),
+    ):
+        builder._build_musetalk(work_dir, "demo", "source.mp4", lambda *_: None, options)
+
+    assert events == [
+        ("load_vae", "sd-vae"),
+        "drop_decoder",
+        "encode",
+        "release_vae",
+        "face_parsing_init",
+    ]
+    assert (work_dir / "latents.pt").is_file()
+
+
 def test_build_character_replaces_incomplete_orphan_directory_without_overwrite(tmp_path):
     avatars_dir = tmp_path / "avatars"
     orphan = avatars_dir / "test"

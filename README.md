@@ -45,7 +45,7 @@ nova-avatar/
 
 | 層級 | 預設引擎 | 可選項目 | 備註 |
 | --- | --- | --- | --- |
-| 數位人呈現 | `prerecorded`（預錄呈現，Phase A 基線） | MuseTalk v1.5（FP16 TensorRT UNet + TAESD） | MuseTalk 採 MIT 授權；`weights_only=True` 安全載入與 JSON 座標 |
+| 數位人呈現 | `prerecorded`（預錄呈現，Phase A 基線） | MuseTalk v1.5（FP16 TensorRT UNet + FP16 TensorRT TAESD，按需載入／卸載 SD-VAE） | MuseTalk 採 MIT 授權；`weights_only=True` 安全載入與 JSON 座標 |
 | 端點偵測（VAD） | Silero VAD（服務端串流） | — | 預設靜音 300 ms 判定發話結束；支援免按對話、按住說話與插話打斷 |
 | 語音辨識（STT） | `faster-whisper` `small`（CUDA） | 其他 Whisper 大小 | 支援繁中／English／日本語／한국어與舞台目標語言同步 |
 | 回答模型（LLM） | `Owned llama-server`（CUDA，預設 `Gemma-4-E2B` + `mmproj`） | Ollama、opt-in 雲端 OpenAI 相容端點 | 雲端 API 採 `config/llm.env` 憑證隔離（[ADR-0023](docs/adr/0023-allow-credentialed-cloud-llm-via-openai-api.md)） |
@@ -195,6 +195,7 @@ Nova Avatar 自行撰寫的程式碼採 [Apache-2.0](LICENSE) 授權。MuseTalk 
 
 ## 最近更新紀錄
 
+- **2026-12-22**：最佳化 MuseTalk 推論與記憶體生命週期（[ADR-0026](docs/adr/0026-musetalk-trt-taesd-and-on-demand-vae.md)）：運行期啟用加速引擎時不再常駐閒置 PyTorch UNet／SD-VAE（PyTorch CUDA 配置由 `1881.4 MB` 降至 `76.3 MB`、啟動峰值 RSS 省 `3.27 GB`），角色匯入改採 Encoder-only SD-VAE 並於 `latents.pt` 完成後立即卸載；新增 `tiny_vae_engine_path` 與 **FP16 TensorRT TAESD**（含 GPU 端 `uint8 BGR` 後處理），Orin 實測端到端達 `12.96 ms/幀`（`77.1 FPS`、`PSNR 57.42 dB`、`SSIM 0.99913`）。
 - **2026-12-22**：整合 **NVIDIA MagpieTTS Multilingual 357M**（`scripts/workers/magpietts_worker.py`、`src/tts/engines/magpie.py`，`NeMo-Speech.cpp` C ABI 串流合成）與優化 **Chatterbox Multilingual V3**（T3 CUDA Graph、GPU 原生採樣、S3Gen TRT `CFM=6`），補齊 MagpieTTS 尾段底噪歸零淡出，並完整移除 **BlueMagpie-TTS** 程式、權重、TensorRT 快取與相關依賴。
 - **2026-12-18**：修正神經語音預熱與首音逾時（`playback_error_before_commit`）問題：新增 `estimate_max_new_tokens()` 動態上限、`prepare_conditionals()` 快取、收緊 `split_clauses()` 與跨片段預取。
 - **2026-12-18**：完成神經語音整合雙軸審查修正：強化自訂聲線 API 非本機控制台權限與執行緒池卸載、為 `LocaleRoutingTTS` 加入 `_state_lock` 防止跨輪次狀態競態、抽出共用 `_neural_common.py`（`resample_pcm`／`WorkerAppError`）並修正錯誤／取消／空音訊處理與控制台語速／多語系標籤。

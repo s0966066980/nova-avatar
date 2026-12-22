@@ -140,6 +140,8 @@ def test_original_and_approximate_decoders_cannot_be_selected_together():
 
     with pytest.raises(ValueError, match='either'):
         load_model(vae_engine_path='original.engine', tiny_vae_path='local-tiny')
+    with pytest.raises(ValueError, match='either'):
+        load_model(vae_engine_path='original.engine', tiny_vae_engine_path='tiny.engine')
 
 
 def test_realtime_profile_reaches_production_model_loader(monkeypatch):
@@ -157,6 +159,7 @@ def test_realtime_profile_reaches_production_model_loader(monkeypatch):
     config = load_config('config/config_jetson_realtime.yaml')
     assert prepare_avatar_model(config) == (model, avatar)
     assert selected == [{'tiny_vae_path': '.local/jetson/taesd',
+                         'tiny_vae_engine_path': '.local/jetson/musetalk-taesd-fp16.engine',
                          'unet_engine_path': '.local/jetson/musetalk-unet-fp16.engine'}]
     assert warmed == [(8, model)]
     assert config.video.max_height == 1280
@@ -178,10 +181,198 @@ def test_default_jetson_profile_accelerates_both_reply_modes(monkeypatch):
 
     assert prepare_avatar_model(config) == (model, avatar)
     assert selected == [{'tiny_vae_path': '.local/jetson/taesd',
+                         'tiny_vae_engine_path': '.local/jetson/musetalk-taesd-fp16.engine',
                          'unet_engine_path': '.local/jetson/musetalk-unet-fp16.engine'}]
     assert config.video.max_height == 1280
     assert config.llm.provider == 'llamacpp'
     assert config.vad.enabled
+
+
+def test_load_model_skips_pytorch_unet_and_sd_vae_when_trt_engines_load(monkeypatch):
+    import src.avatars.musetalk.avatar as module
+    import src.avatars.musetalk.inference_optimization as opt
+
+    calls = []
+    monkeypatch.setattr(module.torch.cuda, 'is_available', lambda: True)
+    monkeypatch.setattr(module.torch, 'tensor', lambda *a, **kw: 'timesteps')
+    class FakePE:
+        def half(self): return self
+        def to(self, _d): return self
+    monkeypatch.setattr(module, 'PositionalEncoding', lambda d_model=384: FakePE())
+    monkeypatch.setattr(module, 'Audio2Feature', lambda model_path: 'audio-proc')
+    monkeypatch.setattr(module, 'load_sd_vae_model', lambda **kw: calls.append('sd_vae') or 'sd-vae')
+    monkeypatch.setattr(module, 'load_unet_model', lambda **kw: calls.append('unet') or 'pt-unet')
+
+    class FakeTRTUNet:
+        def __init__(self, original, engine_path, **kw):
+            assert original is None
+            calls.append(('trt_unet', engine_path))
+
+    class FakeTRTTiny:
+        def __init__(self, engine_path, **kw):
+            calls.append(('trt_tiny', engine_path))
+
+    monkeypatch.setattr(opt, 'TensorRTUNet', FakeTRTUNet)
+    monkeypatch.setattr(opt, 'TensorRTTinyVAEDecoder', FakeTRTTiny)
+
+    vae, unet, _pe, _ts, ap = module.load_model(
+        tiny_vae_path='taesd-dir',
+        tiny_vae_engine_path='taesd.engine',
+        unet_engine_path='unet.engine',
+    )
+    assert isinstance(vae, FakeTRTTiny)
+    assert isinstance(unet.model, FakeTRTUNet)
+    assert ap == 'audio-proc'
+    assert calls == [('trt_unet', 'unet.engine'), ('trt_tiny', 'taesd.engine')]
+
+
+def test_load_model_startup_fallback_chain_prefers_tiny_before_sd_vae(monkeypatch):
+    import src.avatars.musetalk.avatar as module
+    import src.avatars.musetalk.inference_optimization as opt
+
+    calls = []
+    monkeypatch.setattr(module.torch.cuda, 'is_available', lambda: True)
+    monkeypatch.setattr(module.torch, 'tensor', lambda *a, **kw: 'timesteps')
+    class FakePE:
+        def half(self): return self
+        def to(self, _d): return self
+    monkeypatch.setattr(module, 'PositionalEncoding', lambda d_model=384: FakePE())
+    monkeypatch.setattr(module, 'Audio2Feature', lambda model_path: 'audio-proc')
+
+    class FakeSDVAE:
+        def __init__(self):
+            self.vae = self
+        def half(self): return self
+        def to(self, _d): return self
+
+    class FakePTUNet:
+        def __init__(self):
+            self.model = self
+        def half(self): return self
+        def to(self, _d): return self
+
+    monkeypatch.setattr(module, 'load_sd_vae_model', lambda **kw: calls.append('sd_vae') or FakeSDVAE())
+    monkeypatch.setattr(module, 'load_unet_model', lambda **kw: calls.append('pt_unet') or FakePTUNet())
+
+    class BrokenTRTUNet:
+        def __init__(self, *a, **kw):
+            raise RuntimeError('unet engine missing')
+
+    class BrokenTRTTiny:
+        def __init__(self, *a, **kw):
+            raise RuntimeError('taesd engine missing')
+
+    class FakeTiny:
+        def __init__(self, original, path, **kw):
+            assert original is None
+            calls.append(('pt_tiny', path))
+
+    monkeypatch.setattr(opt, 'TensorRTUNet', BrokenTRTUNet)
+    monkeypatch.setattr(opt, 'TensorRTTinyVAEDecoder', BrokenTRTTiny)
+    monkeypatch.setattr(opt, 'TinyVAEDecoder', FakeTiny)
+
+    vae, unet, *_ = module.load_model(
+        tiny_vae_path='taesd-dir',
+        tiny_vae_engine_path='taesd.engine',
+        unet_engine_path='unet.engine',
+    )
+    assert isinstance(vae, FakeTiny)
+    assert isinstance(unet, FakePTUNet)
+    assert calls == ['pt_unet', ('pt_tiny', 'taesd-dir')]
+
+    # When PyTorch TAESD also fails, fall back to SD-VAE.
+    calls.clear()
+    class BrokenTiny:
+        def __init__(self, *a, **kw):
+            raise RuntimeError('tiny missing')
+    monkeypatch.setattr(opt, 'TinyVAEDecoder', BrokenTiny)
+    vae, *_ = module.load_model(
+        tiny_vae_path='taesd-dir',
+        tiny_vae_engine_path='taesd.engine',
+        unet_engine_path='unet.engine',
+    )
+    assert isinstance(vae, FakeSDVAE)
+    assert calls == ['pt_unet', 'sd_vae']
+
+
+def test_rgb01_to_bgr_uint8_and_lazy_fallbacks(monkeypatch):
+    from threading import Lock
+    from diffusers import AutoencoderTiny
+    from src.avatars.musetalk.inference_optimization import (
+        TensorRTTinyVAEDecoder,
+        TensorRTUNet,
+        TinyVAEDecoder,
+        _rgb01_to_bgr_uint8,
+    )
+
+    rgb = torch.zeros((1, 3, 2, 2), dtype=torch.float16)
+    rgb[:, 0] = 0.0
+    rgb[:, 1] = 0.5
+    rgb[:, 2] = 1.0
+    bgr = _rgb01_to_bgr_uint8(rgb)
+    assert bgr.dtype == np.uint8
+    assert bgr.shape == (1, 2, 2, 3)
+    assert bgr[0, 0, 0].tolist() == [255, 128, 0]
+
+    # TensorRTTinyVAEDecoder lazy fallback on runtime error + engine release.
+    fallback_loads = []
+    class FallbackDecoder:
+        def decode_latents(self, _lat):
+            return 'fallback-frame'
+    dec = TensorRTTinyVAEDecoder.__new__(TensorRTTinyVAEDecoder)
+    dec.original = None
+    dec._fallback_loader = lambda: (fallback_loads.append(1) or FallbackDecoder())
+    dec._lock = Lock()
+    dec._stream = None
+    dec._failed = False
+    dec._context = object()
+    dec._engine = object()
+    dec._runtime = object()
+    assert dec.decode_latents(torch.zeros((1, 4, 32, 32))) == 'fallback-frame'
+    assert dec.decode_latents(torch.zeros((1, 4, 32, 32))) == 'fallback-frame'
+    assert len(fallback_loads) == 1
+    assert dec._failed and dec._context is None and dec._engine is None and dec._runtime is None
+    assert not dec.has_live_sd_vae_encoder
+
+    # TinyVAEDecoder with original=None raises AttributeError and lazily falls back.
+    class BrokenTiny:
+        config = SimpleNamespace(scaling_factor=1.0)
+        def to(self, _d): return self
+        def eval(self): return self
+        def requires_grad_(self, _e): return self
+        def decode(self, _lat): raise RuntimeError('boom')
+    monkeypatch.setattr(AutoencoderTiny, 'from_pretrained', lambda *a, **kw: BrokenTiny())
+    tiny_fb = []
+    tiny = TinyVAEDecoder(None, 'local-model', device='cpu', dtype=torch.float32,
+                          fallback_loader=lambda: (tiny_fb.append(1) or FallbackDecoder()))
+    assert not tiny.has_live_sd_vae_encoder
+    with pytest.raises(AttributeError):
+        _ = tiny.nonexistent_attr
+    assert tiny.decode_latents(torch.zeros((1, 4, 32, 32))) == 'fallback-frame'
+    assert len(tiny_fb) == 1
+
+    # TensorRTUNet with original=None reports dtype and lazily loads fallback.
+    unet_fb = []
+    class FakeUNetMod(torch.nn.Module):
+        dtype = torch.float16
+        def forward(self, sample, timestep, **kwargs):
+            return SimpleNamespace(sample=sample + timestep)
+    trt_unet = TensorRTUNet.__new__(TensorRTUNet)
+    torch.nn.Module.__init__(trt_unet)
+    trt_unet.original = None
+    trt_unet._dtype = torch.float16
+    trt_unet._fallback_loader = lambda: (unet_fb.append(1) or FakeUNetMod())
+    trt_unet._lock = Lock()
+    trt_unet._stream = None
+    trt_unet._failed = False
+    trt_unet._context = object()
+    trt_unet._engine = object()
+    trt_unet._runtime = object()
+    assert trt_unet.dtype == torch.float16
+    out = trt_unet(torch.zeros((1, 8, 32, 32)), 1, torch.zeros((1, 50, 384)))
+    assert torch.all(out.sample == 1)
+    assert len(unet_fb) == 1
+    assert trt_unet._context is None and trt_unet._engine is None
 
 
 def test_diagnostic_profile_can_isolate_saved_llm_preferences(monkeypatch):

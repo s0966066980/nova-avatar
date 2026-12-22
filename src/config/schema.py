@@ -63,6 +63,9 @@ class MuseTalkQualityConfig:
     vae_engine_path: str = ""
     # Approximate local TAESD decoder; empty preserves the original decoder.
     tiny_vae_path: str = ""
+    # Optional local FP16 TensorRT TAESD decoder engine accepting scaled SD
+    # latents and emitting [0, 1] RGB. Mutually exclusive with vae_engine_path.
+    tiny_vae_engine_path: str = ""
     # Optional local zero-step FP16 predictor engine.
     unet_engine_path: str = ""
 

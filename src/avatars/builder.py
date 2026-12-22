@@ -4,6 +4,7 @@
 """從閉嘴正面影片生成數字人角色素材。"""
 from __future__ import annotations
 
+import gc
 import json
 import re
 import shutil
@@ -218,23 +219,34 @@ def _build_musetalk(
 
     report(30, "正在檢測人臉與關鍵點")
     coord_list, frame_list = get_landmark_and_bbox(img_paths, musetalk["bbox_shift"])
+    runtime_vae = _active_runtime_sd_vae()
     vae = _musetalk_vae()
+    owns_vae = vae is not runtime_vae
     extra_margin = musetalk["extra_margin"]
     latents = []
     kept_coords = []
     kept_frames = []
-    for bbox, frame in zip(coord_list, frame_list):
-        if tuple(bbox) == COORD_PLACEHOLDER:
-            continue
-        x1, y1, x2, y2 = [int(v) for v in bbox]
-        y2 = min(y2 + extra_margin, frame.shape[0])
-        crop = frame[y1:y2, x1:x2]
-        if crop.size == 0:
-            continue
-        resized = cv2.resize(crop, (256, 256), interpolation=cv2.INTER_LANCZOS4)
-        latents.append(vae.get_latents_for_unet(resized))
-        kept_coords.append([x1, y1, x2, y2])
-        kept_frames.append(frame)
+    try:
+        for bbox, frame in zip(coord_list, frame_list):
+            if tuple(bbox) == COORD_PLACEHOLDER:
+                continue
+            x1, y1, x2, y2 = [int(v) for v in bbox]
+            y2 = min(y2 + extra_margin, frame.shape[0])
+            crop = frame[y1:y2, x1:x2]
+            if crop.size == 0:
+                continue
+            resized = cv2.resize(crop, (256, 256), interpolation=cv2.INTER_LANCZOS4)
+            latents.append(vae.get_latents_for_unet(resized))
+            kept_coords.append([x1, y1, x2, y2])
+            kept_frames.append(frame)
+    finally:
+        # Release temporary SD-VAE encoder immediately after latent caching so
+        # FaceParsing and subsequent steps do not overlap with VAE GPU memory.
+        if owns_vae and vae is not None:
+            if hasattr(vae, "release"):
+                vae.release()
+            del vae
+            _release_cuda_cache()
 
     if not latents:
         raise BuildError("沒有檢測到人臉。請使用正面、閉嘴、臉部清晰的短影片")
@@ -276,9 +288,39 @@ def _build_musetalk(
     save_coords(work_dir / "mask_coords.json", mask_coords)
     torch.save(latents, work_dir / "latents.pt")
     del fp
+    _release_cuda_cache()
 
 
-def _musetalk_vae():
+def _release_cuda_cache() -> None:
+    gc.collect()
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    except Exception:
+        pass
+
+
+def _has_live_sd_vae_encoder(candidate) -> bool:
+    inner = candidate
+    for _ in range(4):
+        if inner is None:
+            return False
+        inst_dict = getattr(inner, "__dict__", {})
+        if "original" in inst_dict:
+            inner = inst_dict["original"]
+            continue
+        break
+    if inner is None:
+        return False
+    return (
+        getattr(inner, "vae", None) is not None
+        and hasattr(inner, "get_latents_for_unet")
+    )
+
+
+def _active_runtime_sd_vae():
     try:
         from src.server.state import state
 
@@ -286,10 +328,18 @@ def _musetalk_vae():
             state.config is not None
             and getattr(state.config.model, "type", None) == "musetalk"
             and state.model is not None
+            and _has_live_sd_vae_encoder(state.model[0])
         ):
             return state.model[0]
     except Exception:
         pass
+    return None
+
+
+def _musetalk_vae():
+    runtime_vae = _active_runtime_sd_vae()
+    if runtime_vae is not None:
+        return runtime_vae
 
     import torch
 
@@ -297,5 +347,7 @@ def _musetalk_vae():
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     vae = VAE(model_path=str(get_models_dir() / "sd-vae"))
+    if hasattr(vae, "drop_decoder"):
+        vae.drop_decoder()
     vae.vae = vae.vae.half().to(device)
     return vae

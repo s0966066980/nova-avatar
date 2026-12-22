@@ -30,6 +30,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from src.avatars.asset_io import load_avatar_tensors  # noqa: E402
 from src.avatars.musetalk.inference_optimization import (  # noqa: E402
+    TensorRTTinyVAEDecoder,
     TensorRTUNet,
     TinyVAEDecoder,
 )
@@ -50,7 +51,13 @@ DEFAULT_ONNX_INT8_DIR = DEFAULT_JETSON_DIR / "onnx-unet-int8"
 DEFAULT_ONNX_INT8_PATH = DEFAULT_ONNX_INT8_DIR / "musetalk-unet-int8-qdq.onnx"
 DEFAULT_FP16_ENGINE = DEFAULT_JETSON_DIR / "musetalk-unet-fp16.engine"
 DEFAULT_INT8_ENGINE = DEFAULT_JETSON_DIR / "musetalk-unet-int8.engine"
-DEFAULT_PLOT_PATH = REPO_ROOT / "docs" / "reports" / "musetalk-trt-fp16-int8-comparison-2026-12-17.png"
+DEFAULT_TAESD_ONNX_DIR = DEFAULT_JETSON_DIR / "onnx-taesd"
+DEFAULT_TAESD_ONNX_PATH = DEFAULT_TAESD_ONNX_DIR / "musetalk-taesd-fp16.onnx"
+DEFAULT_TAESD_ONNX_INT8_DIR = DEFAULT_JETSON_DIR / "onnx-taesd-int8"
+DEFAULT_TAESD_ONNX_INT8_PATH = DEFAULT_TAESD_ONNX_INT8_DIR / "musetalk-taesd-int8-qdq.onnx"
+DEFAULT_TAESD_FP16_ENGINE = DEFAULT_JETSON_DIR / "musetalk-taesd-fp16.engine"
+DEFAULT_TAESD_INT8_ENGINE = DEFAULT_JETSON_DIR / "musetalk-taesd-int8.engine"
+DEFAULT_PLOT_PATH = REPO_ROOT / "docs" / "reports" / "musetalk-trt-taesd-comparison-2026-12-22.png"
 
 
 class _BakedZeroStepUNet(nn.Module):
@@ -469,6 +476,228 @@ def build_engine(
     )
     del engine, runtime, serialized
     return engine_path
+
+
+class _TAESDDecoder01(nn.Module):
+    """Wrap diffusers DecoderTiny to emit [0, 1] FP16 RGB directly.
+
+    Skips diffusers' trailing ``x.mul(2).sub(1)`` so runtime post-processing
+    clamps and quantizes straight to uint8 BGR on GPU without rescaling back.
+    """
+
+    def __init__(self, decoder: nn.Module) -> None:
+        super().__init__()
+        self.layers = decoder.layers
+
+    def forward(self, latents: torch.Tensor) -> torch.Tensor:
+        x = torch.tanh(latents / 3.0) * 3.0
+        return self.layers(x)
+
+
+def _load_taesd_decoder(device: torch.device, taesd_dir: Path = DEFAULT_TAESD_DIR) -> nn.Module:
+    from diffusers import AutoencoderTiny
+
+    tiny = AutoencoderTiny.from_pretrained(
+        str(taesd_dir),
+        local_files_only=True,
+        torch_dtype=torch.float16,
+    ).to(device).eval()
+    tiny.requires_grad_(False)
+    if tiny.config.scaling_factor != 1.0:
+        raise ValueError(f"Expected TAESD scaling_factor=1.0, got {tiny.config.scaling_factor}")
+    return _TAESDDecoder01(tiny.decoder).eval()
+
+
+def export_taesd_onnx(
+    onnx_path: Path = DEFAULT_TAESD_ONNX_PATH,
+    taesd_dir: Path = DEFAULT_TAESD_DIR,
+    max_batch: int = 8,
+) -> Path:
+    onnx_path.parent.mkdir(parents=True, exist_ok=True)
+    for stale in onnx_path.parent.iterdir():
+        if stale.is_file():
+            stale.unlink()
+
+    device = torch.device("cuda")
+    decoder = _load_taesd_decoder(device, taesd_dir)
+    dummy_latents = torch.randn((min(2, max_batch), 4, 32, 32), device=device, dtype=torch.float16)
+
+    print(f"[ONNX] Exporting TAESD decoder (FP16, [0,1] RGB) -> {onnx_path} ...")
+    t0 = perf_counter()
+    with torch.no_grad():
+        torch.onnx.export(
+            decoder,
+            (dummy_latents,),
+            str(onnx_path),
+            dynamo=False,
+            export_params=True,
+            opset_version=17,
+            do_constant_folding=True,
+            input_names=["latents"],
+            output_names=["rgb"],
+            dynamic_axes={
+                "latents": {0: "batch"},
+                "rgb": {0: "batch"},
+            },
+        )
+    print(f"[ONNX] Done in {perf_counter() - t0:.1f}s ({onnx_path.stat().st_size / 1024**2:.2f} MB)")
+
+    del decoder, dummy_latents
+    gc.collect()
+    torch.cuda.empty_cache()
+    return onnx_path
+
+
+def _build_predicted_latent_batches(
+    avatar_id: str,
+    *,
+    fp16_engine: Path = DEFAULT_FP16_ENGINE,
+    batch_size: int = 8,
+    num_batches: int = 16,
+) -> list[torch.Tensor]:
+    samples = build_calibration_samples(avatar_id, batch_size=batch_size, num_batches=num_batches)
+    device = torch.device("cuda")
+    t_zero = torch.tensor([0], device=device)
+    predictor = TensorRTUNet(None, str(fp16_engine), dtype=torch.float16)
+    pred_batches: list[torch.Tensor] = []
+    with torch.no_grad():
+        for b_lat, b_aud in samples:
+            out = predictor(b_lat, t_zero, encoder_hidden_states=b_aud).sample
+            pred_batches.append(out.detach().clone())
+    del predictor, samples
+    gc.collect()
+    torch.cuda.empty_cache()
+    return pred_batches
+
+
+def export_taesd_int8_qdq_onnx(
+    pred_latent_batches: list[torch.Tensor],
+    onnx_path: Path = DEFAULT_TAESD_ONNX_INT8_PATH,
+    taesd_dir: Path = DEFAULT_TAESD_DIR,
+    max_batch: int = 8,
+) -> Path:
+    """Calibrate TAESD decoder activations on real UNet latents and export opset-19 Q/DQ ONNX."""
+    if not pred_latent_batches:
+        raise ValueError("TAESD INT8 Q/DQ export requires real predicted latent batches")
+
+    onnx_path.parent.mkdir(parents=True, exist_ok=True)
+    for stale in onnx_path.parent.iterdir():
+        if stale.is_file():
+            stale.unlink()
+
+    device = torch.device("cuda")
+    decoder = _load_taesd_decoder(device, taesd_dir)
+    convs = [(name, mod) for name, mod in decoder.named_modules() if isinstance(mod, nn.Conv2d)]
+    # Exclude first and last Conv2d to protect dynamic range and output color fidelity.
+    targets = [(name, mod) for name, mod in convs[1:-1] if mod.out_channels >= 16]
+
+    act_amax: dict[str, float] = {}
+    hooks = []
+
+    def _make_hook(mod_name: str):
+        def _hook(_mod, inputs):
+            x = inputs[0].detach()
+            flat = x.abs().reshape(-1)
+            step = max(1, flat.numel() // 262144)
+            val = float(torch.quantile(flat[::step].float(), 0.9995).item())
+            if val > act_amax.get(mod_name, 0.0):
+                act_amax[mod_name] = val
+        return _hook
+
+    for name, mod in targets:
+        hooks.append(mod.register_forward_pre_hook(_make_hook(name)))
+
+    print(f"[Calib] Running TAESD PTQ calibration across {len(pred_latent_batches)} batches ({len(targets)} Conv2d)...")
+    with torch.no_grad():
+        for b_pred in pred_latent_batches:
+            _ = decoder(b_pred)
+        torch.cuda.synchronize()
+    for h in hooks:
+        h.remove()
+
+    for name, mod in targets:
+        amax = max(act_amax.get(name, 1.0), 1e-4)
+        act_scale = torch.tensor(amax / 127.0, dtype=torch.float32, device=device).clamp(min=1e-4).half()
+        w_amax = mod.weight.detach().abs().float().amax(dim=(1, 2, 3)).clamp(min=1e-4)
+        w_scale = (w_amax / 127.0).clamp(min=1e-4).half()
+        _set_submodule(decoder, name, _QDQConv2d(mod, act_scale, w_scale))
+
+    dummy_latents = torch.randn((min(2, max_batch), 4, 32, 32), device=device, dtype=torch.float16)
+    print(f"[ONNX] Exporting TAESD INT8 Q/DQ ONNX (opset 19) -> {onnx_path} ...")
+    t0 = perf_counter()
+    with torch.no_grad():
+        torch.onnx.export(
+            decoder,
+            (dummy_latents,),
+            str(onnx_path),
+            dynamo=False,
+            export_params=True,
+            opset_version=19,
+            do_constant_folding=True,
+            input_names=["latents"],
+            output_names=["rgb"],
+            dynamic_axes={
+                "latents": {0: "batch"},
+                "rgb": {0: "batch"},
+            },
+        )
+    print(f"[ONNX] Done in {perf_counter() - t0:.1f}s ({onnx_path.stat().st_size / 1024**2:.2f} MB)")
+
+    del decoder, dummy_latents
+    gc.collect()
+    torch.cuda.empty_cache()
+    return onnx_path
+
+
+def build_taesd_engine(
+    onnx_path: Path,
+    engine_path: Path,
+    *,
+    label: str,
+    max_batch: int = 8,
+) -> Path:
+    import tensorrt as trt
+
+    logger = trt.Logger(trt.Logger.WARNING)
+    builder = trt.Builder(logger)
+    network = builder.create_network(1 << int(trt.NetworkDefinitionCreationFlag.STRONGLY_TYPED))
+    parser = trt.OnnxParser(network, logger)
+
+    if not parser.parse_from_file(str(onnx_path)):
+        errors = "\n".join(str(parser.get_error(i)) for i in range(parser.num_errors))
+        raise RuntimeError(f"ONNX parse failed for {onnx_path}:\n{errors}")
+
+    config = builder.create_builder_config()
+    config.set_memory_pool_limit(trt.MemoryPoolType.WORKSPACE, 1 * 1024**3)
+    config.profiling_verbosity = trt.ProfilingVerbosity.DETAILED
+
+    profile = builder.create_optimization_profile()
+    profile.set_shape("latents", (1, 4, 32, 32), (max_batch, 4, 32, 32), (max_batch, 4, 32, 32))
+    config.add_optimization_profile(profile)
+
+    print(f"[TensorRT] Building TAESD {label} engine from {onnx_path.name} -> {engine_path} ...")
+    t0 = perf_counter()
+    serialized = builder.build_serialized_network(network, config)
+    if serialized is None:
+        raise RuntimeError(f"TensorRT failed to build TAESD {label} engine")
+    engine_bytes = bytes(serialized)
+    engine_path.parent.mkdir(parents=True, exist_ok=True)
+    engine_path.write_bytes(engine_bytes)
+    elapsed = perf_counter() - t0
+
+    runtime = trt.Runtime(logger)
+    engine = runtime.deserialize_cuda_engine(engine_bytes)
+    io_summary = [
+        f"{engine.get_tensor_name(i)}:{engine.get_tensor_dtype(engine.get_tensor_name(i))}"
+        for i in range(engine.num_io_tensors)
+    ]
+    info = engine.create_engine_inspector().get_engine_information(trt.LayerInformationFormat.ONELINE)
+    int8_layers = sum(1 for line in info.splitlines() if '"Int8"' in line or "Datatype: Int8" in line)
+    print(
+        f"[TensorRT] Built {engine_path.name} in {elapsed:.1f}s "
+        f"({engine_path.stat().st_size / 1024**2:.2f} MB | IO={io_summary} | Int8-refs={int8_layers})"
+    )
+    del engine, runtime, serialized
     return engine_path
 
 
@@ -527,12 +756,71 @@ def _render_comparison_grid(
     print(f"[Plot] Saved side-by-side comparison grid -> {out_path}")
 
 
+def _measure_resident_vram(
+    fp16_engine: Path,
+    taesd_fp16_engine: Path,
+    taesd_dir: Path,
+) -> None:
+    """Measure isolated resident GPU memory: legacy PyTorch vs zero-idle TRT vs encoder unload."""
+    from src.avatars.musetalk.avatar import load_model
+    from src.avatars.musetalk.utils.utils import load_sd_vae_model
+
+    print("\n=== RESIDENT GPU MEMORY COMPARISON (Jetson AGX Orin Unified Memory) ===")
+    for label, kwargs in (
+        ("Legacy PyTorch (UNet + SD-VAE + Whisper)", {}),
+        (
+            "TRT-only (TRT UNet + TRT TAESD + Whisper)",
+            {
+                "unet_engine_path": str(fp16_engine),
+                "tiny_vae_engine_path": str(taesd_fp16_engine),
+                "tiny_vae_path": str(taesd_dir),
+            },
+        ),
+    ):
+        gc.collect()
+        torch.cuda.empty_cache()
+        free_before, total = torch.cuda.mem_get_info()
+        alloc_before = torch.cuda.memory_allocated()
+        model = load_model(**kwargs)
+        torch.cuda.synchronize()
+        free_after, _ = torch.cuda.mem_get_info()
+        alloc_after = torch.cuda.memory_allocated()
+        delta_alloc_mb = (alloc_after - alloc_before) / 1024**2
+        delta_sys_mb = (free_before - free_after) / 1024**2
+        print(
+            f"  {label:44s} | torch_alloc={delta_alloc_mb:7.1f} MB | "
+            f"mem_get_info_used={delta_sys_mb:7.1f} MB (total={total/1024**2:.0f} MB)"
+        )
+        del model
+        gc.collect()
+        torch.cuda.empty_cache()
+
+    # Check SD-VAE encoder-only lifecycle (character build latent cache)
+    alloc_base = torch.cuda.memory_allocated()
+    free_base, _ = torch.cuda.mem_get_info()
+    enc_vae = load_sd_vae_model(device=torch.device("cuda"), use_float16=True, encoder_only=True)
+    torch.cuda.synchronize()
+    enc_alloc_mb = (torch.cuda.memory_allocated() - alloc_base) / 1024**2
+    enc_sys_mb = (free_base - torch.cuda.mem_get_info()[0]) / 1024**2
+    enc_vae.release()
+    del enc_vae
+    gc.collect()
+    torch.cuda.empty_cache()
+    after_rel_mb = (torch.cuda.memory_allocated() - alloc_base) / 1024**2
+    print(
+        f"  {'SD-VAE Encoder-only (loaded -> released)':44s} | "
+        f"loaded={enc_alloc_mb:7.1f} MB (sys {enc_sys_mb:6.1f} MB) -> after_release={after_rel_mb:5.2f} MB"
+    )
+
+
 def benchmark_all(
     avatar_id: str = "musetalk_avatar",
     *,
     fp16_engine: Path = DEFAULT_FP16_ENGINE,
     int8_engine: Path = DEFAULT_INT8_ENGINE,
     taesd_dir: Path = DEFAULT_TAESD_DIR,
+    taesd_fp16_engine: Path = DEFAULT_TAESD_FP16_ENGINE,
+    taesd_int8_engine: Path = DEFAULT_TAESD_INT8_ENGINE,
     plot_path: Path = DEFAULT_PLOT_PATH,
 ) -> None:
     device = torch.device("cuda")
@@ -557,7 +845,6 @@ def benchmark_all(
 
     def _run_case(label: str, predictor, decoder, is_ref_pt: bool = False):
         torch.cuda.reset_peak_memory_stats()
-        # Warmup
         with torch.no_grad():
             for _ in range(3):
                 p = predictor(sample_lat, t_zero, encoder_hidden_states=sample_aud).sample
@@ -579,7 +866,6 @@ def benchmark_all(
                 t_d8.append((t2 - t1) * 1000.0)
                 t_tot8.append((t2 - t0) * 1000.0)
 
-            # batch=1 UNet latency
             l1, a1 = sample_lat[:1].contiguous(), sample_aud[:1].contiguous()
             t_u1, t_d1 = [], []
             for _ in range(15):
@@ -594,7 +880,6 @@ def benchmark_all(
                 t_u1.append((t1 - t0) * 1000.0)
                 t_d1.append((t2 - t1) * 1000.0)
 
-            # Accuracy over 24 real frames
             maes, rmses = [], []
             decoded_imgs: list[np.ndarray] = []
             for b_idx in range(3):
@@ -612,6 +897,7 @@ def benchmark_all(
             "unet8_ms": float(np.mean(t_u8)),
             "unet8_p95": float(np.percentile(t_u8, 95)),
             "dec8_ms": float(np.mean(t_d8)),
+            "dec1_ms": float(np.mean(t_d1)),
             "tot8_ms": float(np.mean(t_tot8)),
             "tot8_p95": float(np.percentile(t_tot8, 95)),
             "per_frame_ms": float(np.mean(t_tot8) / 8.0),
@@ -633,47 +919,79 @@ def benchmark_all(
     results.append(_run_case("1. PyTorch FP16 + SD-VAE", pt_unet, sd_vae, is_ref_pt=True))
     results.append(_run_case("2. PyTorch FP16 + TAESD", pt_unet, tiny_vae, is_ref_pt=True))
 
-    trt_fp16 = TensorRTUNet(pt_unet, str(fp16_engine))
+    trt_fp16 = TensorRTUNet(None, str(fp16_engine), dtype=torch.float16)
     assert not trt_fp16._failed
-    results.append(_run_case("3. TRT FP16 + SD-VAE", trt_fp16, sd_vae))
-    results.append(_run_case("4. TRT FP16 + TAESD (預設)", trt_fp16, tiny_vae))
-    del trt_fp16
-    gc.collect()
-    torch.cuda.empty_cache()
+    results.append(_run_case("3. TRT UNet FP16 + PT TAESD", trt_fp16, tiny_vae))
 
-    int8_samples = None
-    if int8_engine.is_file():
-        trt_int8 = TensorRTUNet(pt_unet, str(int8_engine))
-        assert not trt_int8._failed
-        res_int8 = _run_case("5. TRT INT8+FP16 + TAESD", trt_int8, tiny_vae)
-        results.append(res_int8)
-        int8_samples = res_int8["samples"]
-        del trt_int8
+    trt_taesd_samples = None
+    if taesd_fp16_engine.is_file():
+        trt_taesd_fp16 = TensorRTTinyVAEDecoder(str(taesd_fp16_engine))
+        assert not trt_taesd_fp16._failed
+        res_td_fp16 = _run_case("4. TRT UNet+TAESD FP16 (預設)", trt_fp16, trt_taesd_fp16)
+        results.append(res_td_fp16)
+        trt_taesd_samples = res_td_fp16["samples"]
+        del trt_taesd_fp16
         gc.collect()
         torch.cuda.empty_cache()
 
+    taesd_int8_samples = None
+    if taesd_int8_engine.is_file():
+        trt_taesd_int8 = TensorRTTinyVAEDecoder(str(taesd_int8_engine))
+        assert not trt_taesd_int8._failed
+        res_td_int8 = _run_case("5. TRT UNet FP16+TAESD INT8", trt_fp16, trt_taesd_int8)
+        results.append(res_td_int8)
+        taesd_int8_samples = res_td_int8["samples"]
+        del trt_taesd_int8
+        gc.collect()
+        torch.cuda.empty_cache()
+
+    del trt_fp16, pt_unet, sd_vae, tiny_vae, ref_latents, eval_batches
+    gc.collect()
+    torch.cuda.empty_cache()
+
     print("\n=== MUSETALK TENSORRT vs PYTORCH COMPARISON (Orin MAXN, batch=8, 25 FPS=40.0ms/f) ===")
     header = (
-        f"{'Mode':30s} | {'UNet8':>7s} | {'Dec8':>7s} | {'ms/f':>6s} | {'p95/f':>6s} | {'FPS':>5s} | "
-        f"{'b=1':>6s} | {'VRAM':>7s} | {'LatMAE':>7s} | {'PSNR(SD)':>8s} | {'SSIM(SD)':>8s} | {'PSNR(TD)':>8s}"
+        f"{'Mode':30s} | {'UNet8':>7s} | {'Dec8':>7s} | {'Dec1':>6s} | {'ms/f':>6s} | {'p95/f':>6s} | "
+        f"{'FPS':>5s} | {'b=1':>6s} | {'PSNR(SD)':>8s} | {'SSIM(SD)':>8s} | {'PSNR(TD)':>8s} | {'SSIM(TD)':>8s}"
     )
     print(header)
     print("-" * len(header))
     for r in results:
         print(
-            f"{r['label']:30s} | {r['unet8_ms']:7.2f} | {r['dec8_ms']:7.2f} | {r['per_frame_ms']:6.2f} | "
-            f"{r['tot8_p95']/8.0:6.2f} | {r['fps']:5.1f} | {r['tot1_ms']:6.2f} | {r['vram_alloc_mb']:7.1f} | "
-            f"{r['latent_mae']:7.5f} | {r['psnr_vs_sdvae']:8.2f} | {r['ssim_vs_sdvae']:8.4f} | {r['psnr_vs_taesd']:8.2f}"
+            f"{r['label']:30s} | {r['unet8_ms']:7.2f} | {r['dec8_ms']:7.2f} | {r['dec1_ms']:6.2f} | "
+            f"{r['per_frame_ms']:6.2f} | {r['tot8_p95']/8.0:6.2f} | {r['fps']:5.1f} | {r['tot1_ms']:6.2f} | "
+            f"{r['psnr_vs_sdvae']:8.2f} | {r['ssim_vs_sdvae']:8.4f} | {r['psnr_vs_taesd']:8.2f} | {r['ssim_vs_taesd']:8.4f}"
+        )
+
+    # Explicit acceptance gates for TRT TAESD FP16
+    td_fp16 = next((r for r in results if r["label"].startswith("4.")), None)
+    if td_fp16 is not None:
+        psnr_ok = td_fp16["psnr_vs_taesd"] >= 40.0
+        ssim_ok = td_fp16["ssim_vs_taesd"] >= 0.995
+        print(
+            f"\n[Acceptance] TRT TAESD FP16 vs PT TAESD: "
+            f"PSNR={td_fp16['psnr_vs_taesd']:.2f} dB (>=40.0: {'PASS' if psnr_ok else 'FAIL'}), "
+            f"SSIM={td_fp16['ssim_vs_taesd']:.5f} (>=0.995: {'PASS' if ssim_ok else 'FAIL'})"
         )
 
     grid_cols = [
         ("PyTorch + SD-VAE", results[0]["samples"]),
         ("PyTorch + TAESD", results[1]["samples"]),
-        ("TRT FP16 + TAESD", results[3]["samples"]),
+        ("TRT UNet + PT TAESD", results[2]["samples"]),
     ]
-    if int8_samples is not None:
-        grid_cols.append(("TRT INT8 + TAESD", int8_samples))
-    _render_comparison_grid(grid_cols, [ref_taesd_imgs[0], ref_taesd_imgs[9], ref_taesd_imgs[18]], int8_samples, plot_path)
+    if trt_taesd_samples is not None:
+        grid_cols.append(("TRT UNet + TAESD FP16", trt_taesd_samples))
+    if taesd_int8_samples is not None:
+        grid_cols.append(("TRT UNet + TAESD INT8", taesd_int8_samples))
+    _render_comparison_grid(
+        grid_cols,
+        [ref_taesd_imgs[0], ref_taesd_imgs[9], ref_taesd_imgs[18]],
+        taesd_int8_samples,
+        plot_path,
+    )
+
+    if fp16_engine.is_file() and taesd_fp16_engine.is_file():
+        _measure_resident_vram(fp16_engine, taesd_fp16_engine, taesd_dir)
 
 
 def main() -> None:
@@ -683,12 +1001,20 @@ def main() -> None:
     parser.add_argument("--export-onnx", action="store_true")
     parser.add_argument("--build-fp16", action="store_true")
     parser.add_argument("--build-int8", action="store_true")
+    parser.add_argument("--export-taesd-onnx", action="store_true")
+    parser.add_argument("--build-taesd-fp16", action="store_true")
+    parser.add_argument("--build-taesd-int8", action="store_true")
+    parser.add_argument("--taesd-all", action="store_true")
     parser.add_argument("--benchmark", action="store_true")
     parser.add_argument("--all", action="store_true")
     args = parser.parse_args()
 
     if args.all:
-        args.export_onnx = args.build_fp16 = args.build_int8 = args.benchmark = True
+        args.export_onnx = args.build_fp16 = args.build_int8 = True
+        args.export_taesd_onnx = args.build_taesd_fp16 = True
+        args.benchmark = True
+    if args.taesd_all:
+        args.export_taesd_onnx = args.build_taesd_fp16 = args.benchmark = True
 
     if args.export_onnx:
         export_unet_onnx(DEFAULT_ONNX_PATH, max_batch=args.max_batch)
@@ -705,6 +1031,34 @@ def main() -> None:
         gc.collect()
         torch.cuda.empty_cache()
         build_engine(DEFAULT_ONNX_INT8_PATH, DEFAULT_INT8_ENGINE, label="INT8+FP16 Q/DQ", max_batch=args.max_batch)
+
+    if args.export_taesd_onnx:
+        export_taesd_onnx(DEFAULT_TAESD_ONNX_PATH, DEFAULT_TAESD_DIR, max_batch=args.max_batch)
+
+    if args.build_taesd_fp16:
+        if not DEFAULT_TAESD_ONNX_PATH.is_file():
+            export_taesd_onnx(DEFAULT_TAESD_ONNX_PATH, DEFAULT_TAESD_DIR, max_batch=args.max_batch)
+        build_taesd_engine(DEFAULT_TAESD_ONNX_PATH, DEFAULT_TAESD_FP16_ENGINE, label="FP16", max_batch=args.max_batch)
+
+    if args.build_taesd_int8:
+        if not DEFAULT_FP16_ENGINE.is_file():
+            raise FileNotFoundError(f"UNet FP16 engine required for TAESD INT8 calibration: {DEFAULT_FP16_ENGINE}")
+        pred_batches = _build_predicted_latent_batches(
+            args.avatar,
+            fp16_engine=DEFAULT_FP16_ENGINE,
+            batch_size=args.max_batch,
+            num_batches=16,
+        )
+        export_taesd_int8_qdq_onnx(pred_batches, DEFAULT_TAESD_ONNX_INT8_PATH, DEFAULT_TAESD_DIR, max_batch=args.max_batch)
+        del pred_batches
+        gc.collect()
+        torch.cuda.empty_cache()
+        build_taesd_engine(
+            DEFAULT_TAESD_ONNX_INT8_PATH,
+            DEFAULT_TAESD_INT8_ENGINE,
+            label="INT8+FP16 Q/DQ",
+            max_batch=args.max_batch,
+        )
 
     if args.benchmark:
         benchmark_all(args.avatar)

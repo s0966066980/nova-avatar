@@ -26,8 +26,10 @@ from src.avatars.musetalk.utils.utils import get_file_type,get_video_fps,datagen
 #from musetalk.utils.preprocessing import get_landmark_and_bbox,read_imgs,coord_placeholder
 from src.avatars.musetalk.myutil import get_image_blending
 from src.avatars.mouth_quality import enhance_from_config
-from src.avatars.musetalk.utils.utils import load_all_model
+from src.avatars.musetalk.utils.utils import load_all_model, load_sd_vae_model, load_unet_model
+from src.avatars.musetalk.models.unet import PositionalEncoding
 from src.avatars.musetalk.whisper.audio2feature import Audio2Feature
+from types import SimpleNamespace
 
 from src.avatars.musetalk.audio_stream_handler import (
     MuseAudioStreamHandler,
@@ -167,37 +169,106 @@ def _media_batch_is_current(audio_frames, media_guard, stage: str) -> bool:
     )
 
 
-def load_model(vae_engine_path="", *, tiny_vae_path="", unet_engine_path=""):
-    if vae_engine_path and tiny_vae_path:
+def load_model(
+    vae_engine_path="",
+    *,
+    tiny_vae_path="",
+    tiny_vae_engine_path="",
+    unet_engine_path="",
+):
+    if vae_engine_path and (tiny_vae_path or tiny_vae_engine_path):
         raise ValueError("Choose either TensorRT VAE or the approximate tiny decoder")
-    # load model weights
-    vae, unet, pe = load_all_model()
-    device = torch.device("cuda" if torch.cuda.is_available() else ("mps" if (hasattr(torch.backends, "mps") and torch.backends.mps.is_available()) else "cpu"))
+    device = torch.device(
+        "cuda"
+        if torch.cuda.is_available()
+        else ("mps" if (hasattr(torch.backends, "mps") and torch.backends.mps.is_available()) else "cpu")
+    )
     timesteps = torch.tensor([0], device=device)
-    pe = pe.half().to(device)
-    vae.vae = vae.vae.half().to(device)
-    #vae.vae.share_memory().to(device)
-    unet.model = unet.model.half().to(device)
-    if unet_engine_path:
+    pe = PositionalEncoding(d_model=384).half().to(device)
+    target_dtype = torch.float16 if device.type == "cuda" else torch.float32
+
+    def _load_sd_vae():
+        loaded = load_sd_vae_model(device=device, use_float16=True)
+        loaded.vae = loaded.vae.half().to(device)
+        return loaded
+
+    def _load_pytorch_unet():
+        loaded = load_unet_model(device=device, use_float16=True)
+        loaded.model = loaded.model.half().to(device)
+        return loaded
+
+    def _load_pytorch_unet_module():
+        return _load_pytorch_unet().model
+
+    def _load_tiny_vae(fallback_loader):
+        from .inference_optimization import TinyVAEDecoder
+
+        return TinyVAEDecoder(
+            None,
+            tiny_vae_path,
+            device=device,
+            dtype=target_dtype,
+            fallback_loader=fallback_loader,
+        )
+
+    # UNet: when TRT engine loads cleanly, skip loading PyTorch unet.pth (~1.64 GB).
+    unet = None
+    if unet_engine_path and device.type == "cuda":
         try:
             from .inference_optimization import TensorRTUNet
 
-            unet.model = TensorRTUNet(unet.model, unet_engine_path)
+            trt_unet = TensorRTUNet(
+                None,
+                unet_engine_path,
+                dtype=torch.float16,
+                fallback_loader=_load_pytorch_unet_module,
+            )
+            unet = SimpleNamespace(model=trt_unet, device=device, pe=pe)
             logger.info("Using optional TensorRT UNet: %s", unet_engine_path)
         except Exception as exc:
             logger.warning("TensorRT UNet unavailable; using original predictor: %s", exc)
-    #unet.model.share_memory()
+    if unet is None:
+        unet = _load_pytorch_unet()
+
     # Initialize audio processor and Whisper model
     audio_processor = Audio2Feature(model_path="./models/musetalk/whisper")
-    if tiny_vae_path:
-        try:
-            from .inference_optimization import TinyVAEDecoder
 
-            vae = TinyVAEDecoder(vae, tiny_vae_path)
+    # Decoder: prefer TAESD TRT -> PyTorch TAESD -> SD-VAE, without keeping
+    # unused weights resident on GPU/unified memory.
+    vae = None
+    if tiny_vae_engine_path:
+        def _tiny_fallback():
+            if tiny_vae_path:
+                try:
+                    return _load_tiny_vae(_load_sd_vae)
+                except Exception as exc:
+                    logger.warning("Tiny VAE unavailable; using original decoder: %s", exc)
+            return _load_sd_vae()
+
+        if device.type == "cuda":
+            try:
+                from .inference_optimization import TensorRTTinyVAEDecoder
+
+                vae = TensorRTTinyVAEDecoder(
+                    tiny_vae_engine_path,
+                    fallback_loader=_tiny_fallback,
+                )
+                logger.info("Using optional TensorRT Tiny VAE: %s", tiny_vae_engine_path)
+            except Exception as exc:
+                logger.warning("TensorRT Tiny VAE unavailable; using fallback decoder: %s", exc)
+        else:
+            logger.warning("TensorRT Tiny VAE requires CUDA; using fallback decoder")
+        if vae is None:
+            vae = _tiny_fallback()
+    elif tiny_vae_path:
+        try:
+            vae = _load_tiny_vae(_load_sd_vae)
             logger.info("Using approximate Tiny VAE: %s", tiny_vae_path)
         except Exception as exc:
             logger.warning("Tiny VAE unavailable; using original decoder: %s", exc)
-    if vae_engine_path:
+            vae = _load_sd_vae()
+    elif vae_engine_path:
+        vae = _load_sd_vae()
         try:
             from .vae_acceleration import TensorRTVAEDecoder
 
@@ -205,6 +276,9 @@ def load_model(vae_engine_path="", *, tiny_vae_path="", unet_engine_path=""):
             logger.info("Using optional TensorRT VAE: %s", vae_engine_path)
         except Exception as exc:
             logger.warning("TensorRT VAE unavailable; using original decoder: %s", exc)
+    else:
+        vae = _load_sd_vae()
+
     return vae, unet, pe, timesteps, audio_processor
 
 def load_avatar(avatar_id):
@@ -380,7 +454,7 @@ def inference(quit_event,batch_size,input_latent_list_cycle,audio_feat_queue,aud
             audio_feature_batch = audio_feature_batch.to(device=unet.device,
                                                             dtype=unet.model.dtype)
             audio_feature_batch = pe(audio_feature_batch)
-            latent_batch = latent_batch.to(dtype=unet.model.dtype)
+            latent_batch = latent_batch.to(device=unet.device, dtype=unet.model.dtype)
             # print('prepare time:',time.perf_counter()-t)
             # t=time.perf_counter()
 
@@ -541,7 +615,7 @@ class MuseTalkAvatar(BaseAvatar):
         audio_feature_batch = audio_feature_batch.to(device=self.unet.device,
                                                         dtype=self.unet.model.dtype)
         audio_feature_batch = self.pe(audio_feature_batch)
-        latent_batch = latent_batch.to(dtype=self.unet.model.dtype)
+        latent_batch = latent_batch.to(device=self.unet.device, dtype=self.unet.model.dtype)
 
         pred_latents = self.unet.model(latent_batch, 
                                     self.timesteps, 

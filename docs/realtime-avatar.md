@@ -3,12 +3,18 @@
 # Jetson 數字人即時生成測試
 
 `config/config_jetson_realtime.yaml` 是單一會話的固定回答診斷設定：
-MuseTalk、batch 8、25fps、直式 720×1280、FP16 TensorRT UNet，以及本機 TAESD
-輕量解碼器。原始設定檔仍使用原有解碼器。
+MuseTalk、batch 8、25fps、直式 720×1280、FP16 TensorRT UNet、FP16 TensorRT
+TAESD 輕量解碼器（`tiny_vae_engine_path`），並保留本機 PyTorch TAESD 目錄
+（`tiny_vae_path`）作為第一順位回退。原始設定檔仍使用原有解碼器。
 
-TAESD 是近似解碼，牙齒與唇部細節會略柔化。原 VAE 仍負責素材編碼；
-空的 `tiny_vae_path` 保留原 VAE。UNet engine 初始化或執行失敗會回退
-PyTorch；輕量解碼失敗會回退原 VAE。回退保留功能，但可能無法維持即時速度。
+TAESD 是近似解碼，牙齒與唇部細節會略柔化。啟用加速引擎時，啟動期不再
+預載或常駐閒置的 PyTorch UNet（約 1.64 GB）與 SD-VAE（約 160 MB）；
+只有角色製作／匯入需要原 SD-VAE Encoder 產生 `latents.pt`（卸載 decoder
+後約 68.4 MB，編碼完成立即釋放 GPU 記憶體）。`tiny_vae_engine_path` 與
+原 SD-VAE TensorRT 契約 `vae_engine_path` 互斥（詳見
+[ADR-0026](adr/0026-musetalk-trt-taesd-and-on-demand-vae.md)）。
+啟動期失敗依序回退（TAESD TRT → PyTorch TAESD → SD-VAE；UNet TRT →
+PyTorch UNet）；推論期失敗則釋放引擎並從磁碟按需延遲載入回退模型。
 TAESD 的模型、MIT 授權及作者資料見 [第三方聲明](../THIRD_PARTY_NOTICES.md)。
 
 ## 本機檔案
@@ -17,13 +23,32 @@ TAESD 的模型、MIT 授權及作者資料見 [第三方聲明](../THIRD_PARTY_
 
 - `.local/jetson/taesd/`：`madebyollin/taesd`，revision
   `614f76814bbe30edbe2e627ace1c2234c81a2c0e`。
+- `.local/jetson/musetalk-taesd-fp16.engine`：由本機 TAESD Decoder 建置的
+  FP16 TensorRT 引擎（`2.61 MB`），batch 1–8，輸入 FP16
+  `latents [N,4,32,32]`（已縮放，`scaling_factor = 1.0`），輸出 `[0, 1]`
+  FP16 `rgb [N,3,256,256]`，並於同一個 CUDA stream 的 GPU 端完成
+  `uint8 BGR` 轉換後 D2H。
 - `.local/jetson/musetalk-unet-fp16.engine`：由目前 MuseTalk UNet
   在 Orin 上建置；零 diffusion timestep，batch 1–8，輸入 FP16
   `sample [N,8,32,32]`、`encoder_hidden_states [N,50,384]`，
   輸出 `latent [N,4,32,32]`。
 
+建置 TAESD TensorRT 引擎並執行完整基準測試（含 VRAM 與 PSNR/SSIM 驗收）：
+
+```bash
+uv run python scripts/ops/build_musetalk_tensorrt.py --taesd-all --avatar musetalk_avatar
+```
+
+選用 INT8 實驗對照：`--build-taesd-int8`（不作為預設）。
+2026-12-22 Orin 實測（`musetalk_avatar`、`batch=8`）：
+`TRT UNet FP16 + TRT TAESD FP16` 解碼 `17.01 ms/batch=8`（`3.34 ms/batch=1`）、
+端到端 **`12.96 ms/幀`（`77.1 FPS`，`p95 = 13.30 ms/幀`）**；對 PyTorch TAESD
+`PSNR = 57.42 dB`、`SSIM = 0.99913`；PyTorch CUDA 配置由 `1881.4 MB` 降至
+`76.3 MB`（省 `1805.1 MB`），啟動峰值行程 RSS 由 `7679.1 MB` 降至 `4410.0 MB`
+（省 `3269.1 MB`）。視覺對照圖位於
+[musetalk-trt-taesd-comparison-2026-12-22.png](reports/musetalk-trt-taesd-comparison-2026-12-22.png)。
+
 Engine 需與目前模型、GPU 及 TensorRT 相容；換機或更新模型後重新建置。
-匯出與建置實驗留在 `.scratch/realtime-avatar/`，包括數值比較結果。
 需要下載 TAESD 時可使用：
 
 ```bash

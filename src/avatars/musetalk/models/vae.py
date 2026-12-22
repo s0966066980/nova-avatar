@@ -5,6 +5,7 @@
 # See third_party/licenses/MuseTalk-LICENSE.txt.
 
 from diffusers import AutoencoderKL
+import gc
 import torch
 import torchvision.transforms as transforms
 import torch.nn.functional as F
@@ -113,6 +114,19 @@ class VAE():
         image = image[...,::-1] # RGB to BGR
         return image
     
+    def drop_decoder(self):
+        """Release decoder weights when only latent encoding is needed."""
+        if self.vae is not None:
+            if hasattr(self.vae, "decoder"):
+                self.vae.decoder = None
+            if hasattr(self.vae, "post_quant_conv"):
+                self.vae.post_quant_conv = None
+        gc.collect()
+
+    def release(self):
+        """Drop the underlying AutoencoderKL reference to free GPU memory."""
+        self.vae = None
+
     def get_latents_for_unet(self,img):
         """
         Prepare latent variables for a U-Net model.
