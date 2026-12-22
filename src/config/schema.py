@@ -86,7 +86,7 @@ class ModelConfig:
 @dataclass
 class TTSConfig:
     """TTS 配置"""
-    type: str = "edgetts"  # edgetts | googletts | melotts | chatterbox
+    type: str = "edgetts"  # edgetts | googletts | melotts | chatterbox | magpietts
     variant: str = ""
     locale_overrides: dict[str, dict[str, str]] = field(default_factory=dict)
     mode: str = "auto"

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from pathlib import Path
 
 import pytest
 
@@ -20,7 +21,6 @@ AREA_BY_FILE = {
     "test_avatar_safe_loading.py": "avatar",
     "test_avatar_transition.py": "avatar",
     "test_avatar_performance.py": "avatar",
-    "test_bluemagpie_tts.py": "speech",
     "test_branding_compliance.py": "governance",
     "test_chatterbox_tts.py": "speech",
     "test_cloud_llm.py": "llm",
@@ -54,6 +54,7 @@ AREA_BY_FILE = {
     "test_lfm_protocol.py": "llm",
     "test_llm_router.py": "llm",
     "test_llm_text_normalizer.py": "llm",
+    "test_magpie_tts.py": "speech",
     "test_media_fencing.py": "conversation",
     "test_mouth_continuity.py": "avatar",
     "test_mouth_quality.py": "avatar",
@@ -145,3 +146,12 @@ def _voice_test_history_in_tmp(
         "NOVA_AVATAR_VOICE_TEST_HISTORY",
         str(tmp_path_factory.mktemp("voice-history") / "history.json"),
     )
+
+
+@pytest.fixture(autouse=True)
+def _isolate_runtime_state_dir(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Isolate runtime state writes so unpatched tests never touch real config/runtime_overrides.yaml."""
+    monkeypatch.setenv("NOVA_AVATAR_STATE_DIR", str(tmp_path / "state"))

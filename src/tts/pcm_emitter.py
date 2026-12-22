@@ -59,6 +59,7 @@ class StreamingSilenceTrimmer:
         onset_threshold: float = ONSET_THRESHOLD,
         max_preroll_seconds: float = MAX_PREROLL_SECONDS,
         silence_guard_seconds: Optional[float] = None,
+        trailing_fade_seconds: float = 0.0,
     ):
         self.frame_size = max(1, int(sample_rate * FRAME_SECONDS))
         self.activity_threshold = (
@@ -73,10 +74,14 @@ class StreamingSilenceTrimmer:
         self.silence_guard_frames = max(0, round(guard_seconds / FRAME_SECONDS))
         self.max_preroll_frames = max(1, round(max_preroll_seconds / FRAME_SECONDS))
         self.trailing_frames = max(0, round(trailing_pause_seconds / FRAME_SECONDS))
+        self.trailing_fade_samples = max(
+            0, round(sample_rate * max(0.0, float(trailing_fade_seconds or 0.0)))
+        )
         self._remainder = np.empty(0, dtype=np.float32)
         self._preroll: deque[np.ndarray] = deque()
         self._trailing: list[np.ndarray] = []
         self._started = False
+        self.emitted_trailing_fade = False
         self.retained_preroll_samples = 0
 
     @property
@@ -158,13 +163,41 @@ class StreamingSilenceTrimmer:
             output.extend(self._process_block(partial_block))
             self._remainder = np.empty(0, dtype=np.float32)
         if self._started:
-            output.extend(self._trailing[: self.trailing_frames])
-        self._trailing.clear()
-        if partial_block is not None:
+            trailing_blocks = list(self._trailing[: self.trailing_frames])
+            if partial_block is not None:
+                output = [
+                    item[:partial_size] if item is partial_block else item
+                    for item in output
+                ]
+                trailing_blocks = [
+                    item[:partial_size] if item is partial_block else item
+                    for item in trailing_blocks
+                ]
+            if self.trailing_fade_samples > 0 and trailing_blocks:
+                tail = np.concatenate(trailing_blocks).astype(np.float32, copy=True)
+                fade_n = min(tail.size, self.trailing_fade_samples)
+                if fade_n > 1:
+                    fade = 0.5 * (
+                        1.0 + np.cos(np.linspace(0.0, np.pi, fade_n, dtype=np.float32))
+                    )
+                    tail[:fade_n] *= fade.astype(np.float32, copy=False)
+                elif fade_n == 1:
+                    tail[0] = 0.0
+                tail[fade_n:] = 0.0
+                output.append(tail)
+                self.emitted_trailing_fade = True
+            else:
+                output.extend(trailing_blocks)
+                self.emitted_trailing_fade = False
+        elif partial_block is not None:
             output = [
                 item[:partial_size] if item is partial_block else item
                 for item in output
             ]
+            self.emitted_trailing_fade = False
+        else:
+            self.emitted_trailing_fade = False
+        self._trailing.clear()
         return (
             np.concatenate(output)
             if output
@@ -185,12 +218,22 @@ class TurnPCMEmitter:
         start_media_sequence: int = 0,
         chunk_guard: Optional[Callable[[int], bool]] = None,
         frame_sink=None,
+        activity_threshold: float = ACTIVITY_THRESHOLD,
+        onset_threshold: float = ONSET_THRESHOLD,
+        trailing_pause_seconds: float = TRAILING_PAUSE_SECONDS,
+        trailing_fade_seconds: float = 0.0,
     ):
         self.owner = owner
         self.text = text
         self.textevent = textevent
         self.frame_sink = frame_sink or DirectFrameSink(owner.parent)
-        self.trimmer = StreamingSilenceTrimmer(owner.sample_rate)
+        self.trimmer = StreamingSilenceTrimmer(
+            owner.sample_rate,
+            activity_threshold=activity_threshold,
+            onset_threshold=onset_threshold,
+            trailing_pause_seconds=trailing_pause_seconds,
+            trailing_fade_seconds=trailing_fade_seconds,
+        )
         self.samples = np.empty(0, dtype=np.float32)
         self.pending_chunk = None
         self.emitted_chunks = 0
@@ -272,5 +315,19 @@ class TurnPCMEmitter:
             self.pending_chunk = padded.astype(np.float32, copy=False)
             self.samples = np.empty(0, dtype=np.float32)
         if self.pending_chunk is not None:
+            if (
+                self.trimmer.trailing_fade_samples > 0
+                and not getattr(self.trimmer, "emitted_trailing_fade", False)
+            ):
+                chunk = self.pending_chunk.astype(np.float32, copy=True)
+                fade_n = min(chunk.size, self.trimmer.trailing_fade_samples)
+                if fade_n > 1:
+                    fade = 0.5 * (
+                        1.0 + np.cos(np.linspace(0.0, np.pi, fade_n, dtype=np.float32))
+                    )
+                    chunk[-fade_n:] *= fade.astype(np.float32, copy=False)
+                elif fade_n == 1:
+                    chunk[-1] = 0.0
+                self.pending_chunk = chunk
             self._emit(self.pending_chunk, final=True)
             self.pending_chunk = None

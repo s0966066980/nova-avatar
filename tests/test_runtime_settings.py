@@ -527,10 +527,11 @@ class ApplyAvatarGuardTests(unittest.TestCase):
 class SpeechSettingsTests(unittest.TestCase):
     def test_catalog_contains_edgetts_and_googletts(self):
         ids = {item["id"] for item in speech_snapshot(Config())["tts"]["engines"]}
-        self.assertEqual(ids, {"edgetts", "googletts", "melotts", "chatterbox", "bluemagpie"})
+        self.assertEqual(ids, {"edgetts", "googletts", "melotts", "chatterbox", "magpietts"})
         self.assertTrue(
             ids.isdisjoint(
                 {
+                    "bluemagpie",
                     "azuretts",
                     "cosyvoice_api",
                     "doubao",

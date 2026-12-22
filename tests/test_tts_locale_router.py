@@ -36,7 +36,7 @@ def test_tts_config_variant_and_locale_overrides_defaults_and_round_trip(tmp_pat
     cfg.tts.type = "chatterbox"
     cfg.tts.variant = "multilingual"
     cfg.tts.locale_overrides = {
-        "zh-TW": {"type": "bluemagpie", "variant": "v1"},
+        "zh-TW": {"type": "magpietts"},
         "en-US": {"type": "chatterbox", "variant": "turbo"},
     }
     overrides.persist_runtime_overrides(cfg)
@@ -44,7 +44,7 @@ def test_tts_config_variant_and_locale_overrides_defaults_and_round_trip(tmp_pat
     loaded_dict = overrides.load_runtime_overrides()
     assert loaded_dict["tts"]["variant"] == "multilingual"
     assert loaded_dict["tts"]["locale_overrides"] == {
-        "zh-TW": {"type": "bluemagpie", "variant": "v1"},
+        "zh-TW": {"type": "magpietts"},
         "en-US": {"type": "chatterbox", "variant": "turbo"},
     }
 
@@ -52,7 +52,7 @@ def test_tts_config_variant_and_locale_overrides_defaults_and_round_trip(tmp_pat
     assert reloaded.tts.type == "chatterbox"
     assert reloaded.tts.variant == "multilingual"
     assert reloaded.tts.locale_overrides == {
-        "zh-TW": {"type": "bluemagpie", "variant": "v1"},
+        "zh-TW": {"type": "magpietts"},
         "en-US": {"type": "chatterbox", "variant": "turbo"},
     }
 
@@ -67,6 +67,7 @@ def test_validate_tts_locale_overrides_enforces_engine_and_locale_compatibility(
         "googletts",
         "melotts",
         "chatterbox",
+        "magpietts",
     )
 
     for main_engine in FOUR_LOCALE_MAIN_TTS_ENGINES:
@@ -75,14 +76,14 @@ def test_validate_tts_locale_overrides_enforces_engine_and_locale_compatibility(
     validated = validate_tts_locale_overrides(
         "edgetts",
         {
-            "zh_tw": {"type": "bluemagpie", "variant": "V1"},
+            "zh_tw": {"type": "magpietts"},
             "en_us": {"type": "chatterbox", "variant": "Turbo"},
             "ja-JP": {"type": "chatterbox", "variant": "multilingual"},
             "ko-KR": {"type": "chatterbox", "variant": ""},
         },
     )
     assert validated == {
-        "zh-TW": {"type": "bluemagpie", "variant": "v1"},
+        "zh-TW": {"type": "magpietts"},
         "en-US": {"type": "chatterbox", "variant": "turbo"},
         "ja-JP": {"type": "chatterbox", "variant": "multilingual"},
         "ko-KR": {"type": "chatterbox"},
@@ -90,23 +91,17 @@ def test_validate_tts_locale_overrides_enforces_engine_and_locale_compatibility(
 
     assert validate_tts_locale_overrides(
         "chatterbox",
-        {"zh-TW": {"type": "bluemagpie", "variant": "v2"}},
+        {"zh-TW": {"type": "melotts"}},
         main_variant="multilingual",
-    ) == {"zh-TW": {"type": "bluemagpie", "variant": "v2"}}
+    ) == {"zh-TW": {"type": "melotts"}}
 
-    # Single-locale engines/variants cannot be global main engine
+    # Removed/single-locale engines cannot be global main engine or unsupported override
     with pytest.raises(ValueError):
         validate_tts_locale_overrides("bluemagpie", {})
     with pytest.raises(ValueError):
+        validate_tts_locale_overrides("edgetts", {"zh-TW": {"type": "bluemagpie", "variant": "v1"}})
+    with pytest.raises(ValueError):
         validate_tts_locale_overrides("chatterbox", {}, main_variant="turbo")
-
-    # bluemagpie only allowed in zh-TW
-    for bad_locale in ("en-US", "ja-JP", "ko-KR"):
-        with pytest.raises(ValueError):
-            validate_tts_locale_overrides(
-                "edgetts",
-                {bad_locale: {"type": "bluemagpie", "variant": "v1"}},
-            )
 
     # chatterbox turbo only allowed in en-US
     for bad_locale in ("zh-TW", "ja-JP", "ko-KR"):
@@ -120,7 +115,7 @@ def test_validate_tts_locale_overrides_enforces_engine_and_locale_compatibility(
     with pytest.raises(ValueError):
         validate_tts_locale_overrides(
             "edgetts",
-            {"zh-TW": {"type": "bluemagpie", "variant": "v3"}},
+            {"zh-TW": {"type": "magpietts", "variant": "v3"}},
         )
     with pytest.raises(ValueError):
         validate_tts_locale_overrides(
@@ -139,15 +134,15 @@ def test_resolve_effective_tts_for_locale_applies_overrides_and_main_fallback() 
     cfg.tts.type = "chatterbox"
     cfg.tts.variant = "multilingual"
     cfg.tts.locale_overrides = {
-        "zh-TW": {"type": "bluemagpie", "variant": "v1"},
+        "zh-TW": {"type": "magpietts"},
         "en-US": {"type": "chatterbox", "variant": "turbo", "ref_file": "custom_en"},
     }
     cfg.conversation.locale = "ja-JP"
 
     zh_eff = resolve_effective_tts_for_locale(cfg, "zh-TW")
     assert zh_eff.locale == "zh-TW"
-    assert zh_eff.type == "bluemagpie"
-    assert zh_eff.variant == "v1"
+    assert zh_eff.type == "magpietts"
+    assert zh_eff.variant == ""
     assert zh_eff.overridden is True
 
     en_eff = resolve_effective_tts_for_locale(cfg, "en_us")
@@ -202,13 +197,13 @@ def test_factory_returns_direct_engine_when_overrides_empty_and_router_when_non_
 
     routed_cfg = Config()
     routed_cfg.tts.type = "edgetts"
-    routed_cfg.tts.locale_overrides = {"zh-TW": {"type": "bluemagpie", "variant": "v1"}}
+    routed_cfg.tts.locale_overrides = {"en-US": {"type": "chatterbox", "variant": "turbo"}}
     routed_engine = create_tts_engine("edgetts", routed_cfg, parent)
     assert isinstance(routed_engine, LocaleRoutingTTS)
 
     bad_cfg = Config()
     bad_cfg.tts.type = "edgetts"
-    bad_cfg.tts.locale_overrides = {"en-US": {"type": "bluemagpie", "variant": "v1"}}
+    bad_cfg.tts.locale_overrides = {"zh-TW": {"type": "chatterbox", "variant": "turbo"}}
     with pytest.raises(ValueError):
         create_tts_engine("edgetts", bad_cfg, parent)
 
@@ -244,14 +239,14 @@ def test_locale_routing_tts_lazy_instantiation_and_signature_reuse(monkeypatch) 
             self.closed = True
 
     monkeypatch.setitem(_ENGINE_MAP, "chatterbox", _StubChildTTS)
-    monkeypatch.setitem(_ENGINE_MAP, "bluemagpie", _StubChildTTS)
+    monkeypatch.setitem(_ENGINE_MAP, "magpietts", _StubChildTTS)
 
     parent = _FakeParent()
     cfg = Config()
     cfg.tts.type = "chatterbox"
     cfg.tts.variant = "multilingual"
     cfg.tts.locale_overrides = {
-        "zh-TW": {"type": "bluemagpie", "variant": "v1"},
+        "zh-TW": {"type": "magpietts"},
         "en-US": {"type": "chatterbox", "variant": "turbo"},
     }
     cfg.conversation.locale = "ja-JP"
@@ -262,18 +257,18 @@ def test_locale_routing_tts_lazy_instantiation_and_signature_reuse(monkeypatch) 
     assert created == []
 
     router.txt_to_audio(("你好台灣", {"locale": "zh-TW", "turn_id": "t1"}))
-    assert [(t, v) for t, v, _ in created] == [("bluemagpie", "v1")]
+    assert [(t, v) for t, v, _ in created] == [("magpietts", "")]
 
     router.txt_to_audio(("Hello US", {"locale": "en-US", "turn_id": "t2"}))
     assert [(t, v) for t, v, _ in created] == [
-        ("bluemagpie", "v1"),
+        ("magpietts", ""),
         ("chatterbox", "turbo"),
     ]
 
     # Missing locale falls back to config.conversation.locale ("ja-JP" -> main chatterbox multilingual)
     router.txt_to_audio(("こんにちは", {"turn_id": "t3"}))
     assert [(t, v) for t, v, _ in created] == [
-        ("bluemagpie", "v1"),
+        ("magpietts", ""),
         ("chatterbox", "turbo"),
         ("chatterbox", "multilingual"),
     ]
@@ -283,7 +278,7 @@ def test_locale_routing_tts_lazy_instantiation_and_signature_reuse(monkeypatch) 
     assert len(created) == 3
 
     assert [(t, v, txt, ev.get("locale")) for t, v, txt, ev in calls] == [
-        ("bluemagpie", "v1", "你好台灣", "zh-TW"),
+        ("magpietts", "", "你好台灣", "zh-TW"),
         ("chatterbox", "turbo", "Hello US", "en-US"),
         ("chatterbox", "multilingual", "こんにちは", "ja-JP"),
         ("chatterbox", "multilingual", "안녕하세요", "ko-KR"),
@@ -317,13 +312,13 @@ def test_locale_routing_tts_forwards_lifecycle_and_render_queue(monkeypatch) -> 
             self.close_calls += 1
 
     monkeypatch.setitem(_ENGINE_MAP, "chatterbox", _StubLifecycleTTS)
-    monkeypatch.setitem(_ENGINE_MAP, "bluemagpie", _StubLifecycleTTS)
+    monkeypatch.setitem(_ENGINE_MAP, "magpietts", _StubLifecycleTTS)
 
     parent = _FakeParent()
     cfg = Config()
     cfg.tts.type = "chatterbox"
     cfg.tts.variant = "multilingual"
-    cfg.tts.locale_overrides = {"zh-TW": {"type": "bluemagpie", "variant": "v2"}}
+    cfg.tts.locale_overrides = {"zh-TW": {"type": "magpietts"}}
     cfg.conversation.locale = "zh-TW"
 
     router = create_tts_engine("chatterbox", cfg, parent)
@@ -338,34 +333,34 @@ def test_locale_routing_tts_forwards_lifecycle_and_render_queue(monkeypatch) -> 
     import time
     deadline = time.monotonic() + 2.0
     while time.monotonic() < deadline and (
-        ("bluemagpie", "v2") not in instances or router.has_pending_work()
+        ("magpietts", "") not in instances or router.has_pending_work()
     ):
         time.sleep(0.01)
 
-    bm = instances[("bluemagpie", "v2")]
-    assert bm.texts == ["早安"]
+    child = instances[("magpietts", "")]
+    assert child.texts == ["早安"]
 
-    bm.pending_override = True
+    child.pending_override = True
     assert router.has_pending_work() is True
-    bm.pending_override = False
+    child.pending_override = False
     assert router.has_pending_work() is False
 
     router.flush_talk()
-    assert bm.flush_calls == 1
+    assert child.flush_calls == 1
     assert router.state == State.PAUSE
 
     # Subsequent turn works after flush_talk()
     router.put_msg_txt("晚安", {"turn_id": "t2", "generation": 2, "fragment_sequence": 0})
     deadline = time.monotonic() + 2.0
-    while time.monotonic() < deadline and len(bm.texts) < 2:
+    while time.monotonic() < deadline and len(child.texts) < 2:
         time.sleep(0.01)
-    assert bm.texts == ["早安", "晚安"]
+    assert child.texts == ["早安", "晚安"]
 
     quit_event.set()
     deadline = time.monotonic() + 2.0
-    while time.monotonic() < deadline and bm.close_calls == 0:
+    while time.monotonic() < deadline and child.close_calls == 0:
         time.sleep(0.01)
-    assert bm.close_calls >= 1
+    assert child.close_calls >= 1
 
 
 def test_locale_routing_tts_never_falls_back_on_override_failure(monkeypatch) -> None:
@@ -377,16 +372,16 @@ def test_locale_routing_tts_never_falls_back_on_override_failure(monkeypatch) ->
 
     class _RaisingOverrideTTS(BaseTTS):
         def txt_to_audio(self, msg: tuple[str, dict]) -> None:
-            raise RuntimeError("bluemagpie worker crashed")
+            raise RuntimeError("magpie worker crashed")
 
     monkeypatch.setitem(_ENGINE_MAP, "edgetts", _MainTTS)
-    monkeypatch.setitem(_ENGINE_MAP, "bluemagpie", _RaisingOverrideTTS)
+    monkeypatch.setitem(_ENGINE_MAP, "magpietts", _RaisingOverrideTTS)
 
     parent = _FakeParent()
     cfg = Config()
     cfg.tts.type = "edgetts"
     cfg.tts.locale_overrides = {
-        "zh-TW": {"type": "bluemagpie", "variant": "v1"},
+        "zh-TW": {"type": "magpietts"},
         "en-US": {"type": "chatterbox", "variant": "turbo"},
     }
 
@@ -427,7 +422,7 @@ def test_locale_routing_tts_flush_talk_prevents_stale_child_state_overwrite() ->
     parent = _FakeParent()
     cfg = Config()
     cfg.tts.type = "edgetts"
-    cfg.tts.locale_overrides = {"zh-TW": {"type": "bluemagpie", "variant": "v1"}}
+    cfg.tts.locale_overrides = {"zh-TW": {"type": "magpietts"}}
     cfg.conversation.locale = "zh-TW"
 
     in_factory = Event()
@@ -485,4 +480,120 @@ def test_locale_routing_tts_flush_talk_prevents_stale_child_state_overwrite() ->
     t2.join(timeout=2.0)
     assert child.state == State.PAUSE
     assert started_calls == []
+
+
+def test_locale_routing_tts_prefetches_next_fragment_before_playback_end_and_cancels_on_flush(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import time
+    import numpy as np
+    from src.tts.pcm_emitter import DirectFrameSink
+
+    events: list[tuple] = []
+    playback_ended_flags: dict[int, bool] = {0: False, 1: True}
+    frag0_synth_done = Event()
+    frag1_synth_started = Event()
+    frag1_synth_done = Event()
+
+    class _PrefetchChildTTS(BaseTTS):
+        def __init__(self, config, parent) -> None:
+            super().__init__(config, parent)
+            self.flush_calls = 0
+
+        def _synthesize_to_sink(self, msg: tuple[str, dict], sink, cancel_event: Event) -> None:
+            text, ev = msg
+            seq = int(ev.get("fragment_sequence", 0))
+            events.append(("synth_start", seq, text))
+            if seq == 1:
+                frag1_synth_started.set()
+            if cancel_event.is_set() or self.state != State.RUNNING:
+                return
+            sample = np.full(320, float(seq + 1) * 0.1, dtype=np.float32)
+            sink.emit(sample, {**ev, "status": "start", "fragment_start": True, "fragment_end": True})
+            events.append(("synth_emit", seq))
+            if seq == 0:
+                frag0_synth_done.set()
+            elif seq == 1:
+                frag1_synth_done.set()
+
+        def flush_talk(self) -> None:
+            super().flush_talk()
+            self.flush_calls += 1
+
+    class _BarrierParent:
+        def __init__(self) -> None:
+            self.frames: list[tuple[np.ndarray, dict]] = []
+            self.frame_event = Event()
+
+        def put_audio_frame(self, frame, datainfo=None) -> bool:
+            ev = dict(datainfo or {})
+            self.frames.append((frame, ev))
+            events.append(("parent_emit", int(ev.get("fragment_sequence", -1))))
+            if len(self.frames) >= 2:
+                self.frame_event.set()
+            return True
+
+        def notify_fragment_synthesis_failed(self, eventpoint: dict, reason: str) -> None:
+            raise AssertionError(f"Unexpected synthesis failure: {eventpoint} {reason}")
+
+        def fragment_playback_ended(self, eventpoint: dict) -> bool:
+            seq = int(eventpoint.get("fragment_sequence", 0))
+            return playback_ended_flags.get(seq, True)
+
+    monkeypatch.setitem(_ENGINE_MAP, "magpietts", _PrefetchChildTTS)
+
+    parent = _BarrierParent()
+    cfg = Config()
+    cfg.tts.type = "chatterbox"
+    cfg.tts.variant = "multilingual"
+    cfg.tts.locale_overrides = {"zh-TW": {"type": "magpietts"}}
+    cfg.conversation.locale = "zh-TW"
+
+    router = create_tts_engine("chatterbox", cfg, parent)
+    assert isinstance(router, LocaleRoutingTTS)
+
+    quit_event = Event()
+    router.render(quit_event)
+    try:
+        # Queue two fragments in the same turn while fragment 0 playback has NOT ended yet
+        router.put_msg_txt("第一句", {"turn_id": "t-pf", "generation": 1, "fragment_sequence": 0})
+        router.put_msg_txt("第二句", {"turn_id": "t-pf", "generation": 1, "fragment_sequence": 1})
+
+        # Fragment 1 MUST prefetch and emit into parent FIFO in strict order without waiting
+        # for fragment_playback_ended(0) == True
+        assert frag0_synth_done.wait(timeout=2.0)
+        assert frag1_synth_started.wait(timeout=2.0)
+        assert frag1_synth_done.wait(timeout=2.0)
+        assert parent.frame_event.wait(timeout=2.0)
+        assert [ev["fragment_sequence"] for _f, ev in parent.frames] == [0, 1]
+
+        # Wait briefly for worker loop to settle (once fragment 1 finishes playback_ended=True)
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline and router.has_pending_work():
+            time.sleep(0.01)
+        assert router.has_pending_work() is False
+
+        # Flush cancels any buffered prefetch jobs cleanly
+        class _SlowCancelChild(_PrefetchChildTTS):
+            def _synthesize_to_sink(self, msg: tuple[str, dict], sink, cancel_event: Event) -> None:
+                text, ev = msg
+                seq = int(ev.get("fragment_sequence", 0))
+                if seq == 10:
+                    sink.emit(np.full(320, 0.1, dtype=np.float32), dict(ev))
+                    cancel_event.wait(timeout=1.0)
+                    return
+                super()._synthesize_to_sink(msg, sink, cancel_event)
+
+        router._engines.clear()
+        monkeypatch.setitem(_ENGINE_MAP, "magpietts", _SlowCancelChild)
+        playback_ended_flags[10] = False
+        router.put_msg_txt("慢速句", {"turn_id": "t-cancel", "generation": 2, "fragment_sequence": 10})
+        router.put_msg_txt("取消預取句", {"turn_id": "t-cancel", "generation": 2, "fragment_sequence": 11})
+        time.sleep(0.05)
+        router.flush_talk()
+        assert router.state == State.PAUSE
+        assert list(router.msgqueue.queue) == []
+    finally:
+        quit_event.set()
+
 

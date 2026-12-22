@@ -29,12 +29,11 @@ MIN_DURATION_SECONDS = 3.0
 MAX_DURATION_SECONDS = 10.0
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 ALLOWED_AUDIO_EXTENSIONS = frozenset({".wav"})
-RESERVED_VOICE_IDS = frozenset({"hung_yi_lee"})
+RESERVED_VOICE_IDS: frozenset[str] = frozenset()
 _VOICE_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 
 REFERENCE_WAV_NAME = "reference.wav"
 META_JSON_NAME = "meta.json"
-CENTROID_PT_NAME = "centroid.pt"
 
 
 class VoiceStoreError(ValueError):
@@ -168,11 +167,9 @@ def _read_voice_entry(vdir: Path) -> dict[str, Any]:
     _assert_not_symlink(vdir, "目錄")
     ref_wav = vdir / REFERENCE_WAV_NAME
     meta_path = vdir / META_JSON_NAME
-    centroid_path = vdir / CENTROID_PT_NAME
 
     _assert_not_symlink(ref_wav, "音訊")
     _assert_not_symlink(meta_path, "詮釋資料")
-    _assert_not_symlink(centroid_path, "語者向量")
 
     if not ref_wav.is_file() or not meta_path.is_file():
         raise VoiceStoreError("找不到自訂參考聲線", status=404)
@@ -184,7 +181,6 @@ def _read_voice_entry(vdir: Path) -> dict[str, Any]:
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         raise VoiceStoreError("聲線詮釋資料損壞", status=400) from exc
 
-    has_centroid = centroid_path.is_file()
     return {
         "voice_id": vdir.name,
         "label": str(meta.get("label") or vdir.name),
@@ -196,8 +192,6 @@ def _read_voice_entry(vdir: Path) -> dict[str, Any]:
         "created_at": meta.get("created_at"),
         "updated_at": meta.get("updated_at"),
         "reference_wav": str(ref_wav),
-        "has_centroid": has_centroid,
-        "centroid_path": str(centroid_path) if has_centroid else None,
     }
 
 
@@ -237,10 +231,8 @@ def save_voice(
     vdir.mkdir(parents=True, exist_ok=True)
     ref_wav = vdir / REFERENCE_WAV_NAME
     meta_path = vdir / META_JSON_NAME
-    centroid_path = vdir / CENTROID_PT_NAME
     _assert_not_symlink(ref_wav, "音訊")
     _assert_not_symlink(meta_path, "詮釋資料")
-    _assert_not_symlink(centroid_path, "語者向量")
 
     now = datetime.now(timezone.utc).isoformat()
     created_at = now
@@ -251,9 +243,6 @@ def save_voice(
                 created_at = str(old_meta["created_at"])
         except (OSError, json.JSONDecodeError):
             pass
-
-    if overwrite and centroid_path.exists():
-        centroid_path.unlink()
 
     _atomic_write_bytes(ref_wav, wav_bytes)
     clean_label = label.strip() if isinstance(label, str) and label.strip() else vid
@@ -314,26 +303,8 @@ def resolve_reference_wav(voice_id: str, *, root: Path | None = None) -> Path:
     return vdir / REFERENCE_WAV_NAME
 
 
-def resolve_centroid_path(
-    voice_id: str,
-    *,
-    must_exist: bool = False,
-    root: Path | None = None,
-) -> Path | None:
-    """Return the validated ``centroid.pt`` cache path for ``voice_id``."""
-    base, vdir = _voice_dir(voice_id, root=root)
-    if not base.exists() or not vdir.exists():
-        raise VoiceStoreError("找不到自訂參考聲線", status=404)
-    _read_voice_entry(vdir)
-    centroid_path = vdir / CENTROID_PT_NAME
-    _assert_not_symlink(centroid_path, "語者向量")
-    if must_exist and not centroid_path.is_file():
-        return None
-    return centroid_path
-
-
 def delete_voice(voice_id: str, *, root: Path | None = None) -> dict[str, Any]:
-    """Delete a custom reference voice directory including any cached ``centroid.pt``."""
+    """Delete a custom reference voice directory."""
     base, vdir = _voice_dir(voice_id, root=root)
     if not base.exists() or not vdir.exists():
         raise VoiceStoreError("找不到自訂參考聲線", status=404)
@@ -341,9 +312,6 @@ def delete_voice(voice_id: str, *, root: Path | None = None) -> dict[str, Any]:
         raise VoiceStoreError("無效的聲線目錄", status=400)
     for child in vdir.iterdir():
         _assert_not_symlink(child, "檔案")
-    centroid_path = vdir / CENTROID_PT_NAME
-    if centroid_path.exists():
-        centroid_path.unlink()
     shutil.rmtree(vdir)
     return {"voice_id": vdir.name, "deleted": True}
 

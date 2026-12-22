@@ -1,7 +1,7 @@
 # Copyright (c) 2026 HongXian0903
 # SPDX-License-Identifier: Apache-2.0
 
-"""Tests for Chatterbox & BlueMagpie-TTS settings, preview, unload, and conversations."""
+"""Tests for Chatterbox, MagpieTTS, locale overrides, custom voices, preview, unload, and conversations."""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ def _make_wav_bytes(duration_s: float = 4.0, sample_rate: int = 24000) -> bytes:
     return buf.getvalue()
 
 
-def test_speech_snapshot_registers_chatterbox_bluemagpie_and_custom_voices(
+def test_speech_snapshot_registers_chatterbox_magpietts_and_custom_voices(
     tmp_path: Path, monkeypatch
 ) -> None:
     voices_dir = tmp_path / "voices"
@@ -49,33 +49,34 @@ def test_speech_snapshot_registers_chatterbox_bluemagpie_and_custom_voices(
     cfg.tts.type = "chatterbox"
     cfg.tts.variant = "multilingual"
     cfg.tts.locale_overrides = {
-        "zh-TW": {"type": "bluemagpie", "variant": "v1"},
+        "zh-TW": {"type": "magpietts"},
         "en-US": {"type": "chatterbox", "variant": "turbo"},
     }
-    cfg.conversation.voice_zh_tw = "alice"
+    cfg.conversation.voice_zh_tw = "Aria"
+    cfg.conversation.voice_ja_jp = "alice"
 
     with patch.object(google_auth, "credentials_status", return_value={"ready": False}), patch(
         "src.tts.engines.chatterbox.resolve_chatterbox_python", return_value=tmp_path / "cb-python"
     ), patch(
-        "src.tts.engines.bluemagpie.resolve_bluemagpie_python", return_value=None
+        "src.tts.engines.magpie.resolve_magpietts_runtime", return_value=None
     ):
         snap = speech_snapshot(cfg)["tts"]
 
     engines = {item["id"]: item for item in snap["engines"]}
-    assert {"edgetts", "googletts", "melotts", "chatterbox", "bluemagpie"} <= set(engines)
+    assert set(engines) == {"edgetts", "googletts", "melotts", "chatterbox", "magpietts"}
     assert engines["chatterbox"]["available"] is True
     assert engines["chatterbox"]["override_only"] is False
-    assert engines["bluemagpie"]["available"] is False
-    assert engines["bluemagpie"]["override_only"] is True
-    assert engines["bluemagpie"]["locales"] == ["zh-TW"]
+    assert engines["magpietts"]["available"] is False
+    assert engines["magpietts"]["override_only"] is False
 
     assert snap["variant"] == "multilingual"
     assert snap["locale_overrides"] == {
-        "zh-TW": {"type": "bluemagpie", "variant": "v1"},
+        "zh-TW": {"type": "magpietts"},
         "en-US": {"type": "chatterbox", "variant": "turbo"},
     }
     assert [v["voice_id"] for v in snap["custom_voices"]] == ["alice"]
-    assert snap["voice_zh_tw"] == "alice"
+    assert snap["voice_zh_tw"] == "Aria"
+    assert snap["voice_ja_jp"] == "alice"
     assert snap["voice_en_us"] == ""
 
 
@@ -86,21 +87,21 @@ def test_apply_tts_settings_rejects_invalid_main_engine_overrides_and_unready_wo
     monkeypatch.setattr(voice_store, "voices_root", lambda root=None: Path(root) if root is not None else voices_dir)
 
     cfg = Config()
-    with pytest.raises(SettingsError) as exc_main_bm:
+    with pytest.raises(SettingsError) as exc_main_removed:
         apply_tts_settings(cfg, {"type": "bluemagpie"}, session_count=0)
-    assert exc_main_bm.value.status == 400
+    assert exc_main_removed.value.status == 400
 
     with pytest.raises(SettingsError) as exc_main_turbo:
         apply_tts_settings(cfg, {"type": "chatterbox", "variant": "turbo"}, session_count=0)
     assert exc_main_turbo.value.status == 400
 
     with patch("src.tts.engines.chatterbox.resolve_chatterbox_python", return_value=tmp_path / "cb"), patch(
-        "src.tts.engines.bluemagpie.resolve_bluemagpie_python", return_value=tmp_path / "bm"
+        "src.tts.engines.magpie.resolve_magpietts_runtime", return_value={"lib": tmp_path / "lib"}
     ):
         for bad_overrides in (
-            {"en-US": {"type": "bluemagpie", "variant": "v1"}},
+            {"zh-TW": {"type": "bluemagpie", "variant": "v1"}},
             {"zh-TW": {"type": "chatterbox", "variant": "turbo"}},
-            {"zh-TW": {"type": "bluemagpie", "variant": "v3"}},
+            {"zh-TW": {"type": "magpietts", "variant": "v3"}},
         ):
             with pytest.raises(SettingsError) as exc_ov:
                 apply_tts_settings(
@@ -116,27 +117,21 @@ def test_apply_tts_settings_rejects_invalid_main_engine_overrides_and_unready_wo
             apply_tts_settings(cfg, {"type": "chatterbox", "variant": "multilingual"}, session_count=0)
         assert exc_cb_missing.value.status == 400
 
-    # Missing worker python for bluemagpie override must fail before preview/commit.
-    with patch("src.tts.engines.bluemagpie.resolve_bluemagpie_python", return_value=None):
-        with pytest.raises(SettingsError) as exc_bm_missing:
+    # Missing runtime for magpietts override must fail before preview/commit.
+    with patch("src.tts.engines.magpie.resolve_magpietts_runtime", return_value=None):
+        with pytest.raises(SettingsError) as exc_mg_missing:
             apply_tts_settings(
                 cfg,
                 {
                     "type": "edgetts",
-                    "locale_overrides": {"zh-TW": {"type": "bluemagpie", "variant": "v1"}},
+                    "locale_overrides": {"zh-TW": {"type": "magpietts"}},
                 },
                 session_count=0,
             )
-        assert exc_bm_missing.value.status == 400
+        assert exc_mg_missing.value.status == 400
 
-    # Reserved or unknown custom voice must fail cleanly.
+    # Unknown custom voice must fail cleanly.
     with patch("src.tts.engines.chatterbox.resolve_chatterbox_python", return_value=tmp_path / "cb"):
-        with pytest.raises(SettingsError):
-            apply_tts_settings(
-                cfg,
-                {"type": "chatterbox", "variant": "multilingual", "voice_zh_tw": "hung_yi_lee"},
-                session_count=0,
-            )
         with pytest.raises(SettingsError):
             apply_tts_settings(
                 cfg,
@@ -148,7 +143,7 @@ def test_apply_tts_settings_rejects_invalid_main_engine_overrides_and_unready_wo
     assert cfg.tts.locale_overrides == {}
 
 
-def test_preview_tts_supports_chatterbox_bluemagpie_and_custom_voices(
+def test_preview_tts_supports_chatterbox_magpietts_and_custom_voices(
     tmp_path: Path, monkeypatch
 ) -> None:
     voices_dir = tmp_path / "voices"
@@ -157,21 +152,21 @@ def test_preview_tts_supports_chatterbox_bluemagpie_and_custom_voices(
 
     fake_wav = _make_wav_bytes(duration_s=0.5, sample_rate=16000)
     cb_calls: list[dict] = []
-    bm_calls: list[dict] = []
+    mg_calls: list[dict] = []
 
     def _fake_cb_wav(text: str, **kwargs) -> bytes:
         cb_calls.append({"text": text, **kwargs})
         return fake_wav
 
-    def _fake_bm_wav(text: str, **kwargs) -> bytes:
-        bm_calls.append({"text": text, **kwargs})
+    def _fake_mg_wav(text: str, **kwargs) -> bytes:
+        mg_calls.append({"text": text, **kwargs})
         return fake_wav
 
     cfg = Config()
     with patch("src.tts.engines.chatterbox.resolve_chatterbox_python", return_value=tmp_path / "cb"), patch(
-        "src.tts.engines.bluemagpie.resolve_bluemagpie_python", return_value=tmp_path / "bm"
+        "src.tts.engines.magpie.resolve_magpietts_runtime", return_value={"lib": tmp_path / "lib"}
     ), patch("src.tts.engines.chatterbox.synthesize_wav_bytes", side_effect=_fake_cb_wav), patch(
-        "src.tts.engines.bluemagpie.synthesize_wav_bytes", side_effect=_fake_bm_wav
+        "src.tts.engines.magpie.synthesize_wav_bytes", side_effect=_fake_mg_wav
     ):
         res_cb = apply_tts_settings(
             cfg,
@@ -184,13 +179,13 @@ def test_preview_tts_supports_chatterbox_bluemagpie_and_custom_voices(
             },
             session_count=0,
         )
-        res_bm = apply_tts_settings(
+        res_mg = apply_tts_settings(
             cfg,
             {
                 "type": "edgetts",
-                "locale_overrides": {"zh-TW": {"type": "bluemagpie", "variant": "v2"}},
+                "locale_overrides": {"zh-TW": {"type": "magpietts"}},
                 "preview_locale": "zh-TW",
-                "ref_file": "alice",
+                "ref_file": "Sofia",
                 "preview_only": True,
             },
             session_count=0,
@@ -208,14 +203,13 @@ def test_preview_tts_supports_chatterbox_bluemagpie_and_custom_voices(
         )
 
     assert res_cb["preview_audio"].startswith("data:audio/wav;base64,")
-    assert res_bm["preview_audio"].startswith("data:audio/wav;base64,")
+    assert res_mg["preview_audio"].startswith("data:audio/wav;base64,")
     assert res_turbo["preview_audio"].startswith("data:audio/wav;base64,")
     assert cb_calls[0]["variant"] == "multilingual"
     assert cb_calls[0]["locale"] == "ja-JP"
     assert cb_calls[0]["voice"] == "alice"
-    assert bm_calls[0]["variant"] == "v2"
-    assert bm_calls[0]["locale"] == "zh-TW"
-    assert bm_calls[0]["voice"] == "alice"
+    assert mg_calls[0]["locale"] == "zh-TW"
+    assert mg_calls[0]["voice"] == "Sofia"
     assert cb_calls[1]["variant"] == "turbo"
     assert cb_calls[1]["locale"] == "en-US"
     assert cb_calls[1]["voice"] == ""
@@ -233,25 +227,25 @@ def test_apply_tts_settings_persists_variant_overrides_and_unloads_deactivated_n
 
     cfg = Config()
     with patch("src.tts.engines.chatterbox.resolve_chatterbox_python", return_value=tmp_path / "cb"), patch(
-        "src.tts.engines.bluemagpie.resolve_bluemagpie_python", return_value=tmp_path / "bm"
+        "src.tts.engines.magpie.resolve_magpietts_runtime", return_value={"lib": tmp_path / "lib"}
     ), patch(
         "src.server.runtime_settings._preview_tts", return_value="data:audio/wav;base64,AA=="
     ), patch(
         "src.tts.engines.chatterbox.unload_chatterbox_tts", return_value=True
     ) as unload_cb, patch(
-        "src.tts.engines.bluemagpie.unload_bluemagpie_tts", return_value=True
-    ) as unload_bm:
-        # 1. Switch from edgetts -> chatterbox + bluemagpie override + turbo override
+        "src.tts.engines.magpie.unload_magpietts", return_value=True
+    ) as unload_mg:
+        # 1. Switch from edgetts -> chatterbox + magpietts zh-TW override + turbo override
         res1 = apply_tts_settings(
             cfg,
             {
                 "type": "chatterbox",
                 "variant": "multilingual",
                 "locale_overrides": {
-                    "zh-TW": {"type": "bluemagpie", "variant": "v1"},
+                    "zh-TW": {"type": "magpietts"},
                     "en-US": {"type": "chatterbox", "variant": "turbo"},
                 },
-                "voice_zh_tw": "alice",
+                "voice_zh_tw": "Sofia",
                 "voice_en_us": "",
                 "voice_ja_jp": "alice",
                 "voice_ko_kr": "",
@@ -261,21 +255,21 @@ def test_apply_tts_settings_persists_variant_overrides_and_unloads_deactivated_n
         assert res1["type"] == "chatterbox"
         assert res1["variant"] == "multilingual"
         assert res1["locale_overrides"] == {
-            "zh-TW": {"type": "bluemagpie", "variant": "v1"},
+            "zh-TW": {"type": "magpietts"},
             "en-US": {"type": "chatterbox", "variant": "turbo"},
         }
         assert cfg.tts.variant == "multilingual"
-        assert cfg.conversation.voice_zh_tw == "alice"
+        assert cfg.conversation.voice_zh_tw == "Sofia"
         loaded = overrides.load_runtime_overrides()
         assert loaded["tts"]["variant"] == "multilingual"
         assert loaded["tts"]["locale_overrides"] == {
-            "zh-TW": {"type": "bluemagpie", "variant": "v1"},
+            "zh-TW": {"type": "magpietts"},
             "en-US": {"type": "chatterbox", "variant": "turbo"},
         }
         unload_cb.assert_not_called()
-        unload_bm.assert_not_called()
+        unload_mg.assert_not_called()
 
-        # 2. Switch to edgetts keeping chatterbox turbo override -> bluemagpie unloaded, chatterbox stays
+        # 2. Switch to edgetts keeping chatterbox turbo override -> magpietts unloaded, chatterbox stays
         apply_tts_settings(
             cfg,
             {
@@ -289,11 +283,11 @@ def test_apply_tts_settings_persists_variant_overrides_and_unloads_deactivated_n
             },
             session_count=0,
         )
-        unload_bm.assert_called_once()
+        unload_mg.assert_called_once()
         unload_cb.assert_not_called()
-        unload_bm.reset_mock()
+        unload_mg.reset_mock()
 
-        # 3. Remove en-US override -> chatterbox unloaded, bluemagpie not called
+        # 3. Remove en-US override -> chatterbox unloaded, magpietts not called
         apply_tts_settings(
             cfg,
             {
@@ -308,10 +302,10 @@ def test_apply_tts_settings_persists_variant_overrides_and_unloads_deactivated_n
             session_count=0,
         )
         unload_cb.assert_called_once()
-        unload_bm.assert_not_called()
+        unload_mg.assert_not_called()
 
 
-def test_conversations_and_http_routes_support_chatterbox_bluemagpie_overrides_and_custom_voices(
+def test_conversations_and_http_routes_support_chatterbox_magpietts_overrides_and_custom_voices(
     tmp_path: Path, monkeypatch
 ) -> None:
     voices_dir = tmp_path / "voices"
@@ -322,41 +316,38 @@ def test_conversations_and_http_routes_support_chatterbox_bluemagpie_overrides_a
     cfg = Config()
     cfg.tts.type = "edgetts"
     cfg.tts.locale_overrides = {
-        "zh-TW": {"type": "bluemagpie", "variant": "v1"},
+        "zh-TW": {"type": "magpietts"},
         "en-US": {"type": "chatterbox", "variant": "turbo"},
     }
-    cfg.conversation.voice_zh_tw = "alice"
+    cfg.conversation.voice_zh_tw = "Sofia"
 
     defs = conversations.defaults(cfg)
     assert defs["variant"] == ""
     assert defs["locale_overrides"] == {
-        "zh-TW": {"type": "bluemagpie", "variant": "v1"},
+        "zh-TW": {"type": "magpietts"},
         "en-US": {"type": "chatterbox", "variant": "turbo"},
     }
     assert [v["voice_id"] for v in defs["custom_voices"]] == ["alice"]
-    assert defs["voice_zh_tw"] == "alice"
+    assert defs["voice_zh_tw"] == "Sofia"
     assert defs["voice_en_us"] == ""
 
     cb_voices = conversations.voices_for_tts("chatterbox")
     assert [v["id"] for v in cb_voices["zh-TW"]] == ["", "alice"]
     assert [v["id"] for v in cb_voices["ko-KR"]] == ["", "alice"]
 
-    bm_voices = conversations.voices_for_tts("bluemagpie")
-    assert [v["id"] for v in bm_voices["zh-TW"]] == ["", "alice"]
-    assert bm_voices["en-US"] == []
-
     routed_voices = conversations.voices_for_tts("edgetts", config=cfg)
-    assert [v["id"] for v in routed_voices["zh-TW"]] == ["", "alice"]
+    assert [v["id"] for v in routed_voices["zh-TW"]] == ["Aria", "Sofia", "Jason", "John", "Leo"]
     assert [v["id"] for v in routed_voices["en-US"]] == ["", "alice"]
     assert any(v["id"] == "ja-JP-NanamiNeural" for v in routed_voices["ja-JP"])
 
     validated = conversations.validate(
-        {"locale": "en-US", "voice_zh_tw": "alice", "voice_en_us": ""},
+        {"locale": "en-US", "voice_zh_tw": "Sofia", "voice_en_us": "alice"},
         defs,
         config=cfg,
     )
     assert validated["locale"] == "en-US"
-    assert validated["voice_zh_tw"] == "alice"
+    assert validated["voice_zh_tw"] == "Sofia"
+    assert validated["voice_en_us"] == "alice"
     assert set(validated) == {
         "locale",
         "history_max_messages",
@@ -367,7 +358,7 @@ def test_conversations_and_http_routes_support_chatterbox_bluemagpie_overrides_a
     }
 
     with pytest.raises(ValueError, match="聲音與語系不符"):
-        conversations.validate({"voice_zh_tw": "nonexistent_voice"}, defs, config=cfg)
+        conversations.validate({"voice_en_us": "nonexistent_voice"}, defs, config=cfg)
 
     avatar = SimpleNamespace(config=cfg)
     conversations.configure_avatar(avatar, validated)
@@ -378,9 +369,9 @@ def test_conversations_and_http_routes_support_chatterbox_bluemagpie_overrides_a
     cb_cfg.tts.variant = "multilingual"
     conversations.check_language_support(cb_cfg, "ja-JP")
 
-    with patch("src.tts.engines.bluemagpie.resolve_bluemagpie_python", return_value=None):
+    with patch("src.tts.engines.magpie.resolve_magpietts_runtime", return_value=None):
         with pytest.raises(RuntimeError, match="voice_unavailable"):
-            asyncio.run(conversations.warm_voice(cfg, {"locale": "zh-TW", "voice_zh_tw": "alice"}))
+            asyncio.run(conversations.warm_voice(cfg, {"locale": "zh-TW", "voice_zh_tw": "Sofia"}))
 
     with patch("src.tts.engines.chatterbox.resolve_chatterbox_python", return_value=tmp_path / "cb"), patch(
         "src.tts.engines.chatterbox.ChatterboxTTS.prewarm", return_value=True
@@ -396,7 +387,7 @@ def test_conversations_and_http_routes_support_chatterbox_bluemagpie_overrides_a
         app = create_app()
         async with TestClient(TestServer(app)) as client:
             with patch("src.tts.engines.chatterbox.resolve_chatterbox_python", return_value=tmp_path / "cb"), patch(
-                "src.tts.engines.bluemagpie.resolve_bluemagpie_python", return_value=tmp_path / "bm"
+                "src.tts.engines.magpie.resolve_magpietts_runtime", return_value={"lib": tmp_path / "lib"}
             ), patch("src.server.runtime_settings._preview_tts", return_value="data:audio/wav;base64,AA=="):
                 resp_get = await client.get("/api/speech")
                 assert resp_get.status == 200
@@ -411,15 +402,15 @@ def test_conversations_and_http_routes_support_chatterbox_bluemagpie_overrides_a
                     json={
                         "type": "chatterbox",
                         "variant": "multilingual",
-                        "locale_overrides": {"zh-TW": {"type": "bluemagpie", "variant": "v2"}},
-                        "voice_zh_tw": "alice",
+                        "locale_overrides": {"zh-TW": {"type": "magpietts"}},
+                        "voice_zh_tw": "Sofia",
                     },
                 )
                 assert ok_resp.status == 200
                 ok_data = (await ok_resp.json())["data"]
                 assert ok_data["type"] == "chatterbox"
                 assert ok_data["variant"] == "multilingual"
-                assert ok_data["locale_overrides"] == {"zh-TW": {"type": "bluemagpie", "variant": "v2"}}
+                assert ok_data["locale_overrides"] == {"zh-TW": {"type": "magpietts"}}
 
     asyncio.run(run_http())
 
@@ -467,33 +458,28 @@ def test_apply_tts_settings_infers_preview_locale_for_override_and_warm_voice_pa
     assert cb_preview_calls[0]["variant"] == "turbo"
     assert cb_preview_calls[0]["voice"] == "alice"
 
-    # 2. warm_voice switching from en-US to zh-TW passes locale="zh-TW" to BlueMagpieTTS.prewarm
-    from src.tts.engines.bluemagpie import BlueMagpieTTS, synthesize_wav_bytes as bm_synth_wav
+    # 2. warm_voice switching from en-US to zh-TW passes locale="zh-TW" to MagpieTTS.prewarm
+    from src.tts.engines.magpie import MagpieTTS
     from src.tts.engines.chatterbox import resolve_chatterbox_reference_wav, synthesize_wav_bytes as cb_synth_wav
 
-    bm_cfg = Config()
-    bm_cfg.tts.type = "edgetts"
-    bm_cfg.tts.locale_overrides = {"zh-TW": {"type": "bluemagpie", "variant": "v1"}}
-    bm_cfg.conversation.locale = "en-US"
+    mg_cfg = Config()
+    mg_cfg.tts.type = "edgetts"
+    mg_cfg.tts.locale_overrides = {"zh-TW": {"type": "magpietts"}}
+    mg_cfg.conversation.locale = "en-US"
 
-    bm_worker_reqs: list[dict] = []
+    cb_worker_reqs: list[dict] = []
 
     class _FakeWorker:
         def request(self, payload: dict):
-            bm_worker_reqs.append(dict(payload))
+            cb_worker_reqs.append(dict(payload))
             pcm = np.full(2400, 0.2, dtype=np.float32).astype("<f4").tobytes()
             return {"ok": True, "sample_rate": 24000, "num_samples": 2400}, pcm
 
-    bm_engine = BlueMagpieTTS(bm_cfg, None, worker=_FakeWorker())
-    assert bm_engine.prewarm(voice="alice", variant="v1", locale="zh-TW") is True
-    assert bm_worker_reqs[-1]["locale"] == "zh-TW"
-    assert bm_worker_reqs[-1]["voice"] == "alice"
-
-    with patch("src.tts.engines.bluemagpie.resolve_bluemagpie_python", return_value=tmp_path / "bm"), patch(
-        "src.tts.engines.bluemagpie.BlueMagpieTTS.prewarm", return_value=True
-    ) as bm_prewarm:
-        asyncio.run(conversations.warm_voice(bm_cfg, {"locale": "zh-TW", "voice_zh_tw": "alice"}))
-        bm_prewarm.assert_called_once_with(voice="alice", variant="v1", locale="zh-TW")
+    with patch("src.tts.engines.magpie.resolve_magpietts_runtime", return_value={"lib": tmp_path / "lib"}), patch(
+        "src.tts.engines.magpie.MagpieTTS.prewarm", return_value=True
+    ) as mg_prewarm:
+        asyncio.run(conversations.warm_voice(mg_cfg, {"locale": "zh-TW", "voice_zh_tw": "Sofia"}))
+        mg_prewarm.assert_called_once_with(locale="zh-TW", voice="Sofia")
 
     # 3. Explicit voice="" uses default speaker (never falls back to config.tts.ref_file); voice=None uses config.
     ref_cfg = Config()
@@ -508,13 +494,6 @@ def test_apply_tts_settings_infers_preview_locale_for_override_and_warm_voice_pa
 
     cb_worker = _FakeWorker()
     cb_synth_wav("hello", config=ref_cfg, locale="en-US", voice="", worker=cb_worker)
-    assert "reference_wav_path" not in bm_worker_reqs[-1]
+    assert "reference_wav_path" not in cb_worker_reqs[-1]
     cb_synth_wav("hello", config=ref_cfg, locale="en-US", voice=None, worker=cb_worker)
-    assert bm_worker_reqs[-1]["reference_wav_path"] == str(voices_dir / "alice" / "reference.wav")
-
-    bm_synth_wav("你好", config=ref_cfg, locale="zh-TW", voice="", worker=cb_worker)
-    assert bm_worker_reqs[-1]["voice"] == ""
-    assert bm_worker_reqs[-1]["ref_wav"] is None
-    bm_synth_wav("你好", config=ref_cfg, locale="zh-TW", voice=None, worker=cb_worker)
-    assert bm_worker_reqs[-1]["voice"] == "alice"
-    assert bm_worker_reqs[-1]["ref_wav"] == str(voices_dir / "alice" / "reference.wav")
+    assert cb_worker_reqs[-1]["reference_wav_path"] == str(voices_dir / "alice" / "reference.wav")

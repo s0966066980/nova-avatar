@@ -23,7 +23,9 @@ import numpy as np
 
 from src.config.locale import (
     EDGE_TTS_VOICE_IDS,
+    MAGPIETTS_VOICE_IDS,
     MELOTTS_VOICE_IDS,
+    canonical_magpietts_voice,
     locale_for_edge_voice,
     locale_for_google_voice,
     normalize_locale,
@@ -53,6 +55,7 @@ _BUILTIN_VOICE_SENTINELS = frozenset(
         "turbo",
         "chatterbox-multilingual",
         "chatterbox-turbo",
+        "magpietts",
     }
 )
 
@@ -120,7 +123,9 @@ def _is_builtin_non_custom_voice(candidate: str) -> bool:
     cleaned = candidate.strip()
     if cleaned.lower() in _BUILTIN_VOICE_SENTINELS:
         return True
-    if cleaned in EDGE_TTS_VOICE_IDS or cleaned in MELOTTS_VOICE_IDS:
+    if cleaned in EDGE_TTS_VOICE_IDS or cleaned in MELOTTS_VOICE_IDS or cleaned in MAGPIETTS_VOICE_IDS:
+        return True
+    if canonical_magpietts_voice(cleaned) is not None:
         return True
     if locale_for_edge_voice(cleaned) is not None:
         return True
@@ -222,6 +227,7 @@ class _ChatterboxWorkerClient:
             env.setdefault("HF_HOME", str(hf_cache))
         else:
             env.setdefault("HF_HOME", str(get_cache_dir() / "chatterbox"))
+        env.setdefault("NOVA_CHATTERBOX_TRT_DIR", str(get_cache_dir() / "chatterbox-trt"))
         env.setdefault("TOKENIZERS_PARALLELISM", "false")
         self._proc = subprocess.Popen(
             [str(python_bin), str(worker_script)],
@@ -405,6 +411,62 @@ def unload_chatterbox_tts(worker: _ChatterboxWorkerClient | None = None) -> bool
         return False
     header, _ = target.request({"cmd": "unload"})
     return bool(header.get("unloaded", True))
+
+
+def prewarm_chatterbox_tts(
+    config=None,
+    *,
+    variant: str | None = None,
+    locale: str | None = None,
+    voice: str | None = None,
+    worker: _ChatterboxWorkerClient | None = None,
+) -> bool:
+    """Load the configured Chatterbox variant and run a short warmup pass in the persistent worker."""
+    if worker is None and resolve_chatterbox_python() is None:
+        return False
+    resolved_variant = resolve_chatterbox_variant(config, variant=variant)
+    if locale is None and resolved_variant == "turbo":
+        resolved_locale = "en-US"
+    else:
+        resolved_locale = resolve_chatterbox_locale(
+            config,
+            locale=locale,
+            variant=resolved_variant,
+        )
+    resolved_ref = resolve_chatterbox_reference_wav(
+        config,
+        locale=resolved_locale,
+        voice=voice,
+    )
+    conv_cfg = getattr(config, "conversation", None) if config is not None else None
+    raw_voice = voice if voice is not None else (
+        getattr(conv_cfg, voice_field_for_locale(resolved_locale), "") if conv_cfg is not None else ""
+    )
+    payload: dict[str, object] = {
+        "cmd": "prewarm",
+        "variant": resolved_variant,
+        "locale": resolved_locale,
+        "text": prewarm_text_for_voice(raw_voice),
+    }
+    if resolved_ref:
+        payload["reference_wav_path"] = resolved_ref
+    target = worker or _SHARED_WORKER
+    started = time.perf_counter()
+    try:
+        header, _ = target.request(payload)
+        ok = bool(header.get("ok", False))
+        if ok:
+            logger.info(
+                "[ChatterboxTTS] prewarm ready (variant=%s locale=%s cached=%s) in %.2fs",
+                resolved_variant,
+                resolved_locale,
+                bool(header.get("cached", False)),
+                time.perf_counter() - started,
+            )
+        return ok
+    except Exception as exc:
+        logger.warning(f"[ChatterboxTTS] prewarm failed ({resolved_variant}): {exc}")
+        return False
 
 
 def shutdown_chatterbox_tts() -> None:

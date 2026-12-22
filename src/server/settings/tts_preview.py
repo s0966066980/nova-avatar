@@ -12,11 +12,13 @@ from typing import Any, Dict
 import wave
 
 from src.config.locale import (
+    DEFAULT_MAGPIETTS_VOICE,
     EDGE_TTS_VOICE_IDS_BY_LOCALE,
     LOCALE_REGISTRY,
     LOCALE_SPECS,
     MELOTTS_VOICE_IDS_BY_LOCALE,
     VOICE_FIELDS,
+    canonical_magpietts_voice,
     locale_for_edge_voice,
     locale_for_google_voice,
     locale_for_melotts_voice,
@@ -90,6 +92,14 @@ def _resolve_neural_voice_default(
         if candidate and candidate in custom_voice_ids:
             return candidate
     return ""
+
+
+def _resolve_magpietts_voice_default(raw_voice: object, ref_file: str) -> str:
+    for item in (raw_voice, ref_file):
+        canonical = canonical_magpietts_voice(item)
+        if canonical is not None:
+            return canonical
+    return DEFAULT_MAGPIETTS_VOICE
 
 
 def _parse_google_speaking_rate(raw_value: object) -> float:
@@ -309,17 +319,15 @@ def _preview_tts(
             raise SettingsError(f"TTS 連線或試聽失敗: {exc}", status=502) from exc
         return _preview_wav_data_uri(wav_bytes)
 
-    if eff_engine == "bluemagpie":
-        from src.tts.engines.bluemagpie import synthesize_wav_bytes as bluemagpie_synthesize_wav
+    if eff_engine == "magpietts":
+        from src.tts.engines.magpie import synthesize_wav_bytes as magpie_synthesize_wav
 
         try:
-            wav_bytes = bluemagpie_synthesize_wav(
+            wav_bytes = magpie_synthesize_wav(
                 preview_text,
-                variant=eff_variant or "v1",
-                voice=eff_ref,
-                locale=target_locale,
-                speaking_rate=speaking_rate,
                 config=pending,
+                locale=target_locale,
+                voice=eff_ref,
             )
         except Exception as exc:
             raise SettingsError(f"TTS 連線或試聽失敗: {exc}", status=502) from exc

@@ -25,7 +25,8 @@ const MAIN_TTS_ENGINE_FALLBACK = [
   { id: 'edgetts', label: 'Edge-TTS (雲端免顯存 · 低延遲)', available: true, override_only: false },
   { id: 'googletts', label: 'Google Cloud TTS (四語雲端)', available: true, override_only: false },
   { id: 'melotts', label: 'MeloTTS (本機離線 · 四語 MIT)', available: true, override_only: false },
-  { id: 'chatterbox', label: 'Chatterbox TTS (本機離線 · Multilingual 四語)', available: true, override_only: false }
+  { id: 'chatterbox', label: 'Chatterbox TTS (本機離線 · Multilingual 四語)', available: true, override_only: false },
+  { id: 'magpietts', label: 'NVIDIA MagpieTTS 357M (本機超低延遲 · 四語)', available: true, override_only: false }
 ]
 
 function normalizeLocaleOverrides(raw) {
@@ -106,6 +107,20 @@ const MELOTTS_VOICES_FALLBACK = {
   'ko-KR': [
     { id: 'KR', name: 'KR', label: 'MeloTTS 韓語（KR）', gender: 'female', locale: 'ko-KR' }
   ]
+}
+
+const MAGPIETTS_SPEAKERS_FALLBACK = [
+  { id: 'Aria', name: 'Aria', label: 'Aria（女聲 · 多語）', gender: 'female' },
+  { id: 'Sofia', name: 'Sofia', label: 'Sofia（女聲 · 多語）', gender: 'female' },
+  { id: 'Jason', name: 'Jason', label: 'Jason（男聲 · 多語）', gender: 'male' },
+  { id: 'John', name: 'John', label: 'John（男聲 · 多語）', gender: 'male' },
+  { id: 'Leo', name: 'Leo', label: 'Leo（男聲 · 多語）', gender: 'male' }
+]
+const MAGPIETTS_VOICES_FALLBACK = {
+  'zh-TW': MAGPIETTS_SPEAKERS_FALLBACK.map((s) => ({ ...s, locale: 'zh-TW' })),
+  'en-US': MAGPIETTS_SPEAKERS_FALLBACK.map((s) => ({ ...s, locale: 'en-US' })),
+  'ja-JP': MAGPIETTS_SPEAKERS_FALLBACK.map((s) => ({ ...s, locale: 'ja-JP' })),
+  'ko-KR': MAGPIETTS_SPEAKERS_FALLBACK.map((s) => ({ ...s, locale: 'ko-KR' }))
 }
 
 export const LOCALE_VOICE_CONFIGS = [
@@ -253,6 +268,8 @@ const speech = reactive({
     languages: [],
     speakers: [],
     edge_voices: [],
+    melotts_voices_by_locale: {},
+    magpietts_voices_by_locale: {},
     edge_voices_zh_tw: [],
     edge_voices_en_us: [],
     edge_voices_ja_jp: [],
@@ -305,6 +322,7 @@ const googleVoicesError = ref('')
 const uploadingCustomVoice = ref(false)
 const deletingCustomVoiceId = ref('')
 const customVoiceError = ref('')
+const syncNeuralVoicesAcrossLocales = ref(true)
 const applyingVad = ref(false)
 const comparingVad = ref(false)
 const vadError = ref('')
@@ -354,7 +372,7 @@ const mainTtsEngineOptions = computed(() => {
   const source = Array.isArray(speech.tts.engines) && speech.tts.engines.length
     ? speech.tts.engines
     : MAIN_TTS_ENGINE_FALLBACK
-  return source.filter((engine) => !engine.override_only && engine.id !== 'bluemagpie')
+  return source.filter((engine) => !engine.override_only)
 })
 
 const sttEngineOptions = computed(() => {
@@ -418,15 +436,22 @@ const meloOptionsByLocale = computed(() => Object.fromEntries(
   ])
 ))
 
+const magpieOptionsByLocale = computed(() => Object.fromEntries(
+  LOCALE_VOICE_CONFIGS.map((cfg) => [
+    cfg.code,
+    (speech.tts.magpietts_voices_by_locale?.[cfg.code]?.length
+      ? speech.tts.magpietts_voices_by_locale[cfg.code]
+      : MAGPIETTS_VOICES_FALLBACK[cfg.code] || [])
+  ])
+))
+
 const edgeVoiceOptions = computed(() => edgeOptionsByLocale.value['zh-TW'])
 const edgeEnVoiceOptions = computed(() => edgeOptionsByLocale.value['en-US'])
 const googleZhVoiceOptions = computed(() => googleOptionsByLocale.value['zh-TW'])
 const googleEnVoiceOptions = computed(() => googleOptionsByLocale.value['en-US'])
 
 function buildNeuralVoiceOptions(engineId, locale) {
-  const defaultLabel = engineId === 'bluemagpie'
-    ? 'BlueMagpie 預設參考聲線'
-    : 'Chatterbox 預設參考聲線'
+  const defaultLabel = 'Chatterbox 預設參考聲線'
   const customOptions = customVoices.value.map((voice) => ({
     id: voice.voice_id,
     name: voice.label || voice.voice_id,
@@ -445,17 +470,64 @@ function effectiveEngineForLocale(locale) {
   return override?.type ? String(override.type).trim().toLowerCase() : ttsDraft.type
 }
 
+function applyVoiceToAllNeuralLocales(voiceId = '') {
+  const cleanId = String(voiceId || '').trim()
+  const updated = []
+  const nextOverrides = normalizeLocaleOverrides(ttsDraft.locale_overrides)
+  let overridesChanged = false
+  for (const cfg of LOCALE_VOICE_CONFIGS) {
+    const eff = effectiveEngineForLocale(cfg.code)
+    if (eff !== 'chatterbox') continue
+    ttsDraft[cfg.draftModelField] = cleanId
+    ttsDraft[cfg.voiceField] = cleanId
+    if (nextOverrides[cfg.code]) {
+      const entry = { ...nextOverrides[cfg.code] }
+      if (cleanId) {
+        entry.ref_file = cleanId
+      } else {
+        delete entry.ref_file
+      }
+      nextOverrides[cfg.code] = entry
+      overridesChanged = true
+    }
+    updated.push(cfg.code)
+  }
+  if (overridesChanged) {
+    ttsDraft.locale_overrides = nextOverrides
+  }
+  if (updated.length > 0 && (effectiveEngineForLocale('zh-TW') === 'chatterbox' || ttsDraft.type === 'chatterbox')) {
+    ttsDraft.ref_file = cleanId
+  }
+  return updated
+}
+
+function selectLocaleVoice(locale, voiceId) {
+  const cfg = LOCALE_VOICE_CONFIGS.find((item) => item.code === locale)
+  if (!cfg) return
+  const cleanId = String(voiceId || '').trim()
+  const eff = effectiveEngineForLocale(cfg.code)
+  if (syncNeuralVoicesAcrossLocales.value && eff === 'chatterbox') {
+    applyVoiceToAllNeuralLocales(cleanId)
+    return
+  }
+  ttsDraft[cfg.draftModelField] = cleanId
+  ttsDraft[cfg.voiceField] = cleanId
+}
+
 const ttsLocaleVoiceRows = computed(() => {
   return LOCALE_VOICE_CONFIGS.map((cfg) => {
     const effEngine = effectiveEngineForLocale(cfg.code)
     const isGoogle = effEngine === 'googletts'
     const isMelo = effEngine === 'melotts'
-    const isNeural = effEngine === 'chatterbox' || effEngine === 'bluemagpie'
+    const isMagpie = effEngine === 'magpietts'
+    const isNeural = effEngine === 'chatterbox'
     const options = isNeural
       ? buildNeuralVoiceOptions(effEngine, cfg.code)
       : (isGoogle
           ? googleOptionsByLocale.value[cfg.code]
-          : (isMelo ? meloOptionsByLocale.value[cfg.code] : edgeOptionsByLocale.value[cfg.code])) || []
+          : (isMelo
+              ? meloOptionsByLocale.value[cfg.code]
+              : (isMagpie ? magpieOptionsByLocale.value[cfg.code] : edgeOptionsByLocale.value[cfg.code]))) || []
     let label = cfg.edgeLabel
     let hint = cfg.edgeHint
     if (isGoogle) {
@@ -464,10 +536,9 @@ const ttsLocaleVoiceRows = computed(() => {
     } else if (isMelo) {
       label = cfg.meloLabel
       hint = cfg.meloHint
-    } else if (effEngine === 'bluemagpie') {
-      const ovVariant = ttsDraft.locale_overrides?.[cfg.code]?.variant || 'v1'
-      label = `中文語音覆寫 (BlueMagpie ${ovVariant.toUpperCase()})`
-      hint = '台灣國語與中英夾雜（可選預設或自訂參考聲線）'
+    } else if (isMagpie) {
+      label = `${cfg.label} 聲線 (MagpieTTS 357M)`
+      hint = 'NVIDIA 本機串流神經語音（5 位固定跨語系聲線，~50 ms 首音延遲）'
     } else if (effEngine === 'chatterbox') {
       const ovVariant = ttsDraft.locale_overrides?.[cfg.code]?.variant || ttsDraft.variant || 'multilingual'
       label = `${cfg.label} 聲線 (Chatterbox ${ovVariant})`
@@ -497,7 +568,7 @@ function pickDefaultVoice(options) {
 }
 
 function resetLocaleVoiceForEngine(cfg, engineId) {
-  if (engineId === 'chatterbox' || engineId === 'bluemagpie') {
+  if (engineId === 'chatterbox') {
     const validCustom = customVoices.value.some((v) => v.voice_id === ttsDraft[cfg.draftModelField])
     if (!validCustom) {
       ttsDraft[cfg.draftModelField] = ''
@@ -507,11 +578,14 @@ function resetLocaleVoiceForEngine(cfg, engineId) {
   }
   const isGoogle = engineId === 'googletts'
   const isMelo = engineId === 'melotts'
+  const isMagpie = engineId === 'magpietts'
   const list = (isGoogle
     ? googleOptionsByLocale.value[cfg.code]
-    : (isMelo ? meloOptionsByLocale.value[cfg.code] : edgeOptionsByLocale.value[cfg.code])) || []
+    : (isMelo
+        ? meloOptionsByLocale.value[cfg.code]
+        : (isMagpie ? magpieOptionsByLocale.value[cfg.code] : edgeOptionsByLocale.value[cfg.code]))) || []
   const current = ttsDraft[cfg.draftModelField]
-  if (isMelo) {
+  if (isMelo || isMagpie) {
     if (list.length && !list.some((voice) => voice.id === current)) {
       const picked = pickDefaultVoice(list)
       ttsDraft[cfg.draftModelField] = picked
@@ -558,7 +632,7 @@ watch(() => ttsDraft.type, (type) => {
   if (type === speech.tts.type && ttsDraft.ref_file === speech.tts.ref_file) {
     return
   }
-  if (type !== 'edgetts' && type !== 'googletts' && type !== 'melotts' && type !== 'chatterbox') return
+  if (type !== 'edgetts' && type !== 'googletts' && type !== 'melotts' && type !== 'chatterbox' && type !== 'magpietts') return
   for (const cfg of LOCALE_VOICE_CONFIGS) {
     if (ttsDraft.locale_overrides?.[cfg.code]?.type) continue
     resetLocaleVoiceForEngine(cfg, type)
@@ -611,10 +685,17 @@ export function applySpeechSnapshot(data) {
       const effEngine = ovEntry?.type || data.tts.type
       const isGoogle = effEngine === 'googletts'
       const isMelo = effEngine === 'melotts'
-      const isNeural = effEngine === 'chatterbox' || effEngine === 'bluemagpie'
+      const isMagpie = effEngine === 'magpietts'
+      const isNeural = effEngine === 'chatterbox'
       if (isNeural) {
         const rawCandidate = String(ovEntry?.ref_file || data.tts[cfg.voiceField] || '').trim()
         const voice = customIds.has(rawCandidate) ? rawCandidate : ''
+        resolvedVoices[cfg.voiceField] = voice
+        speech.tts[cfg.voiceField] = voice
+      } else if (isMagpie) {
+        const validIds = new Set(MAGPIETTS_SPEAKERS_FALLBACK.map((s) => s.id))
+        const rawCandidate = String(ovEntry?.ref_file || data.tts[cfg.voiceField] || data.tts.ref_file || '').trim()
+        const voice = validIds.has(rawCandidate) ? rawCandidate : 'Aria'
         resolvedVoices[cfg.voiceField] = voice
         speech.tts[cfg.voiceField] = voice
       } else {
@@ -654,7 +735,7 @@ export function applySpeechSnapshot(data) {
       device: data.tts.device || 'auto',
       speaking_rate: Number(data.tts.speaking_rate ?? 1.0)
     })
-    if (zhEffective === 'bluemagpie' || zhEffective === 'chatterbox') {
+    if (zhEffective === 'chatterbox') {
       ttsDraft.ref_file = resolvedVoices.voice_zh_tw
     }
     if (data.tts.type === 'googletts' && !incomingOverrides['zh-TW']) {
@@ -715,11 +796,11 @@ export async function syncConversationVoiceDefaults() {
         const val = defs[cfg.voiceField]
         if (val === undefined || val === null) continue
         const effEngine = effectiveEngineForLocale(cfg.code)
-        const isNeural = effEngine === 'chatterbox' || effEngine === 'bluemagpie'
+        const isNeural = effEngine === 'chatterbox'
         if (!val && !isNeural) continue
         speech.tts[cfg.voiceField] = val
         ttsDraft[cfg.voiceField] = val
-        if (cfg.code === 'zh-TW' && (ttsDraft.type === 'edgetts' || ttsDraft.type === 'googletts' || ttsDraft.type === 'melotts' || ttsDraft.type === 'chatterbox')) {
+        if (cfg.code === 'zh-TW' && (ttsDraft.type === 'edgetts' || ttsDraft.type === 'googletts' || ttsDraft.type === 'melotts' || ttsDraft.type === 'chatterbox' || ttsDraft.type === 'magpietts')) {
           speech.tts.ref_file = val
           ttsDraft.ref_file = val
         }
@@ -757,7 +838,7 @@ async function previewLocaleVoice(locale) {
   const cfg = LOCALE_VOICE_CONFIGS.find((item) => item.code === locale)
   if (!cfg) return null
   const effEngine = effectiveEngineForLocale(locale)
-  const isNeural = effEngine === 'chatterbox' || effEngine === 'bluemagpie'
+  const isNeural = effEngine === 'chatterbox'
   const voiceId = String(ttsDraft[cfg.draftModelField] || ttsDraft[cfg.voiceField] || '').trim()
   if (!voiceId && !isNeural) return null
   previewingLocale.value = locale
@@ -944,7 +1025,10 @@ async function applyTtsSettings() {
     if (ttsDraft.type === 'melotts' && MELOTTS_VOICES_FALLBACK['zh-TW'].some((v) => v.id === ttsDraft.ref_file)) {
       ttsDraft.voice_zh_tw = ttsDraft.ref_file
     }
-    if (effectiveEngineForLocale('zh-TW') === 'chatterbox' || effectiveEngineForLocale('zh-TW') === 'bluemagpie') {
+    if (ttsDraft.type === 'magpietts' && MAGPIETTS_SPEAKERS_FALLBACK.some((v) => v.id === ttsDraft.ref_file)) {
+      ttsDraft.voice_zh_tw = ttsDraft.ref_file
+    }
+    if (effectiveEngineForLocale('zh-TW') === 'chatterbox') {
       ttsDraft.voice_zh_tw = ttsDraft.ref_file
     }
     const overridesPayload = buildOverridesPayload()
@@ -964,7 +1048,7 @@ async function applyTtsSettings() {
       voice_ja_jp: ttsDraft.voice_ja_jp,
       voice_ko_kr: ttsDraft.voice_ko_kr
     }
-    if (['edgetts', 'googletts', 'melotts', 'chatterbox'].includes(ttsDraft.type)) {
+    if (['edgetts', 'googletts', 'melotts', 'chatterbox', 'magpietts'].includes(ttsDraft.type)) {
       try {
         await fetch('/api/conversations/defaults', {
           method: 'POST',
@@ -1088,6 +1172,7 @@ export function useSpeechSettings() {
     refreshingGoogleVoices,
     uploadingCustomVoice,
     deletingCustomVoiceId,
+    syncNeuralVoicesAcrossLocales,
     speechError,
     googleVoicesError,
     customVoiceError,
@@ -1096,6 +1181,8 @@ export function useSpeechSettings() {
     applyTtsSettings,
     saveDefaultLocale,
     setLocaleOverride,
+    applyVoiceToAllNeuralLocales,
+    selectLocaleVoice,
     previewLocaleVoice,
     refreshGoogleTtsVoices,
     loadCustomVoices,

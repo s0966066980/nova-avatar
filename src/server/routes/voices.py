@@ -16,7 +16,6 @@ from aiohttp import web
 from src.server.request_origin import is_loopback_request
 from src.server.session_guard import extract_client_id, extract_client_role
 from src.server.state import state
-from src.tts.engines import bluemagpie as bluemagpie_engine
 from src.tts.voice_store import (
     MAX_UPLOAD_BYTES,
     VoiceStoreError,
@@ -196,24 +195,6 @@ async def upload_custom_voice(request: web.Request) -> web.Response:
                 overwrite=parsed["overwrite"],
             ),
         )
-        centroid_ready = bool(saved.get("has_centroid", False))
-        if bluemagpie_engine.resolve_bluemagpie_python() is not None:
-            try:
-                await loop.run_in_executor(
-                    None,
-                    bluemagpie_engine.extract_custom_voice_centroid,
-                    saved["voice_id"],
-                )
-                saved = await loop.run_in_executor(None, get_voice, saved["voice_id"])
-                centroid_ready = bool(saved.get("has_centroid", False))
-            except Exception as exc:
-                logger.warning(
-                    "自動抽取自訂參考聲線 %s 語者向量失敗（將於首次合成時再抽取）: %s",
-                    saved["voice_id"],
-                    exc,
-                )
-                centroid_ready = False
-        saved = {**saved, "centroid_ready": centroid_ready}
         return _json({"code": 0, "msg": "ok", "data": saved})
     except _ForbiddenPayloadError as exc:
         return exc.response
@@ -225,7 +206,7 @@ async def upload_custom_voice(request: web.Request) -> web.Response:
 
 
 async def delete_custom_voice(request: web.Request) -> web.Response:
-    """Delete a custom reference voice and its cached centroid (console-only)."""
+    """Delete a custom reference voice asset (console-only)."""
     if (forbidden := _guard_console_access(request)) is not None:
         return forbidden
     voice_id = request.match_info.get("voice_id", "")

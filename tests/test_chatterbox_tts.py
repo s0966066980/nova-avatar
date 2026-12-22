@@ -103,7 +103,7 @@ def test_chatterbox_worker_variant_locale_lazy_load_and_unload_on_switch(
         assert pcm.dtype == np.float32
         assert pcm.size == 2400
         last_text, last_kwargs = pool._model.calls[-1]
-        assert last_text == "測試"
+        assert last_text == ("测试" if expected_lang == "zh" else "測試")
         assert last_kwargs["language_id"] == expected_lang
         assert "audio_prompt_path" not in last_kwargs
 
@@ -611,15 +611,25 @@ def test_chatterbox_estimate_max_new_tokens_and_clause_split_stream_cancel(
     en_mid = worker.estimate_max_new_tokens("Hello there, how can I help you today?", "en-US")
     assert 90 <= en_mid <= 150
 
-    # Clause splitting splits medium Chinese & English sentences at minor punctuation
-    zh_clauses = worker.split_clauses("zh-TW", "你好，請問今天有什麼我可以幫忙的嗎，需要我查什麼資料嗎？")
+    # Short/medium single sentences stay intact instead of splitting at commas;
+    # longer paragraphs split naturally at sentence boundaries or past max_len.
+    assert worker.split_clauses("zh-TW", "你好，今天天氣非常晴朗，適合出去走走，記得多喝水喔。") == [
+        "你好，今天天氣非常晴朗，適合出去走走，記得多喝水喔。"
+    ]
+    long_zh = "請問您今天想查詢哪個地區的天氣預報呢，如果是新北市或台北市的話，我可以順便幫您整理未來幾小時的降雨機率與體感溫度喔。"
+    zh_clauses = worker.split_clauses("zh-TW", long_zh)
     assert len(zh_clauses) >= 2
-    assert "".join(zh_clauses).replace(" ", "") == "你好，請問今天有什麼我可以幫忙的嗎，需要我查什麼資料嗎？"
+    assert "".join(zh_clauses).replace(" ", "") == long_zh
 
-    en_clauses = worker.split_clauses(
+    assert worker.split_clauses(
         "en-US",
         "Welcome to Nova Avatar, I can answer your questions right away, just ask me anything.",
+    ) == ["Welcome to Nova Avatar, I can answer your questions right away, just ask me anything."]
+    long_en = (
+        "Welcome to Nova Avatar, I can answer your questions right away and explain every step clearly, "
+        "or look up live local weather conditions whenever you want, just ask me anything."
     )
+    en_clauses = worker.split_clauses("en-US", long_en)
     assert len(en_clauses) >= 2
 
     # synthesize_stream emits incremental chunks per clause and stops immediately on cancel
@@ -664,7 +674,7 @@ def test_chatterbox_estimate_max_new_tokens_and_clause_split_stream_cancel(
         {
             "cmd": "synthesize_stream",
             "req_id": "req-multi",
-            "text": "你好，請問今天有什麼我可以幫忙的嗎，需要我查什麼資料嗎？",
+            "text": long_zh,
             "variant": "multilingual",
             "locale": "zh-TW",
         },
@@ -909,6 +919,828 @@ def test_chatterbox_tts_process_tts_prefetches_and_respects_flush_talk() -> None
         worker.block_second.clear()
         quit_event.set()
         thread.join(timeout=2.0)
+
+
+def test_chatterbox_trt_engine_resolution_and_worker_env(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from scripts.workers import chatterbox_trt
+    from src.tts.engines import chatterbox as cb_mod
+
+    worker = _load_chatterbox_worker_module()
+
+    trt_dir = tmp_path / "chatterbox-trt"
+    trt_dir.mkdir()
+    assert chatterbox_trt.resolve_trt_engine_paths(trt_dir, "auto") is None
+
+    prefill = trt_dir / "t3_prefill_fp16.engine"
+    decode = trt_dir / "t3_decode_fp16.engine"
+    prefill.write_bytes(b"pf")
+    assert chatterbox_trt.resolve_trt_engine_paths(trt_dir, "auto") is None
+
+    decode.write_bytes(b"dc")
+    assert chatterbox_trt.resolve_trt_engine_paths(trt_dir, "auto") == (prefill, decode)
+    assert chatterbox_trt.resolve_trt_engine_paths(trt_dir, "fp16") == (prefill, decode)
+    assert chatterbox_trt.resolve_trt_engine_paths(trt_dir, "off") is None
+    assert chatterbox_trt.resolve_trt_engine_paths(trt_dir, "q4") is None
+
+    s3gen_eng = trt_dir / "s3gen_flow_fp16.engine"
+    assert chatterbox_trt.resolve_s3gen_trt_engine_path(trt_dir, "auto") is None
+    s3gen_eng.write_bytes(b"s3")
+    assert chatterbox_trt.resolve_s3gen_trt_engine_path(trt_dir, "auto") == s3gen_eng
+    assert chatterbox_trt.resolve_s3gen_trt_engine_path(trt_dir, "fp16") == s3gen_eng
+    assert chatterbox_trt.resolve_s3gen_trt_engine_path(trt_dir, "off") is None
+
+    monkeypatch.setenv("NOVA_CHATTERBOX_TRT_MODE", "FP16")
+    monkeypatch.setenv("NOVA_CHATTERBOX_TRT_DIR", str(trt_dir))
+    mode, resolved_dir = worker._resolve_trt_config()
+    assert mode == "fp16"
+    assert resolved_dir == trt_dir
+
+    # _ChatterboxWorkerClient injects NOVA_CHATTERBOX_TRT_DIR from get_cache_dir()
+    captured_env: dict[str, str] = {}
+    py_bin = tmp_path / "python"
+    py_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+    monkeypatch.setattr(cb_mod, "resolve_chatterbox_python", lambda: py_bin)
+    monkeypatch.setattr(cb_mod, "get_cache_dir", lambda: tmp_path / "cache")
+    monkeypatch.setattr(cb_mod, "get_models_dir", lambda: tmp_path / "models")
+    monkeypatch.delenv("NOVA_CHATTERBOX_TRT_DIR", raising=False)
+
+    def _fake_popen(cmd, **kwargs):
+        captured_env.update(kwargs.get("env") or {})
+        return SimpleNamespace(poll=lambda: None, stdin=None, stdout=None)
+
+    monkeypatch.setattr(cb_mod.subprocess, "Popen", _fake_popen)
+    client = cb_mod._ChatterboxWorkerClient()
+    client._ensure_started()
+    assert captured_env["NOVA_CHATTERBOX_TRT_DIR"] == str(tmp_path / "cache" / "chatterbox-trt")
+
+
+def test_chatterbox_worker_pool_attaches_trt_fp16_and_falls_back_cleanly(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    import torch as real_torch
+
+    worker = _load_chatterbox_worker_module()
+
+    trt_dir = tmp_path / "trt"
+    trt_dir.mkdir()
+    (trt_dir / "t3_prefill_fp16.engine").write_bytes(b"pf")
+    (trt_dir / "t3_decode_fp16.engine").write_bytes(b"dc")
+
+    pt_calls: list[dict] = []
+    trt_calls: list[dict] = []
+    closed_runners: list[str] = []
+    raise_on_init = {"value": False}
+
+    class _FakeRunner:
+        def __init__(self, prefill_path, decode_path, cos_tab, sin_tab, t3_module, device="cuda"):
+            if raise_on_init["value"]:
+                raise RuntimeError("TRT deserialize failure")
+            self.prefill_path = prefill_path
+            self.decode_path = decode_path
+            self.device = device
+
+        def inference(self, *, t3_cond, text_tokens, max_new_tokens, **kwargs):
+            trt_calls.append({"max_new_tokens": max_new_tokens, **kwargs})
+            return real_torch.tensor([[10, 11]], dtype=real_torch.long), {"hit_eos": True}
+
+        def close(self) -> None:
+            closed_runners.append(self.prefill_path.name)
+
+    fake_trt_mod = SimpleNamespace(
+        resolve_trt_engine_paths=lambda d, m: (
+            (trt_dir / "t3_prefill_fp16.engine", trt_dir / "t3_decode_fp16.engine")
+            if m in {"auto", "fp16"}
+            else None
+        ),
+        extract_rope_tables=lambda t3, dev: (real_torch.ones((8, 64)), real_torch.zeros((8, 64))),
+        TensorRTT3Runner=_FakeRunner,
+    )
+    monkeypatch.setitem(sys.modules, "chatterbox_trt", fake_trt_mod)
+
+    class _FakeT3Cond:
+        def __init__(self) -> None:
+            self.speaker_emb = real_torch.zeros((1, 1))
+            self.cond_prompt_speech_tokens = None
+            self.emotion_adv = real_torch.full((1, 1, 1), 0.5)
+
+    class _FakeConds:
+        def __init__(self) -> None:
+            self.t3 = _FakeT3Cond()
+            self.gen = {"ref": 1}
+
+    class _FakeT3:
+        hp = SimpleNamespace(start_text_token=1, stop_text_token=2)
+
+        def __init__(self) -> None:
+            self.tfmr = SimpleNamespace(rotary_emb=lambda x, pos: (x, x))
+            self.speech_head = object()
+            self.patched_model = object()
+
+        def inference(self, *, t3_cond, text_tokens, max_new_tokens, **kwargs):
+            pt_calls.append({"max_new_tokens": max_new_tokens, **kwargs})
+            return real_torch.tensor([[20, 21]], dtype=real_torch.long)
+
+    class _FakeS3Gen:
+        def inference(self, *, speech_tokens, ref_dict):
+            return real_torch.full((1, 480), 0.1, dtype=real_torch.float32), None
+
+    class _FakeMtlModel:
+        sr = 24000
+
+        def __init__(self) -> None:
+            self.device = "cpu"
+            self.t3 = _FakeT3()
+            self.s3gen = _FakeS3Gen()
+            self.tokenizer = SimpleNamespace(
+                text_to_tokens=lambda text, language_id=None: real_torch.tensor([[5, 6]], dtype=real_torch.long)
+            )
+            self.conds = _FakeConds()
+            self.watermarker = SimpleNamespace(apply_watermark=lambda wav, sample_rate=24000: wav)
+
+    class _FakeTurboModel:
+        sr = 24000
+
+        def generate(self, text: str, **kwargs):
+            return np.full(480, 0.1, dtype=np.float32)
+
+    fake_chatterbox = ModuleType("chatterbox")
+    fake_mtl = ModuleType("chatterbox.mtl_tts")
+    fake_mtl.ChatterboxMultilingualTTS = SimpleNamespace(from_pretrained=lambda device="cpu": _FakeMtlModel())
+    fake_mtl.punc_norm = lambda s: s
+    fake_mtl.drop_invalid_tokens = lambda t: t
+    fake_turbo = ModuleType("chatterbox.tts_turbo")
+    fake_turbo.ChatterboxTurboTTS = SimpleNamespace(from_pretrained=lambda device="cpu": _FakeTurboModel())
+    monkeypatch.setitem(sys.modules, "chatterbox", fake_chatterbox)
+    monkeypatch.setitem(sys.modules, "chatterbox.mtl_tts", fake_mtl)
+    monkeypatch.setitem(sys.modules, "chatterbox.tts_turbo", fake_turbo)
+    monkeypatch.setenv("NOVA_CHATTERBOX_TRT_DIR", str(trt_dir))
+    monkeypatch.setenv("NOVA_CHATTERBOX_TRT_MODE", "auto")
+
+    # 1. Attaches TRT FP16 on CUDA, offloads PyTorch T3 backbone, routes inference through TRT
+    pool = worker._ChatterboxEnginePool(device="cuda")
+    pcm, sr = pool.synthesize("測試引擎", variant="multilingual", locale="zh-TW")
+    assert sr == 24000 and pcm.size == 480
+    assert pool.t3_backend == "tensorrt_fp16"
+    assert len(trt_calls) == 1 and pt_calls == []
+    assert not hasattr(pool._model.t3, "tfmr")
+    assert not hasattr(pool._model.t3, "speech_head")
+    assert not hasattr(pool._model.t3, "patched_model")
+
+    # Switching to turbo closes TRT runner
+    pool.synthesize("Hello", variant="turbo", locale="en-US")
+    assert closed_runners == ["t3_prefill_fp16.engine"]
+    assert pool.t3_backend == "pytorch"
+    pool.unload()
+
+    # 2. Failure during TRT init falls back cleanly to PyTorch with tfmr preserved
+    raise_on_init["value"] = True
+    pool.synthesize("回退測試", variant="multilingual", locale="zh-TW")
+    assert pool.t3_backend == "pytorch"
+    assert len(pt_calls) == 1
+    assert hasattr(pool._model.t3, "tfmr")
+    pool.unload()
+
+    # 3. NOVA_CHATTERBOX_TRT_MODE=off keeps PyTorch directly
+    raise_on_init["value"] = False
+    monkeypatch.setenv("NOVA_CHATTERBOX_TRT_MODE", "off")
+    pool.synthesize("停用測試", variant="multilingual", locale="zh-TW")
+    assert pool.t3_backend == "pytorch"
+    assert len(pt_calls) == 2
+    assert hasattr(pool._model.t3, "tfmr")
+    pool.unload()
+
+
+def test_chatterbox_worker_restores_default_conds_when_clearing_reference_wav(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    import torch as real_torch
+
+    worker = _load_chatterbox_worker_module()
+
+    default_conds = SimpleNamespace(t3="default_t3", gen="default_gen")
+    custom_conds = SimpleNamespace(t3="custom_t3", gen="custom_gen")
+    seen_conds: list[str] = []
+
+    class _FakeT3:
+        hp = SimpleNamespace(start_text_token=1, stop_text_token=2)
+
+        def inference(self, *, t3_cond, text_tokens, max_new_tokens, **kwargs):
+            seen_conds.append(t3_cond)
+            return real_torch.tensor([[10, 11]], dtype=real_torch.long)
+
+    class _FakeS3Gen:
+        def inference(self, *, speech_tokens, ref_dict):
+            return real_torch.full((1, 480), 0.1, dtype=real_torch.float32), None
+
+    class _FakeModel:
+        sr = 24000
+
+        def __init__(self) -> None:
+            self.device = "cpu"
+            self.t3 = _FakeT3()
+            self.s3gen = _FakeS3Gen()
+            self.tokenizer = SimpleNamespace(
+                text_to_tokens=lambda text, language_id=None: real_torch.tensor([[5, 6]], dtype=real_torch.long)
+            )
+            self.conds = default_conds
+            self.watermarker = SimpleNamespace(apply_watermark=lambda wav, sample_rate=24000: wav)
+
+        def prepare_conditionals(self, wav_path: str) -> None:
+            del wav_path
+            self.conds = custom_conds
+
+    fake_chatterbox = ModuleType("chatterbox")
+    fake_mtl = ModuleType("chatterbox.mtl_tts")
+    fake_mtl.ChatterboxMultilingualTTS = SimpleNamespace(from_pretrained=lambda device="cpu": _FakeModel())
+    fake_mtl.punc_norm = lambda s: s
+    fake_mtl.drop_invalid_tokens = lambda t: t
+    monkeypatch.setitem(sys.modules, "chatterbox", fake_chatterbox)
+    monkeypatch.setitem(sys.modules, "chatterbox.mtl_tts", fake_mtl)
+
+    ref_wav = tmp_path / "custom.wav"
+    ref_wav.write_bytes(b"RIFF")
+
+    pool = worker._ChatterboxEnginePool(device="cpu")
+    pool.synthesize("預設", variant="multilingual", locale="zh-TW")
+    pool.synthesize("自訂", variant="multilingual", locale="zh-TW", reference_wav_path=str(ref_wav))
+    pool.synthesize("跨語", variant="multilingual", locale="en-US", reference_wav_path=str(ref_wav))
+    pool.synthesize("切回預設", variant="multilingual", locale="ja-JP", reference_wav_path=None)
+
+    assert seen_conds == ["default_t3", "custom_t3", "custom_t3", "default_t3"]
+    assert pool._model.conds is default_conds
+    assert pool._prepared_ref_wav is None
+
+
+def test_apply_tts_settings_chatterbox_apply_voice_to_all_locales(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from unittest.mock import patch
+
+    from src.config.schema import Config
+    from src.server import runtime_settings
+    from src.server.settings import speech as speech_settings
+    from src.tts import voice_store
+
+    voices_dir = tmp_path / "voices"
+    (voices_dir / "alice").mkdir(parents=True)
+    (voices_dir / "alice" / "reference.wav").write_bytes(b"RIFF")
+    (voices_dir / "alice" / "meta.json").write_text('{"voice_id":"alice","label":"Alice"}', encoding="utf-8")
+
+    monkeypatch.setattr(voice_store, "voices_root", lambda root=None: voices_dir if root is None else Path(root))
+    monkeypatch.setattr(speech_settings, "persist_overrides", lambda cfg: None)
+
+    cfg = Config()
+    with patch.object(runtime_settings, "_engine_available", return_value=True), patch.object(
+        runtime_settings,
+        "_preview_tts",
+        return_value="data:audio/wav;base64,UklGRg==",
+    ):
+        result = speech_settings.apply_tts_settings(
+            cfg,
+            {
+                "type": "chatterbox",
+                "variant": "multilingual",
+                "ref_file": "alice",
+                "apply_voice_to_all_locales": True,
+            },
+            session_count=0,
+        )
+
+    assert result["ref_file"] == "alice"
+    assert cfg.conversation.voice_zh_tw == "alice"
+    assert cfg.conversation.voice_en_us == "alice"
+    assert cfg.conversation.voice_ja_jp == "alice"
+    assert cfg.conversation.voice_ko_kr == "alice"
+    assert result["voice_zh_tw"] == "alice"
+    assert result["voice_en_us"] == "alice"
+    assert result["voice_ja_jp"] == "alice"
+    assert result["voice_ko_kr"] == "alice"
+
+
+def test_chatterbox_s3gen_trt_attach_mask_guard_and_token_chunk_streaming(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    import torch as real_torch
+
+    worker = _load_chatterbox_worker_module()
+
+    trt_dir = tmp_path / "trt_s3"
+    trt_dir.mkdir()
+    (trt_dir / "t3_prefill_fp16.engine").write_bytes(b"pf")
+    (trt_dir / "t3_decode_fp16.engine").write_bytes(b"dc")
+    (trt_dir / "s3gen_flow_fp16.engine").write_bytes(b"s3")
+
+    closed: list[str] = []
+    flow_calls: list[dict] = []
+
+    class _FakeT3Runner:
+        def __init__(self, prefill_path, decode_path, cos_tab, sin_tab, t3_module, device="cuda"):
+            self.name = prefill_path.name
+
+        def inference_stream(self, *, t3_cond, text_tokens, max_new_tokens, cancel_check=None, **kwargs):
+            yield real_torch.arange(1, 29).unsqueeze(0), False, {"cancelled": False}
+            if cancel_check is not None and cancel_check():
+                yield real_torch.empty((1, 0), dtype=real_torch.long), True, {"cancelled": True}
+                return
+            yield real_torch.arange(1, 45).unsqueeze(0), True, {"cancelled": False, "hit_eos": True}
+
+        def inference(self, **kwargs):
+            return real_torch.arange(1, 20).unsqueeze(0), {"hit_eos": True}
+
+        def close(self) -> None:
+            closed.append(self.name)
+
+    class _FakeS3GenEstimator:
+        def __init__(self, engine_path: Path, device: str = "cuda"):
+            self.engine_path = engine_path
+            self.dtype = real_torch.float16
+
+        def close(self) -> None:
+            closed.append(self.engine_path.name)
+
+    fake_trt_mod = SimpleNamespace(
+        resolve_trt_engine_paths=lambda d, m: (d / "t3_prefill_fp16.engine", d / "t3_decode_fp16.engine"),
+        resolve_s3gen_trt_engine_path=lambda d, m: d / "s3gen_flow_fp16.engine",
+        extract_rope_tables=lambda t3, dev: (real_torch.ones((8, 64)), real_torch.zeros((8, 64))),
+        TensorRTT3Runner=_FakeT3Runner,
+        TensorRTS3GenEstimator=_FakeS3GenEstimator,
+    )
+    monkeypatch.setitem(sys.modules, "chatterbox_trt", fake_trt_mod)
+
+    seen_mask_lens: list[tuple[int, int]] = []
+
+    class _FakeDecoder:
+        def __init__(self) -> None:
+            self.estimator = object()
+
+        def forward(self, mu, mask, spks=None, cond=None, n_timesteps=10, noised_mels=None, meanflow=False):
+            seen_mask_lens.append((int(mu.shape[-1]), int(mask.shape[-1])))
+            assert int(mu.shape[-1]) == int(mask.shape[-1])
+            return mu
+
+    class _FakeS3Gen:
+        def __init__(self) -> None:
+            self.dtype = real_torch.float32
+            self.meanflow = False
+            self.trim_fade = real_torch.ones(16)
+            self.flow = SimpleNamespace(decoder=_FakeDecoder())
+
+        def forward(self, valid_tokens, ref_wav=None, ref_sr=None, ref_dict=None, finalize=True, skip_vocoder=True, n_cfm_timesteps=None, noised_mels=None):
+            mel_len = int(valid_tokens.numel() - (0 if finalize else 3)) * 2
+            flow_calls.append({"finalize": finalize, "n_steps": n_cfm_timesteps, "mel_len": mel_len})
+            # Intentionally pass longer mask (mimics upstream S3Gen flow bug on finalize=False)
+            mu = real_torch.zeros((1, 80, mel_len))
+            mask = real_torch.ones((1, 1, mel_len + (0 if finalize else 6)))
+            return self.flow.decoder.forward(mu=mu, mask=mask, n_timesteps=n_cfm_timesteps)
+
+        def flow_inference(self, speech_tokens, ref_dict=None, finalize=True, n_cfm_timesteps=None, **kw):
+            mel_len = int(speech_tokens.numel()) * 2
+            flow_calls.append({"finalize": finalize, "n_steps": n_cfm_timesteps, "mel_len": mel_len})
+            return real_torch.zeros((1, 80, mel_len))
+
+        def hift_inference(self, speech_feat, cache_source=None):
+            n_mels = int(speech_feat.shape[-1])
+            return real_torch.full((1, n_mels * 480), 0.15, dtype=real_torch.float32), None
+
+        def inference(self, *a, **kw):
+            return real_torch.full((1, 480), 0.15, dtype=real_torch.float32), None
+
+    class _FakeMtlModel:
+        sr = 24000
+
+        def __init__(self) -> None:
+            self.device = "cpu"
+            self.t3 = SimpleNamespace(
+                hp=SimpleNamespace(start_text_token=1, stop_text_token=2),
+                tfmr=SimpleNamespace(rotary_emb=lambda x, pos: (x, x)),
+                speech_head=object(),
+                patched_model=object(),
+                inference=lambda *a, **kw: None,
+            )
+            self.s3gen = _FakeS3Gen()
+            self.tokenizer = SimpleNamespace(
+                text_to_tokens=lambda text, language_id=None: real_torch.tensor([[5, 6]], dtype=real_torch.long)
+            )
+            self.conds = SimpleNamespace(t3=SimpleNamespace(), gen={"ref": 1})
+            self.watermarker = SimpleNamespace(apply_watermark=lambda wav, sample_rate=24000: wav)
+
+    fake_chatterbox = ModuleType("chatterbox")
+    fake_mtl = ModuleType("chatterbox.mtl_tts")
+    fake_mtl.ChatterboxMultilingualTTS = SimpleNamespace(from_pretrained=lambda device="cpu": _FakeMtlModel())
+    fake_mtl.punc_norm = lambda s: s
+    fake_mtl.drop_invalid_tokens = lambda t: t
+    monkeypatch.setitem(sys.modules, "chatterbox", fake_chatterbox)
+    monkeypatch.setitem(sys.modules, "chatterbox.mtl_tts", fake_mtl)
+    monkeypatch.setenv("NOVA_CHATTERBOX_TRT_DIR", str(trt_dir))
+    monkeypatch.setenv("NOVA_CHATTERBOX_TRT_MODE", "auto")
+    monkeypatch.delenv("NOVA_CHATTERBOX_TOKEN_STREAM", raising=False)
+    monkeypatch.delenv("NOVA_CHATTERBOX_CFM_STEPS", raising=False)
+
+    pool = worker._ChatterboxEnginePool(device="cuda")
+    # Default: single-pass per-clause synthesis (single S3Gen finalize=True pass, no O(N^2) re-diffusion)
+    single_pass_chunks = list(
+        pool.iter_synthesize_chunks("今天天氣晴朗。", variant="multilingual", locale="zh-TW")
+    )
+    assert pool.t3_backend == "tensorrt_fp16"
+    assert pool.s3gen_backend == "tensorrt_fp16"
+    assert isinstance(pool._model.s3gen.flow.decoder.estimator, _FakeS3GenEstimator)
+    assert len(single_pass_chunks) == 1
+    assert flow_calls == [{"finalize": True, "n_steps": 6, "mel_len": 38}]
+
+    # Opt-in NOVA_CHATTERBOX_TOKEN_STREAM=1 enables overlapped token-chunk streaming
+    flow_calls.clear()
+    monkeypatch.setenv("NOVA_CHATTERBOX_TOKEN_STREAM", "1")
+    chunks = list(pool.iter_synthesize_chunks("今天天氣晴朗。", variant="multilingual", locale="zh-TW"))
+    assert len(chunks) == 2
+    assert flow_calls == [
+        {"finalize": False, "n_steps": 6, "mel_len": 50},
+        {"finalize": True, "n_steps": 6, "mel_len": 88},
+    ]
+    assert seen_mask_lens == [(50, 50), (88, 88)]
+
+    # Mid-stream cancel stops after first chunk
+    cancel_state = {"flag": False}
+    cancelled_chunks = []
+    for pcm, _sr in pool.iter_synthesize_chunks(
+        "取消測試句子。",
+        variant="multilingual",
+        locale="zh-TW",
+        cancel_check=lambda: cancel_state["flag"],
+    ):
+        cancelled_chunks.append(pcm)
+        cancel_state["flag"] = True
+    assert len(cancelled_chunks) == 1
+
+    assert pool.unload() is True
+    assert set(closed) == {"t3_prefill_fp16.engine", "s3gen_flow_fp16.engine"}
+
+
+def test_chatterbox_worker_isolates_fd1_noise_and_shares_trt_runtime(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import importlib.util
+    import subprocess
+    from src.tts.engines.chatterbox import _ChatterboxWorkerClient
+
+    # 1. Shared trt.Runtime singleton across T3 and S3Gen runners
+    trt_path = Path("scripts/workers/chatterbox_trt.py").resolve()
+    spec = importlib.util.spec_from_file_location("test_cb_trt_singleton", trt_path)
+    assert spec is not None and spec.loader is not None
+    cb_trt = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cb_trt)
+
+    created_loggers: list[int] = []
+    created_runtimes: list[int] = []
+
+    class _FakeRuntime:
+        def __init__(self, logger_obj) -> None:
+            created_runtimes.append(id(logger_obj))
+
+    fake_trt = SimpleNamespace(
+        Logger=SimpleNamespace(ERROR="ERR", WARNING="WARN", __call__=None),
+    )
+
+    def _make_logger(level):
+        obj = (level, len(created_loggers))
+        created_loggers.append(id(obj))
+        return obj
+
+    fake_trt = SimpleNamespace(
+        Logger=type("_L", (), {"ERROR": "ERR", "__new__": staticmethod(lambda _c, lvl: _make_logger(lvl))}),
+        Runtime=_FakeRuntime,
+    )
+    monkeypatch.setitem(sys.modules, "tensorrt", fake_trt)
+    cb_trt._SHARED_TRT_LOGGER = None
+    cb_trt._SHARED_TRT_RUNTIME = None
+    rt1 = cb_trt._get_trt_runtime()
+    rt2 = cb_trt._get_trt_runtime()
+    assert rt1 is rt2
+    assert len(created_runtimes) == 1
+    assert len(created_loggers) == 1
+
+    # 2. Real subprocess test: OS-level os.write(1, ...) cannot corrupt JSON-lines IPC
+    fake_site = tmp_path / "fake_site"
+    cb_pkg = fake_site / "chatterbox"
+    cb_pkg.mkdir(parents=True)
+    (cb_pkg / "__init__.py").write_text("", encoding="utf-8")
+    (cb_pkg / "mtl_tts.py").write_text(
+        """
+import os
+import numpy as np
+
+class ChatterboxMultilingualTTS:
+    sr = 24000
+    @classmethod
+    def from_pretrained(cls, device="cpu"):
+        os.write(1, b"[12/22/2026-10:17:52] [TRT] [W] WARNING createInferRuntime mismatch\\n")
+        return cls()
+    def generate(self, text, **kwargs):
+        os.write(1, b"[TRT] [I] C++ stdout noise during synthesis\\n")
+        return np.full(480, 0.2, dtype=np.float32)
+""".lstrip(),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setenv("PYTHONPATH", str(fake_site))
+    monkeypatch.setenv("NOVA_CHATTERBOX_PYTHON", sys.executable)
+    monkeypatch.setenv("NOVA_CHATTERBOX_DEVICE", "cpu")
+    monkeypatch.setenv("NOVA_CHATTERBOX_TRT_MODE", "off")
+
+    captured_err = tmp_path / "worker.stderr.log"
+    client = _ChatterboxWorkerClient()
+    err_fp = captured_err.open("wb")
+    orig_popen = subprocess.Popen
+
+    def _popen_capture(cmd, **kwargs):
+        kwargs["stderr"] = err_fp
+        return orig_popen(cmd, **kwargs)
+
+    monkeypatch.setattr("src.tts.engines.chatterbox.subprocess.Popen", _popen_capture)
+    try:
+        hdr, pcm = client.request({"cmd": "synthesize", "text": "測試隔離", "variant": "multilingual", "locale": "zh-TW"})
+        assert hdr["ok"] is True
+        assert hdr["num_samples"] == 480
+        assert len(pcm) == 480 * 4
+        chunks = list(client.stream_synthesize("第二句測試。", variant="multilingual", locale="zh-TW"))
+        assert len(chunks) == 1 and chunks[0][0].size == 480
+    finally:
+        client.close()
+        err_fp.close()
+
+    stderr_text = captured_err.read_text(encoding="utf-8")
+    assert "createInferRuntime mismatch" in stderr_text
+    assert "C++ stdout noise during synthesis" in stderr_text
+
+
+def test_prewarm_chatterbox_and_startup_neural_tts_prewarm(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.config.schema import Config
+    from src.server import app as app_mod
+    from src.tts.engines.chatterbox import prewarm_chatterbox_tts
+
+    sent: list[dict] = []
+
+    class _FakeWorker:
+        def request(self, payload: dict):
+            sent.append(dict(payload))
+            return {"ok": True, "cached": False}, b""
+
+    cfg = Config()
+    cfg.tts.type = "chatterbox"
+    cfg.tts.variant = "multilingual"
+    cfg.conversation.locale = "zh-TW"
+
+    assert prewarm_chatterbox_tts(cfg, worker=_FakeWorker()) is True
+    assert sent[-1]["cmd"] == "prewarm"
+    assert sent[-1]["variant"] == "multilingual"
+    assert sent[-1]["locale"] == "zh-TW"
+
+    # app._start_neural_tts_prewarm dispatches chatterbox main + magpietts override
+    calls: list[tuple[str, str | None, str | None, str | None]] = []
+    monkeypatch.setattr("src.tts.engines.chatterbox.resolve_chatterbox_python", lambda: Path(sys.executable))
+    monkeypatch.setattr("src.tts.engines.magpie.resolve_magpietts_runtime", lambda: {"lib": Path(sys.executable)})
+    monkeypatch.setattr(
+        "src.tts.engines.chatterbox.prewarm_chatterbox_tts",
+        lambda c, *, variant=None, locale=None, voice=None: calls.append(("chatterbox", variant, locale, voice)) or True,
+    )
+    monkeypatch.setattr(
+        "src.tts.engines.magpie.prewarm_magpietts",
+        lambda c, *, locale=None, voice=None: calls.append(("magpietts", None, locale, voice)) or True,
+    )
+    cfg.tts.locale_overrides = {"en-US": {"type": "magpietts"}}
+    t = app_mod._start_neural_tts_prewarm(cfg)
+    assert t is not None
+    t.join(timeout=2.0)
+    assert calls == [
+        ("chatterbox", "multilingual", "zh-TW", None),
+        ("magpietts", None, "en-US", None),
+    ]
+
+    # Inactive neural config returns None
+    calls.clear()
+    cfg_edge = Config()
+    cfg_edge.tts.type = "edgetts"
+    cfg_edge.tts.locale_overrides = {}
+    assert app_mod._start_neural_tts_prewarm(cfg_edge) is None
+
+
+def test_chatterbox_fast_trt_loader_failure_falls_back_cleanly(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    worker = _load_chatterbox_worker_module()
+    trt_dir = tmp_path / "trt"
+    trt_dir.mkdir()
+    (trt_dir / "t3_prefill_fp16.engine").write_bytes(b"pf")
+    (trt_dir / "t3_decode_fp16.engine").write_bytes(b"dc")
+
+    fake_trt_mod = SimpleNamespace(
+        resolve_trt_engine_paths=lambda d, m: (trt_dir / "t3_prefill_fp16.engine", trt_dir / "t3_decode_fp16.engine"),
+        resolve_s3gen_trt_engine_path=lambda d, m: None,
+        compute_rope_tables_from_config=lambda hp, dev: (_ for _ in ()).throw(RuntimeError("boom rope")),
+    )
+    monkeypatch.setitem(sys.modules, "chatterbox_trt", fake_trt_mod)
+    monkeypatch.setitem(
+        sys.modules,
+        "huggingface_hub",
+        SimpleNamespace(snapshot_download=lambda **kw: str(tmp_path)),
+    )
+
+    fallback_calls: list[str] = []
+
+    class _FakeMtl:
+        REPO_ID = "fake/repo"
+
+        class ChatterboxMultilingualTTS:
+            @classmethod
+            def from_local(cls, ckpt_dir, device):
+                fallback_calls.append(f"from_local:{device}")
+                return SimpleNamespace(sr=24000, conds=None)
+
+            @classmethod
+            def from_pretrained(cls, device="cpu"):
+                fallback_calls.append(f"from_pretrained:{device}")
+                return SimpleNamespace(sr=24000, conds=None)
+
+    monkeypatch.setenv("NOVA_CHATTERBOX_TRT_DIR", str(trt_dir))
+    monkeypatch.setenv("NOVA_CHATTERBOX_TRT_MODE", "auto")
+    monkeypatch.setitem(sys.modules, "chatterbox", ModuleType("chatterbox"))
+    monkeypatch.setitem(sys.modules, "chatterbox.mtl_tts", _FakeMtl)
+    monkeypatch.setattr(worker, "_FastTRTT3_unused", None, raising=False)
+    monkeypatch.setattr(
+        worker,
+        "_build_fast_trt_t3_module",
+        lambda: SimpleNamespace(hp=SimpleNamespace(), load_state_dict=lambda *a, **kw: None, to=lambda *a: SimpleNamespace(eval=lambda: None)),
+    )
+
+    pool = worker._ChatterboxEnginePool(device="cuda")
+    # Fast path catches RuntimeError (or missing safetensors/torch step) and falls back cleanly
+    model = pool._try_load_multilingual_trt_fast(_FakeMtl)
+    assert model is None
+    assert pool.t3_backend == "pytorch"
+
+    # Simulate _get_model using offline from_local fallback cleanly
+    res = pool._get_model("multilingual")
+    assert res.sr == 24000
+    assert fallback_calls == ["from_local:cuda"]
+    pool.unload()
+
+
+def test_chatterbox_trt_alignment_analyzer_high_density_cjk_and_trim_fade(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import importlib.util
+    import torch
+
+    worker = _load_chatterbox_worker_module()
+    trt_path = Path("scripts/workers/chatterbox_trt.py").resolve()
+    spec = importlib.util.spec_from_file_location("test_cb_trt_align", trt_path)
+    assert spec is not None and spec.loader is not None
+    cb_trt = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cb_trt)
+
+    # 1. High-density CJK Cangjie5 sequence (s_len=136 > speech steps ~50) reaches completion
+    # without suppressing EOS once completed, and stops within 16 frames after complete.
+    s_len = 136
+    analyzer = cb_trt._TRTAlignmentAnalyzer((10, 10 + s_len), eos_idx=6562)
+    voc = 8194
+
+    # Step 0 prefill attending near start
+    prefill_attn = torch.zeros((3, 2, 10 + s_len))
+    prefill_attn[:, :, 10 + 1] = 1.0
+    logits = torch.zeros((1, voc))
+    logits[0, 6562] = 2.5
+    out0 = analyzer.step(prefill_attn, logits.clone(), next_token=100)
+    assert analyzer.complete is False
+    assert float(out0[0, 6562]) < -1000.0  # EOS suppressed before completion
+
+    # Step 1..40: text alignment advances at ~3x token ratio cleanly (col 125 at frame 40 would have been zeroed before!)
+    for step_idx in range(1, 41):
+        col = min(s_len - 1, int(step_idx * 3.4))
+        attn = torch.zeros((3, 10 + s_len))
+        attn[:, 10 + col] = 1.0
+        out_s = analyzer.step(attn, logits.clone(), next_token=100 + step_idx)
+
+    # Step 41 reaches text_pos=135 >= s_len-3 -> complete=True, EOS MUST NOT be suppressed!
+    attn_end = torch.zeros((3, 10 + s_len))
+    attn_end[:, 10 + s_len - 1] = 1.0
+    out_done = analyzer.step(attn_end, logits.clone(), next_token=200)
+    assert analyzer.complete is True
+    assert float(out_done[0, 6562]) == pytest.approx(2.5)
+
+    # Even if noisy attention fluctuates briefly afterwards, EOS stops forcibly within 10 tail frames
+    forced = False
+    for extra in range(11):
+        attn_tail = torch.zeros((3, 10 + s_len))
+        attn_tail[:, 10 + s_len - 5] = 0.4
+        out_tail = analyzer.step(attn_tail, logits.clone(), next_token=300 + extra)
+        if float(out_tail[0, 6562]) > 1000.0:
+            forced = True
+            break
+    assert forced is True
+
+    # Short-medium CJK (s_len=37) also reaches completion and triggers forced EOS <= 10 frames
+    s_short = 37
+    short_az = cb_trt._TRTAlignmentAnalyzer((5, 5 + s_short), eos_idx=6562)
+    p_short = torch.zeros((3, 2, 5 + s_short))
+    p_short[:, :, 5 + 1] = 1.0
+    short_az.step(p_short, logits.clone(), next_token=10)
+    for st_i in range(1, 10):
+        col = min(s_short - 1, int(st_i * 4.0))
+        a_s = torch.zeros((3, 5 + s_short))
+        a_s[:, 5 + col] = 1.0
+        short_az.step(a_s, logits.clone(), next_token=10 + st_i)
+    assert short_az.complete is True
+    short_forced = False
+    for extra in range(11):
+        a_t = torch.zeros((3, 5 + s_short))
+        a_t[:, 5 + s_short - 1] = 0.3
+        if float(short_az.step(a_t, logits.clone(), next_token=200 + extra)[0, 6562]) > 1000.0:
+            short_forced = True
+            break
+    assert short_forced is True
+
+    # 2. _trim_trailing_noise_and_fade strips leading & trailing low-RMS noise and cosine-fades edges to ~0
+    sr = 24000
+    lead_silence = np.full(int(sr * 0.25), 0.002, dtype=np.float32)  # 250ms excess leading dead air
+    speech = 0.25 * np.sin(np.linspace(0, 80 * np.pi, int(sr * 0.4), dtype=np.float32))
+    tail_noise = np.full(int(sr * 0.8), 0.005, dtype=np.float32)  # 800ms low static below threshold
+    raw = np.concatenate([lead_silence, speech, tail_noise])
+    trimmed = worker._trim_trailing_noise_and_fade(raw, sr)
+    assert trimmed.size <= speech.size + int(sr * 0.11)  # trimmed >= 200ms leading & >= 700ms trailing
+    assert abs(float(trimmed[0])) < 1e-4
+    assert abs(float(trimmed[-1])) < 1e-4
+    assert float(np.max(np.abs(trimmed))) > 0.20  # speech body preserved
+
+    # 3. S3Gen TRT defaults to CFM=6 for lower latency (overridable via env)
+    monkeypatch.delenv("NOVA_CHATTERBOX_CFM_STEPS", raising=False)
+    assert worker._resolve_cfm_steps(True) == 6
+    assert worker._resolve_cfm_steps(False) is None
+    monkeypatch.setenv("NOVA_CHATTERBOX_CFM_STEPS", "8")
+    assert worker._resolve_cfm_steps(True) == 8
+
+
+def test_chatterbox_multilingual_v3_defaults_and_opencc_t2s_zh_normalization(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    worker = _load_chatterbox_worker_module()
+
+    assert worker.MULTILINGUAL_T3_FILENAME == "t3_mtl23ls_v3.safetensors"
+    assert "t3_mtl23ls_v3.safetensors" in worker._MULTILINGUAL_ALLOW_PATTERNS
+    assert "t3_mtl23ls_v2.safetensors" not in worker._MULTILINGUAL_ALLOW_PATTERNS
+
+    class _FakeOpenCC:
+        def __init__(self, mode: str) -> None:
+            assert mode == "t2s"
+
+        def convert(self, text: str) -> str:
+            return text.replace("歡迎語音對話", "欢迎语音对话")
+
+    seen_tokens_input: list[tuple[str, str | None]] = []
+
+    class _FakeModel:
+        device = "cpu"
+        t3 = SimpleNamespace(hp=SimpleNamespace(start_text_token=1, stop_text_token=2))
+        tokenizer = SimpleNamespace(
+            text_to_tokens=lambda text, language_id=None: (
+                seen_tokens_input.append((text, language_id))
+                or SimpleNamespace(to=lambda _dev: real_torch.tensor([[5, 6]]))
+            )
+        )
+
+    import torch as real_torch
+
+    monkeypatch.setitem(sys.modules, "opencc", SimpleNamespace(OpenCC=_FakeOpenCC))
+    monkeypatch.setattr(worker, "_OPENCC_T2S", None)
+    assert worker._normalize_zh_text("歡迎語音對話") == "欢迎语音对话"
+
+    fake_mtl = ModuleType("chatterbox.mtl_tts")
+    fake_mtl.punc_norm = lambda s: s
+    monkeypatch.setitem(sys.modules, "chatterbox", ModuleType("chatterbox"))
+    monkeypatch.setitem(sys.modules, "chatterbox.mtl_tts", fake_mtl)
+
+    pool = worker._ChatterboxEnginePool(device="cpu")
+    tokens_zh = pool._prepare_text_tokens(_FakeModel(), "歡迎語音對話", "zh")
+    tokens_en = pool._prepare_text_tokens(_FakeModel(), "歡迎語音對話", "en")
+    assert tokens_zh.shape[0] == 2 and tokens_en.shape[0] == 2
+    assert seen_tokens_input == [
+        ("欢迎语音对话", "zh"),
+        ("歡迎語音對話", "en"),
+    ]
+
+
+
+
+
 
 
 

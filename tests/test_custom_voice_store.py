@@ -126,10 +126,9 @@ def test_save_voice_enforces_duration_bounds(tmp_path: Path) -> None:
     )["duration_s"] == pytest.approx(0.5, abs=0.02)
 
 
-def test_voice_store_rejects_traversal_invalid_ext_symlinks_and_hung_yi_lee(tmp_path: Path) -> None:
+def test_voice_store_rejects_traversal_invalid_ext_and_symlinks(tmp_path: Path) -> None:
     from src.tts.voice_store import (
         VoiceStoreError,
-        get_voice,
         list_voices,
         resolve_reference_wav,
         save_voice,
@@ -142,7 +141,7 @@ def test_voice_store_rejects_traversal_invalid_ext_symlinks_and_hung_yi_lee(tmp_
     voices_dir.mkdir()
     valid_wav = _make_wav_bytes(duration_s=3.5, sample_rate=24000, channels=1)
 
-    for bad_id in ("", ".", "..", "../escape", "a/b", "a\\b", ".hidden", "hung_yi_lee", "HUNG_YI_LEE"):
+    for bad_id in ("", ".", "..", "../escape", "a/b", "a\\b", ".hidden"):
         with pytest.raises(VoiceStoreError):
             save_voice(bad_id, valid_wav, root=voices_dir)
 
@@ -152,15 +151,6 @@ def test_voice_store_rejects_traversal_invalid_ext_symlinks_and_hung_yi_lee(tmp_
 
     with pytest.raises(VoiceStoreError):
         save_voice("corrupt_wav", b"not-a-wav-file", original_filename="bad.wav", root=voices_dir)
-
-    # Even if a pre-existing hung_yi_lee directory exists on disk, never expose it.
-    leaked_dir = voices_dir / "hung_yi_lee"
-    leaked_dir.mkdir(parents=True)
-    (leaked_dir / "reference.wav").write_bytes(valid_wav)
-    (leaked_dir / "meta.json").write_text(json.dumps({"voice_id": "hung_yi_lee"}), encoding="utf-8")
-    assert list_voices(root=voices_dir) == []
-    with pytest.raises(VoiceStoreError):
-        get_voice("hung_yi_lee", root=voices_dir)
 
     # Symlinked voice directory or reference.wav must be rejected and omitted from listings.
     outside = tmp_path / "outside"
@@ -183,41 +173,24 @@ def test_voice_store_rejects_traversal_invalid_ext_symlinks_and_hung_yi_lee(tmp_
     assert [v["voice_id"] for v in list_voices(root=voices_dir)] == []
 
 
-def test_centroid_path_tracking_and_delete_voice_cleanup(tmp_path: Path) -> None:
+def test_delete_voice_cleanup(tmp_path: Path) -> None:
     from src.tts.voice_store import (
         VoiceStoreError,
         delete_voice,
         get_voice,
         list_voices,
-        resolve_centroid_path,
         save_voice,
     )
 
     wav_bytes = _make_wav_bytes(duration_s=4.0, sample_rate=24000, channels=1)
     saved = save_voice("bob_voice", wav_bytes, root=tmp_path)
-    assert saved["has_centroid"] is False
-    assert saved["centroid_path"] is None
+    assert saved["voice_id"] == "bob_voice"
+    assert get_voice("bob_voice", root=tmp_path)["voice_id"] == "bob_voice"
 
-    centroid_path = resolve_centroid_path("bob_voice", root=tmp_path)
-    assert centroid_path == tmp_path / "bob_voice" / "centroid.pt"
-    assert resolve_centroid_path("bob_voice", must_exist=True, root=tmp_path) is None
-
-    centroid_path.write_bytes(b"fake-centroid-tensor")
-    updated = get_voice("bob_voice", root=tmp_path)
-    assert updated["has_centroid"] is True
-    assert updated["centroid_path"] == str(centroid_path)
-    assert resolve_centroid_path("bob_voice", must_exist=True, root=tmp_path) == centroid_path
-
-    # Overwriting removes stale centroid.pt so BlueMagpie re-extracts on next use.
     save_voice("bob_voice", wav_bytes, overwrite=True, root=tmp_path)
-    assert not centroid_path.exists()
-
-    # Write centroid.pt again and delete voice completely.
-    centroid_path.write_bytes(b"fake-centroid-tensor-2")
     result = delete_voice("bob_voice", root=tmp_path)
     assert result["voice_id"] == "bob_voice"
     assert result["deleted"] is True
-    assert not centroid_path.exists()
     assert not (tmp_path / "bob_voice").exists()
     assert list_voices(root=tmp_path) == []
 
@@ -290,16 +263,6 @@ def test_voice_routes_list_and_upload_multipart_and_json(tmp_path: Path, monkeyp
             )
             assert bad_resp.status == 400
 
-            # Reserved hung_yi_lee returns 400
-            reserved_resp = await client.post(
-                "/api/settings/tts/voices",
-                json={
-                    "voice_id": "hung_yi_lee",
-                    "audio_b64": base64.b64encode(wav_16k).decode("ascii"),
-                },
-            )
-            assert reserved_resp.status == 400
-
             list_filled = await client.get("/api/settings/tts/voices")
             assert list_filled.status == 200
             voices = (await list_filled.json())["data"]["voices"]
@@ -363,8 +326,6 @@ def test_voice_routes_admin_auth_boundary_audio_preview_and_delete(tmp_path: Pat
                 json={"voice_id": "preview_voice", "audio_b64": b64_wav},
             )
             assert create_resp.status == 200
-            centroid = tmp_path / "preview_voice" / "centroid.pt"
-            centroid.write_bytes(b"cached-centroid")
 
             # Stage role cannot preview audio or delete.
             assert (
@@ -390,7 +351,7 @@ def test_voice_routes_admin_auth_boundary_audio_preview_and_delete(tmp_path: Pat
                     headers={"X-Client-Id": "stage-client-1"},
                 )
             ).status == 403
-            assert centroid.is_file()
+            assert (tmp_path / "preview_voice").is_dir()
 
             # Console audio preview streams normalized 24 kHz mono WAV.
             audio_resp = await client.get(
@@ -405,14 +366,13 @@ def test_voice_routes_admin_auth_boundary_audio_preview_and_delete(tmp_path: Pat
                 assert wf.getsampwidth() == 2
                 assert wf.getframerate() == 24000
 
-            # Console delete removes voice and centroid.pt cleanly.
+            # Console delete removes voice cleanly.
             del_resp = await client.delete(
                 "/api/settings/tts/voices/preview_voice",
                 headers={"X-Client-Role": "console"},
             )
             assert del_resp.status == 200
             assert (await del_resp.json())["data"] == {"voice_id": "preview_voice", "deleted": True}
-            assert not centroid.exists()
             assert not (tmp_path / "preview_voice").exists()
 
             # Subsequent audio preview / delete returns 404.
@@ -485,85 +445,6 @@ def test_voice_routes_reject_headerless_non_loopback_and_offload_to_executor(
             assert "list_voices" in executor_fns
             assert "resolve_reference_wav" in executor_fns
             assert "delete_voice" in executor_fns
-
-    asyncio.run(run())
-
-
-def test_upload_custom_voice_auto_extracts_bluemagpie_centroid_or_skips_gracefully(
-    tmp_path: Path, monkeypatch
-) -> None:
-    from src.server.server import create_app
-    from src.tts import voice_store
-    from src.tts.engines import bluemagpie as bm_mod
-
-    monkeypatch.setattr(voice_store, "voices_root", lambda root=None: Path(root) if root is not None else tmp_path)
-
-    wav_bytes = _make_wav_bytes(duration_s=3.5, sample_rate=24000, channels=1)
-    b64_wav = base64.b64encode(wav_bytes).decode("ascii")
-
-    async def run() -> None:
-        app = create_app()
-        async with TestClient(TestServer(app)) as client:
-            # 1. BlueMagpie python absent -> graceful skip, centroid_ready is False
-            extract_calls: list[str] = []
-            monkeypatch.setattr(bm_mod, "resolve_bluemagpie_python", lambda: None)
-            monkeypatch.setattr(
-                bm_mod,
-                "extract_custom_voice_centroid",
-                lambda voice_id, **kw: extract_calls.append(voice_id),
-            )
-            resp_skip = await client.post(
-                "/api/settings/tts/voices",
-                headers={"X-Client-Role": "console"},
-                json={"voice_id": "skip_centroid", "audio_b64": b64_wav},
-            )
-            assert resp_skip.status == 200
-            skip_data = (await resp_skip.json())["data"]
-            assert skip_data["centroid_ready"] is False
-            assert skip_data["has_centroid"] is False
-            assert extract_calls == []
-
-            # 2. BlueMagpie python available -> extracts centroid in executor and refreshes get_voice
-            fake_python = tmp_path / "bm-python"
-            fake_python.write_text("#!/bin/sh\n", encoding="utf-8")
-            monkeypatch.setattr(bm_mod, "resolve_bluemagpie_python", lambda: fake_python)
-
-            def _fake_extract(voice_id: str, **kw) -> Path:
-                extract_calls.append(voice_id)
-                cpath = voice_store.resolve_centroid_path(voice_id, must_exist=False)
-                assert cpath is not None
-                cpath.write_bytes(b"centroid-192")
-                return cpath
-
-            monkeypatch.setattr(bm_mod, "extract_custom_voice_centroid", _fake_extract)
-            resp_ok = await client.post(
-                "/api/settings/tts/voices",
-                headers={"X-Client-Role": "console"},
-                json={"voice_id": "ready_centroid", "audio_b64": b64_wav},
-            )
-            assert resp_ok.status == 200
-            ok_data = (await resp_ok.json())["data"]
-            assert extract_calls == ["ready_centroid"]
-            assert ok_data["centroid_ready"] is True
-            assert ok_data["has_centroid"] is True
-            assert ok_data["centroid_path"] == str(tmp_path / "ready_centroid" / "centroid.pt")
-
-            # 3. Non-fatal extraction error (e.g. missing downloaded weights) -> upload still succeeds
-            def _failing_extract(voice_id: str, **kw) -> Path:
-                extract_calls.append(f"fail:{voice_id}")
-                raise RuntimeError("model weights not downloaded yet")
-
-            monkeypatch.setattr(bm_mod, "extract_custom_voice_centroid", _failing_extract)
-            resp_warn = await client.post(
-                "/api/settings/tts/voices",
-                headers={"X-Client-Role": "console"},
-                json={"voice_id": "warn_centroid", "audio_b64": b64_wav},
-            )
-            assert resp_warn.status == 200
-            warn_data = (await resp_warn.json())["data"]
-            assert extract_calls == ["ready_centroid", "fail:warn_centroid"]
-            assert warn_data["centroid_ready"] is False
-            assert warn_data["has_centroid"] is False
 
     asyncio.run(run())
 

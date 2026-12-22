@@ -80,13 +80,13 @@ SPDX-License-Identifier: Apache-2.0
 | Edge TTS（出廠預設） | `tts.type: edgetts`，預設 `zh-TW-HsiaoChenNeural`／`en-US-JennyNeural` | `edge-tts` 7.4.2 標示 LGPLv3；線上服務與聲音條款未過商用審查，**僅限內部 POC 試用，對外商用 Blocking 必換** |
 | MeloTTS（本機離線，opt-in） | `tts.type: melotts`，於隔離 `.venv-melotts` 執行四語（ZH / EN-US / JP / KR）CUDA 合成 | MIT License |
 | Chatterbox（`multilingual` / `turbo`，本機離線，opt-in） | `tts.type: chatterbox`（`multilingual` 500M 四語系主引擎；`turbo` 350M 僅限 `en-US` 語系語音覆寫槽位），於隔離 `.venv-neural-tts`（或 `.venv-chatterbox`）之 `scripts/workers/chatterbox_worker.py` 執行 CUDA 合成 | `resemble-ai/chatterbox` 與內建神經浮水印 `resemble-perth` 皆標示 **MIT License**；權重未獨立稽核，使用 `models/tts/voices/` 自訂參考聲線須具明確聲音授權（見 THIRD_PARTY_NOTICES） |
-| BlueMagpie-TTS（`v1` / `v2`，本機離線，opt-in） | `tts.type: bluemagpie`（`v1` `OpenFormosa/BlueMagpie-TTS` 或 `v2` `OpenFormosa/BlueMagpie-TTS-v2`，皆僅限 `zh-TW` 語系語音覆寫槽位），於隔離 `.venv-neural-tts`（或 `.venv-bluemagpie`）之 `scripts/workers/bluemagpie_worker.py` 執行串流 CUDA 合成；`v2` 為 HF `gated=auto` 須先同意條款並備妥 `HF_TOKEN` | **Apache-2.0 License**；須遵守 Hugging Face Acceptable Use Policy（AUP）與聲音授權規定，嚴禁使用研究示範聲線 `hung_yi_lee` 作為商用或預設聲線；權重未獨立稽核（見 THIRD_PARTY_NOTICES） |
+| NVIDIA MagpieTTS Multilingual 357M（`magpietts`，本機超低延遲，opt-in） | `tts.type: magpietts`，透過原生 `NVIDIA/NeMo-Speech.cpp`（`libnemo_speech_tts.so` C ABI）與 `scripts/workers/magpietts_worker.py` 執行四語（`zh-TW` / `en-US` / `ja-JP` / `ko-KR`）串流合成（`.local/jetson/magpie-tts/`，`v2607` Q8_0 GGUF + NanoCodec F16 GGUF）；內建 5 位跨語系固定聲線（Aria / Sofia / Jason / John / Leo），不支援自訂參考聲線 | 執行期 `NVIDIA/NeMo-Speech.cpp`（含內附 `ggml`/`llama.cpp`、`open_jtalk`、`cppjieba`）為 **Apache-2.0** 及上游相容授權；模型與 NanoCodec 權重採 **NVIDIA Open Model License**（商用可用，非 Apache/MIT，權重未獨立稽核，見 THIRD_PARTY_NOTICES） |
 | Google Cloud TTS（opt-in） | `tts.type: googletts`，透過伺服器端 `config/google_tts.env` 載入 Service Account JSON | 外部 GCP 服務，須由營運主體自備 GCP 專案與合法商業合約／帳單並遵守 Google Cloud 條款（見 [ADR-0021](adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md)） |
 
-語系語音覆寫與自訂參考聲線規範（見 [ADR-0025](adr/0025-neural-tts-chatterbox-and-bluemagpie.md)）：
+語系語音覆寫與自訂參考聲線規範（見 [ADR-0025](adr/0025-neural-tts-chatterbox-and-magpie.md)）：
 
-- **四語系主引擎 vs 單語系覆寫槽位**：全站主引擎僅允許四語系引擎（`edgetts` / `googletts` / `melotts` / `chatterbox` `multilingual`）；`chatterbox` `turbo` 僅能掛載於 `en-US` **語系語音覆寫**槽位，`bluemagpie`（`v1` / `v2`）僅能掛載於 `zh-TW` 覆寫槽位。
-- **自訂參考聲線（`models/tts/voices/`）**：僅限於**管理者驗證邊界**內上傳 3–10 秒 `.wav` 音檔（`src/tts/voice_store.py`），自動正規化為 24 kHz 單聲道 PCM16 並預抽 BlueMagpie 192 維語者向量（`centroid.pt`）；保留研究聲線 `hung_yi_lee` 已被系統禁止註冊與選用。
+- **四語系主引擎 vs 單語系覆寫槽位**：全站主引擎僅允許四語系引擎（`edgetts` / `googletts` / `melotts` / `chatterbox` `multilingual` / `magpietts`）；`chatterbox` `turbo` 僅能掛載於 `en-US` **語系語音覆寫**槽位。
+- **自訂參考聲線（`models/tts/voices/`）**：僅限於**管理者驗證邊界**內上傳 3–10 秒 `.wav` 音檔（`src/tts/voice_store.py`），自動正規化為 24 kHz 單聲道 PCM16 供 Chatterbox 零樣本複製選用。
 
 ### 視覺靠近偵測（`models/yolo/`，MIT）
 

@@ -2,9 +2,9 @@
 # Copyright (c) 2026 HongXian0903
 # SPDX-License-Identifier: Apache-2.0
 #
-# Install Chatterbox and BlueMagpie-TTS into an isolated .venv-neural-tts
-# environment (or split .venv-chatterbox / .venv-bluemagpie environments with
-# --split) so their transformers/diffusers pins never conflict with the main .venv.
+# Install Chatterbox into an isolated .venv-neural-tts environment
+# (or .venv-chatterbox with --split) so its transformers/diffusers pins never
+# conflict with the main .venv.
 
 set -euo pipefail
 
@@ -20,7 +20,7 @@ usage() {
 Usage: setup-neural-tts.sh [OPTIONS] [VENV_PATH]
 
 Options:
-  --split       Install into separate .venv-chatterbox and .venv-bluemagpie envs
+  --split       Install into separate .venv-chatterbox environment
   --cpu-only    Install CPU-only PyTorch wheels (or set NOVA_NEURAL_TTS_CPU_ONLY=1)
   --venv PATH   Override default .venv-neural-tts path (single-env mode only)
   --dry-run     Print planned installation commands without modifying environments
@@ -89,50 +89,14 @@ CHATTERBOX_DEPS=(
     "spacy-pkuseg"
     "pykakasi==2.3.0"
     "pyloudnorm"
+    "opencc>=1.1.9"
     "omegaconf"
     "huggingface_hub"
     "soundfile"
     "resemble-perth @ git+https://github.com/resemble-ai/Perth.git@master"
-)
-
-BLUEMAGPIE_DEPS=(
-    "numpy<2"
-    "transformers>=4.57"
-    "einops"
-    "pydantic>=2"
-    "tqdm"
-    "safetensors"
-    "librosa"
-    "huggingface_hub"
-    "soundfile"
-    "speechbrain"
-    "barbet @ git+https://github.com/OpenFormosa/Barbet.git"
-)
-
-COMBINED_DEPS=(
-    "numpy<2"
-    "transformers==5.2.0"
-    "diffusers==0.29.0"
-    "safetensors==0.5.3"
-    "librosa==0.11.0"
-    "s3tokenizer"
-    "conformer==0.3.2"
-    "spacy-pkuseg"
-    "pykakasi==2.3.0"
-    "pyloudnorm"
-    "omegaconf"
-    "einops"
-    "pydantic>=2"
-    "tqdm"
-    "huggingface_hub"
-    "soundfile"
-    "speechbrain"
-    "resemble-perth @ git+https://github.com/resemble-ai/Perth.git@master"
-    "barbet @ git+https://github.com/OpenFormosa/Barbet.git"
 )
 
 CHATTERBOX_PKG="chatterbox-tts==0.1.7"
-BLUEMAGPIE_PKG="git+https://github.com/OpenFormosa/BlueMagpie-TTS.git"
 
 run_cmd() {
     if [[ "$DRY_RUN" == "1" ]]; then
@@ -172,15 +136,11 @@ install_env() {
     if [[ "$mode" == "combined" || "$mode" == "chatterbox" ]]; then
         run_cmd uv pip install --python "$venv_path/bin/python" --no-deps "$CHATTERBOX_PKG"
     fi
-    if [[ "$mode" == "combined" || "$mode" == "bluemagpie" ]]; then
-        run_cmd uv pip install --python "$venv_path/bin/python" --no-deps "$BLUEMAGPIE_PKG"
-    fi
 }
 
 if [[ "$SPLIT_MODE" == "1" ]]; then
     install_env "$PROJECT_ROOT/.venv-chatterbox" "chatterbox" "${CHATTERBOX_DEPS[@]}"
-    install_env "$PROJECT_ROOT/.venv-bluemagpie" "bluemagpie" "${BLUEMAGPIE_DEPS[@]}"
 else
     TARGET_VENV="${CUSTOM_VENV:-$PROJECT_ROOT/.venv-neural-tts}"
-    install_env "$TARGET_VENV" "combined" "${COMBINED_DEPS[@]}"
+    install_env "$TARGET_VENV" "combined" "${CHATTERBOX_DEPS[@]}"
 fi

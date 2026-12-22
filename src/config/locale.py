@@ -159,6 +159,32 @@ _MELOTTS_LOCALE_BY_VOICE: dict[str, str] = {
     for voice in items
 }
 
+DEFAULT_MAGPIETTS_VOICE = "Aria"
+MAGPIETTS_SPEAKERS: tuple[dict[str, str], ...] = (
+    {"id": "Aria", "name": "Aria", "label": "Aria（女聲 · 多語）", "gender": "female"},
+    {"id": "Sofia", "name": "Sofia", "label": "Sofia（女聲 · 多語）", "gender": "female"},
+    {"id": "Jason", "name": "Jason", "label": "Jason（男聲 · 多語）", "gender": "male"},
+    {"id": "John", "name": "John", "label": "John（男聲 · 多語）", "gender": "male"},
+    {"id": "Leo", "name": "Leo", "label": "Leo（男聲 · 多語）", "gender": "male"},
+)
+MAGPIETTS_VOICES_BY_LOCALE: dict[str, tuple[dict[str, str], ...]] = {
+    locale: tuple({**speaker, "locale": locale} for speaker in MAGPIETTS_SPEAKERS)
+    for locale in SUPPORTED_LOCALES
+}
+MAGPIETTS_VOICES: tuple[dict[str, str], ...] = tuple(dict(speaker) for speaker in MAGPIETTS_SPEAKERS)
+MAGPIETTS_VOICE_IDS: frozenset[str] = frozenset(speaker["id"] for speaker in MAGPIETTS_SPEAKERS)
+_MAGPIETTS_CANONICAL_BY_CASEFOLD: dict[str, str] = {
+    speaker["id"].lower(): speaker["id"] for speaker in MAGPIETTS_SPEAKERS
+}
+
+
+def canonical_magpietts_voice(value: object) -> str | None:
+    """Return canonical MagpieTTS built-in speaker name, or None if unrecognized."""
+    cleaned = str(value or "").strip().lower()
+    if not cleaned:
+        return None
+    return _MAGPIETTS_CANONICAL_BY_CASEFOLD.get(cleaned)
+
 
 def is_supported_locale(value: object) -> bool:
     """Return True if value matches one of SUPPORTED_LOCALES (case/underscore tolerant)."""
@@ -288,6 +314,7 @@ FOUR_LOCALE_MAIN_TTS_ENGINES: tuple[str, ...] = (
     "googletts",
     "melotts",
     "chatterbox",
+    "magpietts",
 )
 
 TTS_OVERRIDE_ALLOWED_LOCALES: dict[tuple[str, str], frozenset[str]] = {
@@ -297,9 +324,7 @@ TTS_OVERRIDE_ALLOWED_LOCALES: dict[tuple[str, str], frozenset[str]] = {
     ("chatterbox", ""): frozenset(SUPPORTED_LOCALES),
     ("chatterbox", "multilingual"): frozenset(SUPPORTED_LOCALES),
     ("chatterbox", "turbo"): frozenset({"en-US"}),
-    ("bluemagpie", ""): frozenset({"zh-TW"}),
-    ("bluemagpie", "v1"): frozenset({"zh-TW"}),
-    ("bluemagpie", "v2"): frozenset({"zh-TW"}),
+    ("magpietts", ""): frozenset(SUPPORTED_LOCALES),
 }
 
 

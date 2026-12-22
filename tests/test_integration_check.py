@@ -54,8 +54,7 @@ class IntegrationCheckTests(unittest.TestCase):
             "BGE-M3",
             "resemble-ai/chatterbox",
             "resemble-perth",
-            "OpenFormosa/BlueMagpie-TTS",
-            "hung_yi_lee",
+            "NVIDIA/NeMo-Speech.cpp",
         ):
             self.assertIn(keyword, integration_check.REQUIRED_FILES["THIRD_PARTY_NOTICES.md"])
         integration_check.check_project_contract()

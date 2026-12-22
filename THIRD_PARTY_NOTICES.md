@@ -145,7 +145,7 @@ controlling for those files.
 
 ## Optional TTS backends
 
-Edge TTS, Google Cloud TTS, MeloTTS, Chatterbox, and BlueMagpie-TTS are the
+Edge TTS, Google Cloud TTS, MeloTTS, Chatterbox, and NVIDIA MagpieTTS are the
 integrated TTS backends. Verify the exact code, service, voice, model, and
 contract terms before redistribution or commercial packaging.
 
@@ -172,26 +172,21 @@ contract terms before redistribution or commercial packaging.
     for training-data provenance or voice-rights clearance in this repository.
     Operators must hold explicit written consent and rights for every reference
     voice used.
-- **BlueMagpie-TTS (`OpenFormosa/BlueMagpie-TTS`)**: **Apache-2.0 License**
-  (<https://github.com/OpenFormosa/BlueMagpie-TTS>, `bluemagpie-tts==0.1.0`,
-  covering `OpenFormosa/BlueMagpie-TTS` V1 and `OpenFormosa/BlueMagpie-TTS-v2`;
-  supporting dependencies `OpenFormosa/Barbet` and `speechbrain` also declare
-  Apache-2.0). Runs inside an isolated `.venv-neural-tts` (or fallback
-  `.venv-bluemagpie`) subprocess worker (`scripts/workers/bluemagpie_worker.py`)
-  for `zh-TW` speech synthesis.
-  - **Hugging Face Acceptable Use Policy (AUP) & voice authorization notice**:
-    `OpenFormosa/BlueMagpie-TTS` V1 and `OpenFormosa/BlueMagpie-TTS-v2`
-    (`gated=auto`, requiring accepted Hugging Face model gate terms and
-    `HF_TOKEN` for download) are governed by the Hugging Face Acceptable Use
-    Policy and prohibit unauthorized voice cloning, impersonation, or deceptive
-    speech synthesis. Operators must obtain explicit speaker authorization for
-    every custom reference voice in `models/tts/voices/`.
-  - **Research-only speaker restriction (`hung_yi_lee`)**: The upstream
-    demonstration speaker vector `hung_yi_lee` is strictly **research-only /
-    non-commercial demonstration** and must **not** be shipped, selectable, or
-    used as a commercial default voice in Nova Avatar (blocked as a reserved
-    voice ID in `src/tts/voice_store.py` and
-    `scripts/workers/bluemagpie_worker.py`).
+- **NVIDIA MagpieTTS Multilingual 357M (`NVIDIA/NeMo-Speech.cpp`)**:
+  - Runtime inference engine (`NVIDIA/NeMo-Speech.cpp`, `0.3.1`, including
+    bundled `ggml`/`llama.cpp`, `open_jtalk`, and `cppjieba` subcomponents):
+    **Apache-2.0 License** (<https://github.com/NVIDIA/NeMo-Speech.cpp>) with
+    upstream component notices retained in `.local/jetson/nemo-speech-src/`.
+    Loaded by `scripts/workers/magpietts_worker.py` via the C ABI in
+    `libnemo_speech_tts.so`.
+  - Model & codec weights (`nvidia/magpie_tts_multilingual_357m` `v2607`
+    GGUF and `nvidia/nemo-nano-codec-22khz-1.89kbps-21.5fps` GGUF):
+    **NVIDIA Open Model License**
+    (<https://huggingface.co/nvidia/magpie_tts_multilingual_357m>). Commercial
+    use is governed by the NVIDIA Open Model License (not Apache-2.0 or MIT),
+    and the weights/training data are **not independently audited** in this
+    repository. Supports 5 fixed built-in speakers (`Aria`, `Sofia`, `Jason`,
+    `John`, `Leo`) without zero-shot custom voice cloning.
 
 ## Built-in vision / proximity backend (`src/vision/gtr/`)
 

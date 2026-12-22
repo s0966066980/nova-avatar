@@ -220,6 +220,79 @@ def _start_google_voices_prewarm() -> Thread | None:
     return worker
 
 
+def _start_neural_tts_prewarm(config) -> Thread | None:
+    """Pre-warm active Chatterbox / MagpieTTS workers in a non-blocking background thread."""
+    tts_cfg = getattr(config, "tts", None)
+    if tts_cfg is None:
+        return None
+
+    main_type = str(getattr(tts_cfg, "type", "") or "").strip().lower()
+    main_variant = str(getattr(tts_cfg, "variant", "") or "").strip().lower() or None
+    conv_cfg = getattr(config, "conversation", None)
+    active_locale = str(getattr(conv_cfg, "locale", "") or "zh-TW").strip() or "zh-TW"
+    overrides = getattr(tts_cfg, "locale_overrides", None)
+    if not isinstance(overrides, dict):
+        overrides = {}
+
+    jobs: list[tuple[str, str | None, str | None, str | None]] = []
+    seen_engines: set[str] = set()
+
+    if main_type == "chatterbox":
+        seen_engines.add("chatterbox")
+        jobs.append(
+            (
+                "chatterbox",
+                main_variant or "multilingual",
+                "en-US" if main_variant == "turbo" else active_locale,
+                None,
+            )
+        )
+    elif main_type == "magpietts":
+        seen_engines.add("magpietts")
+        jobs.append(("magpietts", None, active_locale, None))
+
+    for loc, entry in overrides.items():
+        if not isinstance(entry, dict):
+            continue
+        ov_type = str(entry.get("type") or "").strip().lower()
+        if ov_type not in {"chatterbox", "magpietts"} or ov_type in seen_engines:
+            continue
+        seen_engines.add(ov_type)
+        ov_variant = str(entry.get("variant") or "").strip().lower() or None
+        ov_voice = str(entry.get("ref_file") or entry.get("voice") or "").strip() or None
+        jobs.append((ov_type, ov_variant, str(loc), ov_voice))
+
+    if not jobs:
+        return None
+
+    from src.tts.engines.chatterbox import prewarm_chatterbox_tts, resolve_chatterbox_python
+    from src.tts.engines.magpie import prewarm_magpietts, resolve_magpietts_runtime
+
+    runnable: list[tuple[str, str | None, str | None, str | None]] = []
+    for eng, var, loc, voice in jobs:
+        if eng == "chatterbox" and resolve_chatterbox_python() is not None:
+            runnable.append((eng, var, loc, voice))
+        elif eng == "magpietts" and resolve_magpietts_runtime() is not None:
+            runnable.append((eng, var, loc, voice))
+
+    if not runnable:
+        return None
+
+    def warm():
+        for eng, var, loc, voice in runnable:
+            try:
+                if eng == "chatterbox":
+                    prewarm_chatterbox_tts(config, variant=var, locale=loc, voice=voice)
+                elif eng == "magpietts":
+                    prewarm_magpietts(config, locale=loc, voice=voice)
+            except Exception as exc:
+                logger.warning("Background neural TTS prewarm failed (%s): %s", eng, exc)
+
+    worker = Thread(target=warm, name="neural-tts-startup-prewarm", daemon=True)
+    worker.start()
+    return worker
+
+
 def _start_llamacpp_server_boot(config) -> tuple[Thread, dict] | None:
     """Start llama-server in parallel with avatar model preparation."""
     if getattr(config.llm, "provider", "") != "llamacpp":
@@ -347,6 +420,7 @@ def main():
     _await_melotts_prewarm(melotts_prewarm)
     _start_melotts_background_locales_prewarm(state.config)
     _await_asr_prewarm(asr_prewarm)
+    _start_neural_tts_prewarm(state.config)
     state.reply_prewarm_ready = edge_ready and llm_ready
     if not state.reply_prewarm_ready:
         logger.warning("Reply prewarm incomplete; conversation is not ready")

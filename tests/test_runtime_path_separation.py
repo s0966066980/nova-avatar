@@ -288,6 +288,28 @@ def test_google_tts_resolves_config_prefixed_sa_path_from_secrets_dir(tmp_path: 
     assert source == "secrets/google_tts.env"
 
 
+def test_pytest_conftest_isolates_runtime_overrides_by_default():
+    from src.config import overrides
+    from src.config.schema import Config
+
+    config_override = paths.get_config_dir() / "runtime_overrides.yaml"
+    existed_before = config_override.exists()
+    mtime_before = config_override.stat().st_mtime_ns if existed_before else None
+
+    cfg = Config()
+    cfg.llm.assistant_profile.assistant_name = "Test Isolated Assistant"
+    overrides.persist_runtime_overrides(cfg)
+
+    assert paths.get_state_dir() != paths.get_config_dir()
+    isolated_file = paths.get_state_dir() / "runtime_overrides.yaml"
+    assert isolated_file.is_file()
+    assert overrides.load_runtime_overrides()["llm"]["assistant_profile"]["assistant_name"] == "Test Isolated Assistant"
+    if existed_before:
+        assert config_override.stat().st_mtime_ns == mtime_before
+    else:
+        assert not config_override.exists()
+
+
 
 
 

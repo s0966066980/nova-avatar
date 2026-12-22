@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 HongXian0903
 # SPDX-License-Identifier: Apache-2.0
-"""Phase 1 Neural TTS benchmark for Chatterbox and BlueMagpie-TTS variants."""
+"""Phase 1 Neural TTS benchmark for Chatterbox variants."""
 
 import argparse
 from dataclasses import dataclass
@@ -24,8 +24,6 @@ import numpy as np
 SUPPORTED_MODELS: tuple[str, ...] = (
     "chatterbox-multilingual",
     "chatterbox-turbo",
-    "bluemagpie-v1",
-    "bluemagpie-v2",
 )
 
 DEFAULT_ZH_SHORT = "您好，歡迎來到桃園機場智慧服務台，請問需要什麼協助？"  # ~26 chars
@@ -58,26 +56,6 @@ MODEL_SPECS: dict[str, dict[str, Any]] = {
         "default_long": (
             "Good morning! Please have your boarding pass ready as we prepare "
             "for boarding at gate twelve in ten minutes."
-        ),
-    },
-    "bluemagpie-v1": {
-        "hf_repo": "OpenFormosa/BlueMagpie-TTS",
-        "gated": False,
-        "language_id": "zh",
-        "default_short": "你好，這個 feature 今天就會上線。",
-        "default_long": (
-            "請確認您的 gate 資訊與登機時間，今天台北與桃園天氣穩定，"
-            "如果有任何 check-in 問題歡迎隨時告訴我們。"
-        ),
-    },
-    "bluemagpie-v2": {
-        "hf_repo": "OpenFormosa/BlueMagpie-TTS-v2",
-        "gated": True,
-        "language_id": "zh",
-        "default_short": "你好，這個 feature 今天就會上線。",
-        "default_long": (
-            "請確認您的 gate 資訊與登機時間，今天台北與桃園天氣穩定，"
-            "如果有任何 check-in 問題歡迎隨時告訴我們。"
         ),
     },
 }
@@ -284,68 +262,10 @@ class _ChatterboxAdapter:
         _release_torch_cache()
 
 
-class _BlueMagpieAdapter:
-    def __init__(self, variant: str, device: str, ref_wav: Path | None) -> None:
-        from huggingface_hub import snapshot_download
-        from transformers import PreTrainedTokenizerFast
-        from bluemagpie import BlueMagpieModel, speaker_embedding_from_wav
-
-        repo_id = MODEL_SPECS[variant]["hf_repo"]
-        model_dir = snapshot_download(repo_id)
-        tokenizer = PreTrainedTokenizerFast(tokenizer_file=os.path.join(model_dir, "tokenizer.json"))
-        self._model = BlueMagpieModel.from_local(
-            model_dir,
-            tokenizer=tokenizer,
-            training=False,
-            device=device,
-        )
-        self.sample_rate = int(getattr(self._model, "sample_rate", 48000))
-        self._centroid = None
-        if ref_wav is not None:
-            self._centroid = speaker_embedding_from_wav(str(ref_wav), device="cpu")
-        else:
-            ckpt_table = Path(model_dir) / "checkpoints" / "speaker_centroids.pt"
-            if ckpt_table.is_file():
-                import torch
-
-                table = torch.load(str(ckpt_table), map_location="cpu", weights_only=True)
-                ids = table.get("speaker_ids") or []
-                if ids:
-                    self._centroid = table["centroids"][0]
-
-    def synthesize(self, text: str) -> SynthesisOutput:
-        kwargs: dict[str, Any] = {"target_text": text, "cfg_value": 2.0}
-        if self._centroid is not None:
-            kwargs["speaker_centroid"] = self._centroid
-        t0 = time.perf_counter()
-        ttfa: float | None = None
-        chunks: list[np.ndarray] = []
-        for piece in self._model.generate_streaming(**kwargs):
-            if ttfa is None:
-                ttfa = time.perf_counter() - t0
-            if hasattr(piece, "detach"):
-                piece = piece.detach().cpu().numpy()
-            chunks.append(_to_mono_float32(piece))
-        elapsed = time.perf_counter() - t0
-        audio = np.concatenate(chunks) if chunks else np.zeros(0, dtype=np.float32)
-        return SynthesisOutput(
-            audio=audio,
-            sample_rate=self.sample_rate,
-            ttfa_s=elapsed if ttfa is None else ttfa,
-        )
-
-    def unload(self) -> None:
-        self._model = None
-        self._centroid = None
-        _release_torch_cache()
-
-
 def default_adapter_factory(model_id: str, device: str, ref_wav: Path | None) -> ModelAdapter:
     """Instantiate the real adapter for a supported Neural TTS variant."""
     if model_id in ("chatterbox-multilingual", "chatterbox-turbo"):
         return _ChatterboxAdapter(model_id, device, ref_wav)
-    if model_id in ("bluemagpie-v1", "bluemagpie-v2"):
-        return _BlueMagpieAdapter(model_id, device, ref_wav)
     raise ValueError(f"Unsupported model: {model_id}")
 
 
@@ -591,7 +511,7 @@ def _parse_models(raw: str) -> list[str]:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Benchmark Chatterbox and BlueMagpie-TTS model variants."
+        description="Benchmark Chatterbox model variants."
     )
     parser.add_argument(
         "--models",

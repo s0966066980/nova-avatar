@@ -52,7 +52,6 @@ def test_gitignore_ignores_neural_tts_venvs() -> None:
     }
     assert ".venv-neural-tts/" in lines
     assert ".venv-chatterbox/" in lines
-    assert ".venv-bluemagpie/" in lines
 
 
 def test_setup_script_default_aarch64_cuda_plan() -> None:
@@ -71,19 +70,15 @@ def test_setup_script_default_aarch64_cuda_plan() -> None:
     assert "torchaudio==2.11.0" in out
     assert "fix-jetson-wheel-tags.py" in out
     assert "chatterbox-tts" in out
-    assert "BlueMagpie-TTS" in out
 
 
-def test_setup_script_split_mode_targets_separate_venvs() -> None:
+def test_setup_script_split_mode_targets_chatterbox_venv() -> None:
     res = _run_setup(["--split", "--dry-run"], env={"NOVA_NEURAL_TTS_ARCH": "aarch64"})
     assert res.returncode == 0, res.stderr
     lines = res.stdout.splitlines()
     chatterbox_lines = [line for line in lines if ".venv-chatterbox" in line]
-    bluemagpie_lines = [line for line in lines if ".venv-bluemagpie" in line]
     assert chatterbox_lines
-    assert bluemagpie_lines
     assert any("chatterbox-tts" in line for line in chatterbox_lines)
-    assert any("BlueMagpie-TTS" in line for line in bluemagpie_lines)
     assert not any(".venv-neural-tts" in line for line in lines)
 
 
@@ -176,47 +171,14 @@ def test_bench_report_schema_metrics_and_16khz_wav_export(tmp_path: Path) -> Non
     assert "Post-Unload" in md
 
 
-def test_bench_handles_missing_hf_token_and_gated_auth_gracefully(tmp_path: Path) -> None:
+def test_bench_handles_gated_auth_error_gracefully_and_writes_reports(tmp_path: Path) -> None:
     bench = _load_bench_module()
 
-    class FakeAdapter:
-        sample_rate = 24000
-
-        def synthesize(self, text: str):
-            return bench.SynthesisOutput(
-                audio=np.zeros(24000, dtype=np.float32),
-                sample_rate=24000,
-                ttfa_s=0.05,
-            )
-
-        def unload(self) -> None:
-            pass
-
-    called_models: list[str] = []
-
-    def factory(model_id: str, device: str, ref_wav):
-        called_models.append(model_id)
-        return FakeAdapter()
-
-    report_no_token = bench.benchmark_models(
-        models=["bluemagpie-v1", "bluemagpie-v2"],
-        device="cpu",
-        adapter_factory=factory,
-        memory_probe=lambda device: (100.0, 0.0),
-        env={},
-    )
-    assert called_models == ["bluemagpie-v1"]
-    by_model = {row["model"]: row for row in report_no_token["results"]}
-    assert by_model["bluemagpie-v1"]["status"] == "ok"
-    assert by_model["bluemagpie-v2"]["status"] == "skipped_auth"
-    assert "HF_TOKEN" in by_model["bluemagpie-v2"]["reason"]
-    assert "BlueMagpie-TTS-v2" in by_model["bluemagpie-v2"]["reason"]
-
     def failing_factory(model_id: str, device: str, ref_wav):
-        raise RuntimeError("401 Client Error: Access to gated repo OpenFormosa/BlueMagpie-TTS-v2 is restricted")
+        raise RuntimeError("401 Client Error: Access to gated repo is restricted")
 
     report_401 = bench.benchmark_models(
-        models=["bluemagpie-v2"],
+        models=["chatterbox-multilingual"],
         device="cpu",
         adapter_factory=failing_factory,
         memory_probe=lambda device: (100.0, 0.0),
@@ -224,38 +186,6 @@ def test_bench_handles_missing_hf_token_and_gated_auth_gracefully(tmp_path: Path
     )
     assert report_401["results"][0]["status"] == "skipped_auth"
     assert "401" in report_401["results"][0]["reason"]
-
-
-def test_bench_cli_writes_json_and_md_reports_when_gated_skipped(tmp_path: Path) -> None:
-    env = os.environ.copy()
-    env.pop("HF_TOKEN", None)
-    env.pop("HUGGING_FACE_HUB_TOKEN", None)
-    env["HOME"] = str(tmp_path / "empty_home")
-    Path(env["HOME"]).mkdir(parents=True, exist_ok=True)
-
-    res = subprocess.run(
-        [
-            sys.executable,
-            str(BENCH_SCRIPT),
-            "--models",
-            "bluemagpie-v2",
-            "--device",
-            "cpu",
-            "--output-dir",
-            str(tmp_path / "out"),
-        ],
-        cwd=ROOT,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert res.returncode == 0, res.stderr
-    json_path = tmp_path / "out" / "bench-report.json"
-    md_path = tmp_path / "out" / "bench-report.md"
-    assert json_path.is_file()
-    assert md_path.is_file()
-    payload = json.loads(json_path.read_text(encoding="utf-8"))
-    assert payload["results"][0]["model"] == "bluemagpie-v2"
-    assert payload["results"][0]["status"] == "skipped_auth"
-    assert "skipped_auth" in md_path.read_text(encoding="utf-8")
+    md = bench.render_markdown_report(report_401)
+    assert "chatterbox-multilingual" in md
+    assert "skipped_auth" in md
