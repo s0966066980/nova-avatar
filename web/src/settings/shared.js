@@ -68,6 +68,7 @@ export const runtime = reactive({
       mask_blur_ratio: 0.05
     }
   },
+  musetalk_weights: { selected: '', items: [] },
   engines: [],
   characters: [],
   session_count: 0,

@@ -146,7 +146,7 @@ def persist_runtime_overrides(config) -> None:
     musetalk = getattr(config.model, "musetalk", None)
     payload["model"].setdefault("musetalk", {}).update({
         name: str(getattr(musetalk, name, "") or "")
-        for name in ("unet_engine_path", "vae_engine_path")
+        for name in ("weights", "unet_engine_path", "vae_engine_path")
     })
 
     vad = getattr(config, "vad", None)

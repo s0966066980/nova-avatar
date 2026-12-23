@@ -203,6 +203,8 @@ ROUTE_ACCESS: dict[tuple[str, str], Access | Resolver] = {
     ("POST", "/api/avatar"): ADMIN,
     ("POST", "/api/avatar/quality"): ADMIN,
     ("POST", "/api/avatar/output"): ADMIN,
+    ("GET", "/api/avatar/weights"): ADMIN,
+    ("POST", "/api/avatar/weights"): ADMIN,
     ("POST", "/api/avatars/import"): ADMIN,
     ("GET", "/api/avatars/import/{job_id}"): ADMIN,
     ("GET", "/api/avatars/{avatar_id}/preview"): ADMIN,

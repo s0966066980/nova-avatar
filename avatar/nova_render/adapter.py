@@ -30,7 +30,7 @@ from nova_contracts.avatar import (
     TransitionClip,
 )
 from nova_contracts.common import ServiceError
-from nova_render import builder, catalog, mouth_quality, video_output
+from nova_render import builder, catalog, mouth_quality, video_output, weights
 from nova_render.scene import service as scene
 
 
@@ -79,6 +79,9 @@ class InProcessAvatarService:
 
     def knows_engine(self, engine: str) -> bool:
         return engine in catalog.ENGINE_META
+
+    def list_musetalk_weights(self) -> list[dict[str, Any]]:
+        return weights.list_weights()
 
     def bootable(self, engine: str, avatar_id: str) -> AvatarBootCheck:
         bootable, reason = catalog.avatar_bootable(engine, avatar_id)

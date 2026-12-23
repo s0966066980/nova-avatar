@@ -63,6 +63,23 @@ Wav2Lip 整合已於 2026-11-24 移除、不再內建；它的上游程式與權
 
 `nova_render/musetalk/` 帶著自己的 `pyproject.toml`（套件 `nova-avatar-musetalk`，OpenMMLab 等重型依賴），由 `nova-render` 的 `musetalk` extra 引用；其中 `utils/`、`whisper/` 是 MuseTalk 上游衍生程式，保留各檔的上游授權標示與 `Modified by HongXian0903, 2026`。
 
+## 切換 MuseTalk 權重
+
+除了原始權重，還可以放入多組介面相同的 UNet 權重，在控制台「Avatar模型」→「MuseTalk 權重」切換。每組權重一個資料夾，名稱只能使用英文、數字、`.`、`-` 和 `_`：
+
+```text
+models/musetalk/weights/<名稱>/
+├── unet.pth        # UNet state dict
+├── musetalk.json   # diffusers UNet2DConditionModel 設定
+└── info.json       # 選填：{"label": "顯示名稱", "description": "說明"}
+```
+
+- 原始權重留在 `models/musetalk/musetalkV15/`，不會被改動，隨時可以切回。
+- 同時只載入一組，所有 MuseTalk 人物共用；連線中儲存的選擇會等控制台與舞台都斷線後套用，載入失敗時沿用目前的模型。
+- 以原始權重建立的 TensorRT UNet 引擎不適用其他權重，切換後 UNet 改用 PyTorch；VAE 引擎不受影響。
+- 人物素材製作與 FeatherTalk 角色訓練固定使用原始權重。
+- 只放入可信來源的檔案，並自行確認權重授權。
+
 ## FeatherTalk 即時串流
 
 從 Nova Avatar 根目錄將 FeatherTalk 專案安裝至既有虛擬環境。

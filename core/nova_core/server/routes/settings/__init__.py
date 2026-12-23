@@ -41,6 +41,8 @@ from nova_core.server.routes.settings.avatar import (  # noqa: F401
     set_avatar,
     set_video_output,
     set_mouth_quality,
+    set_musetalk_weights,
+    get_musetalk_weights,
     avatar_preview,
     avatar_scene_preview,
     delete_avatar,

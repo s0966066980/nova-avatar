@@ -41,6 +41,8 @@ class MuseTalkQualityConfig:
     upper_boundary_ratio: float = 0.5
     expand: float = 1.5
     mask_blur_ratio: float = 0.05
+    # Folder name under models/musetalk/weights/; empty uses the original weights.
+    weights: str = ""
     # Optional engines built for this GPU/runtime; empty paths use PyTorch.
     unet_engine_path: str = ""
     vae_engine_path: str = ""

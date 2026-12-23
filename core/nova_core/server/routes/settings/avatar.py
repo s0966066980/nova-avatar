@@ -24,6 +24,8 @@ from nova_core.server.runtime_settings import (
     SettingsError,
     apply_avatar,
     apply_mouth_quality,
+    apply_musetalk_weights,
+    musetalk_weights_snapshot,
     current_snapshot,
 )
 from nova_core.profiles.store import ProfileError
@@ -52,6 +54,34 @@ async def set_avatar(request):
     except Exception as exc:
         logger.exception("切換數字人失敗")
         return _json({"code": -1, "msg": str(exc)}, status=500)
+
+
+@defer_when_connected("MuseTalk 權重", lambda config: musetalk_weights_snapshot(config, avatars=state.avatar_service))
+async def set_musetalk_weights(request):
+    if not state.config:
+        return _json({"code": -1, "msg": "服務尚未就緒"}, status=503)
+    try:
+        params = await request.json()
+        result = await asyncio.to_thread(
+            apply_musetalk_weights,
+            state.config,
+            params.get("weights"),
+            session_count=_active_session_count(),
+            avatars=state.avatar_service,
+        )
+        return _json({"code": 0, "msg": "ok", "data": result})
+    except SettingsError as exc:
+        return _json({"code": -1, "msg": exc.message, **exc.extra}, status=exc.status)
+    except Exception:
+        logger.exception("切換 MuseTalk 權重失敗")
+        return _json({"code": -1, "msg": "切換 MuseTalk 權重失敗，請查看伺服器日誌"}, status=500)
+
+
+async def get_musetalk_weights(request):
+    if not state.config:
+        return _json({"code": -1, "msg": "服務尚未就緒"}, status=503)
+    data = await asyncio.to_thread(musetalk_weights_snapshot, state.config, avatars=state.avatar_service)
+    return _json({"code": 0, "data": data})
 
 
 async def set_video_output(request):

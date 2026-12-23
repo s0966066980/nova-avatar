@@ -60,6 +60,12 @@ def prepare_avatar_model(config: Any):
             for name in ("unet_engine_path", "vae_engine_path")
             if getattr(config.model.musetalk, name, "")
         }
+        weights_id = getattr(config.model.musetalk, "weights", "")
+        if weights_id:
+            from .weights import weights_files
+            # The TensorRT UNet engine contains the original weights.
+            acceleration.pop("unet_engine_path", None)
+            acceleration["unet_files"] = weights_files(weights_id)
         model = load_model(**acceleration)
         avatar = load_avatar(config.model.avatar_id)
         if getattr(getattr(config, "app", None), "prewarm", True):

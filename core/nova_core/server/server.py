@@ -221,6 +221,8 @@ def create_app(*, admin_env_path: Path | None = None, frontend_dir: Path | None 
     app.router.add_post("/api/avatar", routes.set_avatar)
     app.router.add_post("/api/avatar/quality", routes.set_mouth_quality)
     app.router.add_post("/api/avatar/output", routes.set_video_output)
+    app.router.add_get("/api/avatar/weights", routes.get_musetalk_weights)
+    app.router.add_post("/api/avatar/weights", routes.set_musetalk_weights)
     app.router.add_get("/api/vad", routes.get_vad_settings)
     app.router.add_post("/api/vad", routes.set_vad_settings)
     app.router.add_get("/api/speech", routes.get_speech_settings)

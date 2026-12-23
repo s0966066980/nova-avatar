@@ -109,6 +109,12 @@ import {
   qualityDirty,
   applyVideoSettings,
   applyMouthQuality,
+  selectedWeights,
+  applyingWeights,
+  weightsDirty,
+  assignWeights,
+  loadMuseTalkWeights,
+  applyMuseTalkWeights,
   importing,
   importJob,
   importError,
@@ -209,6 +215,7 @@ function applySnapshot(data) {
   selectedOutputHeight.value = runtime.video.max_height
   runtime.avatar_quality = mergeQuality(data.avatar_quality)
   assignQualityDraft(runtime.avatar_quality)
+  assignWeights(data.musetalk_weights)
   runtime.engines = data.engines || []
   runtime.characters = data.characters || []
   runtime.session_count = data.session_count || 0
@@ -369,6 +376,11 @@ export function useRuntimeSettings() {
     applyStageSettings,
     applyAvatar,
     applyMouthQuality,
+    selectedWeights,
+    applyingWeights,
+    weightsDirty,
+    loadMuseTalkWeights,
+    applyMuseTalkWeights,
     selectedOutputHeight,
     outputHeightOptions,
     outputDimensions,

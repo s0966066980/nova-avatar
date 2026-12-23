@@ -52,6 +52,32 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
       @purge="item => requestPermanentlyDeleteAvatar(item)" />
 
   </section>
+  <section v-show="page === 'weights'" class="setting-card">
+    <div class="card-title-row">
+      <div>
+        <div class="card-title-text"><i class="bi bi-cpu"></i> MuseTalk 權重</div>
+        <div class="card-subtitle-desc">所有 MuseTalk 人物共用一組權重，切換不會改動原始檔案。新的權重放在 models/musetalk/weights/。</div>
+      </div>
+      <button type="button" class="btn-secondary" :disabled="applyingWeights" @click="handleReloadWeights">重新讀取</button>
+    </div>
+    <fieldset class="weights-list" :disabled="applyingWeights" aria-label="選擇 MuseTalk 權重">
+      <label v-for="item in runtime.musetalk_weights.items" :key="item.id" class="weights-option">
+        <input type="radio" name="musetalk-weights" :value="item.id" v-model="selectedWeights">
+        <span>
+          <strong>{{ item.label }}</strong>
+          <em v-if="item.id === runtime.musetalk_weights.selected">使用中</em>
+          <small v-if="item.description">{{ item.description }}</small>
+        </span>
+      </label>
+    </fieldset>
+    <p v-if="missingWeights" class="card-footnote" role="alert">目前設定的權重「{{ runtime.musetalk_weights.selected }}」已不存在，請改選其他權重並套用。</p>
+    <p v-if="runtime.avatar.type !== 'musetalk'" class="card-footnote">目前使用其他推理引擎，選擇會在切換到 MuseTalk 時生效。</p>
+    <div class="import-row">
+      <button type="button" class="btn-apply-primary" :disabled="applyingWeights || missingSelection || (!weightsDirty && runtime.model_ready)" @click="handleApplyWeights">
+        {{ applyingWeights ? '載入中…' : '套用權重' }}
+      </button>
+    </div>
+  </section>
   <section v-show="page === 'make'" class="setting-card">
     <div class="card-title-text"><i class="bi bi-film"></i> 匯入自訂短影片</div>
     <p class="card-subtitle-desc">建立 MuseTalk 人物素材，不會訓練模型或切換舞台人物。</p>
@@ -158,7 +184,8 @@ const emit = defineEmits(['make', 'profiles', 'notification'])
 const { t } = useI18n()
 const {
   runtime, loadingSettings, archivedCharacters, qualityDraft, settingsError,
-  loadRuntimeSettings, importCharacter, importing
+  loadRuntimeSettings, importCharacter, importing,
+  selectedWeights, applyingWeights, weightsDirty, loadMuseTalkWeights, applyMuseTalkWeights
 } = useRuntimeSettings()
 const { roleLibrary } = useRoles()
 const usage = computed(() => {
@@ -171,6 +198,24 @@ const usage = computed(() => {
   if (current && !labels[current]) labels[current] = '使用中'
   return labels
 })
+const hasWeights = (id) => runtime.musetalk_weights.items.some(item => item.id === id)
+const missingWeights = computed(() => runtime.musetalk_weights.items.length > 0 && !hasWeights(runtime.musetalk_weights.selected))
+const missingSelection = computed(() => !hasWeights(selectedWeights.value))
+const handleReloadWeights = async () => {
+  try {
+    await loadMuseTalkWeights()
+  } catch (error) {
+    emit('notification', error.message, 'error')
+  }
+}
+const handleApplyWeights = async () => {
+  try {
+    const result = await applyMuseTalkWeights()
+    emit('notification', result.pending ? '已儲存，控制台與舞台都斷線後套用' : '已套用 MuseTalk 權重', 'success')
+  } catch (error) {
+    emit('notification', error.message, 'error')
+  }
+}
 const created = ref('')
 const importFile = ref(null)
 const importAvatarId = ref('')
@@ -262,6 +307,20 @@ const handleImportCharacter = async () => {
   margin-top: 10px;
   font-size: 12px;
 }
+.weights-list { margin: 12px 0; padding: 0; border: 0; display: grid; gap: 8px; }
+.weights-option {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 12px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--bg-input);
+  cursor: pointer;
+}
+.weights-option:has(input:checked) { border-color: var(--brand); }
+.weights-option em { margin-left: 8px; font-size: 12px; font-style: normal; color: var(--brand); }
+.weights-option small { display: block; margin-top: 4px; font-size: 12px; color: var(--text-tertiary); overflow-wrap: anywhere; }
 .import-row { margin-top: 10px; display: flex; gap: 8px; align-items: center; }
 .import-row input { flex: 1; min-width: 0; }
 

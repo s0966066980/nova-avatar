@@ -119,6 +119,38 @@ export async function applyVideoSettings() {
   }
 }
 
+export const selectedWeights = ref('')
+
+export const applyingWeights = ref(false)
+
+export const weightsDirty = computed(() => selectedWeights.value !== runtime.musetalk_weights.selected)
+
+export function assignWeights(data) {
+  runtime.musetalk_weights = { selected: data?.selected || '', items: data?.items || [] }
+  selectedWeights.value = runtime.musetalk_weights.selected
+}
+
+export async function loadMuseTalkWeights() {
+  assignWeights(await parseJson(await fetch('/api/avatar/weights')))
+}
+
+export async function applyMuseTalkWeights() {
+  applyingWeights.value = true
+  try {
+    const data = await parseJson(await fetch('/api/avatar/weights', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ weights: selectedWeights.value })
+    }))
+    if (data.pending) return data
+    assignWeights(data)
+    if (runtime.avatar.type === 'musetalk') runtime.model_ready = true
+    return data
+  } finally {
+    applyingWeights.value = false
+  }
+}
+
 export async function applyMouthQuality() {
   applyingQuality.value = true
   qualityError.value = ''
