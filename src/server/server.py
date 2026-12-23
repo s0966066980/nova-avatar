@@ -36,15 +36,11 @@ async def on_shutdown(app):
     """伺服器關閉時的清理操作"""
     state.server_ready = False
     from src.server.routes.webrtc import close_sessions
-    from src.tts.engines.chatterbox import shutdown_chatterbox_tts
     from src.tts.engines.edge import shutdown_edge_tts
     from src.tts.engines.magpie import shutdown_magpietts
 
     async def _close_edge_tts():
         await asyncio.to_thread(shutdown_edge_tts)
-
-    async def _close_chatterbox_tts():
-        await asyncio.to_thread(shutdown_chatterbox_tts)
 
     async def _close_magpietts():
         await asyncio.to_thread(shutdown_magpietts)
@@ -52,7 +48,6 @@ async def on_shutdown(app):
     for label, step in (
         ("WebRTC 會話", close_sessions),
         ("Edge TTS 連線池", _close_edge_tts),
-        ("Chatterbox TTS Worker", _close_chatterbox_tts),
         ("MagpieTTS Worker", _close_magpietts),
     ):
         try:
@@ -250,10 +245,6 @@ def create_app():
     app.router.add_get("/api/speech", routes.get_speech_settings)
     app.router.add_post("/api/speech/stt", routes.set_stt_settings)
     app.router.add_post("/api/speech/tts", routes.set_tts_settings)
-    app.router.add_get("/api/settings/tts/voices", routes.list_custom_voices)
-    app.router.add_post("/api/settings/tts/voices", routes.upload_custom_voice)
-    app.router.add_delete("/api/settings/tts/voices/{voice_id}", routes.delete_custom_voice)
-    app.router.add_get("/api/settings/tts/voices/{voice_id}/audio", routes.get_custom_voice_audio)
     app.router.add_post("/api/tts/google/voices/refresh", routes.refresh_google_tts_voices)
     app.router.add_post("/api/speech/path-picker", routes.pick_speech_path)
     app.router.add_get("/api/stage", routes.get_stage_settings)

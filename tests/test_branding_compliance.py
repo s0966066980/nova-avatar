@@ -304,53 +304,43 @@ class BrandingComplianceTests(unittest.TestCase):
         third_party = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
         models_doc = (ROOT / "docs/models.md").read_text(encoding="utf-8")
         checklist = (ROOT / "docs/commercial-release-checklist.md").read_text(encoding="utf-8")
-        adr_0025 = (ROOT / "docs/adr/0025-neural-tts-chatterbox-and-magpie.md").read_text(
+        adr_0025 = (ROOT / "docs/adr/0025-neural-tts-magpie.md").read_text(
             encoding="utf-8"
         )
         docs_readme = (ROOT / "docs/README.md").read_text(encoding="utf-8")
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
 
         for required in (
-            "resemble-ai/chatterbox",
             "MIT License",
-            "resemble-perth",
             "NVIDIA/NeMo-Speech.cpp",
             "NVIDIA Open Model License",
             "Apache-2.0",
         ):
             with self.subTest(third_party=required):
                 self.assertIn(required, third_party)
+        self.assertNotIn("resemble-ai/chatterbox", third_party)
+        self.assertNotIn("resemble-perth", third_party)
 
         for required in (
-            "Chatterbox",
-            "multilingual",
-            "turbo",
             "MagpieTTS",
-            ".venv-neural-tts",
-            "models/tts/voices/",
-            "resemble-perth",
             "NVIDIA Open Model License",
         ):
             with self.subTest(models_doc=required):
                 self.assertIn(required, models_doc)
+        self.assertNotIn("Chatterbox", models_doc)
+        self.assertNotIn("models/tts/voices/", models_doc)
 
         for required in (
-            "Chatterbox",
-            "multilingual",
-            "turbo",
             "MagpieTTS",
-            "resemble-perth",
-            "models/tts/voices/",
             "NVIDIA Open Model License",
         ):
             with self.subTest(checklist=required):
                 self.assertIn(required, checklist)
+        self.assertNotIn("Chatterbox", checklist)
+        self.assertNotIn("models/tts/voices/", checklist)
 
         self.assertIn("status: accepted", adr_0025)
         for required in (
-            ".venv-neural-tts",
-            "torch==2.11.0+cu130",
-            "chatterbox-tts==0.1.7",
             "magpie_tts_multilingual_357m",
             "RTF",
         ):
@@ -363,16 +353,10 @@ class BrandingComplianceTests(unittest.TestCase):
 
         for required in (
             "src/tts/router.py",
-            "src/tts/voice_store.py",
-            "scripts/ops/setup-neural-tts.sh",
             "scripts/ops/setup-magpie-tts.sh",
-            "scripts/ops/bench_neural_tts.py",
-            "scripts/workers/chatterbox_worker.py",
             "scripts/workers/magpietts_worker.py",
-            "models/tts/voices/",
-            "Chatterbox",
             "MagpieTTS",
-            "2026-12-22",
+            "2026-12-23",
         ):
             with self.subTest(readme=required):
                 self.assertIn(required, readme)

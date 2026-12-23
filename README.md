@@ -26,15 +26,15 @@ Nova Avatar 是即時對話數位人系統。瀏覽器透過 WebRTC 雙向傳輸
 ```text
 nova-avatar/
 ├── src/              後端核心（server、vad、asr、llm、tts、avatars、scene、knowledge、vision、weather、config、utils）
-│   └── tts/          TTS 引擎與路由（router.py 語系覆寫路由、voice_store.py 自訂參考聲線、engines/{_neural_common,chatterbox,magpie,melo,edge,google}.py）
+│   └── tts/          TTS 引擎與路由（router.py 語系覆寫路由、engines/{_neural_common,magpie,melo,edge,google}.py）
 ├── web/              控制台（/）與數位人舞台（/stage.html）前端（Vue 3 + Vite）
 ├── config/           預設設定、Phase A 商用基線與本機金鑰範本（實際 .env 與 overrides 不入 Git）
 ├── scripts/          依生命週期分組的腳本（dev/、ops/、workers/）
-│   ├── ops/          維運與基準腳本（setup-neural-tts.sh、setup-magpie-tts.sh、bench_neural_tts.py、setup-melotts.sh、check-integration.py 等）
-│   └── workers/      隔離環境子行程（chatterbox_worker.py、magpietts_worker.py、melotts_worker.py、yolo_proximity_worker.py）
+│   ├── ops/          維運與基準腳本（setup-magpie-tts.sh、setup-melotts.sh、check-integration.py 等）
+│   └── workers/      隔離環境子行程（magpietts_worker.py、melotts_worker.py、yolo_proximity_worker.py）
 ├── docs/             系統文件、ADR 決策紀錄與合規稽核清單
 ├── tests/            跨層整合、授權與依賴契約測試
-├── models/、llama/   Whisper／MuseTalk／嵌入 GGUF／語言模型與自訂參考聲線（models/tts/voices/，執行期掛載，不入 Git）
+├── models/、llama/   Whisper／MuseTalk／嵌入 GGUF／語言模型（執行期掛載，不入 Git）
 ├── data/             數位人素材、背景與知識庫向量索引（執行期掛載，不入 Git）
 └── CONTEXT.md        專案共通領域詞彙表
 ```
@@ -50,7 +50,7 @@ nova-avatar/
 | 語音辨識（STT） | `faster-whisper` `small`（CUDA） | 其他 Whisper 大小 | 支援繁中／English／日本語／한국어與舞台目標語言同步 |
 | 回答模型（LLM） | `Owned llama-server`（CUDA，預設 `Gemma-4-E2B` + `mmproj`） | Ollama、opt-in 雲端 OpenAI 相容端點 | 雲端 API 採 `config/llm.env` 憑證隔離（[ADR-0023](docs/adr/0023-allow-credentialed-cloud-llm-via-openai-api.md)） |
 | 知識庫檢索（RAG） | 內嵌 Haystack + Qdrant 本機磁碟儲存 | CPU `Owned llama-server --embedding`（預設 `bge-m3`） | 支援動態切塊上限與嚴格依據拒答（[ADR-0022](docs/adr/0022-use-embedded-haystack-qdrant-knowledge.md)） |
-| 語音合成（TTS） | `Edge TTS`（**僅供開發**） | `NVIDIA MagpieTTS`（357M 本機超低延遲四語主引擎）／`Chatterbox`（`multilingual` 四語、`turbo` 僅 `en-US` 覆寫）／`MeloTTS`（本機離線四語）／`Google Cloud TTS`（opt-in） | `NVIDIA MagpieTTS` 透過原生 `NeMo-Speech.cpp` C ABI 串流合成；`Chatterbox` 採 `.venv-neural-tts` 隔離 worker，支援 `LocaleRoutingTTS` 語系語音覆寫與 `models/tts/voices/` 自訂參考聲線（[ADR-0025](docs/adr/0025-neural-tts-chatterbox-and-magpie.md)）；`MeloTTS` 採 `.venv-melotts`；Google 採憑證隔離（[ADR-0021](docs/adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md)） |
+| 語音合成（TTS） | `Edge TTS`（**僅供開發**） | `NVIDIA MagpieTTS`（357M 本機超低延遲四語主引擎）／`MeloTTS`（本機離線四語）／`Google Cloud TTS`（opt-in） | `NVIDIA MagpieTTS` 透過原生 `NeMo-Speech.cpp` C ABI 串流合成（[ADR-0025](docs/adr/0025-neural-tts-magpie.md)）；`MeloTTS` 採 `.venv-melotts`；Google 採憑證隔離（[ADR-0021](docs/adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md)） |
 | 天氣查詢（內建） | 關閉（需設定 `config/cwa.env`） | 中央氣象署 CWA OpenData | 兩階段輕量閘門，一般對話 0 ms 額外延遲（[ADR-0019](docs/adr/0019-single-role-weather-tool-on-jetson.md)） |
 | 人物靠近偵測（內建） | 關閉（需接攝影機並於控制台啟用） | 內建 MIT LibreYOLO GTR（`LibreGTRs-seg` + `LibreGTRs-depth`） | 無人時跳過深度估測，並支援控制台即時預覽（[ADR-0018](docs/adr/0018-libreyolo-proximity-sensing.md)） |
 
@@ -69,7 +69,7 @@ nova-avatar/
 ```
 
 - **輪次隔離與已播提交**：取消或插話即於輸出邊界丟棄未播放片段，僅將實際送出音訊的內容寫入對話記憶；串流斷路器開啟時直接播報固定降級提示。
-- **語系語音覆寫與自訂參考聲線**：支援以四語系主引擎搭配單語系覆寫槽位（如 `en-US` 覆寫為 `Chatterbox` `turbo`），不靜默降級；管理者可於驗證邊界內上傳 3–10 秒 `.wav` 至 `models/tts/voices/` 供 Chatterbox 零樣本複製與跨語系共用。
+- **語系語音覆寫**：後端 `LocaleRoutingTTS` 支援在設定檔以四語系主引擎混搭覆寫特定舞台語系（`config.tts.locale_overrides`），執行期失敗不靜默降級。
 - **跨裝置單一活躍舞台**：`max_session: 1` 避免多路並發爭搶 Orin 統一記憶體，支援跨裝置提示與一鍵接管（[ADR-0020](docs/adr/0020-single-active-stage-takeover-and-session-guard.md)）。
 - **四語舞台與兩階段閒置重置**：支援 `zh-TW`／`en-US`／`ja-JP`／`ko-KR` 舞台語系獨立切換、舞台歡迎詞與 0–4 題推薦提問；回答結束閒置達設定秒數（預設 10 秒）清除畫面保留記憶，閒置達 120 秒執行場次完整清空。
 
@@ -116,10 +116,7 @@ cd web && npm ci && npm run build && cd ..
 # 2. 若需啟用本機離線 MeloTTS，建立隔離環境
 bash scripts/ops/setup-melotts.sh
 
-# 2b. （選用）建立 Chatterbox 隔離環境（預設單一 .venv-neural-tts，可加 --split / --cpu-only）
-# bash scripts/ops/setup-neural-tts.sh
-
-# 2c. （選用）編譯 NVIDIA MagpieTTS（NeMo-Speech.cpp）與下載 GGUF 權重
+# 2b. （選用）編譯 NVIDIA MagpieTTS（NeMo-Speech.cpp）與下載 GGUF 權重
 # bash scripts/ops/setup-magpie-tts.sh
 
 # 3. 產生多 SAN HTTPS 憑證（可加 --host <網域或Tailscale主機名稱>）
@@ -141,7 +138,7 @@ bash scripts/ops/create_ssl_certs.sh
 3. **嵌入模型（`models/knowledge/`，選用）**：放入 `bge-m3-f16.gguf` 等嵌入 GGUF 模型供本機知識庫向量化使用。
 4. **數位人素材（`data/avatars/musetalk_1/`）**：預設角色目錄，含 `prerecorded/` 待機與說話影片素材；亦可於控制台上傳影片匯入。
 5. **MuseTalk 即時模式權重與 TAESD（選用）**：執行 `bash scripts/ops/download_musetalk_weights.sh`，並依 [realtime-avatar.md](docs/realtime-avatar.md) 準備 TAESD 與 TensorRT engine。
-6. **Chatterbox / MagpieTTS 權重與自訂參考聲線（選用）**：Chatterbox 可依 `setup-neural-tts.sh` 建立 `.venv-neural-tts` 並於控制台語音設定上傳 3–10 秒 `.wav` 存於 `models/tts/voices/`；MagpieTTS 可依 `scripts/ops/setup-magpie-tts.sh` 準備 `libnemo_speech_tts.so` 與 GGUF 權重（`.local/jetson/magpie-tts/`）。
+6. **MagpieTTS 權重（選用）**：可依 `scripts/ops/setup-magpie-tts.sh` 準備 `libnemo_speech_tts.so` 與 GGUF 權重（`.local/jetson/magpie-tts/`）。
 
 ## 首次設定
 
@@ -191,15 +188,16 @@ cd web && npm test && npm run build
 
 ## 授權與來源
 
-Nova Avatar 自行撰寫的程式碼採 [Apache-2.0](LICENSE) 授權。MuseTalk 程式碼採 MIT 授權（Copyright Tencent Music Entertainment Group），內建 LibreYOLO GTR 推論子集採 MIT 授權；第三方模型、權重、語音、套件（包含 Haystack、Qdrant、BGE-M3、faster-whisper、MeloTTS、Chatterbox 與 `resemble-perth`、NVIDIA MagpieTTS 與 `NeMo-Speech.cpp`、Edge TTS、Google Cloud TTS、中央氣象署 API 及外部 OpenAI 相容端點）均受各自條款約束（`NVIDIA Open Model License` 等），不繼承根目錄 Apache-2.0 授權。詳細軟體清單與來源歸屬稽核見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)、[NOTICE](NOTICE) 與 [來源標註稽核](docs/source-attribution-audit.md)。
+Nova Avatar 自行撰寫的程式碼採 [Apache-2.0](LICENSE) 授權。MuseTalk 程式碼採 MIT 授權（Copyright Tencent Music Entertainment Group），內建 LibreYOLO GTR 推論子集採 MIT 授權；第三方模型、權重、語音、套件（包含 Haystack、Qdrant、BGE-M3、faster-whisper、MeloTTS、NVIDIA MagpieTTS 與 `NeMo-Speech.cpp`、Edge TTS、Google Cloud TTS、中央氣象署 API 及外部 OpenAI 相容端點）均受各自條款約束（`NVIDIA Open Model License` 等），不繼承根目錄 Apache-2.0 授權。詳細軟體清單與來源歸屬稽核見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)、[NOTICE](NOTICE) 與 [來源標註稽核](docs/source-attribution-audit.md)。
 
 ## 最近更新紀錄
 
+- **2026-12-23**：移除控制台 NVIDIA MagpieTTS 常駐綠色資訊提示卡（保留環境未就緒警告），並完整移除 **Chatterbox**（含 `.venv-neural-tts` 與 Orin 權重／TensorRT 快取約 `18.4 GB`）、零消費者的自訂參考聲線（`voice_store.py`、`/api/settings/tts/voices*`）及空的語系覆寫 UI 區塊，同步更新 [ADR-0025](docs/adr/0025-neural-tts-magpie.md)、`CONTEXT.md` 與 `THIRD_PARTY_NOTICES.md`。
 - **2026-12-22**：最佳化 MuseTalk 推論與記憶體生命週期（[ADR-0026](docs/adr/0026-musetalk-trt-taesd-and-on-demand-vae.md)）：運行期啟用加速引擎時不再常駐閒置 PyTorch UNet／SD-VAE（PyTorch CUDA 配置由 `1881.4 MB` 降至 `76.3 MB`、啟動峰值 RSS 省 `3.27 GB`），角色匯入改採 Encoder-only SD-VAE 並於 `latents.pt` 完成後立即卸載；新增 `tiny_vae_engine_path` 與 **FP16 TensorRT TAESD**（含 GPU 端 `uint8 BGR` 後處理），Orin 實測端到端達 `12.96 ms/幀`（`77.1 FPS`、`PSNR 57.42 dB`、`SSIM 0.99913`）。
 - **2026-12-22**：整合 **NVIDIA MagpieTTS Multilingual 357M**（`scripts/workers/magpietts_worker.py`、`src/tts/engines/magpie.py`，`NeMo-Speech.cpp` C ABI 串流合成）與優化 **Chatterbox Multilingual V3**（T3 CUDA Graph、GPU 原生採樣、S3Gen TRT `CFM=6`），補齊 MagpieTTS 尾段底噪歸零淡出，並完整移除 **BlueMagpie-TTS** 程式、權重、TensorRT 快取與相關依賴。
 - **2026-12-18**：修正神經語音預熱與首音逾時（`playback_error_before_commit`）問題：新增 `estimate_max_new_tokens()` 動態上限、`prepare_conditionals()` 快取、收緊 `split_clauses()` 與跨片段預取。
 - **2026-12-18**：完成神經語音整合雙軸審查修正：強化自訂聲線 API 非本機控制台權限與執行緒池卸載、為 `LocaleRoutingTTS` 加入 `_state_lock` 防止跨輪次狀態競態、抽出共用 `_neural_common.py`（`resample_pcm`／`WorkerAppError`）並修正錯誤／取消／空音訊處理與控制台語速／多語系標籤。
-- **2026-12-18**：完成 **Chatterbox**（`multilingual`／`turbo`，MIT + `resemble-perth`）本機神經語音整合與 Jetson Orin `aarch64` Phase 1 環境相容性驗證：新增 `.venv-neural-tts` 安裝／基準腳本（`scripts/ops/setup-neural-tts.sh`、`scripts/ops/bench_neural_tts.py`）、語系語音覆寫路由（`src/tts/router.py`）、自訂參考聲線（`src/tts/voice_store.py`、`models/tts/voices/`）、隔離常駐 worker（`scripts/workers/chatterbox_worker.py`）、控制台設定／試聽介面，並同步更新 [ADR-0025](docs/adr/0025-neural-tts-chatterbox-and-magpie.md)。
+- **2026-12-18**：完成 **Chatterbox**（`multilingual`／`turbo`，MIT + `resemble-perth`）本機神經語音整合與 Jetson Orin `aarch64` Phase 1 環境相容性驗證：新增 `.venv-neural-tts` 安裝／基準腳本（`scripts/ops/setup-neural-tts.sh`、`scripts/ops/bench_neural_tts.py`）、語系語音覆寫路由（`src/tts/router.py`）、自訂參考聲線（`src/tts/voice_store.py`、`models/tts/voices/`）、隔離常駐 worker（`scripts/workers/chatterbox_worker.py`）、控制台設定／試聽介面，並同步更新 [ADR-0025](docs/adr/0025-neural-tts-magpie.md)。
 - **2026-12-17**：最佳化 MuseTalk 即時嘴型貼回（`get_image_blending` 改為純 NumPy/OpenCV ROI 融合，與原 PIL 輸出最大像素差為 `0`）並於 `SceneService` 加入綠幕遮罩與靜態背景快取及局部 ROI 合成，使 Jetson AGX Orin 在 `720×1280` 含綠幕換背景串流由 `~69.3 ms` 降至 `22.7 ms/幀`（`44.1 FPS`）。
 - **2026-12-17**：作為 `jetson-orin` 分支初版重整提交，新增 MuseTalk v1.5 UNet ONNX 匯出與 Jetson FP16/INT8 TensorRT 引擎建置／基準測試腳本（`scripts/ops/build_musetalk_tensorrt.py`）、更新權重下載腳本，並修正控制台即時／預錄呈現標籤與設定子分頁顯示。
 - **2026-12-15**：移除 FeatherTalk 實驗性整合並完整還原 **MuseTalk v1.5** 即時嘴型推論、預錄呈現雙模式切換、角色影片匯入與唇邊畫質參數；保留新版即時演播控制台、五大重點分類系統設定與 `bash scripts/dev/start-jetson.sh` 啟動方式。

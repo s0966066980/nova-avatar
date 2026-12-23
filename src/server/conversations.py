@@ -34,7 +34,6 @@ from src.config.overrides import persist_runtime_overrides
 from src.llm.service import session_memory
 from src.server.session_guard import authorize_session_request, session_forbidden_response
 from src.server.state import state
-from src.tts import voice_store
 
 
 _CONVERSATION_FIELDS = ("locale", "history_max_messages", *VOICE_FIELDS)
@@ -43,21 +42,6 @@ VOICES = {
     locale: [dict(voice) for voice in items]
     for locale, items in EDGE_TTS_VOICES_BY_LOCALE.items()
 }
-
-
-def _custom_voice_entries(locale: str, custom_voices: list[dict] | None = None) -> list[dict]:
-    items = voice_store.list_voices() if custom_voices is None else custom_voices
-    return [
-        {
-            "id": item["voice_id"],
-            "name": item["label"],
-            "label": f"{item['label']}（自訂參考聲線）",
-            "locale": locale,
-            "custom": True,
-            "duration_s": item.get("duration_s", 0.0),
-        }
-        for item in items
-    ]
 
 
 def _effective_engine_for_locale(
@@ -99,9 +83,6 @@ def voices_for_tts(
         from src.tts.engines.google import list_google_voices
 
         google_catalog = list_google_voices(refresh=refresh)
-    custom_voices = None
-    if "chatterbox" in engines_by_locale.values():
-        custom_voices = voice_store.list_voices()
 
     result: dict[str, list[dict]] = {}
     for locale in SUPPORTED_LOCALES:
@@ -113,17 +94,6 @@ def voices_for_tts(
             result[locale] = [dict(voice) for voice in MELOTTS_VOICES_BY_LOCALE[locale]]
         elif eff_engine == "magpietts":
             result[locale] = [dict(voice) for voice in MAGPIETTS_VOICES_BY_LOCALE[locale]]
-        elif eff_engine == "chatterbox":
-            result[locale] = [
-                {
-                    "id": "",
-                    "name": "Chatterbox 預設聲線",
-                    "label": "Chatterbox 預設參考聲線",
-                    "locale": locale,
-                    "custom": False,
-                },
-                *_custom_voice_entries(locale, custom_voices),
-            ]
         else:
             result[locale] = [dict(voice) for voice in VOICES[locale]]
     return result
@@ -136,8 +106,6 @@ def defaults(config) -> dict:
     variant = str(getattr(tts_cfg, "variant", "") or "").strip().lower()
     raw_overrides = getattr(tts_cfg, "locale_overrides", None) or {}
     ref_file = str(getattr(tts_cfg, "ref_file", "") or "").strip()
-    custom_voices = voice_store.list_voices()
-    custom_ids = {item["voice_id"] for item in custom_voices}
 
     for spec in LOCALE_SPECS:
         eff_engine, _, override_ref = _effective_engine_for_locale(
@@ -166,13 +134,9 @@ def defaults(config) -> dict:
                 or canonical_magpietts_voice(ref_file)
                 or DEFAULT_MAGPIETTS_VOICE
             )
-        elif eff_engine == "chatterbox":
-            candidate = override_ref or current_voice or ref_file
-            base[spec.voice_field] = candidate if candidate in custom_ids else ""
 
     base["variant"] = variant
     base["locale_overrides"] = deepcopy(raw_overrides) if isinstance(raw_overrides, dict) else {}
-    base["custom_voices"] = custom_voices
     return base
 
 
@@ -200,9 +164,6 @@ def validate(values: dict, current: dict, *, tts_type: str | None = None, config
         )
 
         google_catalog = list_google_voices(refresh=False)
-    custom_ids = None
-    if "chatterbox" in engines_by_locale.values():
-        custom_ids = {item["voice_id"] for item in voice_store.list_voices()}
 
     for spec in LOCALE_SPECS:
         eff_engine = engines_by_locale[spec.code]
@@ -226,11 +187,6 @@ def validate(values: dict, current: dict, *, tts_type: str | None = None, config
             if canonical is None:
                 raise ValueError("聲音與語系不符，請從聲音清單選擇")
             candidate[spec.voice_field] = canonical
-        elif eff_engine == "chatterbox":
-            assert custom_ids is not None
-            if voice and voice not in custom_ids:
-                raise ValueError("聲音與語系不符，請從聲音清單選擇")
-            candidate[spec.voice_field] = voice
         else:
             if voice not in {item["id"] for item in VOICES[spec.code]}:
                 raise ValueError("聲音與語系不符，請從聲音清單選擇")
@@ -286,21 +242,6 @@ async def warm_voice(config, values: dict) -> None:
             raise RuntimeError("voice_unavailable")
         ready = await asyncio.to_thread(
             lambda: MagpieTTS(config, None).prewarm(locale=locale, voice=voice)
-        )
-        if not ready:
-            raise RuntimeError("voice_unavailable")
-        return
-    if tts_type == "chatterbox":
-        from src.tts.engines.chatterbox import ChatterboxTTS, resolve_chatterbox_python
-
-        if resolve_chatterbox_python() is None:
-            raise RuntimeError("voice_unavailable")
-        ready = await asyncio.to_thread(
-            lambda: ChatterboxTTS(config, None).prewarm(
-                variant=variant or None,
-                locale=locale,
-                voice=voice,
-            )
         )
         if not ready:
             raise RuntimeError("voice_unavailable")

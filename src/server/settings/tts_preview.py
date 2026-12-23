@@ -81,19 +81,6 @@ def _resolve_melotts_voice_default(raw_voice: object, ref_file: str, *, locale: 
     return spec.default_melotts_voice
 
 
-def _resolve_neural_voice_default(
-    raw_voice: object,
-    ref_file: str,
-    *,
-    custom_voice_ids: set[str] | frozenset[str] = frozenset(),
-) -> str:
-    for item in (raw_voice, ref_file):
-        candidate = str(item or "").strip()
-        if candidate and candidate in custom_voice_ids:
-            return candidate
-    return ""
-
-
 def _resolve_magpietts_voice_default(raw_voice: object, ref_file: str) -> str:
     for item in (raw_voice, ref_file):
         canonical = canonical_magpietts_voice(item)
@@ -303,21 +290,6 @@ def _preview_tts(
         eff_engine = engine
         eff_variant = variant
         eff_ref = ref_file
-
-    if eff_engine == "chatterbox":
-        from src.tts.engines.chatterbox import synthesize_wav_bytes as chatterbox_synthesize_wav
-
-        try:
-            wav_bytes = chatterbox_synthesize_wav(
-                preview_text,
-                config=pending,
-                variant=eff_variant or "multilingual",
-                locale=target_locale,
-                voice=eff_ref,
-            )
-        except Exception as exc:
-            raise SettingsError(f"TTS 連線或試聽失敗: {exc}", status=502) from exc
-        return _preview_wav_data_uri(wav_bytes)
 
     if eff_engine == "magpietts":
         from src.tts.engines.magpie import synthesize_wav_bytes as magpie_synthesize_wav

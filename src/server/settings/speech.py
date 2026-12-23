@@ -50,7 +50,6 @@ from src.server.settings.tts_preview import (
     _resolve_google_voice_default,
     _resolve_magpietts_voice_default,
     _resolve_melotts_voice_default,
-    _resolve_neural_voice_default,
     _validate_google_voice_choice,
 )
 from src.server.settings.vad import (  # noqa: F401
@@ -62,7 +61,7 @@ from src.server.settings.vad import (  # noqa: F401
     list_vad_engines,
     vad_snapshot,
 )
-from src.tts import google_auth, voice_store
+from src.tts import google_auth
 from src.tts.engines.google import list_google_voices
 
 STT_ENGINE_META = {
@@ -93,18 +92,10 @@ TTS_ENGINE_META = {
         "description": "MIT 授權本機離線多語 TTS（中／英／日／韓）；獨立 .venv-melotts",
         "setup": "執行 bash scripts/ops/setup-melotts.sh 安裝獨立 MeloTTS 環境",
     },
-    "chatterbox": {
-        "label": "Chatterbox TTS（本機離線）",
-        "module": "chatterbox_worker",
-        "description": "MIT 授權本機離線神經語音；Multilingual 支援四語、Turbo 支援英語低延遲（可選自訂參考聲線）",
-        "setup": "執行 bash scripts/ops/setup-neural-tts.sh 安裝獨立 .venv-neural-tts 環境",
-        "override_only": False,
-        "variants": ["multilingual", "turbo"],
-    },
     "magpietts": {
         "label": "NVIDIA MagpieTTS（本機超低延遲）",
         "module": "magpietts_worker",
-        "description": "NVIDIA Open Model License 本機串流神經語音（中／英／日／韓，5 位固定跨語系聲線，無自訂聲線複製）",
+        "description": "NVIDIA Open Model License 本機串流神經語音（中／英／日／韓，5 位固定跨語系聲線）",
         "setup": "執行 bash scripts/ops/setup-magpie-tts.sh 編譯 NeMo-Speech.cpp 並下載權重",
         "override_only": False,
     },
@@ -122,10 +113,6 @@ def _engine_available(item: Dict[str, Any]) -> bool:
         from src.tts.engines.melo import resolve_melotts_python
 
         return resolve_melotts_python() is not None
-    if module_name == "chatterbox_worker":
-        from src.tts.engines.chatterbox import resolve_chatterbox_python
-
-        return resolve_chatterbox_python() is not None
     if module_name == "magpietts_worker":
         from src.tts.engines.magpie import resolve_magpietts_runtime
 
@@ -177,7 +164,6 @@ def _resolve_snapshot_voices(
     tts_type: str,
     ref_file: str,
     raw_overrides: dict[str, dict[str, str]],
-    custom_voice_ids: set[str],
 ) -> dict[str, str]:
     conv = getattr(config, "conversation", None)
     voices_by_field: dict[str, str] = {}
@@ -189,18 +175,7 @@ def _resolve_snapshot_voices(
             else tts_type
         )
         raw_voice = getattr(conv, spec.voice_field, None)
-        if eff_type == "chatterbox":
-            ov_ref = (
-                str(ov_entry.get("ref_file") or ov_entry.get("voice") or "").strip()
-                if isinstance(ov_entry, dict)
-                else ""
-            )
-            voices_by_field[spec.voice_field] = _resolve_neural_voice_default(
-                ov_ref or raw_voice,
-                ref_file,
-                custom_voice_ids=custom_voice_ids,
-            )
-        elif eff_type == "googletts":
+        if eff_type == "googletts":
             voices_by_field[spec.voice_field] = _resolve_google_voice_default(
                 raw_voice, ref_file, locale=spec.code
             )
@@ -226,14 +201,11 @@ def speech_snapshot(config) -> Dict[str, Any]:
     variant = str(getattr(tts, "variant", "") or "").strip().lower()
     raw_overrides = deepcopy(getattr(tts, "locale_overrides", None) or {})
     ref_file = str(getattr(tts, "ref_file", "") or "").strip()
-    custom_voices = voice_store.list_voices()
-    custom_voice_ids = {item["voice_id"] for item in custom_voices}
     voices_by_field = _resolve_snapshot_voices(
         config,
         tts_type=tts_type,
         ref_file=ref_file,
         raw_overrides=raw_overrides,
-        custom_voice_ids=custom_voice_ids,
     )
     cred_status = google_auth.credentials_status()
     google_voices = list_google_voices(refresh=False)
@@ -256,7 +228,6 @@ def speech_snapshot(config) -> Dict[str, Any]:
             "type": tts.type,
             "variant": variant,
             "locale_overrides": raw_overrides,
-            "custom_voices": custom_voices,
             "mode": getattr(tts, "mode", "auto"),
             "ref_file": tts.ref_file,
             **voices_by_field,
@@ -275,7 +246,6 @@ def speech_snapshot(config) -> Dict[str, Any]:
                 "edgetts": [],
                 "googletts": [],
                 "melotts": [],
-                "chatterbox": ["multilingual", "turbo"],
                 "magpietts": [],
             },
             "languages": [],
@@ -331,32 +301,9 @@ def _validate_main_tts_engine_and_variant(engine: str, raw_variant: object) -> s
             status=400,
         )
     variant = str(raw_variant or "").strip().lower()
-    if engine == "chatterbox":
-        if not variant:
-            variant = "multilingual"
-        if variant == "turbo":
-            raise SettingsError(
-                "Chatterbox-Turbo 僅支援 en-US，不可設為全站主引擎，請改於語系語音覆寫啟用",
-                status=400,
-            )
-        if variant != "multilingual":
-            raise SettingsError(f"不支援的 Chatterbox 主引擎變體: {variant}", status=400)
-    elif variant:
+    if variant:
         raise SettingsError(f"TTS 引擎 {engine} 不支援變體 {variant}", status=400)
     return variant
-
-
-def _validate_neural_voice_choice(raw_voice: object) -> str:
-    from src.tts.voice_store import VoiceStoreError
-
-    cleaned = str(raw_voice or "").strip()
-    if not cleaned or cleaned.lower() in {"default", "chatterbox", "multilingual", "turbo"}:
-        return ""
-    try:
-        voice_store.resolve_reference_wav(cleaned)
-    except VoiceStoreError as exc:
-        raise SettingsError(exc.message, status=exc.status) from exc
-    return cleaned
 
 
 def _validate_magpietts_voice_choice(raw_voice: object) -> str:
@@ -393,10 +340,6 @@ def _validate_override_readiness(validated_overrides: dict[str, dict[str, str]])
                     status=400,
                     extra={"reason": "google_credentials_not_ready"},
                 )
-        elif ov_engine == "chatterbox":
-            explicit_ref = ov_entry.get("ref_file") or ov_entry.get("voice") or ""
-            if explicit_ref:
-                _validate_neural_voice_choice(explicit_ref)
         elif ov_engine == "magpietts":
             explicit_ref = ov_entry.get("ref_file") or ov_entry.get("voice") or ""
             if explicit_ref:
@@ -456,7 +399,7 @@ def apply_stt_settings(config, params: Dict[str, Any], *, session_count: int) ->
 
 
 def _active_neural_tts_engines(tts_type: object, locale_overrides: object) -> set[str]:
-    neural = {"chatterbox", "magpietts"}
+    neural = {"magpietts"}
     active: set[str] = set()
     main = str(tts_type or "").strip().lower()
     if main in neural:
@@ -472,13 +415,6 @@ def _active_neural_tts_engines(tts_type: object, locale_overrides: object) -> se
 
 
 def _unload_deactivated_neural_engines(active_before: set[str], active_after: set[str]) -> None:
-    if "chatterbox" in active_before and "chatterbox" not in active_after:
-        try:
-            from src.tts.engines.chatterbox import unload_chatterbox_tts
-
-            unload_chatterbox_tts()
-        except Exception:
-            pass
     if "magpietts" in active_before and "magpietts" not in active_after:
         try:
             from src.tts.engines.magpie import unload_magpietts
@@ -540,18 +476,16 @@ def apply_tts_settings(config, params: Dict[str, Any], *, session_count: int) ->
     prev_type = str(getattr(config.tts, "type", "edgetts") or "edgetts").strip().lower()
     prev_overrides = getattr(config.tts, "locale_overrides", None) or {}
     prev_ref_file = str(getattr(config.tts, "ref_file", "") or "").strip()
-    custom_voice_ids = {item["voice_id"] for item in voice_store.list_voices()}
     baseline_voices = _resolve_snapshot_voices(
         config,
         tts_type=prev_type,
         ref_file=prev_ref_file,
         raw_overrides=prev_overrides,
-        custom_voice_ids=custom_voice_ids,
     )
     prev_voices = {
         spec.voice_field: (
             baseline_voices[spec.voice_field]
-            if (isinstance(prev_overrides, dict) and prev_overrides.get(spec.code, {}).get("type") in {"chatterbox", "magpietts"})
+            if (isinstance(prev_overrides, dict) and prev_overrides.get(spec.code, {}).get("type") == "magpietts")
             else str(getattr(conv, spec.voice_field, spec.default_edge_voice) or spec.default_edge_voice).strip()
         )
         for spec in LOCALE_SPECS
@@ -568,13 +502,9 @@ def apply_tts_settings(config, params: Dict[str, Any], *, session_count: int) ->
         ov = validated_overrides.get(locale_code)
         return str(ov.get("type") or "").strip().lower() if isinstance(ov, dict) else ""
 
-    def _is_neural_override(locale_code: str) -> bool:
-        return _override_type(locale_code) == "chatterbox"
-
     def _has_locale_override(locale_code: str) -> bool:
-        return _override_type(locale_code) in {"chatterbox", "magpietts"}
+        return _override_type(locale_code) == "magpietts"
 
-    neural_override_locales = {spec.code for spec in LOCALE_SPECS if _is_neural_override(spec.code)}
     override_preview_only = bool(
         explicit_preview_locale and _has_locale_override(explicit_preview_locale) and bool(params.get("preview_only"))
     )
@@ -584,18 +514,12 @@ def apply_tts_settings(config, params: Dict[str, Any], *, session_count: int) ->
         ov_entry = validated_overrides[explicit_preview_locale]
         explicit_ov_ref = ov_entry.get("ref_file") or ov_entry.get("voice") or ""
         candidate_ref = ref_file if "ref_file" in params else explicit_ov_ref
-        if _override_type(explicit_preview_locale) == "magpietts":
-            preview_ref_file = _validate_magpietts_voice_choice(candidate_ref)
-        else:
-            preview_ref_file = _validate_neural_voice_choice(candidate_ref)
+        preview_ref_file = _validate_magpietts_voice_choice(candidate_ref)
     elif engine == "edgetts":
         if has_voice_params:
             for spec in LOCALE_SPECS:
                 if spec.voice_field in params:
-                    ov_t = _override_type(spec.code)
-                    if ov_t == "chatterbox":
-                        voices_by_field[spec.voice_field] = _validate_neural_voice_choice(params.get(spec.voice_field))
-                    elif ov_t == "magpietts":
+                    if _override_type(spec.code) == "magpietts":
                         voices_by_field[spec.voice_field] = _validate_magpietts_voice_choice(params.get(spec.voice_field))
                     elif voices_by_field[spec.voice_field] not in EDGE_TTS_VOICE_IDS_BY_LOCALE[spec.code]:
                         raise SettingsError(f"請選擇可用的 Edge TTS {spec.zh_label}聲線")
@@ -621,8 +545,6 @@ def apply_tts_settings(config, params: Dict[str, Any], *, session_count: int) ->
             config,
             params,
             ref_file=ref_file,
-            neural_override_locales=neural_override_locales,
-            validate_neural_voice=_validate_neural_voice_choice,
         )
     elif engine == "melotts":
         speaking_rate = _parse_google_speaking_rate(
@@ -640,10 +562,7 @@ def apply_tts_settings(config, params: Dict[str, Any], *, session_count: int) ->
             voices_by_field = dict(melo_prev)
             for spec in LOCALE_SPECS:
                 if spec.voice_field in params:
-                    ov_t = _override_type(spec.code)
-                    if ov_t == "chatterbox":
-                        voices_by_field[spec.voice_field] = _validate_neural_voice_choice(params.get(spec.voice_field))
-                    elif ov_t == "magpietts":
+                    if _override_type(spec.code) == "magpietts":
                         voices_by_field[spec.voice_field] = _validate_magpietts_voice_choice(params.get(spec.voice_field))
                     else:
                         candidate = str(params.get(spec.voice_field) or "").strip()
@@ -660,84 +579,16 @@ def apply_tts_settings(config, params: Dict[str, Any], *, session_count: int) ->
             detected_locale = locale_for_melotts_voice(ref_file)
             if detected_locale is not None:
                 voices_by_field[LOCALE_REGISTRY[detected_locale].voice_field] = ref_file
-    elif engine == "chatterbox":
-        speaking_rate = _parse_google_speaking_rate(
-            params.get("speaking_rate", getattr(config.tts, "speaking_rate", 1.0))
-        )
-        cb_prev = {
-            spec.voice_field: (
-                _resolve_magpietts_voice_default(getattr(conv, spec.voice_field, None), "")
-                if _override_type(spec.code) == "magpietts"
-                else _resolve_neural_voice_default(
-                    getattr(conv, spec.voice_field, None),
-                    "",
-                    custom_voice_ids=custom_voice_ids,
-                )
-            )
-            for spec in LOCALE_SPECS
-        }
-        if bool(params.get("apply_voice_to_all_locales")):
-            raw_unified = (
-                params.get("ref_file")
-                if "ref_file" in params
-                else params.get(LOCALE_REGISTRY[active_locale].voice_field, "")
-            )
-            unified_voice = _validate_neural_voice_choice(raw_unified)
-            voices_by_field = dict(cb_prev)
-            for spec in LOCALE_SPECS:
-                ov_entry = validated_overrides.get(spec.code)
-                eff_loc_engine = (
-                    str(ov_entry.get("type") or "").strip().lower()
-                    if isinstance(ov_entry, dict) and ov_entry.get("type")
-                    else engine
-                )
-                if eff_loc_engine == "chatterbox":
-                    voices_by_field[spec.voice_field] = unified_voice
-                    if isinstance(ov_entry, dict):
-                        if unified_voice:
-                            ov_entry["ref_file"] = unified_voice
-                        else:
-                            ov_entry.pop("ref_file", None)
-            ref_file = unified_voice
-            preview_ref_file = unified_voice
-            if preview_locale is None:
-                preview_locale = active_locale
-        elif has_voice_params:
-            voices_by_field = dict(cb_prev)
-            for spec in LOCALE_SPECS:
-                if spec.voice_field in params:
-                    if _override_type(spec.code) == "magpietts":
-                        voices_by_field[spec.voice_field] = _validate_magpietts_voice_choice(params.get(spec.voice_field))
-                    else:
-                        voices_by_field[spec.voice_field] = _validate_neural_voice_choice(params.get(spec.voice_field))
-            preview_ref_file = _pick_preview_voice(voices_by_field, cb_prev, active_locale=active_locale)
-            ref_file = voices_by_field[LOCALE_REGISTRY[active_locale].voice_field]
-        else:
-            validated_ref = _validate_neural_voice_choice(ref_file if "ref_file" in params else "")
-            preview_ref_file = validated_ref
-            voices_by_field = dict(cb_prev)
-            target_loc = preview_locale or active_locale
-            voices_by_field[LOCALE_REGISTRY[target_loc].voice_field] = validated_ref
-            ref_file = validated_ref
-            if preview_locale is None:
-                preview_locale = active_locale
     elif engine == "magpietts":
         magpie_prev = {
-            spec.voice_field: (
-                baseline_voices[spec.voice_field]
-                if _is_neural_override(spec.code)
-                else _resolve_magpietts_voice_default(getattr(conv, spec.voice_field, None), "")
-            )
+            spec.voice_field: _resolve_magpietts_voice_default(getattr(conv, spec.voice_field, None), "")
             for spec in LOCALE_SPECS
         }
         if has_voice_params:
             voices_by_field = dict(magpie_prev)
             for spec in LOCALE_SPECS:
                 if spec.voice_field in params:
-                    if _is_neural_override(spec.code):
-                        voices_by_field[spec.voice_field] = _validate_neural_voice_choice(params.get(spec.voice_field))
-                    else:
-                        voices_by_field[spec.voice_field] = _validate_magpietts_voice_choice(params.get(spec.voice_field))
+                    voices_by_field[spec.voice_field] = _validate_magpietts_voice_choice(params.get(spec.voice_field))
             preview_ref_file = _pick_preview_voice(voices_by_field, magpie_prev, active_locale=active_locale)
             ref_file = voices_by_field[LOCALE_REGISTRY[active_locale].voice_field]
         else:
@@ -780,7 +631,7 @@ def apply_tts_settings(config, params: Dict[str, Any], *, session_count: int) ->
                 preview_locale = active_locale
             elif changed_overrides:
                 preview_locale = changed_overrides[0]
-            elif engine in {"chatterbox", "magpietts"}:
+            elif engine == "magpietts":
                 preview_locale = active_locale
         if preview_locale is not None:
             if has_voice_params:

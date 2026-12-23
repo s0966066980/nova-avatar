@@ -52,8 +52,6 @@ class IntegrationCheckTests(unittest.TestCase):
             "pypdf",
             "python-docx",
             "BGE-M3",
-            "resemble-ai/chatterbox",
-            "resemble-perth",
             "NVIDIA/NeMo-Speech.cpp",
         ):
             self.assertIn(keyword, integration_check.REQUIRED_FILES["THIRD_PARTY_NOTICES.md"])

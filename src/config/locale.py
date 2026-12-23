@@ -313,7 +313,6 @@ FOUR_LOCALE_MAIN_TTS_ENGINES: tuple[str, ...] = (
     "edgetts",
     "googletts",
     "melotts",
-    "chatterbox",
     "magpietts",
 )
 
@@ -321,9 +320,6 @@ TTS_OVERRIDE_ALLOWED_LOCALES: dict[tuple[str, str], frozenset[str]] = {
     ("edgetts", ""): frozenset(SUPPORTED_LOCALES),
     ("googletts", ""): frozenset(SUPPORTED_LOCALES),
     ("melotts", ""): frozenset(SUPPORTED_LOCALES),
-    ("chatterbox", ""): frozenset(SUPPORTED_LOCALES),
-    ("chatterbox", "multilingual"): frozenset(SUPPORTED_LOCALES),
-    ("chatterbox", "turbo"): frozenset({"en-US"}),
     ("magpietts", ""): frozenset(SUPPORTED_LOCALES),
 }
 

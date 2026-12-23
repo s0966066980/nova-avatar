@@ -240,21 +240,8 @@
             <option value="edgetts">Edge-TTS (雲端免顯存 · 低延遲)</option>
             <option value="googletts">Google Cloud TTS (四語雲端)</option>
             <option value="melotts">MeloTTS (本機離線 · 四語 MIT)</option>
-            <option value="chatterbox">Chatterbox TTS (本機離線 · Multilingual 四語)</option>
             <option value="magpietts">NVIDIA MagpieTTS 357M (本機超低延遲 · 四語)</option>
           </select>
-        </div>
-      </div>
-
-      <div
-        v-if="ttsDraft.type === 'magpietts'"
-        class="google-credential-status ready"
-        role="status"
-      >
-        <i class="bi bi-lightning-charge-fill" aria-hidden="true"></i>
-        <div>
-          <strong>{{ t('settings.speech.magpieTitle') }}</strong>
-          <p>{{ t('settings.speech.magpieNotice') }}</p>
         </div>
       </div>
 
@@ -271,31 +258,6 @@
         </div>
       </div>
 
-      <!-- 語系語音覆寫 -->
-      <div class="neural-subsection">
-        <div class="neural-subsection-header">
-          <span class="field-main-label">{{ t('settings.speech.localeOverridesTitle') }}</span>
-          <span class="field-sub-hint">{{ t('settings.speech.localeOverridesDesc') }}</span>
-        </div>
-        <div class="setting-form-row">
-          <div class="field-label-group">
-            <label for="tts-override-en-us" class="field-main-label">{{ t('settings.speech.overrideEnUsLabel') }}</label>
-            <span class="field-sub-hint">{{ t('settings.speech.overrideEnUsHint') }}</span>
-          </div>
-          <div class="field-control-area">
-            <select
-              id="tts-override-en-us"
-              class="std-select"
-              :value="enUsOverridePreset"
-              @change="handleLocaleOverrideChange('en-US', $event.target.value)"
-            >
-              <option value="">{{ t('settings.speech.overrideFollowMain') }}</option>
-              <option value="chatterbox:turbo">{{ t('settings.speech.overrideChatterboxTurbo') }}</option>
-            </select>
-          </div>
-        </div>
-      </div>
-
       <!-- Google Cloud TTS 伺服器端憑證狀態 -->
       <div
         v-if="ttsDraft.type === 'googletts'"
@@ -309,39 +271,6 @@
           <p>
             {{ speech.tts.google_credentials_hint || '請於伺服器端設定 config/google_tts.env（參考 config/google_tts.env.example）或環境變數 NOVA_GOOGLE_TTS_CREDENTIALS。' }}
           </p>
-        </div>
-      </div>
-
-      <!-- Chatterbox 跨語系共用參考聲線快速切換 -->
-      <div v-if="ttsDraft.type === 'chatterbox'" class="setting-form-row">
-        <div class="field-label-group">
-          <label for="tts-chatterbox-unified-voice" class="field-main-label">{{ t('settings.speech.unifiedNeuralVoiceLabel') }}</label>
-          <span class="field-sub-hint">{{ t('settings.speech.unifiedNeuralVoiceHint') }}</span>
-        </div>
-        <div class="field-control-area">
-          <div class="google-voice-control">
-            <select
-              id="tts-chatterbox-unified-voice"
-              class="std-select"
-              :value="unifiedNeuralVoiceValue"
-              @change="handleUnifiedVoiceChange($event.target.value)"
-            >
-              <option v-if="unifiedNeuralVoiceValue === '__mixed__'" value="__mixed__" disabled>
-                {{ t('settings.speech.unifiedNeuralVoiceMixed') }}
-              </option>
-              <option v-for="voice in unifiedNeuralVoiceOptions" :key="`unified-${voice.id}`" :value="voice.id">
-                {{ voice.label }}
-              </option>
-            </select>
-          </div>
-          <label class="unified-voice-sync-toggle" for="tts-sync-neural-voices">
-            <input
-              id="tts-sync-neural-voices"
-              type="checkbox"
-              v-model="syncNeuralVoicesAcrossLocales"
-            >
-            <span>{{ t('settings.speech.syncNeuralVoicesLabel') }}</span>
-          </label>
         </div>
       </div>
 
@@ -387,8 +316,8 @@
         </div>
       </div>
 
-      <!-- Google Cloud TTS / MeloTTS / 神經語音語速設定 -->
-      <template v-if="ttsDraft.type === 'googletts' || ttsDraft.type === 'melotts' || ttsDraft.type === 'chatterbox'">
+      <!-- Google Cloud TTS / MeloTTS 語速設定 -->
+      <template v-if="ttsDraft.type === 'googletts' || ttsDraft.type === 'melotts'">
         <div class="setting-form-row">
           <div class="field-label-group">
             <label for="tts-google-speaking-rate" class="field-main-label">語速倍率 (speaking_rate)</label>
@@ -409,78 +338,6 @@
 
         <p v-if="googleVoicesError" class="google-voices-error" role="alert">{{ googleVoicesError }}</p>
       </template>
-
-      <!-- 控制台限定：自訂參考聲線管理 -->
-      <div class="neural-subsection">
-        <div class="neural-subsection-header">
-          <span class="field-main-label">{{ t('settings.speech.customVoicesTitle') }}</span>
-          <span class="field-sub-hint">{{ t('settings.speech.customVoicesDesc') }}</span>
-        </div>
-        <div class="custom-voice-upload-bar">
-          <input
-            id="custom-voice-label"
-            type="text"
-            class="chat-text-entry"
-            v-model.trim="customVoiceLabel"
-            :placeholder="t('settings.speech.customVoiceLabel')"
-          >
-          <input
-            id="custom-voice-file"
-            ref="customVoiceFileInput"
-            type="file"
-            class="custom-voice-file-input"
-            accept=".wav,audio/wav"
-            @change="handleCustomVoiceFileChange"
-          >
-          <button
-            id="btn-upload-custom-voice"
-            type="button"
-            class="btn-secondary"
-            :disabled="uploadingCustomVoice || !selectedCustomVoiceFile"
-            @click="handleUploadCustomVoice"
-          >
-            <i class="bi bi-upload" :class="{ spin: uploadingCustomVoice }" aria-hidden="true"></i>
-            {{ t('settings.speech.customVoiceUpload') }}
-          </button>
-        </div>
-        <p v-if="customVoiceError" class="google-voices-error" role="alert">{{ customVoiceError }}</p>
-        <div v-if="customVoices.length" class="custom-voice-list">
-          <div v-for="voice in customVoices" :key="voice.voice_id" class="custom-voice-item">
-            <div class="custom-voice-meta">
-              <strong>{{ voice.label || voice.voice_id }}</strong>
-              <span class="field-sub-hint">
-                {{ voice.voice_id }} · {{ Number(voice.duration_s || 0).toFixed(1) }}s
-              </span>
-            </div>
-            <div class="custom-voice-actions">
-              <button
-                v-if="hasAnyNeuralLocale"
-                type="button"
-                class="btn-secondary"
-                @click="handleApplyCustomVoiceToAllLocales(voice.voice_id)"
-              >
-                <i class="bi bi-translate" aria-hidden="true"></i> {{ t('settings.speech.customVoiceApplyAll') }}
-              </button>
-              <button
-                type="button"
-                class="btn-secondary"
-                @click="handlePreviewCustomVoice(voice.voice_id)"
-              >
-                <i class="bi bi-play-fill" aria-hidden="true"></i> {{ t('settings.speech.customVoicePreview') }}
-              </button>
-              <button
-                type="button"
-                class="btn-secondary"
-                :disabled="deletingCustomVoiceId === voice.voice_id"
-                @click="handleDeleteCustomVoice(voice.voice_id)"
-              >
-                <i class="bi bi-trash" aria-hidden="true"></i> {{ t('settings.speech.customVoiceDelete') }}
-              </button>
-            </div>
-          </div>
-        </div>
-        <p v-else class="field-sub-hint">{{ t('settings.speech.customVoicesEmpty') }}</p>
-      </div>
     </section>
   </div>
 </template>
@@ -515,71 +372,25 @@ const {
   sttEngineOptions,
   sttModelOptions,
   ttsDirty,
-  customVoices,
   ttsLocaleVoiceRows,
   applyingStt,
   applyingTts,
   refreshingGoogleVoices,
-  uploadingCustomVoice,
-  deletingCustomVoiceId,
-  syncNeuralVoicesAcrossLocales,
   googleVoicesError,
-  customVoiceError,
   applySttSettings,
   applyTtsSettings,
   saveDefaultLocale,
-  setLocaleOverride,
-  applyVoiceToAllNeuralLocales,
   selectLocaleVoice,
   previewLocaleVoice,
-  refreshGoogleTtsVoices,
-  uploadCustomVoice,
-  previewCustomVoice,
-  deleteCustomVoice
+  refreshGoogleTtsVoices
 } = useRuntimeSettings()
-
-const customVoiceLabel = ref('')
-const selectedCustomVoiceFile = ref(null)
-const customVoiceFileInput = ref(null)
-
-const enUsOverridePreset = computed(() => {
-  const ov = ttsDraft.locale_overrides?.['en-US']
-  if (!ov?.type) return ''
-  return `${ov.type}:${ov.variant || 'turbo'}`
-})
-
-const neuralLocaleRows = computed(() => (
-  ttsLocaleVoiceRows.value.filter(
-    (row) => row.effectiveEngine === 'chatterbox'
-  )
-))
-
-const hasAnyNeuralLocale = computed(() => neuralLocaleRows.value.length > 0)
-
-const unifiedNeuralVoiceOptions = computed(() => (
-  neuralLocaleRows.value[0]?.options || []
-))
-
-const unifiedNeuralVoiceValue = computed(() => {
-  const rows = neuralLocaleRows.value
-  if (!rows.length) return ''
-  const values = rows.map((row) => String(ttsDraft[row.draftModelField] || ''))
-  return values.every((val) => val === values[0]) ? values[0] : '__mixed__'
-})
 
 const selectedNeuralReadinessWarning = computed(() => {
   const engines = Array.isArray(speech.tts.engines) ? speech.tts.engines : []
   const byId = Object.fromEntries(engines.map((item) => [item.id, item]))
   const activeNeural = []
-  if (ttsDraft.type === 'chatterbox' && byId.chatterbox?.available === false) {
-    activeNeural.push(byId.chatterbox)
-  }
   if (ttsDraft.type === 'magpietts' && byId.magpietts?.available === false) {
     activeNeural.push(byId.magpietts)
-  }
-  const enOv = ttsDraft.locale_overrides?.['en-US']?.type
-  if (enOv === 'chatterbox' && byId.chatterbox?.available === false && !activeNeural.includes(byId.chatterbox)) {
-    activeNeural.push(byId.chatterbox)
   }
   for (const loc of Object.keys(ttsDraft.locale_overrides || {})) {
     if (ttsDraft.locale_overrides?.[loc]?.type === 'magpietts' && byId.magpietts?.available === false && !activeNeural.includes(byId.magpietts)) {
@@ -589,83 +400,9 @@ const selectedNeuralReadinessWarning = computed(() => {
   if (!activeNeural.length) return null
   return {
     title: `${activeNeural.map((item) => item.label || item.id).join('、')} 環境尚未就緒`,
-    detail: activeNeural[0].setup || activeNeural[0].message || '請先安裝隔離神經語音執行環境'
+    detail: activeNeural[0].setup || activeNeural[0].message || '請先安裝 MagpieTTS 執行環境'
   }
 })
-
-function handleLocaleOverrideChange(locale, preset) {
-  if (!preset) {
-    setLocaleOverride(locale, '')
-    return
-  }
-  const [engineType, variant] = preset.split(':')
-  setLocaleOverride(locale, engineType, variant)
-}
-
-function handleUnifiedVoiceChange(voiceId) {
-  if (!voiceId || voiceId === '__mixed__') {
-    applyVoiceToAllNeuralLocales('')
-    return
-  }
-  applyVoiceToAllNeuralLocales(voiceId)
-}
-
-function handleApplyCustomVoiceToAllLocales(voiceId) {
-  const updated = applyVoiceToAllNeuralLocales(voiceId)
-  if (!updated.length) return
-  const matched = customVoices.value.find((item) => item.voice_id === voiceId)
-  const displayName = matched?.label || voiceId
-  emit('notification', {
-    type: 'success',
-    title: t('settings.speech.customVoiceAppliedAllTitle'),
-    message: `${displayName} → ${updated.join(' / ')}`
-  })
-}
-
-function handleCustomVoiceFileChange(event) {
-  const file = event?.target?.files?.[0] || null
-  selectedCustomVoiceFile.value = file
-  if (file && !customVoiceLabel.value) {
-    customVoiceLabel.value = String(file.name || '').replace(/\.wav$/i, '')
-  }
-}
-
-async function handleUploadCustomVoice() {
-  if (!selectedCustomVoiceFile.value) return
-  try {
-    const saved = await uploadCustomVoice({
-      label: customVoiceLabel.value,
-      file: selectedCustomVoiceFile.value,
-      filename: selectedCustomVoiceFile.value.name
-    })
-    if (hasAnyNeuralLocale.value && syncNeuralVoicesAcrossLocales.value) {
-      applyVoiceToAllNeuralLocales(saved.voice_id)
-    }
-    customVoiceLabel.value = ''
-    selectedCustomVoiceFile.value = null
-    if (customVoiceFileInput.value) customVoiceFileInput.value.value = ''
-    emit('notification', { type: 'success', title: '自訂參考聲線已上傳', message: `${saved.label || saved.voice_id}（${Number(saved.duration_s || 0).toFixed(1)}s）` })
-  } catch (error) {
-    emit('notification', { type: 'error', title: '聲線上傳失敗', message: error.message })
-  }
-}
-
-async function handlePreviewCustomVoice(voiceId) {
-  try {
-    await previewCustomVoice(voiceId)
-  } catch (error) {
-    emit('notification', { type: 'error', title: '聲線試聽失敗', message: error.message })
-  }
-}
-
-async function handleDeleteCustomVoice(voiceId) {
-  try {
-    await deleteCustomVoice(voiceId)
-    emit('notification', { type: 'success', title: '已刪除參考聲線', message: voiceId })
-  } catch (error) {
-    emit('notification', { type: 'error', title: '刪除聲線失敗', message: error.message })
-  }
-}
 
 const pathPickerState = computed(() => speechPathPickerState({
   hostname: typeof window !== 'undefined' ? window.location.hostname : '',
@@ -830,79 +567,10 @@ const handleApplySpeech = (kind) => {
   flex: 1 1 240px;
 }
 
-.unified-voice-sync-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 6px;
-  font-size: 12px;
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-
 .google-voices-error {
   margin: 4px 0 0;
   font-size: 12.5px;
   color: var(--danger, #f87171);
-}
-
-.neural-subsection {
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border-subtle);
-}
-
-.neural-subsection-header {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin-bottom: 10px;
-}
-
-.custom-voice-upload-bar {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
-  margin-bottom: 10px;
-}
-
-.custom-voice-upload-bar .chat-text-entry {
-  flex: 1 1 180px;
-}
-
-.custom-voice-file-input {
-  flex: 1 1 200px;
-  font-size: 12.5px;
-}
-
-.custom-voice-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.custom-voice-item {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-surface-elevated);
-  flex-wrap: wrap;
-}
-
-.custom-voice-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.custom-voice-actions {
-  display: flex;
-  gap: 6px;
 }
 
 .progress-track {

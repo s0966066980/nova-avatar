@@ -32,7 +32,6 @@ from src.config.schema import Config
 from src.server import conversations
 from src.server.runtime_settings import SettingsError, apply_tts_settings, speech_snapshot
 from src.tts.base import State
-from src.tts.engines.chatterbox import _is_builtin_non_custom_voice
 from src.tts.engines.magpie import (
     MAGPIETTS_ACTIVITY_THRESHOLD,
     MAGPIETTS_ONSET_THRESHOLD,
@@ -99,7 +98,7 @@ def test_magpie_runtime_and_voice_resolution(tmp_path: Path, monkeypatch: pytest
     assert resolve_magpietts_voice(cfg, locale="ja-JP") == "Sofia"
     assert resolve_magpietts_voice(cfg, {"voice": "leo"}, locale="zh-TW") == "Leo"
     assert resolve_magpietts_voice(None, locale="zh-TW") == DEFAULT_MAGPIETTS_VOICE
-    assert _is_builtin_non_custom_voice("Aria") is True
+    assert canonical_magpietts_voice("Aria") == "Aria"
 
 
 def test_magpie_worker_protocol_roundtrip_stream_cancel_and_unload(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -264,8 +263,8 @@ def test_magpie_tts_engine_factory_router_and_prefetch_cancellation() -> None:
     engine.close()
     assert fake_worker.closed is True
 
-    # Verify LocaleRoutingTTS with magpietts as main + en-US chatterbox:turbo override
-    cfg.tts.locale_overrides = {"en-US": {"type": "chatterbox", "variant": "turbo"}}
+    # Verify LocaleRoutingTTS with magpietts as main + en-US edgetts override
+    cfg.tts.locale_overrides = {"en-US": {"type": "edgetts"}}
     router = create_tts_engine("magpietts", cfg, parent)
     assert isinstance(router, LocaleRoutingTTS)
 

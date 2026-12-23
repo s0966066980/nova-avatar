@@ -33,27 +33,26 @@ def test_tts_config_variant_and_locale_overrides_defaults_and_round_trip(tmp_pat
     monkeypatch.setattr(overrides, "RUNTIME_OVERRIDES_FILE", overrides_path)
 
     cfg = Config()
-    cfg.tts.type = "chatterbox"
-    cfg.tts.variant = "multilingual"
+    cfg.tts.type = "melotts"
     cfg.tts.locale_overrides = {
         "zh-TW": {"type": "magpietts"},
-        "en-US": {"type": "chatterbox", "variant": "turbo"},
+        "en-US": {"type": "edgetts"},
     }
     overrides.persist_runtime_overrides(cfg)
 
     loaded_dict = overrides.load_runtime_overrides()
-    assert loaded_dict["tts"]["variant"] == "multilingual"
+    assert loaded_dict["tts"]["variant"] == ""
     assert loaded_dict["tts"]["locale_overrides"] == {
         "zh-TW": {"type": "magpietts"},
-        "en-US": {"type": "chatterbox", "variant": "turbo"},
+        "en-US": {"type": "edgetts"},
     }
 
     reloaded = dict_to_config(loaded_dict)
-    assert reloaded.tts.type == "chatterbox"
-    assert reloaded.tts.variant == "multilingual"
+    assert reloaded.tts.type == "melotts"
+    assert reloaded.tts.variant == ""
     assert reloaded.tts.locale_overrides == {
         "zh-TW": {"type": "magpietts"},
-        "en-US": {"type": "chatterbox", "variant": "turbo"},
+        "en-US": {"type": "edgetts"},
     }
 
     null_reloaded = dict_to_config({"tts": {"variant": None, "locale_overrides": None}})
@@ -66,7 +65,6 @@ def test_validate_tts_locale_overrides_enforces_engine_and_locale_compatibility(
         "edgetts",
         "googletts",
         "melotts",
-        "chatterbox",
         "magpietts",
     )
 
@@ -77,39 +75,29 @@ def test_validate_tts_locale_overrides_enforces_engine_and_locale_compatibility(
         "edgetts",
         {
             "zh_tw": {"type": "magpietts"},
-            "en_us": {"type": "chatterbox", "variant": "Turbo"},
-            "ja-JP": {"type": "chatterbox", "variant": "multilingual"},
-            "ko-KR": {"type": "chatterbox", "variant": ""},
+            "en_us": {"type": "googletts"},
+            "ja-JP": {"type": "melotts"},
+            "ko-KR": {"type": "edgetts"},
         },
     )
     assert validated == {
         "zh-TW": {"type": "magpietts"},
-        "en-US": {"type": "chatterbox", "variant": "turbo"},
-        "ja-JP": {"type": "chatterbox", "variant": "multilingual"},
-        "ko-KR": {"type": "chatterbox"},
+        "en-US": {"type": "googletts"},
+        "ja-JP": {"type": "melotts"},
+        "ko-KR": {"type": "edgetts"},
     }
 
     assert validate_tts_locale_overrides(
-        "chatterbox",
+        "magpietts",
         {"zh-TW": {"type": "melotts"}},
-        main_variant="multilingual",
     ) == {"zh-TW": {"type": "melotts"}}
 
-    # Removed/single-locale engines cannot be global main engine or unsupported override
-    with pytest.raises(ValueError):
-        validate_tts_locale_overrides("bluemagpie", {})
-    with pytest.raises(ValueError):
-        validate_tts_locale_overrides("edgetts", {"zh-TW": {"type": "bluemagpie", "variant": "v1"}})
-    with pytest.raises(ValueError):
-        validate_tts_locale_overrides("chatterbox", {}, main_variant="turbo")
-
-    # chatterbox turbo only allowed in en-US
-    for bad_locale in ("zh-TW", "ja-JP", "ko-KR"):
+    # Removed engines cannot be global main engine or override
+    for removed in ("bluemagpie", "chatterbox"):
         with pytest.raises(ValueError):
-            validate_tts_locale_overrides(
-                "edgetts",
-                {bad_locale: {"type": "chatterbox", "variant": "turbo"}},
-            )
+            validate_tts_locale_overrides(removed, {})
+        with pytest.raises(ValueError):
+            validate_tts_locale_overrides("edgetts", {"zh-TW": {"type": removed}})
 
     # Invalid variant, unknown engine, or unsupported locale
     with pytest.raises(ValueError):
@@ -131,11 +119,10 @@ def test_validate_tts_locale_overrides_enforces_engine_and_locale_compatibility(
 
 def test_resolve_effective_tts_for_locale_applies_overrides_and_main_fallback() -> None:
     cfg = Config()
-    cfg.tts.type = "chatterbox"
-    cfg.tts.variant = "multilingual"
+    cfg.tts.type = "melotts"
     cfg.tts.locale_overrides = {
         "zh-TW": {"type": "magpietts"},
-        "en-US": {"type": "chatterbox", "variant": "turbo", "ref_file": "custom_en"},
+        "en-US": {"type": "edgetts", "ref_file": "en-US-JennyNeural"},
     }
     cfg.conversation.locale = "ja-JP"
 
@@ -147,21 +134,18 @@ def test_resolve_effective_tts_for_locale_applies_overrides_and_main_fallback() 
 
     en_eff = resolve_effective_tts_for_locale(cfg, "en_us")
     assert en_eff.locale == "en-US"
-    assert en_eff.type == "chatterbox"
-    assert en_eff.variant == "turbo"
+    assert en_eff.type == "edgetts"
     assert en_eff.overridden is True
-    assert en_eff.ref_file == "custom_en"
+    assert en_eff.ref_file == "en-US-JennyNeural"
 
     ja_eff = resolve_effective_tts_for_locale(cfg, None)
     assert ja_eff.locale == "ja-JP"
-    assert ja_eff.type == "chatterbox"
-    assert ja_eff.variant == "multilingual"
+    assert ja_eff.type == "melotts"
     assert ja_eff.overridden is False
 
     ko_eff = resolve_effective_tts_for_locale(cfg, "ko-KR")
     assert ko_eff.locale == "ko-KR"
-    assert ko_eff.type == "chatterbox"
-    assert ko_eff.variant == "multilingual"
+    assert ko_eff.type == "melotts"
     assert ko_eff.overridden is False
 
     cfg.tts.locale_overrides = {"zh-TW": {"type": "chatterbox", "variant": "turbo"}}
@@ -197,7 +181,7 @@ def test_factory_returns_direct_engine_when_overrides_empty_and_router_when_non_
 
     routed_cfg = Config()
     routed_cfg.tts.type = "edgetts"
-    routed_cfg.tts.locale_overrides = {"en-US": {"type": "chatterbox", "variant": "turbo"}}
+    routed_cfg.tts.locale_overrides = {"zh-TW": {"type": "magpietts"}}
     routed_engine = create_tts_engine("edgetts", routed_cfg, parent)
     assert isinstance(routed_engine, LocaleRoutingTTS)
 
@@ -238,20 +222,20 @@ def test_locale_routing_tts_lazy_instantiation_and_signature_reuse(monkeypatch) 
         def close(self) -> None:
             self.closed = True
 
-    monkeypatch.setitem(_ENGINE_MAP, "chatterbox", _StubChildTTS)
+    monkeypatch.setitem(_ENGINE_MAP, "melotts", _StubChildTTS)
+    monkeypatch.setitem(_ENGINE_MAP, "edgetts", _StubChildTTS)
     monkeypatch.setitem(_ENGINE_MAP, "magpietts", _StubChildTTS)
 
     parent = _FakeParent()
     cfg = Config()
-    cfg.tts.type = "chatterbox"
-    cfg.tts.variant = "multilingual"
+    cfg.tts.type = "melotts"
     cfg.tts.locale_overrides = {
         "zh-TW": {"type": "magpietts"},
-        "en-US": {"type": "chatterbox", "variant": "turbo"},
+        "en-US": {"type": "edgetts"},
     }
     cfg.conversation.locale = "ja-JP"
 
-    router = create_tts_engine("chatterbox", cfg, parent)
+    router = create_tts_engine("melotts", cfg, parent)
     assert isinstance(router, LocaleRoutingTTS)
     # Must be lazy: no child engines instantiated yet
     assert created == []
@@ -262,26 +246,26 @@ def test_locale_routing_tts_lazy_instantiation_and_signature_reuse(monkeypatch) 
     router.txt_to_audio(("Hello US", {"locale": "en-US", "turn_id": "t2"}))
     assert [(t, v) for t, v, _ in created] == [
         ("magpietts", ""),
-        ("chatterbox", "turbo"),
+        ("edgetts", ""),
     ]
 
-    # Missing locale falls back to config.conversation.locale ("ja-JP" -> main chatterbox multilingual)
+    # Missing locale falls back to config.conversation.locale ("ja-JP" -> main melotts)
     router.txt_to_audio(("こんにちは", {"turn_id": "t3"}))
     assert [(t, v) for t, v, _ in created] == [
         ("magpietts", ""),
-        ("chatterbox", "turbo"),
-        ("chatterbox", "multilingual"),
+        ("edgetts", ""),
+        ("melotts", ""),
     ]
 
-    # ko-KR shares ("chatterbox", "multilingual") signature -> reuses existing instance
+    # ko-KR shares ("melotts", "") signature -> reuses existing instance
     router.txt_to_audio(("안녕하세요", {"locale": "ko-KR", "turn_id": "t4"}))
     assert len(created) == 3
 
     assert [(t, v, txt, ev.get("locale")) for t, v, txt, ev in calls] == [
         ("magpietts", "", "你好台灣", "zh-TW"),
-        ("chatterbox", "turbo", "Hello US", "en-US"),
-        ("chatterbox", "multilingual", "こんにちは", "ja-JP"),
-        ("chatterbox", "multilingual", "안녕하세요", "ko-KR"),
+        ("edgetts", "", "Hello US", "en-US"),
+        ("melotts", "", "こんにちは", "ja-JP"),
+        ("melotts", "", "안녕하세요", "ko-KR"),
     ]
 
 
@@ -311,17 +295,16 @@ def test_locale_routing_tts_forwards_lifecycle_and_render_queue(monkeypatch) -> 
         def close(self) -> None:
             self.close_calls += 1
 
-    monkeypatch.setitem(_ENGINE_MAP, "chatterbox", _StubLifecycleTTS)
+    monkeypatch.setitem(_ENGINE_MAP, "melotts", _StubLifecycleTTS)
     monkeypatch.setitem(_ENGINE_MAP, "magpietts", _StubLifecycleTTS)
 
     parent = _FakeParent()
     cfg = Config()
-    cfg.tts.type = "chatterbox"
-    cfg.tts.variant = "multilingual"
+    cfg.tts.type = "melotts"
     cfg.tts.locale_overrides = {"zh-TW": {"type": "magpietts"}}
     cfg.conversation.locale = "zh-TW"
 
-    router = create_tts_engine("chatterbox", cfg, parent)
+    router = create_tts_engine("melotts", cfg, parent)
     assert router.has_pending_work() is False
 
     router.put_msg_txt("早安", {"turn_id": "t1", "generation": 1, "fragment_sequence": 0})
@@ -382,7 +365,7 @@ def test_locale_routing_tts_never_falls_back_on_override_failure(monkeypatch) ->
     cfg.tts.type = "edgetts"
     cfg.tts.locale_overrides = {
         "zh-TW": {"type": "magpietts"},
-        "en-US": {"type": "chatterbox", "variant": "turbo"},
+        "en-US": {"type": "melotts"},
     }
 
     router = create_tts_engine("edgetts", cfg, parent)
@@ -394,8 +377,8 @@ def test_locale_routing_tts_never_falls_back_on_override_failure(monkeypatch) ->
     assert len(parent.failures) == 1
     assert parent.failures[0][0]["turn_id"] == "t-zh"
 
-    # Case 2: override child cannot be instantiated (chatterbox not in _ENGINE_MAP) -> must notify failure, never fall back
-    monkeypatch.delitem(_ENGINE_MAP, "chatterbox", raising=False)
+    # Case 2: override child cannot be instantiated (melotts not in _ENGINE_MAP) -> must notify failure, never fall back
+    monkeypatch.delitem(_ENGINE_MAP, "melotts", raising=False)
     event_en = {"locale": "en-US", "turn_id": "t-en", "generation": 1, "fragment_sequence": 1}
     router.txt_to_audio(("Hello", event_en))
     assert main_calls == []
@@ -544,12 +527,11 @@ def test_locale_routing_tts_prefetches_next_fragment_before_playback_end_and_can
 
     parent = _BarrierParent()
     cfg = Config()
-    cfg.tts.type = "chatterbox"
-    cfg.tts.variant = "multilingual"
+    cfg.tts.type = "melotts"
     cfg.tts.locale_overrides = {"zh-TW": {"type": "magpietts"}}
     cfg.conversation.locale = "zh-TW"
 
-    router = create_tts_engine("chatterbox", cfg, parent)
+    router = create_tts_engine("melotts", cfg, parent)
     assert isinstance(router, LocaleRoutingTTS)
 
     quit_event = Event()

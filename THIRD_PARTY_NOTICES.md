@@ -145,7 +145,7 @@ controlling for those files.
 
 ## Optional TTS backends
 
-Edge TTS, Google Cloud TTS, MeloTTS, Chatterbox, and NVIDIA MagpieTTS are the
+Edge TTS, Google Cloud TTS, MeloTTS, and NVIDIA MagpieTTS are the
 integrated TTS backends. Verify the exact code, service, voice, model, and
 contract terms before redistribution or commercial packaging.
 
@@ -157,21 +157,6 @@ contract terms before redistribution or commercial packaging.
 - **MeloTTS (`myshell-ai/MeloTTS`)**: **MIT License**. Runs inside an isolated
   `.venv-melotts` subprocess worker (`scripts/workers/melotts_worker.py`) for local
   offline ZH / EN / JP / KR speech synthesis.
-- **Chatterbox (`resemble-ai/chatterbox`)**: **MIT License**
-  (<https://github.com/resemble-ai/chatterbox>, `chatterbox-tts==0.1.7`,
-  covering `multilingual` 500M and `turbo` 350M variants). Runs inside an isolated
-  `.venv-neural-tts` (or fallback `.venv-chatterbox`) subprocess worker
-  (`scripts/workers/chatterbox_worker.py`).
-  - **Neural audio watermarking (`resemble-perth`)**: `chatterbox-tts` depends
-    on and applies **Perth (`resemble-perth==1.1.0`, MIT License,
-    <https://github.com/resemble-ai/Perth>)** imperceptible neural watermarking
-    to generated audio by default. Retain the upstream MIT notice and verify
-    watermark compliance/disclosure requirements for your deployment.
-  - **Model weights & custom reference voices**: Model weights and custom
-    reference voice WAVs stored under `models/tts/voices/` are **not audited**
-    for training-data provenance or voice-rights clearance in this repository.
-    Operators must hold explicit written consent and rights for every reference
-    voice used.
 - **NVIDIA MagpieTTS Multilingual 357M (`NVIDIA/NeMo-Speech.cpp`)**:
   - Runtime inference engine (`NVIDIA/NeMo-Speech.cpp`, `0.3.1`, including
     bundled `ggml`/`llama.cpp`, `open_jtalk`, and `cppjieba` subcomponents):
