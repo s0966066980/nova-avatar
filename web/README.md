@@ -48,7 +48,7 @@ web/
 ├── vite.config.js           讀取 config/ 的埠與 SSL；開發伺服器代理 API 到後端
 ├── eslint.config.js
 ├── src/
-│   ├── main.js、App.vue、ConsoleRoot.vue   控制台進入點與根元件；App.vue 的狀態與副作用拆在 console/ 與 composables/
+│   ├── main.js、App.vue    控制台進入點與根元件
 │   ├── components/          Vue 元件（設定面板、角色、對話…）
 │   │   ├── knowledge/       KnowledgeWorkbench.vue 的資料集清單、文件面板、筆記編輯、檢索測試、模型分頁與樣式
 │   │   └── settings/        SettingsPanel.vue 的分頁本體、互動卡片、回收桶、確認對話框與頁尾
@@ -60,7 +60,7 @@ web/
 │   ├── knowledge/           知識庫工作台的 API 用戶端、格式化與資料、嵌入模型、回饋狀態
 │   ├── console/             控制台的主題、看板與輪次提交狀態，以及後端健康檢查、Google 配額提醒、
 │   │                        錄影、偏好、WebRTC 連線與語音事件處理
-│   ├── locales/             zh-TW、zh-CN、en-US 文字；單一功能的文字在 locales/<功能>/
+│   ├── locales/             zh-TW、en-US 介面文字
 │   └── *.js                 單一用途的輔助模組（markdown、knowledgeScope、greeting…）
 └── tests/                   node --test 的前端測試，fixtures/ 與 helpers/ 為共用輔助
 ```

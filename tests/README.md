@@ -75,8 +75,7 @@ NOVA_AVATAR_LIVE_LLM_CONTRACT=1 uv run --no-sync pytest -v -ra -m live   # 已�
 否則檔案路徑保持穩定，以免破壞連結。
 
 每條規則只有一個負責的測試。位於其上的層（工作管理器、HTTP 路由）只保留自己多出來的部分：接線，
-以及失敗對應的狀態或訊息。路由權限由 `test_route_access.py` 負責，它在真實應用程式上掃過所有路由；
-其他模組只斷言自己的路由被宣告為 `ADMIN`。
+以及失敗對應的狀態或訊息。`core/tests/test_route_access.py` 驗證區網免登入、未知 Host 與跨來源寫入的拒絕行為，並檢查伺服器沒有載入 CORS 中介層。
 
 共用的 fake 與 fixture 放在 `*_fakes.py` 與 `access_helpers.py` 輔助模組。測試模組不得 import 另一個測試模組，
 所以合併或刪除其中一個不會破壞其他的。
@@ -100,7 +99,7 @@ NOVA_AVATAR_LIVE_LLM_CONTRACT=1 uv run --no-sync pytest -v -ra -m live   # 已�
 像 `llm_fakes` 這樣的輔助模組可在任何測試中直接以模組名稱匯入。
 `uv run --no-sync pytest <資料夾>` 只執行單一資料夾。
 
-研究與基準工具的結論記在工單後（本機 `.scratch/`，更早的在 git 歷史），決定套用完就連同它的測試一併刪除。
+研究與基準工具的結論記在工單後，決定套用完就連同它的測試一併刪除。
 
 已過時的產品契約不必留成選用的 skip。仍支援的通用行為，用自足的 fixture 取代已退役模型的依賴。
 刪除測試時，要記下現行契約或已接受的 ADR 作為理由；不要因為遷移、安全或聲明相關的測試含有舊名稱就刪掉。
@@ -122,7 +121,7 @@ GitHub GPU runner 尚未接上，現有 workflow 不能因為本機通過而宣�
 | 出廠預設 | MuseTalk、Whisper small、Silero、Edge TTS、llama.cpp／Gemma 4 E2B |
 | 現行可選能力 | `models/llm/` 內的其他 GGUF、Google Cloud TTS、Ollama／已配置的 OpenAI-compatible 端點 |
 | 對話能力 | 目前的回覆規則、看板、串流、輪次隔離、角色交接、控制台與舞台隔離 |
-| 安全與維護 | 路由權限、來源與限制標示、資產回收、舊設定拒絕／安全遷移、依賴契約 |
+| 安全與維護 | 路由存取檢查、來源與限制標示、資產回收、舊設定拒絕／安全遷移、依賴契約 |
 
 Edge 的出廠設定不等於商用或離線場域的正式聲音選擇；各模型、聲音與服務的適用限制仍須依現有 notices
 （`NOTICE`、[`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md)）和實際用途處理。
