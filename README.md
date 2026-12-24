@@ -127,6 +127,8 @@ bash scripts/setup-env.sh musetalk
 # 2. 下載並核對 MuseTalk 權重（固定版本與 SHA-256）
 bash avatar/scripts/download_musetalk_weights.sh
 bash avatar/scripts/download_musetalk_weights.sh --check
+# 選用：製作動漫人物素材時使用的臉部偵測器
+# bash avatar/scripts/download_musetalk_weights.sh --anime-face
 
 # 3. 產生本機 HTTPS 憑證（已安裝 mkcert 時自動以本機 CA 簽發）
 bash scripts/create_ssl_certs.sh

@@ -46,6 +46,13 @@ MODELS: tuple[WeightSource, ...] = (
     }),
 )
 
+# Optional: detects anime faces when building an avatar. Its license is under
+# review (THIRD_PARTY_NOTICES.md), so it is only fetched with --anime-face.
+ANIME_FACE = WeightSource(
+    "deepghs/anime_face_detection", "784dc4c0bb692351ddcdbe6131a050b17d3025d5", "models/musetalk/anime-face", {
+        "face_detect_v1.4_s/model.onnx": "403b5bc93b6ff789b7d183418df4a1364049bac00c24acd927604a7ff6891483",
+    })
+
 
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
@@ -81,14 +88,18 @@ def verify(root: Path = ROOT, models: Iterable[WeightSource] = MODELS) -> list[s
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Download/check MuseTalk weights at pinned revisions")
     parser.add_argument("--check", action="store_true", help="Check existing files without downloading")
+    parser.add_argument("--anime-face", action="store_true",
+                        help="Only the optional anime face detector, not the MuseTalk weights")
     parser.add_argument("--root", type=Path, default=ROOT, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    models = (ANIME_FACE,) if args.anime_face else MODELS
     if not args.check:
-        download(args.root, MODELS)
-    problems = verify(args.root, MODELS)
+        download(args.root, models)
+    problems = verify(args.root, models)
     if problems:
         raise SystemExit("MuseTalk weights failed verification:\n" + "\n".join(problems))
-    print("MuseTalk inference and avatar-preparation weights verified (pinned revisions, sha256).")
+    what = "Anime face detector" if args.anime_face else "MuseTalk inference and avatar-preparation weights"
+    print(f"{what} verified (pinned revisions, sha256).")
 
 
 if __name__ == "__main__":

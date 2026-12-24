@@ -166,6 +166,7 @@ def current_snapshot(config, *, tts: TtsService, avatars: AvatarService) -> Dict
             "avatar_id": model_cfg.avatar_id,
         },
         "musetalk_weights": musetalk_weights_snapshot(config, avatars=avatars),
+        "face_detectors": avatars.list_face_detectors(),
         "avatar_quality": avatars.quality_from_model(model_cfg),
         "video": video_output_snapshot(config, avatars=avatars),
         "engines": engines,

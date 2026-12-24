@@ -155,6 +155,23 @@ The MuseTalk code license permits commercial use, but bundled models and
 dependencies retain their own licenses. Verify every model and dependency used
 in a distribution.
 
+## Anime face detector (optional)
+
+- Role: finds the face when an administrator builds a MuseTalk avatar from an
+  anime-style video and chooses this detector; not used at conversation time
+- Model: `face_detect_v1.4_s/model.onnx` of `deepghs/anime_face_detection`,
+  revision `784dc4c0bb692351ddcdbe6131a050b17d3025d5`
+- Source: <https://huggingface.co/deepghs/anime_face_detection>
+- Stated license: MIT (model card)
+- **License status: unconfirmed.** The file looks like an Ultralytics YOLO
+  export, and Ultralytics publishes its software and models under AGPL-3.0. The
+  model card does not address this. Resolve it before any commercial
+  distribution or deployment.
+
+Nova Avatar does not distribute the model. It is downloaded only with
+`download_musetalk_weights.sh --anime-face` and is not part of the commercial
+review profile. The code that runs it is original Nova Avatar code.
+
 ## NVIDIA TensorRT and ONNX (optional)
 
 - TensorRT role: optional full-model MuseTalk UNet/VAE inference acceleration

@@ -180,7 +180,7 @@ class BuildQualityForwardingTests(unittest.TestCase):
             video.write_bytes(b"clip")
             seen = {}
 
-            def fake_build(engine, video_path, avatar_id, overwrite=False, progress=None, quality=None, green_screen=False, replace_guard=None, loaded_vae=None):
+            def fake_build(engine, video_path, avatar_id, overwrite=False, progress=None, quality=None, green_screen=False, face_detector="s3fd", replace_guard=None, loaded_vae=None):
                 seen["quality"] = quality
                 seen["avatar_id"] = avatar_id
                 seen["green_screen"] = green_screen

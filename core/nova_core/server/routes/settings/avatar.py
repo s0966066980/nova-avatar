@@ -313,6 +313,7 @@ async def import_avatar(request):
         avatar_id = ""
         overwrite = False
         green_screen = False
+        face_detector = "s3fd"
         quality = None
         video_path = None
         original_name = "upload.mp4"
@@ -333,6 +334,8 @@ async def import_avatar(request):
                 overwrite = (await part.text()).strip().lower() in {"1", "true", "yes"}
             elif part.name == "green_screen":
                 green_screen = (await part.text()).strip().lower() in {"1", "true", "yes"}
+            elif part.name == "face_detector":
+                face_detector = (await part.text()).strip()
             elif part.name == "quality":
                 raw = (await part.text()).strip()
                 if not raw:
@@ -359,6 +362,7 @@ async def import_avatar(request):
                     original_name=original_name,
                     overwrite=overwrite,
                     session_count=_active_session_count(),
+                    face_detector=face_detector,
                 )
                 # Checked again by the builder right before installing.
                 if overwrite and (conflict := await asyncio.to_thread(_avatar_replace_conflict, avatar_id)):
@@ -386,6 +390,7 @@ async def import_avatar(request):
             session_count=_active_session_count(),
             quality=quality if quality is not None else state.avatar_service.quality_from_model(state.config.model),
             green_screen=green_screen,
+            face_detector=face_detector,
             replace_guard=_avatar_replace_conflict,
         )
         handed_off = True

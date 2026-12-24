@@ -30,7 +30,7 @@ from nova_contracts.avatar import (
     TransitionClip,
 )
 from nova_contracts.common import ServiceError
-from nova_render import builder, catalog, mouth_quality, video_output, weights
+from nova_render import builder, catalog, face_detectors, mouth_quality, video_output, weights
 from nova_render.scene import service as scene
 
 
@@ -153,6 +153,9 @@ class InProcessAvatarService:
     def can_import(self, engine: str) -> bool:
         return engine in catalog.IMPORTABLE_ENGINES
 
+    def list_face_detectors(self) -> list[dict[str, Any]]:
+        return face_detectors.list_face_detectors()
+
     def suggest_avatar_id(self, engine: str, source_name: str) -> str:
         return builder.suggest_avatar_id(engine, source_name)
 
@@ -169,6 +172,7 @@ class InProcessAvatarService:
         progress: Optional[ImportProgress] = None,
         quality: Optional[Mapping[str, Any]] = None,
         green_screen: bool = False,
+        face_detector: str = face_detectors.S3FD,
         replace_guard: Optional[ReplaceGuard] = None,
         running_model: Optional[Callable[[], Optional[tuple[str, LoadedAvatarModel]]]] = None,
     ) -> dict[str, Any]:
@@ -184,7 +188,7 @@ class InProcessAvatarService:
                 engine, video_path, avatar_id,
                 overwrite=overwrite, progress=progress,
                 quality=dict(quality) if quality is not None else None,
-                green_screen=green_screen, replace_guard=replace_guard,
+                green_screen=green_screen, face_detector=face_detector, replace_guard=replace_guard,
                 loaded_vae=running_musetalk_vae,
             )
 

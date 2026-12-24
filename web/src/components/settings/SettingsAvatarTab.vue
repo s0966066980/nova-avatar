@@ -146,6 +146,16 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
       >
     </div>
     <h3 class="card-section-title">臉部裁切設定</h3>
+    <fieldset v-if="runtime.face_detectors.length" class="weights-list" :disabled="importing">
+      <legend class="field-main-label">臉部偵測器</legend>
+      <label v-for="item in runtime.face_detectors" :key="item.id" class="weights-option">
+        <input type="radio" name="face-detector" :value="item.id" v-model="importFaceDetector" :disabled="!item.available">
+        <span>
+          <strong>{{ item.label }}</strong>
+          <small>{{ item.available ? item.description : item.reason }}</small>
+        </span>
+      </label>
+    </fieldset>
     <div class="setting-form-row">
       <div class="field-label-group">
         <label for="bbox-shift" class="field-main-label">{{ t('settings.quality.bboxShift') }}</label>
@@ -297,6 +307,7 @@ const created = ref('')
 const importFile = ref(null)
 const importAvatarId = ref('')
 const importGreenScreen = ref(true)
+const importFaceDetector = ref('s3fd')
 const importFileInput = ref(null)
 const canStartImport = computed(() => !!importFile.value && !importing.value)
 
@@ -320,12 +331,14 @@ const handleImportCharacter = async () => {
       file: importFile.value,
       engine: 'musetalk',
       avatarId: importAvatarId.value.trim(),
-      greenScreen: importGreenScreen.value
+      greenScreen: importGreenScreen.value,
+      faceDetector: importFaceDetector.value
     })
     await loadRuntimeSettings()
     created.value = result.avatar_id
     importFile.value = null
     importAvatarId.value = ''
+    importFaceDetector.value = 's3fd'
     if (importFileInput.value) importFileInput.value.value = ''
     emit('notification', t('notifications.avatarImported'), 'success')
   } catch (error) {

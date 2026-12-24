@@ -214,7 +214,7 @@ export const importJob = ref(null)
 
 export const importError = ref('')
 
-export async function importCharacter({ file, engine, avatarId, overwrite = false, greenScreen = true }) {
+export async function importCharacter({ file, engine, avatarId, overwrite = false, greenScreen = true, faceDetector = 's3fd' }) {
   if (!file) {
     throw new Error('請選擇影片檔案')
   }
@@ -225,6 +225,7 @@ export async function importCharacter({ file, engine, avatarId, overwrite = fals
     const form = new FormData()
     form.append('type', engine)
     form.append('green_screen', engine === 'musetalk' && greenScreen ? 'true' : 'false')
+    form.append('face_detector', faceDetector)
     if (avatarId) form.append('avatar_id', avatarId)
     if (overwrite) form.append('overwrite', 'true')
     form.append('quality', JSON.stringify(mergeQuality(qualityDraft)))

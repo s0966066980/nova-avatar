@@ -69,6 +69,7 @@ export const runtime = reactive({
     }
   },
   musetalk_weights: { selected: '', items: [], archived: [] },
+  face_detectors: [],
   engines: [],
   characters: [],
   session_count: 0,

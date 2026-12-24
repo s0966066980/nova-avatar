@@ -262,6 +262,11 @@ class AvatarService(Protocol):
 
     def can_import(self, engine: str) -> bool: ...
 
+    def list_face_detectors(self) -> list[dict[str, Any]]:
+        """Face detectors a build can use, default first: ``id``, ``label``,
+        ``description``, ``available`` and the ``reason`` when it is not."""
+        ...
+
     def suggest_avatar_id(self, engine: str, source_name: str) -> str: ...
 
     def uploads_dir(self) -> Path: ...
@@ -276,6 +281,7 @@ class AvatarService(Protocol):
         progress: Optional[ImportProgress] = None,
         quality: Optional[Mapping[str, Any]] = None,
         green_screen: bool = False,
+        face_detector: str = "s3fd",
         replace_guard: Optional[ReplaceGuard] = None,
         running_model: Optional[Callable[[], Optional[tuple[str, LoadedAvatarModel]]]] = None,
     ) -> dict[str, Any]:
