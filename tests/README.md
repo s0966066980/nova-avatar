@@ -13,7 +13,9 @@
 
 ## 安裝
 
-`uv sync --inexact --group dev --extra vad --extra musetalk`（見根目錄 [README](../README.md#安裝)）。CI 以 `--group ci` 取代完整 MuseTalk。
+`uv sync --inexact --group dev --extra vad --extra musetalk`（見根目錄 [README](../README.md#安裝)）。
+
+GitHub Actions 在 Python 3.10、3.11 各建一個 CPU 環境，安裝 `dev`、`ci` 群組及核心的 `vad` 額外依賴。MuseTalk 權重測試會讀取 `diffusers` 的 UNet 建構參數，檢查自訂設定是否超過原始模型規模。CI 與渲染層使用相同的 `diffusers` 版本，測試無須下載權重。
 
 在 Ubuntu 24.04 重現 Python CI 時，先準備轉場影片測試需要的系統工具。Ubuntu 的 `ffmpeg` 套件同時提供 `ffmpeg` 和 `ffprobe`。
 
