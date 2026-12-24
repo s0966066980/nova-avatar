@@ -56,10 +56,6 @@ def test_failed_job_does_not_block_following_jobs(tmp_path):
     asyncio.run(scenario())
 
 
-def test_training_api_is_admin_only():
-    from nova_core.server.access import ROUTE_ACCESS, Access
-
-    assert ROUTE_ACCESS["POST", "/api/training"] == Access.ADMIN
 
 
 def test_source_video_is_owned_by_queue_after_submit(tmp_path):

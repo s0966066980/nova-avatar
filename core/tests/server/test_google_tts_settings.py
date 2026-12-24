@@ -425,22 +425,6 @@ def test_google_quota_and_voices_endpoints_and_admin_auth(tmp_path: Path, monkey
     )
 
     async def run() -> None:
-        async with access_client(admin=False) as anon:
-            assert (await anon.get("/api/settings/google_tts_quota")).status == 401
-            assert (
-                await anon.post(
-                    "/api/settings/google_tts_quota",
-                    headers=same_origin(anon),
-                    json={"allow_overage": True},
-                )
-            ).status == 401
-            assert (
-                await anon.post(
-                    "/api/settings/google_tts_voices/refresh",
-                    headers=same_origin(anon),
-                )
-            ).status == 401
-
         async with access_client() as client:
             headers = same_origin(client)
 

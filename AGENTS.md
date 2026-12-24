@@ -133,31 +133,14 @@ but `contracts/` (its tests live in `core/tests/`) also has its own `tests/`.
 
 ## Trust boundary
 
-Deployment assumption (ADR 0021): the administrator reaches the console from the
-same LAN or over VPN, the stage opens only on the venue host itself, there is a
-single administrator role, venue staff do not use the console, and the public
-internet is not supported. Every route belongs to exactly one class:
+There is no console login (ADR 0038, superseding ADR 0021): anyone who can reach
+the server, over the LAN or VPN, has every route, including permanent deletion and
+LLM credentials. The public internet is not supported.
 
-- **Public**: no credentials. `GET /health`, the static frontend, and the
-  session, login and logout endpoints.
-- **Stage**: loopback clients only (or a logged-in administrator); other clients
-  get 403. `GET /api/stage`, `GET /api/vad`, `POST /offer` with
-  `client_role=stage`, and stage attachments.
-- **Admin**: everything else. Requires an administrator session, loopback
-  included; 401 without one, 503 until `scripts/configure-admin.py` has set a
-  password.
-
-Login issues an `HttpOnly; Secure; SameSite=Strict` session cookie, and
-state-changing requests must also pass a same-origin `Origin` check. The password
-is stored only as a hash in the git-ignored `config/admin.env`. The backend serves
-the frontend from the same origin (no `aiohttp_cors`); because the cookie is
-`Secure`, a console reached over the LAN needs HTTPS. Do not replace this with
-localhost-only binding, bearer tokens in frontend storage, or mTLS.
-
-Routes are classified in `ROUTE_ACCESS` in `core/nova_core/server/access.py`; a
-route serving both pages uses a resolver that returns stage or admin. Classify
-every new route there before adding it; `core/tests/test_route_access.py` fails on
-an unclassified route.
+`access_guard` in `core/nova_core/server/access.py` stays in front of every route:
+it rejects unknown `Host` names (DNS rebinding) and cross-origin state-changing
+requests. The backend serves the frontend from the same origin (no `aiohttp_cors`);
+do not add CORS. Do not reintroduce a login unless the maintainer asks.
 
 ## Review
 

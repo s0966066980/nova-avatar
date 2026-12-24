@@ -54,7 +54,7 @@ def require_frontend(frontend_dir: Path | None = None) -> Path:
 @web.middleware
 async def profile_settings_guard(request, handler):
     if (state.training and request.method not in {'GET', 'HEAD'}
-            and not request.path.startswith(('/api/training', '/api/login', '/api/logout'))):
+            and not request.path.startswith('/api/training')):
         return web.json_response({"code": -1, "msg": "角色訓練中，系統維護中"}, status=503)
     roles = getattr(state, "roles", None)
     if (
@@ -108,19 +108,18 @@ async def on_shutdown(app):
         state.avatar_service.close()
 
 
-def create_app(*, admin_env_path: Path | None = None, frontend_dir: Path | None = None):
+def create_app(*, frontend_dir: Path | None = None):
     """建立並配置 aiohttp 應用
 
-    ``admin_env_path`` overrides config/admin.env (the admin password hash);
     ``frontend_dir`` overrides the built frontend directory (``web/dist``).
     """
     frontend = require_frontend(frontend_dir)
     state.shutting_down = False
     # 單獨設定較大的請求體上限，方便上傳音影片
     # Leave space for multipart headers around the 100 MB background asset.
-    # access_guard runs first: every route's class lives in core/nova_core/server/access.py.
+    # access_guard runs first: it rejects foreign Host names and cross-origin writes.
     app = web.Application(client_max_size=1024**2*101, middlewares=[access_guard, profile_settings_guard])
-    install_access(app, admin_env_path, getattr(getattr(state.config, "app", None), "allowed_hosts", ()))
+    install_access(app, getattr(getattr(state.config, "app", None), "allowed_hosts", ()))
     from nova_core.server.routes.attachments import register as register_attachments
     register_attachments(app)
     from nova_core.server.training_api import register_training

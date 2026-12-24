@@ -15,8 +15,7 @@ work, uplink, audible onset and downlink. Perceived latency ends when the
 server sends the first audible frame; the downlink (aiortc jitter buffer and
 decode in this harness) is reported separately because a browser differs.
 
-Run only from the stage host: ``POST /offer`` with ``client_role=stage`` is a
-loopback-only route (ADR 0021). Close the kiosk stage page first; the backend
+Run from the stage host. Close the kiosk stage page first; the backend
 allows one stage session while roles are enabled.
 """
 from __future__ import annotations

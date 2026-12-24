@@ -87,7 +87,6 @@ const session = (sessionid, role) => ({
 })
 
 const responses = {
-  '/api/session': { code: 0, data: { configured: true, authenticated: true } },
   '/health': { ready: true, model_ready: true, llm_full_gpu: true },
   '/api/settings': { code: 0, data: {
     llm: { model: 'local-model', endpoint: 'local', provider: 'llamacpp', system_prompt: '', reply_rules: { revision: 1, activation: '', speech: '', board: '' } },

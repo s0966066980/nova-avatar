@@ -968,7 +968,7 @@ def test_startup_launches_embedding_server_non_blocking_and_logs_failures(caplog
         llm = _mock_llm()
         llm.ensure_embedding_server = slow_ensure
         with patch.object(state, "llm", llm), patch.object(state, "roles", None):
-            async with access_client(admin=False) as client:
+            async with access_client() as client:
                 # Server must already be serving /health even while ensure_embedding_server blocks
                 for _ in range(200):
                     if entered.is_set():
@@ -995,7 +995,7 @@ def test_startup_launches_embedding_server_non_blocking_and_logs_failures(caplog
         caplog.clear()
         caplog.set_level(logging.WARNING)
         with patch.object(state, "llm", llm), patch.object(state, "roles", None):
-            async with access_client(admin=False) as client:
+            async with access_client() as client:
                 for _ in range(200):
                     if done.is_set():
                         break

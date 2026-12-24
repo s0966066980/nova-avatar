@@ -18,7 +18,7 @@ const datasetPath = id => `${BASE}/datasets/${encodeURIComponent(id)}`
 const documentPath = (datasetId, docId) => `${datasetPath(datasetId)}/documents/${encodeURIComponent(docId)}`
 
 // ``fetchImpl`` defaults to the page's fetch at call time, so the console's
-// session-expiry wrapper (adminSession.js) and test overrides see every request.
+// test overrides see every request.
 export function createKnowledgeApi(fetchImpl = (...args) => globalThis.fetch(...args)) {
   async function request(method, url, { json, form } = {}) {
     const init = {}

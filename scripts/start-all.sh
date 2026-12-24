@@ -198,11 +198,9 @@ echo -e "${GREEN}✓${NC} 後端已就緒: $BACKEND_URL"
 echo ""
 echo -e "${GREEN}🌐 控制台 Local: ${NC}$BACKEND_URL"
 echo -e "${GREEN}🌐 控制台 Network: ${NC}$NETWORK_BACKEND_URL"
-if [ "$PROTOCOL" != https ]; then
-    echo -e "${YELLOW}   登入 cookie 為 Secure，區網連入控制台需在配置啟用 ssl: true${NC}"
-fi
+echo -e "${YELLOW}   控制台沒有登入密碼，同一區網的任何人都能操作${NC}"
 echo -e "${GREEN}🎭 數字人舞台 Local: ${NC}$BACKEND_URL/stage.html"
-echo -e "${YELLOW}   舞台只在本機開啟（其他電腦會被拒絕）；場域全螢幕請執行 bash scripts/start-kiosk.sh${NC}"
+echo -e "${YELLOW}   場域全螢幕請執行 bash scripts/start-kiosk.sh${NC}"
 echo -e "${YELLOW}控制台與舞台已分流，可同時連線；設定仍在控制台。按 Ctrl+C 停止全部服務${NC}"
 echo ""
 
