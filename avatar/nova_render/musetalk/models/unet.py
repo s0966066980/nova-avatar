@@ -10,10 +10,6 @@ import math
 import json
 
 from diffusers import UNet2DConditionModel
-import sys
-import time
-import numpy as np
-import os
 
 class PositionalEncoding(nn.Module):
     def __init__(self, d_model=384, max_len=5000):

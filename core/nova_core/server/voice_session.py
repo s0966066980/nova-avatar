@@ -10,7 +10,6 @@ remain private so routes and UI cannot accidentally create competing pipelines.
 from __future__ import annotations
 
 import asyncio
-from collections import OrderedDict
 from copy import deepcopy
 from dataclasses import dataclass
 from functools import partial
@@ -28,7 +27,6 @@ from av.audio.resampler import AudioResampler
 from nova_contracts.stt import SttPrepareRequest, SttService, Transcription, TranscriptionOptions
 from nova_contracts.tts import TtsService
 from nova_core.greetings.controller import IdleGreetingController
-from nova_tts import config_section as tts_section
 from nova_contracts.llm import (
     BoardReceipt,
     ContextCapacityExceeded,
@@ -173,7 +171,7 @@ class VoiceTurnSession:
         self._gate_open = False
         self._manual_pause = False
         self._closed = False
-        from nova_core.server.conversations import defaults, configure_avatar
+        from nova_core.server.conversations import defaults
         self._conversation = defaults(self.config)
         self._console_answer_models: dict[str, tuple[str, str]] = {}
         self._voice_overrides = {}

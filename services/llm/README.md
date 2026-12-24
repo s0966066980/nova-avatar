@@ -11,14 +11,14 @@ SPDX-License-Identifier: Apache-2.0
 
 - 依對話內容產生回覆：只送出口語文字增量與結構化事件（看板等），片段切分由核心負責。
 - 交接判斷（`handoff`，誰來回答這一輪）、天氣工具（`tools/weather*`）、AI 招呼生成（`greeting`）。
-- 本機 llama.cpp 伺服器的生命週期（`llamacpp`）、各模型旁的描述檔（`model_profile`，宣告看圖用的投影權重配對，見根目錄 [README](../../README.md#對話附件與舞台文字輸入)）、回覆規則與提示詞（`rules`、`prompts`）。
+- 本機 llama.cpp 伺服器的生命週期（`llamacpp`）、各模型旁的描述檔（`model_profile`，宣告看圖用的投影權重配對，見根目錄 [README](../../README.md#3-角色組合對話附件與網頁搜尋)）、回覆規則與提示詞（`rules`、`prompts`）。
 - 檢索與網頁證據：本機知識庫以 Haystack + Qdrant local 只做純檢索（ADR 0029）；網頁搜尋在回答前有時間上限（ADR 0024）。
 
 輪次狀態（對話紀錄的持有、角色組成、舞台）由核心持有；本層只持有自己的資產，每個請求帶齊它需要的內容。
 
 ## 安裝
 
-根專案以 path 依賴引用本套件，`uv sync --inexact --group dev --extra vad --extra musetalk`（見根目錄 [README](../README.md#安裝)）會以 editable 方式一併安裝；不需要單獨安裝。單獨安裝：`uv pip install -e ./services/llm`。
+在專案根目錄依[安裝步驟](../../README.md#安裝步驟)建置環境，根專案會以可編輯模式安裝本套件。下列指令皆從專案根目錄執行。單獨安裝：`uv pip install -e ./services/llm`。
 
 ## 套件說明
 
@@ -28,7 +28,7 @@ SPDX-License-Identifier: Apache-2.0
 | `haystack-ai`、`qdrant-haystack` | 內嵌知識庫索引與本機 Qdrant 向量檢索 |
 | `pypdf`、`python-docx` | 知識庫上傳文件解析（`.pdf` 文字層與 `.docx`） |
 | `aiohttp`、`requests` | 天氣與網頁讀取 |
-| `ddgs==9.14.4` | 免金鑰網頁搜尋（僅限開發與研究；商用改用 Brave Search API，見 [根目錄 README](../../README.md#網頁搜尋輔助回答選用)） |
+| `ddgs==9.14.4` | 免金鑰網頁搜尋（僅限開發與研究；商用改用 Brave Search API，見 [根目錄 README](../../README.md#3-角色組合對話附件與網頁搜尋)） |
 | `opencc` | 繁簡轉換 |
 
 ## 資料夾架構

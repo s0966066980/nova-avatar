@@ -4,26 +4,20 @@
 # Modified by HongXian0903 for integration with Nova Avatar, 2026.
 # See third_party/licenses/MuseTalk-LICENSE.txt.
 
-import math
 import torch
 import numpy as np
 
 #from .utils import *
-import subprocess
 import os
 import time
-import torch.nn.functional as F
 import cv2
 import glob
 import copy
 
 import queue
-from queue import Queue
 from threading import Thread, Event
 import torch.multiprocessing as mp
 
-from nova_render.musetalk.utils.utils import get_file_type,get_video_fps,datagen
-#from musetalk.utils.preprocessing import get_landmark_and_bbox,read_imgs,coord_placeholder
 from nova_render.musetalk.myutil import get_image_blending
 from nova_render.mouth_quality import enhance_from_config
 from nova_render.musetalk.utils.utils import load_all_model
@@ -33,8 +27,6 @@ from nova_render.musetalk.audio_stream_handler import (
     MuseAudioStreamHandler,
     MuseInferenceBatch,
 )
-import asyncio
-from av import AudioFrame, VideoFrame
 from nova_render.asset_io import coords_present, load_avatar_tensors, load_coords
 from nova_render.base import BaseAvatar
 
@@ -201,9 +193,7 @@ def load_avatar(avatar_id):
     avatar_path = f"./data/avatars/{avatar_id}"
     full_imgs_path = f"{avatar_path}/full_imgs" 
     latents_out_path= f"{avatar_path}/latents.pt"
-    video_out_path = f"{avatar_path}/vid_output/"
     mask_out_path =f"{avatar_path}/mask"
-    avatar_info_path = f"{avatar_path}/avator_info.json"
     required = [latents_out_path, full_imgs_path, mask_out_path]
     missing = [p for p in required if not os.path.exists(p)]
     missing += [
@@ -304,7 +294,6 @@ def inference(quit_event,batch_size,input_latent_list_cycle,audio_feat_queue,aud
                 first_result_turns.add(turn_id)
     logger.info('start inference')
     while not quit_event.is_set():
-        starttime=time.perf_counter()
         try:
             feature_item = audio_feat_queue.get(block=True, timeout=1)
         except queue.Empty:
@@ -430,7 +419,6 @@ def inference(quit_event,batch_size,input_latent_list_cycle,audio_feat_queue,aud
                     break
                 mark_first_result(paired_audio)
                 index = index + 1
-            #print('total batch time:',time.perf_counter()-starttime)            
     logger.info('musereal inference processor stop')
 
 class MuseTalkAvatar(BaseAvatar):
@@ -568,7 +556,7 @@ class MuseTalkAvatar(BaseAvatar):
         pred_latents = self.unet.model(latent_batch, 
                                     self.timesteps, 
                                     encoder_hidden_states=audio_feature_batch).sample
-        recon = self.vae.decode_latents(pred_latents)
+        self.vae.decode_latents(pred_latents)
       
 
     def paste_back_frame(self,pred_frame,idx:int):
@@ -610,11 +598,7 @@ class MuseTalkAvatar(BaseAvatar):
             workers.append(process_thread)
 
 
-            count=0
-            totaltime=0
-            _starttime=time.perf_counter()
             tts_wait_started_at = None
-            #_totalframe=0
             while not quit_event.is_set(): #todo
                 # update texture every frame
                 # audio stream thread...
@@ -652,29 +636,14 @@ class MuseTalkAvatar(BaseAvatar):
                     # then grant the next fragment a fresh short coalescing window.
                     tts_wait_started_at = None
 
-                t = time.perf_counter()
                 if self.audio_stream.run_step() is False:
                     time.sleep(0.01)
                     continue
-                #self.test_step(loop,audio_track,video_track)
-                # totaltime += (time.perf_counter() - t)
-                # count += self.opt.batch_size
-                # if count>=100:
-                #     print(f"------actual avg infer fps:{count/totaltime:.4f}")
-                #     count=0
-                #     totaltime=0
                 if (video_track and self.audio_stream.queue.empty()
                         and video_track._queue.qsize() >= MIN_VIDEO_BUFFER_FRAMES):
                     logger.debug('sleep qsize=%d',video_track._queue.qsize())
                     # Idle video has headroom; reply PCM ends this wait early.
                     self.audio_stream.wait_for_audio(0.04*video_track._queue.qsize()*0.8)
-                # if video_track._queue.qsize()>=5:
-                #     print('sleep qsize=',video_track._queue.qsize())
-                #     time.sleep(0.04*video_track._queue.qsize()*0.8)
-
-                # delay = _starttime+_totalframe*0.04-time.perf_counter() #40ms
-                # if delay > 0:
-                #     time.sleep(delay)
             logger.info('musereal thread stop')
         finally:
             # Signal every worker before joining any of them: inference can be

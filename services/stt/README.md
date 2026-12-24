@@ -13,7 +13,7 @@ SPDX-License-Identifier: Apache-2.0
 
 ## 安裝
 
-根專案以 path 依賴引用本套件，`uv sync --inexact --group dev --extra vad --extra musetalk`（見根目錄 [README](../README.md#安裝)）會以 editable 方式一併安裝；不需要單獨安裝。單獨安裝：`uv pip install -e ./services/stt`。
+在專案根目錄依[安裝步驟](../../README.md#安裝步驟)建置環境，根專案會以可編輯模式安裝本套件。下列指令皆從專案根目錄執行。單獨安裝：`uv pip install -e ./services/stt`。
 
 ## 套件說明
 

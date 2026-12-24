@@ -3,7 +3,6 @@
 # Modified by HongXian0903, 2026. See LICENSE and NOTICE.
 
 """路徑解析工具"""
-import os
 from pathlib import Path
 
 # 專案根目錄

@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 from nova_core.server.runtime_settings import (
     SettingsError,
     apply_llm_model,

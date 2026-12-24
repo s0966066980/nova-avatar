@@ -12,7 +12,6 @@ import shutil
 import sys
 
 import cv2
-import numpy as np
 import torch
 from tqdm import tqdm
 
@@ -21,7 +20,7 @@ current_dir = os.path.dirname(os.path.abspath(__file__))
 if current_dir not in sys.path:
     sys.path.insert(0, current_dir)
 
-from utils.preprocessing import get_landmark_and_bbox, read_imgs
+from utils.preprocessing import get_landmark_and_bbox
 from utils.blending import get_image_prepare_material
 from utils.utils import load_all_model
 from utils.face_parsing import FaceParsing

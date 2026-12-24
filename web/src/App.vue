@@ -540,7 +540,7 @@ const {
   isStageConfiguring,
   selectedBoardPreview
 } = useRuntimeSettings()
-const { activeRoleProfile, activeTtsType, googleQuotaAlert } = useGoogleQuotaAlert({ roleRuntime, roleLibrary, speech, runtime })
+const { activeTtsType, googleQuotaAlert } = useGoogleQuotaAlert({ roleRuntime, roleLibrary, speech, runtime })
 const handsFreeTalk = computed(() => Boolean(vad.enabled))
 
 const sessionId = ref(0)
@@ -601,18 +601,6 @@ const {
 const settingsPanelRef = ref(null)
 const currentMainView = ref('console')
 
-const isSettingsCenterActive = computed(() => {
-  return currentMainView.value === 'settings'
-})
-const openStudioView = () => {
-  currentMainView.value = 'console'
-}
-const openSettingsCenter = (subTab = null) => {
-  currentMainView.value = 'settings'
-  if (subTab && settingsPanelRef.value?.selectSettingsTab) {
-    settingsPanelRef.value.selectSettingsTab(subTab)
-  }
-}
 const switchMainView = (viewKey, subTabKey = null) => {
   currentMainView.value = viewKey
   if (viewKey === 'settings' && subTabKey && settingsPanelRef.value?.selectSettingsTab) {
@@ -645,43 +633,10 @@ const voiceBadgeText = computed(() => {
   return ''
 })
 
-// 快速指令選單狀態
-const showQuickCommands = ref(false)
-const quickCommands = [
-  '你好，請介紹一下自己',
-  '請用看板列出三個健康飲食原則',
-  '今天天氣如何？',
-  '講一個有趣的笑話',
-  '如何學習程式設計？'
-]
-
-// 插入快速指令
-const insertQuickCommand = (cmd) => {
-  chatInput.value = cmd
-  showQuickCommands.value = false
-  // 自動聚焦輸入框
-  nextTick(() => {
-    const textarea = document.querySelector('.textarea-wrapper textarea')
-    if (textarea) textarea.focus()
-  })
-}
-
-// 點擊外部關閉快速指令選單
-const closeQuickCommandsOnOutsideClick = (e) => {
-  if (showQuickCommands.value && !e.target.closest('.quick-commands-menu') && !e.target.closest('.btn-quick-cmd')) {
-    showQuickCommands.value = false
-  }
-}
-
-function askPreset(query) {
-  chatInput.value = query
-  return sendChatMessage(query)
-}
 const {
   backendReady,
   modelReady,
   llmPartialGpu,
-  checkBackendReady,
   onAvatarReady,
   start: startBackendHealth,
   stop: stopBackendHealth
@@ -724,34 +679,6 @@ const connectDisabledTitle = computed(() => {
   return ''
 })
 
-const statusClass = computed(() => {
-  return {
-    'status-connected': connectionStatus.value === 'connected',
-    'status-connecting': connectionStatus.value === 'connecting',
-    'status-disconnected': connectionStatus.value === 'disconnected'
-  }
-})
-
-const statusText = computed(() => {
-  const statusMap = {
-    'connected': t('header.status.connected'),
-    'connecting': t('header.status.connecting'),
-    'disconnected': t('header.status.disconnected')
-  }
-  return statusMap[connectionStatus.value] || t('header.status.disconnected')
-})
-
-const getVoiceButtonTitle = computed(() => {
-  if (!isConnected.value) {
-    return t('tooltips.voiceDisabled')
-  }
-  if (avatarSpeaking.value) return t('tooltips.voiceInterrupt')
-  if (handsFreeTalk.value) {
-    return isRecordingVoice.value ? t('tooltips.voiceRecording') : t('tooltips.voiceContinuous')
-  }
-  return t('tooltips.voiceHold')
-})
-
 const voiceButtonLabel = computed(() => {
   if (avatarSpeaking.value) return t('chat.voiceButtonInterrupt')
   if (handsFreeTalk.value) {
@@ -762,15 +689,6 @@ const voiceButtonLabel = computed(() => {
   return isRecordingVoice.value
     ? t('chat.voiceButtonRecording')
     : t('chat.voiceButton')
-})
-
-const voiceStateLabel = computed(() => {
-  const known = new Set([
-    'preparing', 'listening', 'speech_detected', 'stt', 'llm', 'tts_ready',
-    'avatar_speaking', 'tail_guard', 'paused', 'degraded', 'reconnecting', 'error'
-  ])
-  const key = known.has(voiceState.value) ? voiceState.value : 'paused'
-  return t(`voiceStates.${key}`)
 })
 
 const {
@@ -784,7 +702,6 @@ const {
   getCurrentTime,
   scrollMessagesToEnd,
   addMessage,
-  resetChatMessages,
   clearChatHistory,
   stageCaptionText
 } = useConsoleConversation({ roleRuntime, historyProfile, sessionId, isConnected, messagesRef, showNotification, t })
@@ -850,11 +767,6 @@ const {
   showNotification,
   t
 })
-
-// 清空輸入框
-const clearInput = () => {
-  chatInput.value = ''
-}
 
 const sendChatMessage = async (message) => {
   // Let the connection/mode props settle; the question itself is passed

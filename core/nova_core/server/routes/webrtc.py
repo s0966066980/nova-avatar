@@ -8,7 +8,7 @@
 
 """WebRTC 相關路由"""
 from aiohttp import web
-from aiortc import RTCPeerConnection, RTCSessionDescription, RTCIceServer, RTCConfiguration
+from aiortc import RTCPeerConnection, RTCSessionDescription, RTCConfiguration
 from aiortc.rtcrtpsender import RTCRtpSender
 import asyncio
 

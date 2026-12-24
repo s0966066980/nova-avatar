@@ -34,9 +34,9 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, onMounted } from 'vue'
 
-const props = defineProps({
+defineProps({
   connectionStatus: String,
   sessionId: Number
 })
