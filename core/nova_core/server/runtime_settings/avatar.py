@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import gc
-from copy import deepcopy
 from typing import Any, Dict
 from nova_contracts.avatar import AvatarService
 from nova_contracts.common import ServiceError

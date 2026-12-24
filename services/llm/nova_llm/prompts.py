@@ -10,7 +10,7 @@ from typing import Optional, Any
 from nova_llm.router import ReplyMode
 from nova_llm.rules import default_rules
 from nova_llm.reply_contract import (
-    AUTO_BOARD_SCHEMA_PROMPT, AUTO_MODE_PROMPT, CHANNEL_SPLIT_PROMPT, first_sentence_prompt,
+    AUTO_MODE_PROMPT, CHANNEL_SPLIT_PROMPT, first_sentence_prompt,
 )
 
 DEFAULT_BASE_PROMPT = "You are a helpful assistant."

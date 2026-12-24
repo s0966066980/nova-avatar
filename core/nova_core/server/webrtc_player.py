@@ -7,12 +7,11 @@
 # Based on LiveTalking (C) 2024 LiveTalking@lipku https://github.com/lipku/LiveTalking (Apache-2.0).
 
 import asyncio
-import json
 import logging
 import math
 import threading
 import time
-from typing import Tuple, Dict, Optional, Set, Union
+from typing import Tuple, Optional, Set, Union
 from av.frame import Frame
 from av.packet import Packet
 from av import AudioFrame

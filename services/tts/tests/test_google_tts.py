@@ -9,7 +9,6 @@ import base64
 import io
 import threading
 import time
-import wave
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch

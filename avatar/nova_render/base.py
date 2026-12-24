@@ -6,8 +6,6 @@
 # See LICENSE and NOTICE for details.
 # Based on LiveTalking (C) 2024 LiveTalking@lipku https://github.com/lipku/LiveTalking (Apache-2.0).
 
-import math
-import torch
 import numpy as np
 
 import subprocess
@@ -21,8 +19,7 @@ from datetime import datetime
 from pathlib import Path
 
 import queue
-from queue import Queue
-from threading import Thread, Event, RLock
+from threading import Event, RLock
 import soundfile as sf
 
 import asyncio
@@ -30,8 +27,6 @@ from contextlib import nullcontext
 from concurrent.futures import TimeoutError as FutureTimeoutError
 from av import AudioFrame, VideoFrame
 
-import av
-from fractions import Fraction
 
 from nova_core.utils.logging import logger
 from nova_render.video_output import limit_video_height

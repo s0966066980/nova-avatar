@@ -25,7 +25,7 @@ from nova_contracts.tts import TtsEngineSettings, TtsVoice
 from nova_tts import google_auth, google_quota, voice_catalog
 from nova_tts.engines import google as google_engine
 from nova_tts.google_auth import GoogleAuthError
-from nova_tts.google_quota import GoogleTTSQuotaExceededError
+from nova_tts.google_quota import GoogleTTSQuotaExceededError as GoogleTTSQuotaExceededError
 from nova_tts.voice_catalog import REMOVED_TTS_FIELDS, migrate_tts_config
 
 
