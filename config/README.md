@@ -23,7 +23,6 @@ SPDX-License-Identifier: Apache-2.0
 | `prompt_en.txt` | 是 | 英文系統提示詞範本 |
 | `runtime_overrides.yaml` | **否** | 控制台儲存的設定，優先於 `config.yaml` |
 | `avatar_profiles.yaml`（及 `.bak` 備份） | **否** | 數位人設定檔與角色組合 |
-| `admin.env` | **否** | 管理者密碼的 scrypt hash，權限 0600；以 `scripts/configure-admin.py` 寫入 |
 | `cwa.env` | **否** | 中央氣象署金鑰（`NOVA_CWA_API_KEY`）；以 `services/llm/scripts/configure-cwa.py` 寫入 |
 | `brave.env` | **否** | Brave Search API 金鑰（`NOVA_BRAVE_API_KEY`）；以 `services/llm/scripts/configure-brave.py` 寫入 |
 | `google_tts.env` | **否** | Google Cloud TTS 的憑證路徑（`NOVA_GOOGLE_TTS_CREDENTIALS`）或 API key，權限 0600；範本為 `google_tts.env.example`，以 `services/tts/scripts/configure-google-tts.py` 寫入 |

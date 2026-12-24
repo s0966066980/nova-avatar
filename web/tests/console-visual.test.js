@@ -130,26 +130,6 @@ test('控制台與設定中心在淺色與深色主題下文字對比至少 4.5:
   assert.equal(failures.length, 0, `contrast problems:\n${failures.join('\n')}`)
 })
 
-test('登入頁在淺色與深色主題下文字對比至少 4.5:1', { timeout: 120_000 }, async t => {
-  const harness = await openConsoleHarness(t)
-  if (!harness) return
-  const failures = []
-  for (const theme of ['light', 'dark']) {
-    const page = await harness.browser.newPage({ viewport: { width: 1280, height: 720 } })
-    await page.addInitScript(([key, value]) => localStorage.setItem(key, value), [themeStorageKey, theme])
-    await stubBackend(page)
-    // Backend unreachable: the login form shows with its error message.
-    await page.route('**/api/session', route => route.abort())
-    await page.goto(harness.origin)
-    await page.waitForSelector('.admin-login-error')
-    const result = await page.evaluate(inspectContrast, '.admin-login')
-    if (!result.checked || result.problems.length) failures.push(`login ${theme}: ${result.problems.join('; ') || 'no text'}`)
-    await snap(page, `login-1280x720-${theme}.png`)
-    await page.close()
-  }
-  assert.deepEqual(failures, [])
-})
-
 test('主題選項跟隨系統、淺色、深色實際生效並記住', { timeout: 120_000 }, async t => {
   const harness = await openConsoleHarness(t)
   if (!harness) return

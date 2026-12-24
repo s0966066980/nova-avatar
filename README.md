@@ -2,7 +2,7 @@
 
 Nova Avatar 是即時對話數位人系統。瀏覽器透過 WebRTC 雙向傳輸音視訊，核心依序完成語音端點偵測（VAD）、語音辨識（STT）、角色路由與檢索、回答生成（LLM）、語音合成（TTS）與數位人嘴型渲染，將即時影音與字幕送回瀏覽器。
 
-- **控制台**（`https://localhost:8010`）：管理者登入後設定數位人、知識庫、模型與回覆規則，並進行獨立對話。
+- **控制台**（`https://localhost:8010`）：設定數位人、知識庫、模型與回覆規則，並進行獨立對話。
 - **數位人舞台**（`https://localhost:8010/stage.html`）：場域主機本機開啟的訪客互動畫面。
 
 > 本專案由 Kedreamix/Linly-Talker-Stream 衍生，現由 HongXian0903 獨立維護。
@@ -35,7 +35,7 @@ nova-avatar/
 ├── avatar/           nova_render：MuseTalk／FeatherTalk 數位人渲染與綠幕演播場景合成
 ├── web/              控制台與數位人舞台前端（Vue 3 + Vite）
 ├── config/           執行設定檔（機密與本機設定檔不進 git）
-├── scripts/          跨層安裝、啟動、憑證、管理者設定與驗證腳本
+├── scripts/          跨層安裝、啟動、憑證與驗證腳本
 ├── tests/            跨層整合、授權與依賴契約測試
 └── data/、models/    數位人素材、知識庫向量與模型權重（執行期產生，不進 git）
 ```
@@ -88,7 +88,7 @@ nova-avatar/
 
 ### 選用雲端回答模型
 
-登入控制台後開啟「數位人設定檔 → AI 模型與規則」。選擇 Anthropic Claude、OpenAI GPT、Google Gemini 或 NVIDIA NIM。首次設定請貼上 API Key，按「查詢此金鑰的模型」，從「回答模型」下拉選單選擇，再按「測試並儲存金鑰」。測試以固定短文字驗證串流，可能計費。端點若無法列出模型，可切換「手動輸入模型 ID」。OpenAI GPT 使用 OpenAI API 專案金鑰，計費與 ChatGPT 訂閱各自管理。
+在控制台開啟「數位人設定檔 → AI 模型與規則」。選擇 Anthropic Claude、OpenAI GPT、Google Gemini 或 NVIDIA NIM。首次設定請貼上 API Key，按「查詢此金鑰的模型」，從「回答模型」下拉選單選擇，再按「測試並儲存金鑰」。測試以固定短文字驗證串流，可能計費。端點若無法列出模型，可切換「手動輸入模型 ID」。OpenAI GPT 使用 OpenAI API 專案金鑰，計費與 ChatGPT 訂閱各自管理。
 
 選擇 llama.cpp 時，控制台列出伺服器模型資料夾的 GGUF；Ollama 則列出已安裝的模型。新增模型後可按「重新偵測模型」更新下拉清單。
 
@@ -127,6 +127,8 @@ bash scripts/setup-env.sh musetalk
 # 2. 下載並核對 MuseTalk 權重（固定版本與 SHA-256）
 bash avatar/scripts/download_musetalk_weights.sh
 bash avatar/scripts/download_musetalk_weights.sh --check
+# 選用：製作動漫人物素材時使用的臉部偵測器
+# bash avatar/scripts/download_musetalk_weights.sh --anime-face
 
 # 3. 產生本機 HTTPS 憑證（已安裝 mkcert 時自動以本機 CA 簽發）
 bash scripts/create_ssl_certs.sh
@@ -154,14 +156,8 @@ bash scripts/create_ssl_certs.sh
 
 ## 首次設定
 
-1. **設定管理者密碼（必要）**：將 scrypt hash 寫入已排除 Git 的 `config/admin.env`（權限 0600）：
-
-   ```bash
-   uv run python scripts/configure-admin.py
-   ```
-
-2. **區網 HTTPS 憑證信任（選用）**：使用 `mkcert` 簽發憑證時，於主機執行 `mkcert -install`，並將 `$(mkcert -CAROOT)/rootCA.pem` 匯入管理者裝置的受信任根憑證；若以主機名稱連入，請將名稱加入 `config/config.yaml` 的 `app.allowed_hosts`。
-3. **天氣與網頁搜尋金鑰（選用）**：
+1. **區網 HTTPS 憑證信任（選用）**：使用 `mkcert` 簽發憑證時，於主機執行 `mkcert -install`，並將 `$(mkcert -CAROOT)/rootCA.pem` 匯入管理者裝置的受信任根憑證；若以主機名稱連入，請將名稱加入 `config/config.yaml` 的 `app.allowed_hosts`。
+2. **天氣與網頁搜尋金鑰（選用）**：
    - 中央氣象署 CWA：`uv run python services/llm/scripts/configure-cwa.py`
    - Brave Search API：`uv run python services/llm/scripts/configure-brave.py`
 
@@ -177,8 +173,8 @@ bash scripts/start-all.sh
 
 | 入口 | 預設位址 | 存取權限 |
 | --- | --- | --- |
-| 控制台 | `https://localhost:8010` | 管理者登入（HTTPS Cookie + 同源檢查） |
-| 數位人舞台 | `https://localhost:8010/stage.html` | 僅限場域主機本機（loopback） |
+| 控制台 | `https://localhost:8010` | **無密碼**：連得到伺服器的人都能操作 |
+| 數位人舞台 | `https://localhost:8010/stage.html` | **無密碼**：連得到伺服器的人都能開啟 |
 | 健康檢查 | `https://localhost:8010/health` | 公開 |
 
 ### 場域全螢幕模式（Kiosk）與分開啟動

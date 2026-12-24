@@ -3,8 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Nova Avatar kiosk launcher: opens the digital-human stage full screen on the
-# venue host. The backend serves the stage (port 8010, same origin as its API)
-# and answers loopback clients only. The stage sees ?kiosk=1, connects by itself
+# venue host. The backend serves the stage (port 8010, same origin as its API).
+# The stage sees ?kiosk=1, connects by itself
 # and reconnects after a drop. Opening /stage.html in a normal browser keeps the
 # click-to-enter flow.
 #

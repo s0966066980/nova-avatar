@@ -20,6 +20,7 @@ dependencies = [
     "librosa",
     "numpy<2",
     "omegaconf",
+    "onnxruntime>=1.16,<1.24",
     "opencv-python-headless<4.12",
     "Pillow>=10,<13",
     "soundfile==0.12.1",

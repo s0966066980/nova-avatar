@@ -74,12 +74,18 @@ def validate_import_request(
     original_name: str,
     overwrite: bool,
     session_count: int,
+    face_detector: str = "s3fd",
 ) -> Tuple[str, str]:
     """Check an import before its upload is written; return (engine, avatar_id)."""
     engine = (engine or "").strip().lower()
     avatars = state.avatar_service
     if not avatars.can_import(engine):
         raise SettingsError("目前只有 MuseTalk 能從影片製作角色")
+    detector = next((item for item in avatars.list_face_detectors() if item["id"] == face_detector), None)
+    if detector is None:
+        raise SettingsError("不支援的臉部偵測器")
+    if not detector["available"]:
+        raise SettingsError(detector["reason"], status=409)
     if session_count > 0:
         raise SettingsError(
             "製作角色會佔用 GPU，請先斷開當前連線",
@@ -115,6 +121,7 @@ def start_import_job(
     session_count: int = 0,
     quality: Optional[Dict[str, Any]] = None,
     green_screen: bool = False,
+    face_detector: str = "s3fd",
     replace_guard: Optional[ReplaceGuard] = None,
 ) -> ImportJob:
     engine, chosen_id = validate_import_request(
@@ -123,6 +130,7 @@ def start_import_job(
         original_name=original_name,
         overwrite=overwrite,
         session_count=session_count,
+        face_detector=face_detector,
     )
     # The job owns the worker lock from here until _run_job finishes.
     if not _WORKER_LOCK.acquire(blocking=False):
@@ -134,7 +142,7 @@ def start_import_job(
             _JOBS[job.id] = job
         thread = threading.Thread(
             target=_run_job,
-            args=(job, video_path, overwrite, quality, green_screen, replace_guard),
+            args=(job, video_path, overwrite, quality, green_screen, face_detector, replace_guard),
             daemon=True,
             name=f"avatar-import-{job.id}",
         )
@@ -165,6 +173,7 @@ def _run_job(
     overwrite: bool,
     quality: Optional[Dict[str, Any]] = None,
     green_screen: bool = False,
+    face_detector: str = "s3fd",
     replace_guard: Optional[ReplaceGuard] = None,
 ) -> None:
     def progress(percent: int, message: str) -> None:
@@ -184,6 +193,7 @@ def _run_job(
             progress=progress,
             quality=quality,
             green_screen=green_screen,
+            face_detector=face_detector,
             replace_guard=replace_guard,
             running_model=running_avatar_model,
         )

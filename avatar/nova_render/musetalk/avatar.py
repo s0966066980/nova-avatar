@@ -166,9 +166,10 @@ def _media_batch_is_current(audio_frames, media_guard, stage: str) -> bool:
     )
 
 
-def load_model(vae_engine_path="", *, unet_engine_path=""):
-    # load model weights
-    vae, unet, pe = load_all_model()
+def load_model(vae_engine_path="", *, unet_engine_path="", unet_files=None):
+    # load model weights; unet_files is (weights, configuration), None the original
+    custom = {"unet_model_path": str(unet_files[0]), "unet_config": str(unet_files[1])} if unet_files else {}
+    vae, unet, pe = load_all_model(**custom)
     device = torch.device("cuda" if torch.cuda.is_available() else ("mps" if (hasattr(torch.backends, "mps") and torch.backends.mps.is_available()) else "cpu"))
     timesteps = torch.tensor([0], device=device)
     pe = pe.half().to(device)

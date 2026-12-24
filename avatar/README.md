@@ -63,6 +63,42 @@ Wav2Lip 整合已於 2026-11-24 移除、不再內建；它的上游程式與權
 
 `nova_render/musetalk/` 帶著自己的 `pyproject.toml`（套件 `nova-avatar-musetalk`，OpenMMLab 等重型依賴），由 `nova-render` 的 `musetalk` extra 引用；其中 `utils/`、`whisper/` 是 MuseTalk 上游衍生程式，保留各檔的上游授權標示與 `Modified by HongXian0903, 2026`。
 
+## 選擇臉部偵測器
+
+在控制台「匯入自訂短影片」製作 MuseTalk 人物素材時，可以選擇找臉的方式；每次預設 S3FD。
+
+| 偵測器 | 適合 | 臉框 |
+|---|---|---|
+| S3FD | 真人 | 偵測框四周略為外擴；安裝了 mmpose 時改用臉部關鍵點 |
+| 動漫臉偵測器 | 動漫、卡通、3D 動畫風格 | 直接使用偵測框，並做約一秒的時間平滑，減少說話時的抖動 |
+
+動漫臉偵測器是選用模型（`deepghs/anime_face_detection` 的 `face_detect_v1.4_s`，45 MB，在 CPU 執行），下載後才能選：
+
+```bash
+bash avatar/scripts/download_musetalk_weights.sh --anime-face
+```
+
+選擇會記在該份人物素材 `avator_info.json` 的 `face_detector`，製作後不能更換；要改用另一種，請以原影片重新匯入。角色訓練和 `genavatar_musetalk.py` 固定使用 S3FD。模型的授權尚待確認，見 [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md#anime-face-detector-optional)。
+
+## 切換 MuseTalk 權重
+
+除了原始權重，還可以放入多組介面相同的 UNet 權重，在控制台「Avatar模型」→「MuseTalk 權重」新增、切換和刪除。也可以直接把檔案放進資料夾；每組權重一個資料夾，名稱只能使用英文、數字、`.`、`-` 和 `_`：
+
+```text
+models/musetalk/weights/<名稱>/
+├── unet.pth        # UNet state dict
+├── musetalk.json   # diffusers UNet2DConditionModel 設定；架構不能大於原始 MuseTalk
+└── info.json       # 選填：{"label": "顯示名稱", "description": "說明"}
+```
+
+- 原始權重留在 `models/musetalk/musetalkV15/`，不會被改動，隨時可以切回。
+- 同時只載入一組，所有 MuseTalk 人物共用；連線中儲存的選擇會等控制台與舞台都斷線後套用，載入失敗時沿用目前的模型。
+- 以原始權重建立的 TensorRT UNet 引擎不適用其他權重，切換後 UNet 改用 PyTorch；VAE 引擎不受影響。
+- 控制台新增時上傳 `unet.pth`（上限 8 GiB）和 `musetalk.json`，不會覆蓋同名權重。
+- 刪除只移到 `models/musetalk/weights/.deleted/`，使用中、等待套用和原始權重不能刪。控制台的「權重回收桶」可以復原或永久刪除，永久刪除後才釋放磁碟空間。
+- 人物素材製作與 FeatherTalk 角色訓練固定使用原始權重。
+- 只放入可信來源的檔案，並自行確認權重授權。
+
 ## FeatherTalk 即時串流
 
 從 Nova Avatar 根目錄將 FeatherTalk 專案安裝至既有虛擬環境。
@@ -113,7 +149,7 @@ uv run --no-sync pytest avatar
 
 | 腳本 | 用途 |
 |---|---|
-| `download_musetalk_weights.sh` | 下載 MuseTalk 權重並驗證（清單與雜湊在 `avatar/scripts/musetalk_weights.py`） |
+| `download_musetalk_weights.sh` | 下載 MuseTalk 權重並驗證，加 `--anime-face` 則只處理選用的動漫臉偵測器（清單與雜湊在 `avatar/scripts/musetalk_weights.py`） |
 | `post_musetalk_install.sh` | 安裝 MuseTalk 之後修補專案 venv 的 mmdet 版本檢查 |
 | `setup-tensorrt.sh`、`build-musetalk-tensorrt.py`、`verify-musetalk-tensorrt.py` | 建置與驗證 TensorRT 引擎 |
 | `benchmark-compositor.py` | 綠幕合成的效能比較 |

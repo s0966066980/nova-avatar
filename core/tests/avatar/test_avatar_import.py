@@ -135,6 +135,29 @@ def test_new_avatar_appears_only_after_a_successful_build(data_dir):
     assert (data_dir / "avatars" / "musetalk_new" / "source.mp4").is_file()
 
 
+def test_the_chosen_face_detector_is_built_with_and_missing_or_unknown_ones_are_refused(data_dir, monkeypatch):
+    from nova_render import face_detectors
+
+    model = data_dir / "model.onnx"
+    monkeypatch.setattr(face_detectors, "anime_model_path", lambda: model)
+    seen = []
+
+    def build(work_dir, avatar_id, source_name, report, options, **kwargs):
+        seen.append(options["face_detector"])
+        fake_musetalk_build(work_dir, avatar_id, source_name, report, options)
+
+    with patch("nova_render.builder.extract_frames", return_value=1), \
+         patch("nova_render.builder._build_musetalk", side_effect=build):
+        with pytest.raises(BuildError, match="尚未下載"):
+            build_character("musetalk", fake_video(data_dir), "one", face_detector="anime")
+        with pytest.raises(BuildError, match="不支援"):
+            build_character("musetalk", fake_video(data_dir), "one", face_detector="../x")
+        model.write_bytes(b"onnx")
+        build_character("musetalk", fake_video(data_dir), "one", face_detector="anime")
+        build_character("musetalk", fake_video(data_dir), "two")
+    assert seen == ["anime", "s3fd"]
+
+
 # ---------------------------------------------------------------- import jobs
 
 
@@ -353,3 +376,22 @@ def test_accepted_import_persists_quality_and_hands_upload_to_job(import_server)
     [started] = import_server.started
     assert started["video_path"].read_bytes() == b"video-bytes"
     assert started["replace_guard"] is not None
+
+
+@pytest.mark.parametrize("detector, downloaded, status", [
+    ("anime", True, 200), ("anime", False, 409), ("/etc/passwd", True, 400),
+])
+def test_import_accepts_only_an_available_face_detector(import_server, monkeypatch, detector, downloaded, status):
+    from nova_render import face_detectors
+
+    model = import_server.root / "model.onnx"
+    if downloaded:
+        model.write_bytes(b"onnx")
+    monkeypatch.setattr(face_detectors, "anime_model_path", lambda: model)
+    actual, body = post_import(import_form({"type": "musetalk", "face_detector": detector}))
+    assert actual == status, body
+    if status == 200:
+        assert import_server.started[0]["face_detector"] == "anime"
+    else:
+        assert import_server.started == []
+        assert leftover_uploads(import_server.root) == []

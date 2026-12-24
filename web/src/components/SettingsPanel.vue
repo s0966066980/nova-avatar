@@ -262,6 +262,7 @@ const emit = defineEmits([
 const showSettings = ref(true)
 const modelPages = [
   { id: 'library', label: '人物素材管理' },
+  { id: 'weights', label: 'MuseTalk 權重' },
   { id: 'make', label: 'MuseTalk 素材製作' },
   { id: 'training', label: 'FeatherTalk 角色訓練' }
 ]

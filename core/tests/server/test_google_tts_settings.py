@@ -390,7 +390,7 @@ def test_preview_profile_voice_googletts_enforces_credentials_rate_and_quota(
         assert synthesized_requests[0]["audioConfig"]["speakingRate"] == pytest.approx(1.4)
 
 
-def test_google_quota_and_voices_endpoints_and_admin_auth(tmp_path: Path, monkeypatch) -> None:
+def test_google_quota_and_voices_endpoints(tmp_path: Path, monkeypatch) -> None:
     clear_google_voices_cache()
     guard = GoogleTTSQuotaGuard(ledger_path=tmp_path / "quota.json")
     guard.reserve("cmn-TW-Standard-A", 1000)
@@ -425,22 +425,6 @@ def test_google_quota_and_voices_endpoints_and_admin_auth(tmp_path: Path, monkey
     )
 
     async def run() -> None:
-        async with access_client(admin=False) as anon:
-            assert (await anon.get("/api/settings/google_tts_quota")).status == 401
-            assert (
-                await anon.post(
-                    "/api/settings/google_tts_quota",
-                    headers=same_origin(anon),
-                    json={"allow_overage": True},
-                )
-            ).status == 401
-            assert (
-                await anon.post(
-                    "/api/settings/google_tts_voices/refresh",
-                    headers=same_origin(anon),
-                )
-            ).status == 401
-
         async with access_client() as client:
             headers = same_origin(client)
 

@@ -121,7 +121,7 @@ def test_setup_env_packages_outside_the_lock_are_pinned():
 
 def test_every_weight_source_has_a_commit_and_file_checksums():
     assert musetalk_weights.MODELS
-    for source in musetalk_weights.MODELS:
+    for source in (*musetalk_weights.MODELS, musetalk_weights.ANIME_FACE):
         assert HEX40.fullmatch(source.revision), source.repo
         assert source.files
         assert all(HEX64.fullmatch(digest) for digest in source.files.values()), source.repo
@@ -160,6 +160,21 @@ def test_main_exits_non_zero_when_verification_fails(tmp_path, monkeypatch):
     with pytest.raises(SystemExit) as raised:
         musetalk_weights.main(["--check", "--root", str(tmp_path)])
     assert "weights.bin" in str(raised.value)
+
+
+def test_the_anime_face_detector_is_only_checked_on_request(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(musetalk_weights, "MODELS", ())
+    musetalk_weights.main(["--check", "--root", str(tmp_path)])
+    with pytest.raises(SystemExit) as raised:
+        musetalk_weights.main(["--check", "--anime-face", "--root", str(tmp_path)])
+    assert "anime-face/face_detect_v1.4_s/model.onnx (missing)" in str(raised.value)
+
+
+def test_the_console_looks_for_the_anime_face_detector_where_it_is_downloaded():
+    from nova_render.face_detectors import anime_model_path
+
+    [name] = musetalk_weights.ANIME_FACE.files
+    assert anime_model_path().as_posix().endswith(f"{musetalk_weights.ANIME_FACE.local_dir}/{name}")
 
 
 def test_download_script_delegates_to_the_pinned_module():

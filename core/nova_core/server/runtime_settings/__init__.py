@@ -86,6 +86,9 @@ from nova_core.server.runtime_settings.avatar import (  # noqa: F401
     apply_video_settings,
     apply_avatar,
     apply_mouth_quality,
+    apply_musetalk_weights,
+    delete_musetalk_weights,
+    musetalk_weights_snapshot,
     _reload_avatar,
     _release_gpu_resources,
 )
@@ -162,6 +165,8 @@ def current_snapshot(config, *, tts: TtsService, avatars: AvatarService) -> Dict
             "type": model_cfg.type,
             "avatar_id": model_cfg.avatar_id,
         },
+        "musetalk_weights": musetalk_weights_snapshot(config, avatars=avatars),
+        "face_detectors": avatars.list_face_detectors(),
         "avatar_quality": avatars.quality_from_model(model_cfg),
         "video": video_output_snapshot(config, avatars=avatars),
         "engines": engines,

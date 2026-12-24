@@ -93,8 +93,8 @@ def _landmark_bbox(frame, pose_runtime, upperbondrange):
     return None, None
 
 
-def _detector_bbox(frame, detector, upperbondrange):
-    # SFD expects RGB; OpenCV loads avatar frames as BGR.
+def _detector_bbox(frame, detector, upperbondrange, margins=(0.02, 0.06)):
+    # Detectors expect RGB; OpenCV loads avatar frames as BGR.
     faces = detector.detect_from_image(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
     if len(faces) == 0:
         return coord_placeholder
@@ -102,23 +102,29 @@ def _detector_bbox(frame, detector, upperbondrange):
     width, height = x2 - x1, y2 - y1
     frame_height, frame_width = frame.shape[:2]
     box = (
-        max(0, round(x1 - width * 0.02)),
-        max(0, round(y1 - height * 0.06 + upperbondrange)),
-        min(frame_width, round(x2 + width * 0.02)),
-        min(frame_height, round(y2 + height * 0.06)),
+        max(0, round(x1 - width * margins[0])),
+        max(0, round(y1 - height * margins[1] + upperbondrange)),
+        min(frame_width, round(x2 + width * margins[0])),
+        min(frame_height, round(y2 + height * margins[1])),
     )
     return box if box[2] > box[0] and box[3] > box[1] else coord_placeholder
 
 
-def _process_frames(img_list, upperbondrange):
+def _process_frames(img_list, upperbondrange, face_detector="s3fd"):
     frames = read_imgs(img_list)
     coords_list = []
     average_range_minus = []
     average_range_plus = []
-    detector = _face_detector()
-    pose_runtime = _pose_runtime()
+    if face_detector == "anime":
+        from nova_render.face_detectors import AnimeFaceDetector, smooth_boxes
+
+        # The box is used as is: the anime UNet weights were trained on this crop,
+        # and the mmpose landmarks are for real faces.
+        detector, pose_runtime, margins = AnimeFaceDetector(), None, (0.0, 0.0)
+    else:
+        detector, pose_runtime, margins = _face_detector(), _pose_runtime(), (0.02, 0.06)
     for frame in tqdm(frames):
-        detected = _detector_bbox(frame, detector, upperbondrange)
+        detected = _detector_bbox(frame, detector, upperbondrange, margins)
         if detected == coord_placeholder:
             coords_list.append(coord_placeholder)
             continue
@@ -127,6 +133,11 @@ def _process_frames(img_list, upperbondrange):
         if ranges is not None:
             average_range_minus.append(ranges[0])
             average_range_plus.append(ranges[1])
+    if face_detector == "anime":
+        found = [index for index, box in enumerate(coords_list) if box != coord_placeholder]
+        if found:
+            for index, box in zip(found, smooth_boxes([coords_list[index] for index in found])):
+                coords_list[index] = box
     return coords_list, frames, average_range_minus, average_range_plus
 
 
@@ -141,8 +152,8 @@ def get_bbox_range(img_list, upperbondrange=0):
     return _range_text(len(frames), lower_ranges, upper_ranges, upperbondrange)
 
 
-def get_landmark_and_bbox(img_list, upperbondrange=0):
-    coords_list, frames, lower_ranges, upper_ranges = _process_frames(img_list, upperbondrange)
+def get_landmark_and_bbox(img_list, upperbondrange=0, face_detector="s3fd"):
+    coords_list, frames, lower_ranges, upper_ranges = _process_frames(img_list, upperbondrange, face_detector)
     print(_range_text(len(frames), lower_ranges, upper_ranges, upperbondrange))
     return coords_list, frames
     

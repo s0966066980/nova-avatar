@@ -318,6 +318,7 @@ protected_modules = [
     "nova_render.base",
     "nova_render.builder",
     "nova_render.catalog",
+    "nova_render.face_detectors",
     "nova_render.factory",
     "nova_render.feathertalk",
     "nova_render.training",
@@ -329,6 +330,7 @@ protected_modules = [
     "nova_render.mouth_quality",
     "nova_render.musetalk",
     "nova_render.video_output",
+    "nova_render.weights",
     "nova_render.scene",
 ]
 allowed_importers = ["nova_render"]

@@ -27,12 +27,12 @@ def test_missing_build_fails_instead_of_serving_the_web_source_tree(tmp_path):
     with pytest.raises(FrontendNotBuilt, match="npm run build"):
         require_frontend(tmp_path / "dist")
     with pytest.raises(FrontendNotBuilt):
-        create_app(admin_env_path=tmp_path / "admin.env", frontend_dir=tmp_path / "dist")
+        create_app(frontend_dir=tmp_path / "dist")
 
 
 def test_lan_visitor_gets_the_console_page_and_nothing_outside_the_build():
     async def run():
-        async with access_client(admin=False, remote=LAN_ADDRESS) as client:
+        async with access_client(remote=LAN_ADDRESS) as client:
             index = await client.get("/")
             assert index.status == 200
             assert "nova-console" in await index.text()

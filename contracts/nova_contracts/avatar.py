@@ -206,6 +206,36 @@ class AvatarService(Protocol):
 
     def knows_engine(self, engine: str) -> bool: ...
 
+    def list_musetalk_weights(self) -> list[dict[str, Any]]:
+        """Selectable MuseTalk UNet weights; the original ones come first with an empty id."""
+        ...
+
+    def musetalk_weights_staging(self) -> Path:
+        """A new hidden folder to upload ``unet.pth`` and ``musetalk.json`` into."""
+        ...
+
+    def discard_musetalk_weights_staging(self, folder: Path) -> None: ...
+
+    def install_musetalk_weights(self, staging: Path, weights_id: str, description: str) -> None:
+        """Publish a staged upload as ``weights_id``; ``ValueError`` when refused."""
+        ...
+
+    def delete_musetalk_weights(self, weights_id: str) -> None:
+        """Move a set into the recycle bin; ``ValueError`` when there is no such set."""
+        ...
+
+    def list_archived_musetalk_weights(self) -> list[dict[str, str]]:
+        """The weights recycle bin, as ``archive_name`` and ``id``."""
+        ...
+
+    def restore_musetalk_weights(self, archive_name: str) -> None:
+        """``ValueError`` when not in the bin or the id is taken again."""
+        ...
+
+    def purge_musetalk_weights(self, archive_name: str) -> None:
+        """Permanently erase a bin entry; ``ValueError`` when there is none."""
+        ...
+
     def bootable(self, engine: str, avatar_id: str) -> AvatarBootCheck: ...
 
     def uses_green_screen(self, avatar_id: str) -> bool: ...
@@ -232,6 +262,11 @@ class AvatarService(Protocol):
 
     def can_import(self, engine: str) -> bool: ...
 
+    def list_face_detectors(self) -> list[dict[str, Any]]:
+        """Face detectors a build can use, default first: ``id``, ``label``,
+        ``description``, ``available`` and the ``reason`` when it is not."""
+        ...
+
     def suggest_avatar_id(self, engine: str, source_name: str) -> str: ...
 
     def uploads_dir(self) -> Path: ...
@@ -246,6 +281,7 @@ class AvatarService(Protocol):
         progress: Optional[ImportProgress] = None,
         quality: Optional[Mapping[str, Any]] = None,
         green_screen: bool = False,
+        face_detector: str = "s3fd",
         replace_guard: Optional[ReplaceGuard] = None,
         running_model: Optional[Callable[[], Optional[tuple[str, LoadedAvatarModel]]]] = None,
     ) -> dict[str, Any]:

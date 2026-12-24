@@ -30,7 +30,7 @@ from nova_contracts.avatar import (
     TransitionClip,
 )
 from nova_contracts.common import ServiceError
-from nova_render import builder, catalog, mouth_quality, video_output
+from nova_render import builder, catalog, face_detectors, mouth_quality, video_output, weights
 from nova_render.scene import service as scene
 
 
@@ -79,6 +79,30 @@ class InProcessAvatarService:
 
     def knows_engine(self, engine: str) -> bool:
         return engine in catalog.ENGINE_META
+
+    def list_musetalk_weights(self) -> list[dict[str, Any]]:
+        return weights.list_weights()
+
+    def musetalk_weights_staging(self) -> Path:
+        return weights.staging_dir()
+
+    def discard_musetalk_weights_staging(self, folder: Path) -> None:
+        weights.discard_staging(folder)
+
+    def install_musetalk_weights(self, staging: Path, weights_id: str, description: str) -> None:
+        weights.install_weights(staging, weights_id, description)
+
+    def delete_musetalk_weights(self, weights_id: str) -> None:
+        weights.delete_weights(weights_id)
+
+    def list_archived_musetalk_weights(self) -> list[dict[str, str]]:
+        return weights.list_archived_weights()
+
+    def restore_musetalk_weights(self, archive_name: str) -> None:
+        weights.restore_weights(archive_name)
+
+    def purge_musetalk_weights(self, archive_name: str) -> None:
+        weights.purge_weights(archive_name)
 
     def bootable(self, engine: str, avatar_id: str) -> AvatarBootCheck:
         bootable, reason = catalog.avatar_bootable(engine, avatar_id)
@@ -129,6 +153,9 @@ class InProcessAvatarService:
     def can_import(self, engine: str) -> bool:
         return engine in catalog.IMPORTABLE_ENGINES
 
+    def list_face_detectors(self) -> list[dict[str, Any]]:
+        return face_detectors.list_face_detectors()
+
     def suggest_avatar_id(self, engine: str, source_name: str) -> str:
         return builder.suggest_avatar_id(engine, source_name)
 
@@ -145,6 +172,7 @@ class InProcessAvatarService:
         progress: Optional[ImportProgress] = None,
         quality: Optional[Mapping[str, Any]] = None,
         green_screen: bool = False,
+        face_detector: str = face_detectors.S3FD,
         replace_guard: Optional[ReplaceGuard] = None,
         running_model: Optional[Callable[[], Optional[tuple[str, LoadedAvatarModel]]]] = None,
     ) -> dict[str, Any]:
@@ -160,7 +188,7 @@ class InProcessAvatarService:
                 engine, video_path, avatar_id,
                 overwrite=overwrite, progress=progress,
                 quality=dict(quality) if quality is not None else None,
-                green_screen=green_screen, replace_guard=replace_guard,
+                green_screen=green_screen, face_detector=face_detector, replace_guard=replace_guard,
                 loaded_vae=running_musetalk_vae,
             )
 

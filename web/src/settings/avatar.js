@@ -119,6 +119,75 @@ export async function applyVideoSettings() {
   }
 }
 
+export const selectedWeights = ref('')
+
+export const applyingWeights = ref(false)
+
+export const weightsDirty = computed(() => selectedWeights.value !== runtime.musetalk_weights.selected)
+
+export function assignWeights(data) {
+  runtime.musetalk_weights = { selected: data?.selected || '', items: data?.items || [], archived: data?.archived || [] }
+  selectedWeights.value = runtime.musetalk_weights.selected
+}
+
+export async function loadMuseTalkWeights() {
+  assignWeights(await parseJson(await fetch('/api/avatar/weights')))
+}
+
+export async function applyMuseTalkWeights() {
+  applyingWeights.value = true
+  try {
+    const data = await parseJson(await fetch('/api/avatar/weights', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ weights: selectedWeights.value })
+    }))
+    if (data.pending) return data
+    assignWeights(data)
+    if (runtime.avatar.type === 'musetalk') runtime.model_ready = true
+    return data
+  } finally {
+    applyingWeights.value = false
+  }
+}
+
+export const uploadingWeights = ref(false)
+
+export async function uploadMuseTalkWeights({ name, description, unet, config }) {
+  uploadingWeights.value = true
+  try {
+    const form = new FormData()
+    form.append('name', name)
+    form.append('description', description)
+    form.append('config', config)
+    form.append('unet', unet)
+    refreshWeights(await parseJson(await fetch('/api/avatar/weights/upload', { method: 'POST', body: form })))
+  } finally {
+    uploadingWeights.value = false
+  }
+}
+
+export async function deleteMuseTalkWeights(id) {
+  refreshWeights(await parseJson(await fetch(`/api/avatar/weights/${encodeURIComponent(id)}`, { method: 'DELETE' })))
+}
+
+export async function restoreMuseTalkWeights(archiveName) {
+  const url = `/api/avatar/weights/deleted/${encodeURIComponent(archiveName)}/restore`
+  refreshWeights(await parseJson(await fetch(url, { method: 'POST' })))
+}
+
+export async function purgeMuseTalkWeights(archiveName) {
+  const url = `/api/avatar/weights/deleted/${encodeURIComponent(archiveName)}`
+  refreshWeights(await parseJson(await fetch(url, { method: 'DELETE' })))
+}
+
+// Adding or removing a set must not discard a choice that is not applied yet.
+function refreshWeights(data) {
+  const choice = selectedWeights.value
+  assignWeights(data)
+  if (runtime.musetalk_weights.items.some(item => item.id === choice)) selectedWeights.value = choice
+}
+
 export async function applyMouthQuality() {
   applyingQuality.value = true
   qualityError.value = ''
@@ -145,7 +214,7 @@ export const importJob = ref(null)
 
 export const importError = ref('')
 
-export async function importCharacter({ file, engine, avatarId, overwrite = false, greenScreen = true }) {
+export async function importCharacter({ file, engine, avatarId, overwrite = false, greenScreen = true, faceDetector = 's3fd' }) {
   if (!file) {
     throw new Error('請選擇影片檔案')
   }
@@ -156,6 +225,7 @@ export async function importCharacter({ file, engine, avatarId, overwrite = fals
     const form = new FormData()
     form.append('type', engine)
     form.append('green_screen', engine === 'musetalk' && greenScreen ? 'true' : 'false')
+    form.append('face_detector', faceDetector)
     if (avatarId) form.append('avatar_id', avatarId)
     if (overwrite) form.append('overwrite', 'true')
     form.append('quality', JSON.stringify(mergeQuality(qualityDraft)))
