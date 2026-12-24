@@ -70,7 +70,7 @@ Wav2Lip 整合已於 2026-11-24 移除、不再內建；它的上游程式與權
 ```text
 models/musetalk/weights/<名稱>/
 ├── unet.pth        # UNet state dict
-├── musetalk.json   # diffusers UNet2DConditionModel 設定
+├── musetalk.json   # diffusers UNet2DConditionModel 設定；架構不能大於原始 MuseTalk
 └── info.json       # 選填：{"label": "顯示名稱", "description": "說明"}
 ```
 

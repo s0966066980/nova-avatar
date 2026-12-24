@@ -9,6 +9,7 @@ The original weights stay in ``musetalkV15`` and have the empty id.
 """
 from __future__ import annotations
 
+import inspect
 import json
 import re
 import shutil
@@ -109,6 +110,28 @@ def weights_files(weights_id: str) -> tuple[Path, Path]:
     return unet, config
 
 
+def _fits(value: Any, limit: Any) -> bool:
+    """Whether ``value`` equals ``limit`` or only makes the model smaller."""
+    if isinstance(limit, (list, tuple)):
+        return isinstance(value, list) and len(value) == len(limit) and all(map(_fits, value, limit))
+    return value == limit or (type(value) is int and type(limit) is int and 1 <= value <= limit)
+
+
+def _within_original(values: dict[str, Any]) -> bool:
+    """The file builds the model, so no setting may make it larger than MuseTalk's."""
+    from diffusers import UNet2DConditionModel
+
+    # The original configuration is diffusers' defaults apart from these.
+    limits = {name: parameter.default for name, parameter in
+              inspect.signature(UNet2DConditionModel.__init__).parameters.items()}
+    limits.update(INTERFACE, sample_size=64)
+    # One depth may also be given per block.
+    if isinstance(values.get("layers_per_block"), list):
+        limits["layers_per_block"] = [limits["layers_per_block"]] * len(limits["block_out_channels"])
+    return all(name.startswith("_") or (name in limits and _fits(value, limits[name]))
+               for name, value in values.items())
+
+
 def _check_config(config: Path, weights_id: str) -> None:
     try:
         values = json.loads(config.read_text(encoding="utf-8"))
@@ -117,6 +140,8 @@ def _check_config(config: Path, weights_id: str) -> None:
         raise ValueError(f"MuseTalk 權重 {weights_id} 的設定檔無法讀取") from exc
     if not matches:
         raise ValueError(f"MuseTalk 權重 {weights_id} 的輸入或輸出與 MuseTalk 不同")
+    if not _within_original(values):
+        raise ValueError(f"MuseTalk 權重 {weights_id} 的模型架構超出 MuseTalk")
 
 
 def list_weights() -> list[dict[str, Any]]:

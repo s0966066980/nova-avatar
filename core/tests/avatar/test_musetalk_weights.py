@@ -57,6 +57,21 @@ def test_catalog_lists_the_original_first_and_hides_unusable_folders(anime):
         ("", "MuseTalk 1.5（原始）"), ("anime", "動漫")]
 
 
+def test_config_may_shrink_the_original_architecture_but_never_grow_it(anime):
+    def check(**changes):
+        (anime / "musetalk.json").write_text(json.dumps({**weights.INTERFACE, **changes}))
+        weights.weights_files("anime")
+
+    check(layers_per_block=[1, 1, 1, 1], block_out_channels=[320, 640, 1280, 1280], _name_or_path="x")
+    for changes in (
+        {"block_out_channels": [320, 640, 1280, 128000]}, {"block_out_channels": [320] * 5},
+        {"layers_per_block": 1000}, {"layers_per_block": [3, 3, 3, 3]}, {"layers_per_block": -1},
+        {"transformer_layers_per_block": 100}, {"num_class_embeds": 10**9}, {"unknown": 1},
+    ):
+        with pytest.raises(ValueError):
+            check(**changes)
+
+
 @pytest.mark.parametrize("weights_id", ["", "..", "../anime", "/etc", "missing"])
 def test_files_are_only_resolved_inside_the_managed_folder(anime, weights_id):
     with pytest.raises(ValueError):
