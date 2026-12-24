@@ -2142,6 +2142,7 @@ vad = [
 
 [package.dev-dependencies]
 ci = [
+    { name = "diffusers" },
     { name = "einops" },
     { name = "ffmpeg-python" },
     { name = "torchaudio", version = "2.5.0", source = { registry = "https://download.pytorch.org/whl/cu124" }, marker = "platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and sys_platform == 'linux'" },
@@ -2178,6 +2179,7 @@ provides-extras = ["vad", "musetalk", "tensorrt"]
 
 [package.metadata.requires-dev]
 ci = [
+    { name = "diffusers", specifier = "==0.30.2" },
     { name = "einops", specifier = "==0.8.1" },
     { name = "ffmpeg-python", specifier = ">=0.2.0" },
     { name = "torchaudio", specifier = "==2.5.0", index = "https://download.pytorch.org/whl/cu124" },
