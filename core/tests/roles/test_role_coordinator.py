@@ -378,6 +378,9 @@ async def test_disabling_handoff_applies_main_profile_for_existing_and_new_peers
         assert voice.config.profile_rag['document_ids'] == ['c'*32]
         assert roles.config_for_session().profile_rag == voice.config.profile_rag
         assert roles.data_for_session() is roles.assets['new_saved_material']
+        # The replaced default is no longer in use, so it can be deleted.
+        assert roles.state.config.model.avatar_id == 'new_saved_material'
+        assert roles.state.avatar is roles.assets['new_saved_material']
         assert roles.snapshot()['profiles_applied']
         assert roles.snapshot()['active_avatar_id'] == 'new_saved_material'
         assert voice.avatar._role_presentation is None

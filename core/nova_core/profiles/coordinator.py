@@ -797,6 +797,9 @@ class RoleCoordinator:
             self.state.model_ready = self.state.avatar is not None
         else:
             old_model = old_avatar = None
+            # Otherwise the replaced default still counts as in use and cannot be deleted.
+            self.state.config.model.avatar_id = main["avatar_id"]
+            self.state.avatar = cache[main["avatar_id"]]
         self.assets, self.library = cache, target
         _adopt_main_voice(self.state.config, target)
         if not startup:
