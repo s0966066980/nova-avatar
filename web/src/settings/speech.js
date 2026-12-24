@@ -5,7 +5,7 @@
 // speech-synthesis catalog a role's voice is chosen from. The store in
 // composables/useRuntimeSettings.js composes this with the other settings.
 
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { annotateGoogleVoicesWithQuota } from '../googleTtsQuota.js'
 import { parseJson } from './shared.js'
 

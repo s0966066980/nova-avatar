@@ -170,7 +170,6 @@ import KnowledgeSettings from './KnowledgeSettings.vue'
 import CloudModelSettings from './CloudModelSettings.vue'
 import { EDGE_VOICES, GOOGLE_ENGLISH_VOICES, GOOGLE_VOICES, VOICE_SOURCE, switchTtsEngine, ttsVoiceProblem, voiceSourceOf } from '../voiceSelection.js'
 import { annotateGoogleVoicesWithQuota, classifyGoogleVoiceTier, evaluateGoogleQuotaAlert, formatGoogleVoiceOptionLabel, formatRemainingPct, googleCredentialsHint } from '../googleTtsQuota.js'
-import { useI18n } from '../composables/useI18n.js'
 import { useRuntimeSettings } from '../composables/useRuntimeSettings'
 import { STORAGE_KEYS, LEGACY_STORAGE_KEYS, readMigratedStorage } from '../storageKeys.js'
 const profile = defineModel({ type: Object, required: true })
@@ -267,7 +266,6 @@ const unlistedEnglishVoice = computed(() => {
 const voiceSource = computed(() => voiceSourceOf(speech.tts.engines, profile.value.tts.type))
 const usesEdgeVoice = computed(() => voiceSource.value === VOICE_SOURCE.EDGE)
 const usesGoogleVoice = computed(() => voiceSource.value === VOICE_SOURCE.GOOGLE)
-const { t } = useI18n()
 // Preview the unsaved voice: '' idle or 'synthesizing'.
 const previewPhase = ref(''), previewAudio = ref(''), previewError = ref('')
 const previewDisabled = computed(() => Boolean(previewPhase.value || !profile.value.tts.ref_file || voiceProblem.value))

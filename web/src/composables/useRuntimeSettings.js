@@ -1,8 +1,8 @@
 // Copyright (c) 2026 HongXian0903
 // SPDX-License-Identifier: Apache-2.0
 
-import { composerDefaults, composerSettings } from '../conversationAttachments.js'
-import { computed, reactive, ref, watch } from 'vue'
+import { composerSettings } from '../conversationAttachments.js'
+import { ref, watch } from 'vue'
 import { hooks, parseJson, runtime } from '../settings/shared.js'
 import {
   ollama,
@@ -133,7 +133,6 @@ import {
   selectCharacter
 } from '../settings/avatar.js'
 import {
-  SILERO_ENGINE,
   vad,
   vadDraft,
   speech,
@@ -147,7 +146,6 @@ import {
   vadCompareResult,
   vadDirty,
   sttDirty,
-  STT_ENGINE_FALLBACK,
   sttEngineOptions,
   selectedSttEngine,
   sttModelOptions,
@@ -156,7 +154,6 @@ import {
   applySpeechSnapshot,
   loadSpeechSettings,
   applySttSettings,
-  previewVoiceFields,
   previewProfileVoice,
   loadVadSettings,
   compareVadEngines,

@@ -442,15 +442,15 @@ import {
   // ── 連線狀態 ────────────────────────────────
   let pc=null, chan=null, micStream=null;
   let sessionId=0, lastSeq=0;
-  let stageLocale='zh-TW', languageSwitching=false, hasConnected=false;
+  let stageLocale='zh-TW', languageSwitching=false;
   const webSources = reactive(webSearchState());
   const webLocale = reactive({ value: stageLocale });
   createApp({ render: () => h(WebSearchSources, { result: webSources.result, phase: webSources.phase, locale: webLocale.value }) }).mount('#stageWebSources');
-  let stageComposer=null, microphoneRequest=null, enablingMicrophonePress=false, composerCaptureBefore=null, composerBox=null;
+  let stageComposer=null, microphoneRequest=null, enablingMicrophonePress=false, composerCaptureBefore=null;
   const composerState=reactive({stage:true, sessionId:0, connected:false, enabled:false,
     locale:'zh-TW', settings:composerSettings()});
   createApp({render:()=>h(ConversationComposer, {...composerState,
-    ref: instance=>{stageComposer=instance;}, onLayout:box=>{composerBox=box;queueMicrotask(applyBoardLayout);}, onAccepted:({text})=>showSaid(text),
+    ref: instance=>{stageComposer=instance;}, onLayout:()=>queueMicrotask(applyBoardLayout), onAccepted:({text})=>showSaid(text),
     onEditing: editing=>{
       if(editing){ if(composerCaptureBefore === null) composerCaptureBefore=Boolean(micStream?.getAudioTracks()[0]?.enabled); setCapture(false); }
       else if(composerCaptureBefore !== null){setCapture(composerCaptureBefore);composerCaptureBefore=null;}
