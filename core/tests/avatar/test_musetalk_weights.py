@@ -41,6 +41,7 @@ def running(anime, tmp_path, monkeypatch):
         monkeypatch.setattr(state, name, value)
     avatars = Mock()
     avatars.list_musetalk_weights.side_effect = weights.list_weights
+    avatars.list_archived_musetalk_weights.side_effect = weights.list_archived_weights
     avatars.prepare_model.return_value = ("new", "frames")
     return config, avatars
 
@@ -135,3 +136,72 @@ def test_custom_weights_never_use_the_engine_built_from_the_original(anime, monk
     prepare_avatar_model(config)
     loader.assert_called_once_with(
         vae_engine_path="vae.engine", unet_files=(anime / "unet.pth", anime / "musetalk.json"))
+
+
+def _upload(parts):
+    class Part:
+        def __init__(self, name, data):
+            self.name, self.data = name, data
+
+        async def read_chunk(self, size):
+            chunk, self.data = self.data[:size], self.data[size:]
+            return chunk
+
+    queue = [Part(*item) for item in parts]
+    reader = SimpleNamespace(next=AsyncMock(side_effect=[*queue, None]))
+    return SimpleNamespace(multipart=AsyncMock(return_value=reader))
+
+
+def test_upload_adds_a_set_without_replacing_or_leaving_partial_files(running, monkeypatch):
+    from nova_render.adapter import InProcessAvatarService
+
+    monkeypatch.setattr(state, "avatar_service", InProcessAvatarService(), raising=False)
+    good = json.dumps(weights.INTERFACE).encode()
+
+    def send(name, config=good):
+        parts = [("name", name.encode()), ("config", config), ("unet", b"weights")]
+        return asyncio.run(settings.upload_musetalk_weights(_upload(parts))).status
+
+    assert send("real") == 200
+    assert [item["id"] for item in weights.list_weights()] == ["", "anime", "real"]
+    assert [send("anime"), send("../x"), send("bad", b"{}")] == [400, 400, 400]
+    assert sorted(path.name for path in weights.weights_root().iterdir()) == ["anime", "real"]
+
+
+def test_delete_moves_only_an_unused_set_to_the_recycle_bin(running, anime):
+    from nova_core.server.runtime_settings import delete_musetalk_weights
+
+    config, avatars = running
+    avatars.delete_musetalk_weights.side_effect = weights.delete_weights
+
+    def delete(weights_id, pending_id=""):
+        return delete_musetalk_weights(config, weights_id, pending_id=pending_id, avatars=avatars)
+
+    config.model.musetalk.weights = "anime"
+    for arguments in (("anime",), ("",), ("..",), (".deleted",)):
+        with pytest.raises(SettingsError):
+            delete(*arguments)
+    config.model.musetalk.weights = ""
+    with pytest.raises(SettingsError):
+        delete("anime", pending_id="anime")
+    assert anime.is_dir()
+    assert [item["id"] for item in delete("anime")["items"]] == [""]
+    assert len(list((weights.weights_root() / ".deleted").glob("anime-*/unet.pth"))) == 1
+
+
+def test_recycle_bin_restores_or_permanently_erases_only_listed_entries(anime):
+    weights.delete_weights("anime")
+    [entry] = weights.list_archived_weights()
+    assert entry["id"] == "anime"
+    for name in ("anime", "..", "../anime", ""):
+        with pytest.raises(ValueError):
+            weights.purge_weights(name)
+    anime.mkdir()
+    with pytest.raises(ValueError):
+        weights.restore_weights(entry["archive_name"])
+    anime.rmdir()
+    weights.restore_weights(entry["archive_name"])
+    assert (anime / "unet.pth").is_file() and not weights.list_archived_weights()
+    weights.delete_weights("anime")
+    weights.purge_weights(weights.list_archived_weights()[0]["archive_name"])
+    assert not weights.list_archived_weights() and not anime.exists()

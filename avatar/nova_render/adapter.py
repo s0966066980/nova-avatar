@@ -83,6 +83,27 @@ class InProcessAvatarService:
     def list_musetalk_weights(self) -> list[dict[str, Any]]:
         return weights.list_weights()
 
+    def musetalk_weights_staging(self) -> Path:
+        return weights.staging_dir()
+
+    def discard_musetalk_weights_staging(self, folder: Path) -> None:
+        weights.discard_staging(folder)
+
+    def install_musetalk_weights(self, staging: Path, weights_id: str, description: str) -> None:
+        weights.install_weights(staging, weights_id, description)
+
+    def delete_musetalk_weights(self, weights_id: str) -> None:
+        weights.delete_weights(weights_id)
+
+    def list_archived_musetalk_weights(self) -> list[dict[str, str]]:
+        return weights.list_archived_weights()
+
+    def restore_musetalk_weights(self, archive_name: str) -> None:
+        weights.restore_weights(archive_name)
+
+    def purge_musetalk_weights(self, archive_name: str) -> None:
+        weights.purge_weights(archive_name)
+
     def bootable(self, engine: str, avatar_id: str) -> AvatarBootCheck:
         bootable, reason = catalog.avatar_bootable(engine, avatar_id)
         return AvatarBootCheck(bootable=bootable, reason=reason)

@@ -56,7 +56,7 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
     <div class="card-title-row">
       <div>
         <div class="card-title-text"><i class="bi bi-cpu"></i> MuseTalk 權重</div>
-        <div class="card-subtitle-desc">所有 MuseTalk 人物共用一組權重，切換不會改動原始檔案。新的權重放在 models/musetalk/weights/。</div>
+        <div class="card-subtitle-desc">所有 MuseTalk 人物共用一組權重，切換不會改動原始檔案。</div>
       </div>
       <button type="button" class="btn-secondary" :disabled="applyingWeights" @click="handleReloadWeights">重新讀取</button>
     </div>
@@ -68,6 +68,8 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
           <em v-if="item.id === runtime.musetalk_weights.selected">使用中</em>
           <small v-if="item.description">{{ item.description }}</small>
         </span>
+        <button v-if="item.id && item.id !== runtime.musetalk_weights.selected" type="button" class="btn-secondary weights-delete"
+          :aria-label="`刪除 ${item.label}`" @click.prevent="weightsToDelete = item">刪除</button>
       </label>
     </fieldset>
     <p v-if="missingWeights" class="card-footnote" role="alert">目前設定的權重「{{ runtime.musetalk_weights.selected }}」已不存在，請改選其他權重並套用。</p>
@@ -77,6 +79,38 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
         {{ applyingWeights ? '載入中…' : '套用權重' }}
       </button>
     </div>
+    <form class="weights-add" @submit.prevent="handleUploadWeights">
+      <div class="card-title-text">新增權重</div>
+      <p class="card-subtitle-desc">只上傳可信來源的檔案，並自行確認權重授權。</p>
+      <label>名稱（英文、數字、. - _）<input v-model.trim="newWeights.name" name="weights-name" required pattern="[A-Za-z0-9][A-Za-z0-9_.\-]*"></label>
+      <label>說明（選填）<input v-model.trim="newWeights.description" name="weights-description" maxlength="300"></label>
+      <label>unet.pth<input type="file" name="weights-unet" accept=".pth" required @change="newWeights.unet = $event.target.files[0]"></label>
+      <label>musetalk.json<input type="file" name="weights-config" accept=".json" required @change="newWeights.config = $event.target.files[0]"></label>
+      <button type="submit" class="btn-secondary" :disabled="uploadingWeights || !newWeights.name || !newWeights.unet || !newWeights.config">
+        {{ uploadingWeights ? '上傳中…請勿關閉頁面' : '上傳權重' }}
+      </button>
+    </form>
+    <SettingsRecycleBin
+      title="權重回收桶"
+      :rows="runtime.musetalk_weights.archived"
+      label-key="id"
+      purgeable
+      @restore="handleRestoreWeights"
+      @purge="item => weightsToPurge = item" />
+    <SettingsConfirmDialog
+      :open="!!weightsToPurge"
+      title="永久刪除 MuseTalk 權重"
+      :message="`永久刪除「${weightsToPurge?.id}」，無法復原。`"
+      danger
+      @confirm="handlePurgeWeights"
+      @cancel="weightsToPurge = null" />
+    <SettingsConfirmDialog
+      :open="!!weightsToDelete"
+      title="刪除 MuseTalk 權重"
+      :message="`將「${weightsToDelete?.label}」移入回收桶（models/musetalk/weights/.deleted），可以復原；磁碟空間要在回收桶永久刪除後才會釋放。`"
+      danger
+      @confirm="handleDeleteWeights"
+      @cancel="weightsToDelete = null" />
   </section>
   <section v-show="page === 'make'" class="setting-card">
     <div class="card-title-text"><i class="bi bi-film"></i> 匯入自訂短影片</div>
@@ -168,7 +202,8 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, reactive } from 'vue'
+import SettingsConfirmDialog from './SettingsConfirmDialog.vue'
 import SettingsRecycleBin from './SettingsRecycleBin.vue'
 import { useI18n } from '../../composables/useI18n'
 import { useRuntimeSettings } from '../../composables/useRuntimeSettings'
@@ -185,7 +220,8 @@ const { t } = useI18n()
 const {
   runtime, loadingSettings, archivedCharacters, qualityDraft, settingsError,
   loadRuntimeSettings, importCharacter, importing,
-  selectedWeights, applyingWeights, weightsDirty, loadMuseTalkWeights, applyMuseTalkWeights
+  selectedWeights, applyingWeights, weightsDirty, loadMuseTalkWeights, applyMuseTalkWeights,
+  uploadingWeights, uploadMuseTalkWeights, deleteMuseTalkWeights, restoreMuseTalkWeights, purgeMuseTalkWeights
 } = useRuntimeSettings()
 const { roleLibrary } = useRoles()
 const usage = computed(() => {
@@ -212,6 +248,47 @@ const handleApplyWeights = async () => {
   try {
     const result = await applyMuseTalkWeights()
     emit('notification', result.pending ? '已儲存，控制台與舞台都斷線後套用' : '已套用 MuseTalk 權重', 'success')
+  } catch (error) {
+    emit('notification', error.message, 'error')
+  }
+}
+const newWeights = reactive({ name: '', description: '', unet: null, config: null })
+const handleUploadWeights = async (event) => {
+  try {
+    await uploadMuseTalkWeights(newWeights)
+    Object.assign(newWeights, { name: '', description: '', unet: null, config: null })
+    event?.target?.reset?.()
+    emit('notification', '已新增 MuseTalk 權重', 'success')
+  } catch (error) {
+    emit('notification', error.message, 'error')
+  }
+}
+const weightsToDelete = ref(null)
+const handleDeleteWeights = async () => {
+  const { id } = weightsToDelete.value
+  weightsToDelete.value = null
+  try {
+    await deleteMuseTalkWeights(id)
+    emit('notification', '已將權重移入回收桶', 'success')
+  } catch (error) {
+    emit('notification', error.message, 'error')
+  }
+}
+const handleRestoreWeights = async (item) => {
+  try {
+    await restoreMuseTalkWeights(item.archive_name)
+    emit('notification', '已復原 MuseTalk 權重', 'success')
+  } catch (error) {
+    emit('notification', error.message, 'error')
+  }
+}
+const weightsToPurge = ref(null)
+const handlePurgeWeights = async () => {
+  const { archive_name: archiveName } = weightsToPurge.value
+  weightsToPurge.value = null
+  try {
+    await purgeMuseTalkWeights(archiveName)
+    emit('notification', '已永久刪除 MuseTalk 權重', 'success')
   } catch (error) {
     emit('notification', error.message, 'error')
   }
@@ -320,6 +397,9 @@ const handleImportCharacter = async () => {
 }
 .weights-option:has(input:checked) { border-color: var(--brand); }
 .weights-option em { margin-left: 8px; font-size: 12px; font-style: normal; color: var(--brand); }
+.weights-delete { margin-left: auto; flex-shrink: 0; }
+.weights-add { margin-top: 20px; display: grid; gap: 8px; justify-items: start; font-size: 12px; }
+.weights-add label { display: grid; gap: 4px; width: 100%; }
 .weights-option small { display: block; margin-top: 4px; font-size: 12px; color: var(--text-tertiary); overflow-wrap: anywhere; }
 .import-row { margin-top: 10px; display: flex; gap: 8px; align-items: center; }
 .import-row input { flex: 1; min-width: 0; }

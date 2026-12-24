@@ -52,6 +52,10 @@ def _store():
     return _stores[path]
 
 
+def pending_payload(label):
+    return dict(_store().values.get(label, {}))
+
+
 def snapshot():
     pending = _store()
     return {'items': list(pending.values), 'error': pending.error}

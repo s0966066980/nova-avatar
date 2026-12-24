@@ -105,6 +105,7 @@ def musetalk_weights_snapshot(config, *, avatars: AvatarService) -> Dict[str, An
     return {
         "selected": str(getattr(getattr(config.model, "musetalk", None), "weights", "") or ""),
         "items": avatars.list_musetalk_weights(),
+        "archived": avatars.list_archived_musetalk_weights(),
     }
 
 
@@ -142,6 +143,24 @@ def apply_musetalk_weights(
             except Exception:
                 config.model.musetalk.weights = previous
                 raise
+    finally:
+        _SWITCH_LOCK.release()
+    return musetalk_weights_snapshot(config, avatars=avatars)
+
+
+def delete_musetalk_weights(
+    config, weights_id: str, *, pending_id: str, avatars: AvatarService,
+) -> Dict[str, Any]:
+    """Move an unused set of UNet weights to the recycle bin."""
+    if not _SWITCH_LOCK.acquire(blocking=False):
+        raise SettingsError("正在切換數字人，請稍候", status=409)
+    try:
+        if weights_id in (config.model.musetalk.weights, pending_id):
+            raise SettingsError("使用中或等待套用的權重不能刪除，請先改用其他權重", status=409)
+        try:
+            avatars.delete_musetalk_weights(weights_id)
+        except ValueError as exc:
+            raise SettingsError(str(exc), status=404) from exc
     finally:
         _SWITCH_LOCK.release()
     return musetalk_weights_snapshot(config, avatars=avatars)

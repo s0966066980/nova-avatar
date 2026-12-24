@@ -51,3 +51,37 @@ test('選擇 MuseTalk 權重後套用，連線中則告知稍後生效', async t
   assert.match(textContent(view.root), /已不存在/)
   assert.equal(button(view.root, '套用權重').props.disabled, true)
 })
+
+test('新增與刪除 MuseTalk 權重，未套用的選擇保留', async t => {
+  const oldFetch = globalThis.fetch
+  const { runtime, selectedWeights, uploadMuseTalkWeights, deleteMuseTalkWeights } = useRuntimeSettings()
+  assignWeights({ selected: '', items })
+  selectedWeights.value = 'anime'
+  const sent = []
+  let reply = [...items, { id: 'real', label: 'real' }]
+  globalThis.fetch = async (url, options) => { sent.push([url, options]); return { ok: true, json: async () => ({ code: 0, data: { selected: '', items: reply } }) } }
+  t.after(() => { globalThis.fetch = oldFetch; assignWeights(null) })
+
+  await uploadMuseTalkWeights({ name: 'real', description: '', config: new Blob(['{}']), unet: new Blob(['x']) })
+  assert.equal(sent[0][0], '/api/avatar/weights/upload')
+  assert.deepEqual([...sent[0][1].body.keys()], ['name', 'description', 'config', 'unet'])
+  assert.equal(selectedWeights.value, 'anime')
+
+  reply = [items[0]]
+  await deleteMuseTalkWeights('anime')
+  assert.deepEqual([sent[1][0], sent[1][1].method], ['/api/avatar/weights/anime', 'DELETE'])
+  assert.equal(selectedWeights.value, '')
+  assert.equal(runtime.musetalk_weights.items.length, 1)
+})
+
+test('權重回收桶呼叫復原與永久刪除', async t => {
+  const oldFetch = globalThis.fetch
+  const { restoreMuseTalkWeights, purgeMuseTalkWeights } = useRuntimeSettings()
+  const sent = []
+  globalThis.fetch = async (url, options) => { sent.push([options.method, url]); return { ok: true, json: async () => ({ code: 0, data: { selected: '', items } }) } }
+  t.after(() => { globalThis.fetch = oldFetch; assignWeights(null) })
+  await restoreMuseTalkWeights('anime-0123456789ab')
+  await purgeMuseTalkWeights('anime-0123456789ab')
+  assert.deepEqual(sent, [['POST', '/api/avatar/weights/deleted/anime-0123456789ab/restore'],
+    ['DELETE', '/api/avatar/weights/deleted/anime-0123456789ab']])
+})

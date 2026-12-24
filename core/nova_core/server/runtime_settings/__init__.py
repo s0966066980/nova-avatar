@@ -87,6 +87,7 @@ from nova_core.server.runtime_settings.avatar import (  # noqa: F401
     apply_avatar,
     apply_mouth_quality,
     apply_musetalk_weights,
+    delete_musetalk_weights,
     musetalk_weights_snapshot,
     _reload_avatar,
     _release_gpu_resources,

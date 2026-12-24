@@ -126,7 +126,7 @@ export const applyingWeights = ref(false)
 export const weightsDirty = computed(() => selectedWeights.value !== runtime.musetalk_weights.selected)
 
 export function assignWeights(data) {
-  runtime.musetalk_weights = { selected: data?.selected || '', items: data?.items || [] }
+  runtime.musetalk_weights = { selected: data?.selected || '', items: data?.items || [], archived: data?.archived || [] }
   selectedWeights.value = runtime.musetalk_weights.selected
 }
 
@@ -149,6 +149,43 @@ export async function applyMuseTalkWeights() {
   } finally {
     applyingWeights.value = false
   }
+}
+
+export const uploadingWeights = ref(false)
+
+export async function uploadMuseTalkWeights({ name, description, unet, config }) {
+  uploadingWeights.value = true
+  try {
+    const form = new FormData()
+    form.append('name', name)
+    form.append('description', description)
+    form.append('config', config)
+    form.append('unet', unet)
+    refreshWeights(await parseJson(await fetch('/api/avatar/weights/upload', { method: 'POST', body: form })))
+  } finally {
+    uploadingWeights.value = false
+  }
+}
+
+export async function deleteMuseTalkWeights(id) {
+  refreshWeights(await parseJson(await fetch(`/api/avatar/weights/${encodeURIComponent(id)}`, { method: 'DELETE' })))
+}
+
+export async function restoreMuseTalkWeights(archiveName) {
+  const url = `/api/avatar/weights/deleted/${encodeURIComponent(archiveName)}/restore`
+  refreshWeights(await parseJson(await fetch(url, { method: 'POST' })))
+}
+
+export async function purgeMuseTalkWeights(archiveName) {
+  const url = `/api/avatar/weights/deleted/${encodeURIComponent(archiveName)}`
+  refreshWeights(await parseJson(await fetch(url, { method: 'DELETE' })))
+}
+
+// Adding or removing a set must not discard a choice that is not applied yet.
+function refreshWeights(data) {
+  const choice = selectedWeights.value
+  assignWeights(data)
+  if (runtime.musetalk_weights.items.some(item => item.id === choice)) selectedWeights.value = choice
 }
 
 export async function applyMouthQuality() {
