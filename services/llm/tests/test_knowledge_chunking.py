@@ -4,15 +4,17 @@
 """Chunk sizes follow the active embedding model's context window."""
 from __future__ import annotations
 
+from io import BytesIO
 from pathlib import Path
 
 import pytest
+from docx import Document as DocxDocument
 from haystack import Document
 
 from nova_llm.knowledge.config import KnowledgeConfig
 from nova_llm.knowledge.embedding import ChunkEmbedder
 from nova_llm.knowledge.embedding_supervisor import ActiveEmbeddingConfig
-from nova_llm.knowledge.parsers import MAX_SPLIT_CHARS
+from nova_llm.knowledge.parsers import MAX_SPLIT_CHARS, parse_document_bytes, split_by_heading
 
 pytestmark = pytest.mark.llm
 
@@ -66,3 +68,48 @@ def test_a_whole_indexed_chunk_reaches_the_model():
 
     chunk = "票" * (MAX_SPLIT_CHARS - 1) + "尾"
     assert chunk in retrieval_prompt([{"document_name": "票價", "content": chunk}])
+
+
+def test_each_section_is_a_chunk_that_names_its_headings():
+    text = "# 展館\r\n歡迎。\r\n## 票價\r\n全票 280 元。\r\n### 團體 ##\r\n八折。\r\n## 交通\r\n三號出口。"
+
+    assert split_by_heading(text) == [
+        "展館\n歡迎。",
+        "展館 > 票價\n全票 280 元。",
+        "展館 > 票價 > 團體\n八折。",
+        "展館 > 交通\n三號出口。",
+    ]
+
+
+def test_a_long_section_repeats_its_heading_within_the_length_bound():
+    chunks = split_by_heading(f"## 票價\n{DENSE_CJK}", max_chars=200, overlap=20)
+
+    assert len(chunks) > 1
+    assert all(chunk.startswith("票價\n") and len(chunk) <= 200 for chunk in chunks)
+
+
+def test_an_oversized_heading_leaves_room_for_its_text():
+    chunks = split_by_heading(f"# {'長' * 900}\n內文", max_chars=200)
+
+    assert [chunk.endswith("\n內文") and len(chunk) <= 200 for chunk in chunks] == [True]
+
+
+@pytest.mark.parametrize("text", ["沒有標題的內文", "#標籤 不是標題", "# 只有標題\n## 另一個標題"])
+def test_text_without_sections_is_kept_whole(text):
+    assert split_by_heading(text) == [text]
+
+
+def test_a_comment_in_a_code_block_is_not_a_heading():
+    assert split_by_heading("## 安裝\n```\n# 註解\nrun\n```") == ["安裝\n```\n# 註解\nrun\n```"]
+
+
+def test_word_headings_split_like_markdown_ones():
+    document = DocxDocument()
+    document.add_heading("展館手冊", level=0)
+    document.add_heading("票價", level=1)
+    document.add_paragraph("全票 280 元。")
+    data = BytesIO()
+    document.save(data)
+
+    assert split_by_heading(parse_document_bytes("手冊.docx", data.getvalue())) == [
+        "展館手冊 > 票價\n全票 280 元。"]
