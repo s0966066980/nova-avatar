@@ -16,7 +16,7 @@ SPDX-License-Identifier: Apache-2.0
 | `nova_core.profiles` | 角色（人設）、組成、交接判斷的核心端、媒體、知識範圍 |
 | `nova_core.config` | `config/config.yaml` 的載入、驗證、執行期覆寫；各層的設定段落（`TTSConfig`、`ASRConfig`）定義並驗證於各層的 `config_section`，`config/schema.py` 只匯入與組合 |
 | `nova_core.greetings` | 閒置招呼的排程與預寫文案 |
-| `nova_core.utils` | 各層共用的小工具（路徑、日誌、原子寫入與回收桶 `files`、字素、音訊容器、計時）；它是葉節點，不得 import 任何處理層或核心的其他子套件 |
+| `nova_core.utils` | 各層共用的小工具（路徑、日誌、原子寫入與回收桶 `files`、字素、計時）；它是葉節點，不得 import 任何處理層或核心的其他子套件 |
 
 ## 安裝
 
@@ -29,7 +29,7 @@ SPDX-License-Identifier: Apache-2.0
 | `aiohttp`、`aiortc`、`av` | HTTP 伺服器、WebRTC 傳輸與影音編解碼 |
 | `openai` | OpenAI 相容的 LLM 呼叫（經 `nova_llm` 使用） |
 | `onnxruntime`、`silero-vad`（`vad` extra） | 服務端語音端點偵測 |
-| `numpy<2`、`scipy`、`resampy`、`soundfile`、`opencv-python-headless`、`Pillow` | 音訊與影像處理 |
+| `numpy<2`、`soundfile`、`opencv-python-headless`、`Pillow` | 音訊與影像處理 |
 | `pypdfium2==5.14.0` | 附件 PDF 解析 |
 | `PyYAML`、`pydantic`、`regex`、`requests` | 設定與工具 |
 
@@ -55,7 +55,7 @@ core/
 ## 對外介面
 
 - **HTTP**：沒有登入，連得到伺服器的人可使用所有路由；`nova_core/server/access.py` 只檢查 Host 名稱與同源（ADR 0038，見 `AGENTS.md` 的 Trust boundary）。
-- **回答前的階段**：附件、知識庫檢索與網頁搜尋是 `nova_core/server/answer_stages/` 下各自獨立的階段模組，`voice_session` 只照 `INPUT_STAGES`（路由前，可與路由並行）與 `ANSWER_STAGES`（路由後）兩份清單執行。新增這類功能就寫一個階段模組並加進清單，拿掉就從清單移除；階段只透過 `StageContext` 取用 LLM 服務、角色設定、事件與計時，不直接碰 `VoiceTurnSession`。天氣仍由角色路由的計畫帶入，尚未改成階段。
+- **回答前的階段**：附件、知識庫檢索與網頁搜尋是 `nova_core/server/answer_stages/` 下各自獨立的階段模組，`voice_session` 只照 `INPUT_STAGES`（路由前，可與路由並行）與 `ANSWER_STAGES`（也可與路由並行，但對外搜尋與播音要等路由確定角色）兩份清單執行。新增這類功能就寫一個階段模組並加進清單，拿掉就從清單移除；階段只透過 `StageContext` 取用 LLM 服務、角色設定、事件與計時，不直接碰 `VoiceTurnSession`。天氣仍由角色路由的計畫帶入，尚未改成階段。
 - **啟動入口**：`uv run python core/nova_core/server/app.py --config config/config.yaml`（`scripts/start-backend.sh`、`scripts/start-all.sh` 都這樣啟動）。
 - **對處理層**：核心只經由各層的 `adapter` 與 `config_section` 使用該層（import-linter 契約 `*-internals-private`），型別來自 [`nova_contracts`](../contracts/README.md)。
 - **對處理層提供**：只有 `nova_core.utils`。處理層 import 它，但因此各層的 `pyproject.toml` 不宣告 `nova-core`（核心已依賴各層的 adapter，雙向宣告會形成循環）。

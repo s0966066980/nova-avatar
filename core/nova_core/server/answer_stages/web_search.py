@@ -222,7 +222,11 @@ def _top_score(rag_result: Optional[dict]) -> Optional[float]:
 
 
 def _log_turn_path(inputs: AnswerInputs, path: Optional[str]) -> None:
-    """One line per turn: retrieval status, top score and path. Never the question or any content."""
+    """One line per prepared answer: retrieval status, top score and path. Never the question or any content.
+
+    shortcut: an answer prepared beside routing and then discarded by a handoff is logged too;
+    record the path with the turn metrics once the counts have to be exact.
+    """
     logger.info('Turn answer path: rag_status=%s top_score=%s path=%s',
                 (inputs.rag_result or {}).get('status'), _top_score(inputs.rag_result), path or 'none')
 

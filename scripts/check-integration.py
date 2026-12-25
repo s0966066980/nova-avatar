@@ -43,7 +43,7 @@ REQUIRED_FILES = {
 }
 REQUIRED_MODULES = ("openai", "edge_tts", "yaml")
 RUNTIME_MODULES = {
-    "musetalk": ("diffusers", "ffmpeg"),
+    "musetalk": ("diffusers",),
 }
 
 

@@ -52,6 +52,9 @@ def migrate_config(section: dict[str, Any]) -> dict[str, Any]:
     # The Fun-ASR-Nano engine and its output_script field were removed on
     # 2026-11-26; saved settings may still name them.
     migrated.pop("output_script", None)
+    # Nothing read these: turns always run on the server and detect the language.
+    migrated.pop("mode", None)
+    migrated.pop("language", None)
     if str(migrated.get("type", "")).strip().lower() in REMOVED_ASR_ENGINES:
         logger.warning(
             f"STT 引擎「{migrated['type']}」已移除，改用 faster-whisper "

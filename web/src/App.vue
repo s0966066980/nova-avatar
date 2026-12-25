@@ -798,7 +798,7 @@ onMounted(async () => {
   
   attachConsoleBoard(videoWrapperRef.value)
 
-  // 拉一次 VAD 設定，決定麥克風按鈕是免持聆聽還是按住說話
+  // The VAD settings decide whether the microphone button is hands-free or push-to-talk.
   loadVadSettings().catch((error) => {
     console.warn('讀取 VAD 設定失敗，沿用預設的免持聆聽:', error.message)
   })
