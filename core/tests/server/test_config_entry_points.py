@@ -119,7 +119,7 @@ def test_old_files_with_settings_nothing_reads_change_neither_config_nor_role_li
     assert old == current
     assert library_file.read_bytes() == library_bytes
     names = {f"{section}.{key}" for section, values in UNUSED_SETTINGS.items()
-             for key in values if section != "custom_video"}
+             for key in values if section not in {"custom_video", "model", "asr"}}
     assert len([text for text in messages if any(name in text for name in names)]) == 1
     assert all(any(name in text for text in messages) for name in names)
 

@@ -1856,7 +1856,6 @@ dependencies = [
     { name = "pyyaml" },
     { name = "regex" },
     { name = "requests" },
-    { name = "scipy" },
     { name = "soundfile" },
 ]
 
@@ -1881,7 +1880,6 @@ requires-dist = [
     { name = "pyyaml" },
     { name = "regex", specifier = ">=2024.11.6" },
     { name = "requests" },
-    { name = "scipy" },
     { name = "silero-vad", marker = "extra == 'vad'", specifier = ">=5.1" },
     { name = "soundfile", specifier = "==0.12.1" },
 ]
@@ -1931,6 +1929,7 @@ dependencies = [
     { name = "onnxruntime" },
     { name = "opencv-python-headless" },
     { name = "pillow" },
+    { name = "scipy" },
     { name = "tqdm" },
 ]
 
@@ -1953,6 +1952,7 @@ requires-dist = [
     { name = "onnxruntime", specifier = ">=1.16,<1.24" },
     { name = "opencv-python-headless", specifier = "<4.12" },
     { name = "pillow", specifier = ">=10,<13" },
+    { name = "scipy" },
     { name = "tensorrt-cu12", marker = "platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'tensorrt'", specifier = "==10.16.1.11" },
     { name = "tqdm" },
 ]

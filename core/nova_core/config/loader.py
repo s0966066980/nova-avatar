@@ -24,10 +24,9 @@ from nova_tts import config_section as tts_section
 from nova_core.utils.logging import logger
 
 
-# Settings removed because nothing read them; an older file may still set them.
+# Settings removed because nothing read them; an older file may still set them. Fields of a
+# processing layer's own section are dropped by that layer's ``migrate_config``.
 _UNUSED_SETTINGS = {
-    "model": ("model_path",),
-    "asr": ("mode", "language"),
     "vad": ("aggressiveness",),
     "audio": ("m", "sample_rate"),
     "video": ("width", "height"),
