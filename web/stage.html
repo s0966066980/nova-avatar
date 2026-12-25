@@ -742,7 +742,7 @@ import {
       holding = false;
       if(live) setCapture(autoMode && !speaking);
       setMode(); refreshAffordance();
-    }catch(_){ /* 後台不可達時維持現有模式 */ }
+    }catch{ /* 後台不可達時維持現有模式 */ }
   }
 
   let maintenance = false;
@@ -795,7 +795,7 @@ import {
       if(Number.isInteger(micY) && micY>=0 && micY<=100) micLayout.y=micY;
       if(typeof data.mic_preset === 'string') micLayout.preset=data.mic_preset;
       applyBoardLayout();
-    }catch(_){ /* 後台不可達時維持現有舞台設定 */ }
+    }catch{ /* 後台不可達時維持現有舞台設定 */ }
   }
 
   // ── 會話事件 ────────────────────────────────
@@ -972,7 +972,7 @@ import {
         if(!Number.isFinite(msg.seq) || msg.seq <= lastSeq) return;
         lastSeq = msg.seq;
         onVoiceEvent(msg);
-      }catch(_){ /* 壞掉的事件直接丟掉 */ }
+      }catch{ /* 壞掉的事件直接丟掉 */ }
     };
     // 通道關閉而影像仍在時，字幕與看板會無聲停擺：比照控制台直接重連。
     channel.onclose = () => connectionLost(attempt, {auto:true});
@@ -988,7 +988,7 @@ import {
       for(const track of micStream.getAudioTracks()) for(const event of ['ended','mute','unmute']) track.addEventListener?.(event, reportStageReady);
       peer.addTrack(micStream.getAudioTracks()[0], micStream);
       micStream.getAudioTracks()[0].enabled = false;
-    }catch(err){
+    }catch{
       if(stale()) return;
       micStream = null;
       peer.addTransceiver('audio', {direction:composerState.enabled ? 'sendrecv' : 'recvonly'});
@@ -1043,9 +1043,9 @@ import {
     composerState.connected=false;
     live = false; speaking = false; holding = false; interruptedPress = false; lastSeq = 0;
     clearReply();
-    if(chan){ chan.onclose=null; chan.onerror=null; try{chan.close();}catch(_){ /* 已關閉 */ } }
+    if(chan){ chan.onclose=null; chan.onerror=null; try{chan.close();}catch{ /* 已關閉 */ } }
     chan = null;
-    if(pc){ try{pc.close();}catch(_){ /* 已關閉 */ } }
+    if(pc){ try{pc.close();}catch{ /* 已關閉 */ } }
     pc = null;
     micStream?.getTracks().forEach(t => t.stop());
     micStream = null;
@@ -1067,7 +1067,7 @@ import {
       await sender.replaceTrack(stream.getAudioTracks()[0]);
       micStream=stream; autoPaused=false;
       setCapture(autoMode); setMode(); refreshAffordance();
-    }catch(_){showSaid(stageLocale === 'en-US' ? 'Microphone unavailable. Text and attachments are still available.' : '無法啟用麥克風，仍可使用文字與附件。');}
+    }catch{showSaid(stageLocale === 'en-US' ? 'Microphone unavailable. Text and attachments are still available.' : '無法啟用麥克風，仍可使用文字與附件。');}
     finally{microphoneRequest=null;}
   }
   mic.addEventListener('pointerdown', (e) => {
@@ -1131,7 +1131,7 @@ import {
     await syncVadMode();
     await syncStageSettings();
     await connect();
-    try{ await video.play(); reportStageReady(); }catch(_){ reportStageReady(); }
+    try{ await video.play(); reportStageReady(); }catch{ reportStageReady(); }
   }
   veilBtn.onclick = () => startSession();
   entryLanguages.querySelectorAll('[data-locale]').forEach(button=>{button.onclick=()=>startSession(button.dataset.locale);});

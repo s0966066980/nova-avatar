@@ -156,7 +156,7 @@ async function refresh() {
     if (identity !== props.sessionId || generation !== epoch) return
     files.value = data.files; bytes.value = data.bytes; ready.value = data.vision_ready
     if (!sending.value && !selectionPending.size && !preserveSelection && revision === selectionRevision) selected.value = data.selection
-  } catch (_) { /* Connection feedback is owned by the surrounding stage/console. */ }
+  } catch { /* Connection feedback is owned by the surrounding stage/console. */ }
 }
 async function saveSelection(next) {
   const before = selected.value, identity = props.sessionId, generation = epoch
