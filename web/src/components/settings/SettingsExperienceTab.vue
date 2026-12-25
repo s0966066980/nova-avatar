@@ -60,8 +60,8 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
   <section class="setting-card">
     <div class="card-title-row">
       <div>
-        <div class="card-title-text"><i class="bi bi-speedometer"></i> 診斷監控與錄製配置</div>
-        <div class="card-subtitle-desc">效能除錯輔助與本機影片封裝選項。</div>
+        <div class="card-title-text"><i class="bi bi-speedometer"></i> 診斷與顯示</div>
+        <div class="card-subtitle-desc">效能除錯與對話顯示選項。</div>
       </div>
     </div>
 
@@ -91,17 +91,6 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
       </div>
     </div>
 
-    <div class="setting-form-row">
-      <div class="field-label-group">
-        <span class="field-main-label">影片錄製封裝格式</span>
-      </div>
-      <div class="field-control-area">
-        <select class="std-select" v-model="settings.recordFormat">
-          <option value="mp4">MP4 (H.264 · 廣泛相容)</option>
-          <option value="webm">WebM (VP8/VP9)</option>
-        </select>
-      </div>
-    </div>
   </section>
 </template>
 
@@ -112,6 +101,7 @@ import { onMounted, ref, watch } from 'vue'
 import { useI18n } from '../../composables/useI18n'
 import { LEGACY_STORAGE_KEYS, STORAGE_KEYS, readMigratedStorage } from '../../storageKeys.js'
 import { normalizeThemePreference } from '../../console/consoleTheme.js'
+import { DEFAULT_PREFERENCES } from '../../console/useConsolePreferences.js'
 
 const props = defineProps({
   themePreference: { type: String, default: 'system' }
@@ -126,20 +116,7 @@ const themeOptions = [
   { id: 'dark', icon: 'bi bi-moon-stars', label: '深色模式', desc: '低眩光，沿用舞台背景，適合現場暗場', swatches: ['#08090c', '#10141c', '#7c9cff', '#f2b544'] }
 ]
 
-const defaultSettings = {
-  useStun: false,
-  stunServer: 'stun:stun.miwifi.com:3478',
-  customStunServer: '',
-  autoRecord: false,
-  recordFormat: 'mp4',
-  showDebugPanel: false,
-  showTimestamp: true,
-  theme: 'system',
-  uiLanguage: 'zh-TW',
-  videoSize: 100
-}
-
-const settings = ref({ ...defaultSettings })
+const settings = ref({ ...DEFAULT_PREFERENCES })
 const selectedThemeValue = ref(normalizeThemePreference(props.themePreference))
 
 // The settings watcher reports the change; App applies and stores the theme.
@@ -158,7 +135,7 @@ const persistLocalSettings = () => {
 }
 
 const resetSettings = () => {
-  settings.value = { ...defaultSettings }
+  settings.value = { ...DEFAULT_PREFERENCES }
   localStorage.removeItem(STORAGE_KEYS.settings)
   emit('settings-changed', settings.value)
   emit('notification', t('notifications.settingsReset'), 'success')
@@ -172,7 +149,7 @@ onMounted(() => {
   )
   if (savedSettings) {
     try {
-      settings.value = { ...defaultSettings, ...JSON.parse(savedSettings) }
+      settings.value = { ...DEFAULT_PREFERENCES, ...JSON.parse(savedSettings) }
     } catch (e) {
       console.error(e)
     }

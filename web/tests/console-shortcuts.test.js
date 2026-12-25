@@ -12,11 +12,8 @@ const Composer = await loadComponent(new URL('../src/components/ConversationComp
 const VoiceTestPanel = await loadComponent(new URL('../src/components/VoiceTestPanel.vue', import.meta.url), { vue: lifecycle }, { inlineTemplate: false })
 const WebSearchSources = await loadComponent(new URL('../src/components/WebSearchSources.vue', import.meta.url))
 const empty = { default: { render: () => null } }
-const Settings = { props: ['sessionId'], emits: ['close-settings', 'conversation-summary'], setup: (props, { emit, expose }) => {
-  const selected = vue.ref('roles')
-  expose({ selectSettingsTab: value => { selected.value = value } })
-  return () => vue.h('section', [vue.h('span', selected.value),
-    vue.h('button', { onClick: () => emit('close-settings') }, '返回控制台'),
+const Settings = { props: ['sessionId'], emits: ['conversation-summary'], setup: (props, { emit }) => {
+  return () => vue.h('section', [vue.h('span', 'roles'),
     vue.h('button', { onClick: () => emit('conversation-summary', { sessionId: props.sessionId, locale: 'en-US' }) }, '更新語系摘要')])
 } }
 
@@ -47,7 +44,7 @@ async function consoleView(t, { connected = true, rolePhase = 'disabled', humanR
     './composables/useI18n': { useI18n: () => ({ t: key => key, setLocale() {}, loadLocale() {} }) },
     './composables/useRoles.js': { useRoles: () => ({ roleRuntime: vue.reactive({ enabled: false, phase: rolePhase }),
       roleLibrary: vue.ref({ profiles: [] }), roleRequest: async () => {}, roleEvent() {} }) },
-    './composables/useRuntimeSettings': { useRuntimeSettings: () => ({ vad: { enabled: true }, vadDraft: {},
+    './composables/useRuntimeSettings': { useRuntimeSettings: () => ({ vad: { enabled: true },
       runtime: { characters: [], avatar: {}, stage: {} }, isStageConfiguring: vue.ref(false), selectedBoardPreview: vue.ref(false) }) },
     './composables/useWebRTC': { useWebRTC: callbacks => {
       transport = callbacks
@@ -171,7 +168,7 @@ test('設定中心往返保留目前模式與草稿', async t => {
   button(view.root, '更新語系摘要').props.onClick()
   await settle()
   assert.match(textContent(all(view.root, node => node.props.class === 'console-locale-summary')[0]), /English/)
-  button(view.root, '返回控制台').props.onClick()
+  all(view.root, node => node.props.id === 'btnViewConsole')[0].props.onClick()
   await settle()
   assert.match(all(view.root, node => node.props.id === 'viewConsole')[0].props.class, /active/)
   assert.equal(button(view.root, '語音驗證').props['aria-pressed'], true)

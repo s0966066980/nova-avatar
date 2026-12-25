@@ -76,13 +76,6 @@ test('就緒後 stop 也會清除 30 秒更新計時器', async (t) => {
   assert.equal(calls.length, before)
 })
 
-test('onAvatarReady 標記模型就緒並重新讀取 /health', async (t) => {
-  const { api, calls } = setup(t, { current: { ready: false } })
-  await api.onAvatarReady()
-  assert.equal(api.modelReady.value, true)
-  assert.equal(calls.length, 1)
-})
-
 // fetch whose responses are released manually, to model slow overlapping checks.
 function setupDeferred(t) {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] })

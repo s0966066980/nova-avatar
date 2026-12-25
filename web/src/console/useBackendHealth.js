@@ -39,11 +39,6 @@ export function useBackendHealth({ showNotification, t }) {
     return false
   }
 
-  const onAvatarReady = async () => {
-    modelReady.value = true
-    await checkBackendReady()
-  }
-
   const stop = () => {
     stopped = true
     clearInterval(readyPoll)
@@ -79,5 +74,5 @@ export function useBackendHealth({ showNotification, t }) {
     }, READY_TIMEOUT_MS)
   }
 
-  return { backendReady, modelReady, llmPartialGpu, checkBackendReady, onAvatarReady, start, stop }
+  return { backendReady, modelReady, llmPartialGpu, checkBackendReady, start, stop }
 }

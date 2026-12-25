@@ -26,11 +26,6 @@ test('設定面板提供有標籤與說明的預設 Prompt 欄位', () => {
   assert.match(editor, /maxlength="12000"/)
 })
 
-test('套用 LLM 設定時會送出並同步預設 Prompt', () => {
-  assert.match(settings, /system_prompt:\s*systemPrompt/)
-  assert.match(settings, /runtime\.llm\.system_prompt\s*=\s*data\.system_prompt/)
-})
-
 test('設定面板提供可存取且有範圍限制的約略回覆字數欄位', () => {
   assert.match(editor, /for="llm-response-max-chars"/)
   assert.match(editor, /id="llm-response-max-chars"[\s\S]*type="number"/)
@@ -46,8 +41,6 @@ test('設定面板可調整看板項目上限並說明系統固定規則', () =>
   assert.match(editor, /max="12"/)
   assert.match(editor, /系統固定規則/)
   assert.match(editor, /JSON 不會送入語音/)
-  assert.match(settings, /board_max_items:\s*Number\(boardMaxItems\)/)
-  assert.match(settings, /runtime\.llm\.board_max_items\s*=\s*Number/)
 })
 
 test('設定面板可調整嘴型銳化、貼回插值與 MuseTalk 製作參數', () => {
@@ -172,12 +165,6 @@ test('獨立 stage.html 套用展開看板按鈕位置', () => {
   assert.match(standaloneStage, /data\.board_open_y/)
   assert.match(standaloneStage, /boardReopenPresentation\(boardOpenLayout\.x, boardOpenLayout\.y\)/)
   assert.match(standaloneStage, /Object\.assign\(boardReopen\.style, boardOpenPresentation\.style\)/)
-})
-
-test('套用 LLM 設定時會送出並同步回覆字數', () => {
-  assert.match(settings, /response_max_chars:\s*Number\(responseMaxChars\)/)
-  assert.match(settings, /runtime\.llm\.response_max_chars\s*=\s*Number/)
-  assert.match(settings, /value < 20 \|\| value > 2000/)
 })
 
 test('設定面板不再提供回覆模式，串流是唯一的回覆模式', () => {

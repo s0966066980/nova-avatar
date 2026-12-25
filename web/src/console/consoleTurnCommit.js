@@ -1,25 +1,6 @@
 // Copyright (c) 2026 HongXian0903
 // SPDX-License-Identifier: Apache-2.0
 
-const ERROR_REASONS = new Set([
-  'tts_error_before_commit',
-  'tts_error_after_commit',
-  'playback_error_before_commit',
-  'playback_error_after_commit',
-  'pipeline_error',
-])
-
-export function isTurnCommitError(reasonOrEvent) {
-  if (reasonOrEvent && typeof reasonOrEvent === 'object') {
-    return (
-      ERROR_REASONS.has(String(reasonOrEvent.error_code || ''))
-      || ERROR_REASONS.has(String(reasonOrEvent.error || ''))
-      || ERROR_REASONS.has(String(reasonOrEvent.reason || ''))
-    )
-  }
-  return ERROR_REASONS.has(String(reasonOrEvent || ''))
-}
-
 export function applyTurnCommitted(messages, event) {
   const list = Array.isArray(messages) ? messages : []
   if (!event || event.type !== 'turn_committed' || !event.turn_id) {

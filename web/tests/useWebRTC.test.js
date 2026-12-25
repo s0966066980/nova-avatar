@@ -35,8 +35,9 @@ test('資料通道失效時會關閉收音並進入重連狀態', () => {
 })
 
 test('控制台連線後維持收音關閉，需由麥克風按鈕手動開啟', () => {
-  assert.match(source, /startPlay = \(stunServer = null, initialCapture = false\)/)
-  assert.match(appSource, /startPlay\(null, false\)/)
+  assert.match(source, /startPlayOnce = async \(initialCapture = false\)/)
+  assert.match(source, /await startPlayOnce\(\)/)
+  assert.match(appSource, /openSession: startPlay,/)
 })
 
 test('重複 startPlay 共用 offer，分開抵達的音畫軌維持同一播放器', async () => {
