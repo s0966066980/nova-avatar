@@ -420,7 +420,6 @@ See LICENSE and NOTICE.
            ────────────────────────────────────────────────────────── -->
       <div class="page-view" :class="{ active: currentMainView === 'settings' }" id="viewSettings">
         <SettingsPanel
-          ref="settingsPanelRef"
           :is-connected="isConnected || isConnecting"
           :theme-preference="themePreference"
           :connection-status="connectionStatus"
@@ -429,9 +428,6 @@ See LICENSE and NOTICE.
           @conversation-summary="conversationSummary = $event"
           @settings-changed="onSettingsChanged"
           @notification="showNotification"
-          @request-disconnect="handleStopConnection"
-          @avatar-ready="onAvatarReady"
-          @close-settings="switchMainView('console')"
         />
       </div>
 
@@ -502,9 +498,7 @@ async function roleAction(path, body) {
 }
 const {
   vad,
-  vadDraft,
   loadVadSettings,
-  applyVadSettings,
   runtime,
   loadSpeechSettings,
   isStageConfiguring,
@@ -566,15 +560,10 @@ const {
   downloadRecord
 } = useRecording({ sessionId, showNotification, t })
 
-// 設定中心與導航參照
-const settingsPanelRef = ref(null)
 const currentMainView = ref('console')
 
-const switchMainView = (viewKey, subTabKey = null) => {
+const switchMainView = (viewKey) => {
   currentMainView.value = viewKey
-  if (viewKey === 'settings' && subTabKey && settingsPanelRef.value?.selectSettingsTab) {
-    settingsPanelRef.value.selectSettingsTab(subTabKey)
-  }
 }
 const quickSend = (txt) => {
   selectMode('chat')
@@ -606,7 +595,6 @@ const {
   backendReady,
   modelReady,
   llmPartialGpu,
-  onAvatarReady,
   start: startBackendHealth,
   stop: stopBackendHealth
 } = useBackendHealth({ showNotification, t })
@@ -813,14 +801,9 @@ onMounted(async () => {
   
   attachConsoleBoard(videoWrapperRef.value)
 
-  // 拉一次 VAD / 識別來源，決定錄音走瀏覽器識別還是後端（後端才過 VAD）
-  loadVadSettings().then(async () => {
-    vadDraft.type = 'silero'
-    if (vad.type !== 'silero' || (vad.enabled && vad.asr_mode !== 'server')) {
-      await applyVadSettings()
-    }
-  }).catch((error) => {
-    console.warn('讀取 VAD 設定失敗，按瀏覽器識別處理:', error.message)
+  // 拉一次 VAD 設定，決定麥克風按鈕是免持聆聽還是按住說話
+  loadVadSettings().catch((error) => {
+    console.warn('讀取 VAD 設定失敗，沿用預設的免持聆聽:', error.message)
   })
   void loadSpeechSettings?.().catch(() => {})
 

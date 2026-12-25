@@ -12,8 +12,6 @@ export const applyingStage = ref(false)
 
 export const backgrounds = reactive({ items: [], archivedItems: [], background_id: '', loading: false, busy: false, error: '' })
 
-export const stageError = ref('')
-
 export const selectedStageCaptionMaxChars = ref(120)
 
 export const selectedVisitorResetSeconds = ref(60)
@@ -157,10 +155,6 @@ export function selectBoardPreset(preset) {
   }
 }
 
-export function markBoardPositionCustom() {
-  selectedBoardPreset.value = 'custom'
-}
-
 export function selectMicPreset(preset) {
   selectedMicPreset.value = preset
   const point = BOARD_PRESETS[preset]
@@ -178,7 +172,6 @@ export async function applyStageSettings(
   captionMaxChars = selectedStageCaptionMaxChars.value
 ) {
   applyingStage.value = true
-  stageError.value = ''
   try {
     const data = await parseJson(await fetch('/api/stage', {
       method: 'POST',
@@ -242,9 +235,6 @@ export async function applyStageSettings(
     selectedMicY.value = runtime.stage.mic_y
     selectedMicPreset.value = runtime.stage.mic_preset
     return data
-  } catch (error) {
-    stageError.value = error.message
-    throw error
   } finally {
     applyingStage.value = false
   }

@@ -8,35 +8,17 @@
 import { computed, reactive, ref } from 'vue'
 import { parseJson } from './shared.js'
 
-export const SILERO_ENGINE = {
-  id: 'silero',
-  label: 'Silero VAD',
-  available: true,
-  install: 'uv pip install "silero-vad>=5.1"'
-}
-
 export const vad = reactive({
-  supported: false,
   enabled: true,
-  type: 'silero',
   threshold: 0.5,
-  aggressiveness: 2,
-  min_speech_ms: 250,
-  min_silence_ms: 500,
-  speech_pad_ms: 150,
-  engines: [SILERO_ENGINE],
-  asr_mode: 'server',
-  effective: false
+  min_silence_ms: 500
 })
 
 // 面板上正在編輯的值；啟用開關會立刻提交
 export const vadDraft = reactive({
   enabled: true,
-  type: 'silero',
   threshold: 0.5,
-  aggressiveness: 2,
-  min_silence_ms: 500,
-  asr_mode: 'server'
+  min_silence_ms: 500
 })
 
 export const speech = reactive({
@@ -46,12 +28,9 @@ export const speech = reactive({
     language: 'zh',
     device: 'auto',
     engines: [],
-    model_sizes: ['tiny', 'base', 'small', 'medium', 'large-v3'],
     models_by_engine: {
       whisper: ['tiny', 'base', 'small', 'medium', 'large-v3']
-    },
-    languages: ['zh', 'en', 'auto'],
-    devices: ['auto', 'cpu', 'cuda']
+    }
   },
   // Catalogs a role profile's voice is chosen from; the default voice is the
   // main role's, so there is no global voice here.
@@ -78,26 +57,13 @@ export const sttDraft = reactive({
 
 export const applyingStt = ref(false)
 
-export const speechError = ref('')
-
 export const applyingVad = ref(false)
-
-export const comparingVad = ref(false)
-
-export const vadError = ref('')
-
-export const vadCompareError = ref('')
-
-export const vadCompareResult = ref(null)
 
 export const vadDirty = computed(() => {
   return (
     vadDraft.enabled !== vad.enabled ||
-    vadDraft.type !== vad.type ||
     Number(vadDraft.threshold) !== Number(vad.threshold) ||
-    Number(vadDraft.aggressiveness) !== Number(vad.aggressiveness) ||
-    Number(vadDraft.min_silence_ms) !== Number(vad.min_silence_ms) ||
-    vadDraft.asr_mode !== vad.asr_mode
+    Number(vadDraft.min_silence_ms) !== Number(vad.min_silence_ms)
   )
 })
 
@@ -129,21 +95,12 @@ export const sttModelOptions = computed(() => (
   selectedSttEngine.value?.models || speech.stt.models_by_engine?.[sttDraft.type] || []
 ))
 
-export const selectedVadEngine = computed(() => {
-  return vad.engines.find((item) => item.id === vadDraft.type) || null
-})
-
 export function applyVadSnapshot(data) {
   if (!data) return
   Object.assign(vad, data)
-  vad.type = 'silero'
-  vad.engines = [SILERO_ENGINE]
   vadDraft.enabled = Boolean(data.enabled)
-  vadDraft.type = 'silero'
   vadDraft.threshold = Number(data.threshold ?? 0.5)
-  vadDraft.aggressiveness = Number(data.aggressiveness ?? 2)
   vadDraft.min_silence_ms = Number(data.min_silence_ms ?? 500)
-  vadDraft.asr_mode = data.asr_mode || 'browser'
 }
 
 export function applySpeechSnapshot(data) {
@@ -189,20 +146,13 @@ export async function refreshGoogleTtsVoices() {
 }
 
 export async function loadSpeechSettings() {
-  speechError.value = ''
-  try {
-    const data = await parseJson(await fetch('/api/speech'))
-    applySpeechSnapshot(data)
-    return data
-  } catch (error) {
-    speechError.value = error.message
-    throw error
-  }
+  const data = await parseJson(await fetch('/api/speech'))
+  applySpeechSnapshot(data)
+  return data
 }
 
 export async function applySttSettings() {
   applyingStt.value = true
-  speechError.value = ''
   try {
     const data = await parseJson(await fetch('/api/speech/stt', {
       method: 'POST',
@@ -212,9 +162,6 @@ export async function applySttSettings() {
     if (data.pending) return data
     applySpeechSnapshot({ stt: data })
     return data
-  } catch (error) {
-    speechError.value = error.message
-    throw error
   } finally {
     applyingStt.value = false
   }
@@ -240,42 +187,14 @@ export async function previewProfileVoice(tts) {
 }
 
 export async function loadVadSettings() {
-  vadError.value = ''
-  try {
-    const data = await parseJson(await fetch('/api/vad'))
-    if (data.pending) return data
-    applyVadSnapshot(data)
-    return data
-  } catch (error) {
-    vadError.value = error.message
-    throw error
-  }
-}
-
-export async function compareVadEngines(file) {
-  comparingVad.value = true
-  vadCompareError.value = ''
-  vadCompareResult.value = null
-  try {
-    const form = new FormData()
-    form.append('file', file)
-    const data = await parseJson(await fetch('/api/vad/compare', {
-      method: 'POST',
-      body: form
-    }))
-    vadCompareResult.value = data
-    return data
-  } catch (error) {
-    vadCompareError.value = error.message
-    throw error
-  } finally {
-    comparingVad.value = false
-  }
+  const data = await parseJson(await fetch('/api/vad'))
+  if (data.pending) return data
+  applyVadSnapshot(data)
+  return data
 }
 
 export async function applyVadSettings() {
   applyingVad.value = true
-  vadError.value = ''
   try {
     const data = await parseJson(await fetch('/api/vad', {
       method: 'POST',
@@ -284,20 +203,12 @@ export async function applyVadSettings() {
         enabled: vadDraft.enabled,
         type: 'silero',
         threshold: Number(vadDraft.threshold),
-        aggressiveness: Number(vadDraft.aggressiveness),
-        min_silence_ms: Number(vadDraft.min_silence_ms),
-        asr_mode: vadDraft.enabled ? 'server' : 'browser'
+        min_silence_ms: Number(vadDraft.min_silence_ms)
       })
     }))
     if (data.pending) return data
     applyVadSnapshot(data)
-    if (data.warmup_error) {
-      vadError.value = data.warmup_error
-    }
     return data
-  } catch (error) {
-    vadError.value = error.message
-    throw error
   } finally {
     applyingVad.value = false
   }

@@ -5,48 +5,8 @@ import { composerSettings } from '../conversationAttachments.js'
 import { ref, watch } from 'vue'
 import { hooks, parseJson, runtime } from '../settings/shared.js'
 import {
-  ollama,
-  llamacpp,
-  selectedProvider,
-  loadingModels,
-  applyingLlm,
-  modelsError,
-  selectedLlm,
-  selectedSystemPrompt,
-  selectedRestrictionPrompt,
-  selectedAssistantName,
-  selectedOutputLocale,
-  selectedEnforceOutputLocale,
-  selectedForbiddenSelfNames,
-  selectedResponseMaxChars,
-  selectedBoardMaxItems,
-  selectedSemanticWaitSeconds,
-  rulesDraft,
-  rulesApplied,
-  rulesDefaults,
-  rulesLimits,
-  rulesLoading,
-  rulesSaving,
-  rulesError,
-  rulesNotice,
-  rulesDirty,
-  responseLengthError,
-  boardItemsError,
-  currentProviderModels,
-  promptDirty,
-  llmDirty,
-  loadReplyRules,
-  restoreDefaultRules,
-  applyReplyRules,
-  applyLlmBehavior,
-  loadOllamaModels,
-  applyLlmModel,
-  selectProvider
-} from '../settings/llm.js'
-import {
   applyingStage,
   backgrounds,
-  stageError,
   selectedStageCaptionMaxChars,
   selectedVisitorResetSeconds,
   selectedClearDisplaySeconds,
@@ -77,7 +37,6 @@ import {
   boardSizeError,
   stageDirty,
   selectBoardPreset,
-  markBoardPositionCustom,
   selectMicPreset,
   markMicPositionCustom,
   applyStageSettings,
@@ -88,27 +47,11 @@ import {
   selectBackground
 } from '../settings/stage.js'
 import {
-  applyingAvatar,
   archivedCharacters,
-  selectedEngine,
   selectedAvatarId,
-  filteredCharacters,
-  avatarDirty,
-  selectedEngineInfo,
   mergeQuality,
   qualityDraft,
-  applyingQuality,
-  qualityError,
-  selectedOutputHeight,
-  applyingVideo,
-  videoError,
-  videoDirty,
-  outputHeightOptions,
-  outputDimensions,
   assignQualityDraft,
-  qualityDirty,
-  applyVideoSettings,
-  applyMouthQuality,
   selectedWeights,
   applyingWeights,
   weightsDirty,
@@ -121,16 +64,11 @@ import {
   restoreMuseTalkWeights,
   purgeMuseTalkWeights,
   importing,
-  importJob,
-  importError,
   importCharacter,
   deleteCharacter,
   loadArchivedCharacters,
   restoreCharacter,
-  permanentlyDeleteCharacter,
-  applyAvatar,
-  selectEngine,
-  selectCharacter
+  permanentlyDeleteCharacter
 } from '../settings/avatar.js'
 import {
   vad,
@@ -138,25 +76,18 @@ import {
   speech,
   sttDraft,
   applyingStt,
-  speechError,
   applyingVad,
-  comparingVad,
-  vadError,
-  vadCompareError,
-  vadCompareResult,
   vadDirty,
   sttDirty,
   sttEngineOptions,
   selectedSttEngine,
   sttModelOptions,
-  selectedVadEngine,
   applyVadSnapshot,
   applySpeechSnapshot,
   loadSpeechSettings,
   applySttSettings,
   previewProfileVoice,
   loadVadSettings,
-  compareVadEngines,
   applyVadSettings,
   refreshingGoogleVoices,
   refreshGoogleTtsVoices
@@ -173,15 +104,6 @@ watch(() => sttDraft.type, () => {
 function applySnapshot(data) {
   runtime.pending_settings = data.pending_settings || { items: [], error: '' }
   runtime.llm = data.llm
-  const snapshotRules = data.llm?.reply_rules
-  if (snapshotRules) {
-    Object.assign(rulesApplied, snapshotRules)
-    Object.assign(rulesDraft, {
-      activation: snapshotRules.activation || '',
-      speech: snapshotRules.speech || '',
-      board: snapshotRules.board || ''
-    })
-  }
   Object.assign(composerDraft, composerSettings(data.stage))
   runtime.stage = {
     ...composerSettings(data.stage),
@@ -208,35 +130,16 @@ function applySnapshot(data) {
     mic_preset: data.stage?.mic_preset || 'custom'
   }
   runtime.avatar = data.avatar
-  Object.assign(runtime.video, data.video || {})
-  selectedOutputHeight.value = runtime.video.max_height
   runtime.avatar_quality = mergeQuality(data.avatar_quality)
   assignQualityDraft(runtime.avatar_quality)
   assignWeights(data.musetalk_weights)
   runtime.face_detectors = data.face_detectors || []
-  runtime.engines = data.engines || []
   runtime.characters = data.characters || []
   runtime.session_count = data.session_count || 0
-  runtime.switching = Boolean(data.switching)
-  runtime.ready = Boolean(data.ready)
   runtime.model_ready = Boolean(data.model_ready)
   applyVadSnapshot(data.vad)
   applySpeechSnapshot(data.speech)
-  selectedEngine.value = data.avatar?.type || ''
   selectedAvatarId.value = data.avatar?.avatar_id || ''
-  selectedProvider.value = data.llm?.provider || selectedProvider.value || 'ollama'
-  if (!selectedLlm.value || selectedLlm.value === runtime.llm.model) {
-    selectedLlm.value = data.llm?.model || ''
-  }
-  selectedSystemPrompt.value = data.llm?.system_prompt || ''
-  selectedRestrictionPrompt.value = data.llm?.assistant_profile?.restriction_prompt || ''
-  selectedAssistantName.value = data.llm?.assistant_profile?.assistant_name || ''
-  selectedOutputLocale.value = data.llm?.assistant_profile?.output_locale || 'zh-TW'
-  selectedEnforceOutputLocale.value = Boolean(data.llm?.assistant_profile?.enforce_output_locale ?? true)
-  selectedForbiddenSelfNames.value = (data.llm?.assistant_profile?.forbidden_self_names || []).join('\n')
-  selectedResponseMaxChars.value = Number(data.llm?.response_max_chars || 120)
-  selectedBoardMaxItems.value = Number(data.llm?.board_max_items || 8)
-  selectedSemanticWaitSeconds.value = Number(data.llm?.semantic_wait_seconds || 0.5)
   selectedStageCaptionMaxChars.value = runtime.stage.caption_max_chars
   selectedVisitorResetSeconds.value = runtime.stage.idle_reset_seconds
   selectedClearDisplaySeconds.value = Number(data.stage?.clear_display_seconds ?? 15)
@@ -264,7 +167,6 @@ async function loadRuntimeSettings() {
   try {
     const data = await parseJson(await fetch('/api/settings'))
     applySnapshot(data)
-    await loadReplyRules()
     return data
   } catch (error) {
     settingsError.value = error.message
@@ -280,14 +182,7 @@ hooks.reload = loadRuntimeSettings
 export function useRuntimeSettings() {
   return {
     runtime,
-    ollama,
-    llamacpp,
-    selectedProvider,
-    currentProviderModels,
     loadingSettings,
-    loadingModels,
-    applyingLlm,
-    applyingAvatar,
     applyingStage,
     backgrounds,
     loadBackgrounds,
@@ -301,34 +196,7 @@ export function useRuntimeSettings() {
     restoreCharacter,
     permanentlyDeleteCharacter,
     settingsError,
-    modelsError,
-    stageError,
-    selectedEngine,
     selectedAvatarId,
-    selectedLlm,
-  selectedSystemPrompt,
-  selectedRestrictionPrompt,
-  selectedAssistantName,
-  selectedOutputLocale,
-  selectedEnforceOutputLocale,
-  selectedForbiddenSelfNames,
-    selectedResponseMaxChars,
-    selectedBoardMaxItems,
-    selectedSemanticWaitSeconds,
-    rulesDraft,
-    rulesApplied,
-    rulesDefaults,
-    rulesLimits,
-    rulesLoading,
-    rulesSaving,
-    rulesError,
-    rulesNotice,
-    rulesDirty,
-    loadReplyRules,
-    restoreDefaultRules,
-    applyReplyRules,
-    applyLlmBehavior,
-    promptDirty,
     selectedStageCaptionMaxChars,
     selectedVisitorResetSeconds,
     selectedClearDisplaySeconds,
@@ -356,24 +224,13 @@ export function useRuntimeSettings() {
     selectedMicPreset,
     boardSizeError,
     selectBoardPreset,
-    markBoardPositionCustom,
     selectMicPreset,
     markMicPositionCustom,
-    responseLengthError,
-    boardItemsError,
     stageCaptionLengthError,
-    filteredCharacters,
-    llmDirty,
     stageDirty,
     composerDraft,
-    avatarDirty,
-    selectedEngineInfo,
     loadRuntimeSettings,
-    loadOllamaModels,
-    applyLlmModel,
     applyStageSettings,
-    applyAvatar,
-    applyMouthQuality,
     selectedWeights,
     applyingWeights,
     weightsDirty,
@@ -384,36 +241,15 @@ export function useRuntimeSettings() {
     deleteMuseTalkWeights,
     restoreMuseTalkWeights,
     purgeMuseTalkWeights,
-    selectedOutputHeight,
-    outputHeightOptions,
-    outputDimensions,
-    videoDirty,
-    applyingVideo,
-    videoError,
-    applyVideoSettings,
     qualityDraft,
-    qualityDirty,
-    applyingQuality,
-    qualityError,
     importCharacter,
     importing,
-    importJob,
-    importError,
-    selectProvider,
-    selectEngine,
-    selectCharacter,
     vad,
     vadDraft,
     vadDirty,
-    vadError,
     applyingVad,
-    comparingVad,
-    selectedVadEngine,
-    vadCompareError,
-    vadCompareResult,
     loadVadSettings,
     applyVadSettings,
-    compareVadEngines,
     speech,
     sttDraft,
     sttDirty,
@@ -422,7 +258,6 @@ export function useRuntimeSettings() {
     sttModelOptions,
     previewProfileVoice,
     applyingStt,
-    speechError,
     loadSpeechSettings,
     applySttSettings,
     refreshingGoogleVoices,
