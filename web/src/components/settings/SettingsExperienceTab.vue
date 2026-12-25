@@ -60,8 +60,8 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
   <section class="setting-card">
     <div class="card-title-row">
       <div>
-        <div class="card-title-text"><i class="bi bi-speedometer"></i> 診斷監控與錄製配置</div>
-        <div class="card-subtitle-desc">效能除錯輔助與本機影片封裝選項。</div>
+        <div class="card-title-text"><i class="bi bi-speedometer"></i> 診斷與顯示</div>
+        <div class="card-subtitle-desc">效能除錯與對話顯示選項。</div>
       </div>
     </div>
 
