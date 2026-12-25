@@ -4,6 +4,7 @@
 """Chunk sizes follow the active embedding model's context window."""
 from __future__ import annotations
 
+import time
 from io import BytesIO
 from pathlib import Path
 
@@ -97,6 +98,20 @@ def test_an_oversized_heading_leaves_room_for_its_text():
 @pytest.mark.parametrize("text", ["沒有標題的內文", "#標籤 不是標題", "# 只有標題\n## 另一個標題"])
 def test_text_without_sections_is_kept_whole(text):
     assert split_by_heading(text) == [text]
+
+
+def test_a_heading_keeps_a_hash_that_belongs_to_its_text():
+    assert split_by_heading("## 學 C#\n甲\n## 票價 ##\n乙") == ["學 C#\n甲", "票價\n乙"]
+
+
+def test_huge_headings_are_split_in_linear_time_and_memory():
+    # The first line once backtracked quadratically; the second was copied into every section.
+    text = "# a" + " #" * 200_000 + "x\n# " + "長" * 200_000 + "\n" + "## 節\n內文\n" * 500
+    started = time.perf_counter()
+    chunks = split_by_heading(text)
+
+    assert time.perf_counter() - started < 2
+    assert len(chunks) == 500 and max(map(len, chunks)) <= MAX_SPLIT_CHARS
 
 
 def test_a_comment_in_a_code_block_is_not_a_heading():

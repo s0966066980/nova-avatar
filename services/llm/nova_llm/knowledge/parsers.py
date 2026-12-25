@@ -25,7 +25,7 @@ _CONTEXT_RESERVED_TOKENS = 48
 _MIN_SPLIT_CHARS = 64
 
 _BOUNDARY_CHARS = frozenset("。！？；.!?; \n\t")
-_HEADING = re.compile(r"(#{1,6})[ \t]+(.+?)[ \t#]*")
+_HEADING = re.compile(r"(#{1,6})[ \t]+(\S.*)")
 _CODE_FENCE = re.compile(r"\s*(```|~~~)")
 
 
@@ -165,6 +165,19 @@ def split_text_bounded(
     return chunks
 
 
+def _heading(line: str) -> tuple[int, str] | None:
+    """The level and text of a Markdown heading line, else ``None``."""
+    match = _HEADING.fullmatch(line)
+    if match is None:
+        return None
+    text = match[2].rstrip()
+    # A closing run of # is decoration only after a space ("C#" keeps its own).
+    unclosed = text.rstrip("#")
+    if unclosed != text and unclosed[-1:] in ("", " ", "\t"):
+        text = unclosed.rstrip()
+    return (len(match[1]), text) if text else None
+
+
 def split_by_heading(
     text: str,
     *,
@@ -180,21 +193,23 @@ def split_by_heading(
     sections: list[tuple[str, list[str]]] = [("", [])]
     path: list[tuple[int, str]] = []
     fenced = False
+    # A heading longer than a third of the chunk would crowd out its text. Cut here, before
+    # it is stored, so that a huge heading is not copied into every section below it.
+    title_chars = max_chars // 3
     for line in re.sub(r"\r\n?", "\n", text).split("\n"):
         if _CODE_FENCE.match(line):
             fenced = not fenced
-        heading = None if fenced else _HEADING.fullmatch(line)
+        heading = None if fenced else _heading(line)
         if heading is None:
             sections[-1][1].append(line)
             continue
-        level = len(heading[1])
-        path = [item for item in path if item[0] < level] + [(level, heading[2])]
-        sections.append((" > ".join(name for _, name in path), []))
+        level, name = heading
+        path = [item for item in path if item[0] < level] + [(level, name[:title_chars])]
+        sections.append((" > ".join(item[1] for item in path)[:title_chars], []))
 
     chunks: list[str] = []
     for title, lines in sections:
-        # A heading longer than a third of the chunk would crowd out its text.
-        prefix = f"{title[:max_chars // 3]}\n" if title else ""
+        prefix = f"{title}\n" if title else ""
         chunks += [prefix + piece for piece in split_text_bounded(
             "\n".join(lines), max_chars=max_chars - len(prefix), overlap=overlap)]
     # Headings alone still hold the only text there is.
