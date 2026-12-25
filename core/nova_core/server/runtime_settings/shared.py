@@ -18,3 +18,17 @@ class SettingsError(Exception):
         self.message = message
         self.status = status
         self.extra = extra or {}
+
+
+def _validate_int_range(value, *, field: str, minimum: int, maximum: int) -> int:
+    if isinstance(value, bool):
+        raise ValueError(f"{field}必須是整數")
+    try:
+        normalized = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{field}必須是整數") from exc
+    if isinstance(value, float) and not value.is_integer():
+        raise ValueError(f"{field}必須是整數")
+    if not minimum <= normalized <= maximum:
+        raise ValueError(f"{field}必須介於 {minimum} 到 {maximum} 之間")
+    return normalized

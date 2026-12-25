@@ -19,9 +19,24 @@ def test_atomic_write_creates_parents_and_replaces_content(tmp_path):
     assert [p.name for p in target.parent.iterdir()] == ["b.txt"]
 
 
-def test_atomic_write_sets_the_mode_before_the_data_lands(tmp_path):
+def test_atomic_write_sets_the_mode_before_the_data_lands(tmp_path, monkeypatch):
     target = tmp_path / "secret.env"
-    files.atomic_write_text(target, "KEY=1\n", mode=0o600)
+    target.write_text("KEY=0\n", encoding="utf-8")
+    target.chmod(0o644)
+    real_open, created = os.open, []
+
+    def spy(path, flags, mode=0o777, **kwargs):
+        descriptor = real_open(path, flags, mode, **kwargs)
+        created.append(stat.S_IMODE(os.fstat(descriptor).st_mode))
+        return descriptor
+
+    monkeypatch.setattr(files.os, "open", spy)
+    umask = os.umask(0)
+    try:
+        files.atomic_write_text(target, "KEY=1\n", mode=0o600)
+    finally:
+        os.umask(umask)
+    assert created == [0o600]
     assert stat.S_IMODE(os.stat(target).st_mode) == 0o600
 
 

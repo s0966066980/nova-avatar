@@ -12,8 +12,6 @@ export const applyingStage = ref(false)
 
 export const backgrounds = reactive({ items: [], archivedItems: [], background_id: '', loading: false, busy: false, error: '' })
 
-export const stageError = ref('')
-
 export const selectedStageCaptionMaxChars = ref(120)
 
 export const selectedVisitorResetSeconds = ref(60)
@@ -157,10 +155,6 @@ export function selectBoardPreset(preset) {
   }
 }
 
-export function markBoardPositionCustom() {
-  selectedBoardPreset.value = 'custom'
-}
-
 export function selectMicPreset(preset) {
   selectedMicPreset.value = preset
   const point = BOARD_PRESETS[preset]
@@ -178,7 +172,6 @@ export async function applyStageSettings(
   captionMaxChars = selectedStageCaptionMaxChars.value
 ) {
   applyingStage.value = true
-  stageError.value = ''
   try {
     const data = await parseJson(await fetch('/api/stage', {
       method: 'POST',
@@ -242,105 +235,72 @@ export async function applyStageSettings(
     selectedMicY.value = runtime.stage.mic_y
     selectedMicPreset.value = runtime.stage.mic_preset
     return data
-  } catch (error) {
-    stageError.value = error.message
-    throw error
   } finally {
     applyingStage.value = false
   }
 }
 
-export async function loadBackgrounds() {
-  backgrounds.loading = true
+async function trackBackgrounds(flag, work) {
+  backgrounds[flag] = true
   backgrounds.error = ''
   try {
-    const [activeResponse, archivedResponse] = await Promise.all([
-      fetch('/api/backgrounds'),
-      fetch('/api/backgrounds/deleted')
-    ])
-    const [data, archived] = await Promise.all([
-      parseJson(activeResponse),
-      parseJson(archivedResponse)
-    ])
-    backgrounds.items = data.items || []
-    backgrounds.archivedItems = archived.items || []
-    backgrounds.background_id = data.background_id || ''
-    return data
+    return await work()
   } catch (error) {
     backgrounds.error = error.message
     throw error
   } finally {
-    backgrounds.loading = false
+    backgrounds[flag] = false
   }
 }
 
-export async function deleteBackground(backgroundId) {
-  backgrounds.busy = true
-  backgrounds.error = ''
-  try {
-    const result = await parseJson(await fetch(`/api/backgrounds/${encodeURIComponent(backgroundId)}`, {
-      method: 'DELETE'
-    }))
-    await loadBackgrounds()
-    return result
-  } catch (error) {
-    backgrounds.error = error.message
-    throw error
-  } finally {
-    backgrounds.busy = false
-  }
-}
+export const loadBackgrounds = () => trackBackgrounds('loading', async () => {
+  const [activeResponse, archivedResponse] = await Promise.all([
+    fetch('/api/backgrounds'),
+    fetch('/api/backgrounds/deleted')
+  ])
+  const [data, archived] = await Promise.all([
+    parseJson(activeResponse),
+    parseJson(archivedResponse)
+  ])
+  backgrounds.items = data.items || []
+  backgrounds.archivedItems = archived.items || []
+  backgrounds.background_id = data.background_id || ''
+  return data
+})
 
-export async function restoreBackground(archiveName) {
-  backgrounds.busy = true
-  backgrounds.error = ''
-  try {
-    const result = await parseJson(await fetch(`/api/backgrounds/deleted/${encodeURIComponent(archiveName)}/restore`, {
-      method: 'POST'
-    }))
-    await loadBackgrounds()
-    return result
-  } catch (error) {
-    backgrounds.error = error.message
-    throw error
-  } finally {
-    backgrounds.busy = false
-  }
-}
+export const deleteBackground = (backgroundId) => trackBackgrounds('busy', async () => {
+  const result = await parseJson(await fetch(`/api/backgrounds/${encodeURIComponent(backgroundId)}`, {
+    method: 'DELETE'
+  }))
+  await loadBackgrounds()
+  return result
+})
+
+export const restoreBackground = (archiveName) => trackBackgrounds('busy', async () => {
+  const result = await parseJson(await fetch(`/api/backgrounds/deleted/${encodeURIComponent(archiveName)}/restore`, {
+    method: 'POST'
+  }))
+  await loadBackgrounds()
+  return result
+})
 
 export async function uploadBackground(file) {
   if (!file) throw new Error('請先選擇背景檔案')
-  backgrounds.busy = true
-  backgrounds.error = ''
-  try {
+  return trackBackgrounds('busy', async () => {
     const form = new FormData()
     form.append('background', file)
     const item = await parseJson(await fetch('/api/backgrounds', { method: 'POST', body: form }))
     await loadBackgrounds()
     return item
-  } catch (error) {
-    backgrounds.error = error.message
-    throw error
-  } finally {
-    backgrounds.busy = false
-  }
+  })
 }
 
-export async function selectBackground(backgroundId) {
-  backgrounds.busy = true
-  backgrounds.error = ''
-  try {
-    const data = await parseJson(await fetch('/api/background', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ background_id: backgroundId })
-    }))
-    backgrounds.background_id = data.background_id || ''
-    runtime.stage.background_id = backgrounds.background_id
-    return data
-  } catch (error) {
-    backgrounds.error = error.message
-    throw error
-  } finally {
-    backgrounds.busy = false
-  }
-}
+export const selectBackground = (backgroundId) => trackBackgrounds('busy', async () => {
+  const data = await parseJson(await fetch('/api/background', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ background_id: backgroundId })
+  }))
+  backgrounds.background_id = data.background_id || ''
+  runtime.stage.background_id = backgrounds.background_id
+  return data
+})

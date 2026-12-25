@@ -206,18 +206,13 @@ const ttsEngineLabel = id => speech.tts.engines.find(engine => engine.id === id)
 const ttsEngineDescription = computed(() => speech.tts.engines.find(engine => engine.id === profile.value.tts.type)?.description || '')
 // The server's engine catalog; it switches saved roles of removed engines to Edge TTS.
 const ttsEngines = computed(() => speech.tts.engines.map(engine => engine.id))
-const edgeVoiceOptions = computed(() => {
-  const listed = speech.tts.edge_voices?.length ? speech.tts.edge_voices : EDGE_VOICES
-  const current = profile.value.tts.ref_file
-  return current && !listed.some(voice => voice.id === current)
-    ? [...listed, { id: current, name: current }]
-    : listed
-})
 function withCurrentVoice(listed, current) {
   return current && !listed.some(voice => voice.id === current)
     ? [...listed, { id: current, name: current, gender: 'neutral' }]
     : listed
 }
+const edgeVoiceOptions = computed(() => withCurrentVoice(
+  speech.tts.edge_voices?.length ? speech.tts.edge_voices : EDGE_VOICES, profile.value.tts.ref_file))
 const googleVoiceOptions = computed(() => withCurrentVoice(
   speech.tts.google_voices?.length ? speech.tts.google_voices : GOOGLE_VOICES, profile.value.tts.ref_file))
 const googleEnglishVoiceOptions = computed(() => withCurrentVoice(

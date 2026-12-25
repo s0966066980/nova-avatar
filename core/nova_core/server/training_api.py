@@ -22,9 +22,9 @@ from pathlib import Path
 from aiohttp import web
 from pydantic import ValidationError
 
+from nova_core.profiles.coordinator import _release_gpu_memory
 from nova_core.server.deferred_settings import apply_pending
 from nova_core.server.import_jobs import import_in_progress, MAX_IMPORT_VIDEO_BYTES
-from nova_core.server.runtime_settings.avatar import _release_gpu_resources
 from nova_core.server.state import state
 from nova_core.server.training_queue import TrainingOptions, TrainingQueue
 from nova_core.utils.files import move_to_trash
@@ -219,9 +219,9 @@ async def maintain(queue):
             released = state.model_ready
             state.model_ready = False
             state.model = state.avatar = None
-            await asyncio.to_thread(_release_gpu_resources, clear_state=False)
+            await asyncio.to_thread(_release_gpu_memory)
             while await queue.step():
-                await asyncio.to_thread(_release_gpu_resources, clear_state=False)
+                await asyncio.to_thread(_release_gpu_memory)
         except Exception:
             logger.exception("Training scheduler failed")
             await asyncio.sleep(1)

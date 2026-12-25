@@ -125,7 +125,7 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
     <button
       type="button"
       class="import-dropzone"
-      @dragover.prevent="onImportDragOver"
+      @dragover.prevent
       @drop.prevent="onImportDrop"
       @click="importFileInput?.click()"
     >
@@ -247,61 +247,48 @@ const usage = computed(() => {
 const hasWeights = (id) => runtime.musetalk_weights.items.some(item => item.id === id)
 const missingWeights = computed(() => runtime.musetalk_weights.items.length > 0 && !hasWeights(runtime.musetalk_weights.selected))
 const missingSelection = computed(() => !hasWeights(selectedWeights.value))
-const handleReloadWeights = async () => {
+// Runs an action and reports its outcome: the message it returns, or its error.
+const report = async (action) => {
   try {
-    await loadMuseTalkWeights()
+    const message = await action()
+    if (message) emit('notification', message, 'success')
   } catch (error) {
     emit('notification', error.message, 'error')
   }
 }
-const handleApplyWeights = async () => {
-  try {
-    const result = await applyMuseTalkWeights()
-    emit('notification', result.pending ? '已儲存，控制台與舞台都斷線後套用' : '已套用 MuseTalk 權重', 'success')
-  } catch (error) {
-    emit('notification', error.message, 'error')
-  }
-}
+const handleReloadWeights = () => report(loadMuseTalkWeights)
+const handleApplyWeights = () => report(async () => {
+  const result = await applyMuseTalkWeights()
+  return result.pending ? '已儲存，控制台與舞台都斷線後套用' : '已套用 MuseTalk 權重'
+})
 const newWeights = reactive({ name: '', description: '', unet: null, config: null })
-const handleUploadWeights = async (event) => {
-  try {
-    await uploadMuseTalkWeights(newWeights)
-    Object.assign(newWeights, { name: '', description: '', unet: null, config: null })
-    event?.target?.reset?.()
-    emit('notification', '已新增 MuseTalk 權重', 'success')
-  } catch (error) {
-    emit('notification', error.message, 'error')
-  }
-}
+const handleUploadWeights = (event) => report(async () => {
+  await uploadMuseTalkWeights(newWeights)
+  Object.assign(newWeights, { name: '', description: '', unet: null, config: null })
+  event?.target?.reset?.()
+  return '已新增 MuseTalk 權重'
+})
 const weightsToDelete = ref(null)
-const handleDeleteWeights = async () => {
+const handleDeleteWeights = () => {
   const { id } = weightsToDelete.value
   weightsToDelete.value = null
-  try {
+  return report(async () => {
     await deleteMuseTalkWeights(id)
-    emit('notification', '已將權重移入回收桶', 'success')
-  } catch (error) {
-    emit('notification', error.message, 'error')
-  }
+    return '已將權重移入回收桶'
+  })
 }
-const handleRestoreWeights = async (item) => {
-  try {
-    await restoreMuseTalkWeights(item.archive_name)
-    emit('notification', '已復原 MuseTalk 權重', 'success')
-  } catch (error) {
-    emit('notification', error.message, 'error')
-  }
-}
+const handleRestoreWeights = (item) => report(async () => {
+  await restoreMuseTalkWeights(item.archive_name)
+  return '已復原 MuseTalk 權重'
+})
 const weightsToPurge = ref(null)
-const handlePurgeWeights = async () => {
+const handlePurgeWeights = () => {
   const { archive_name: archiveName } = weightsToPurge.value
   weightsToPurge.value = null
-  try {
+  return report(async () => {
     await purgeMuseTalkWeights(archiveName)
-    emit('notification', '已永久刪除 MuseTalk 權重', 'success')
-  } catch (error) {
-    emit('notification', error.message, 'error')
-  }
+    return '已永久刪除 MuseTalk 權重'
+  })
 }
 const created = ref('')
 const importFile = ref(null)
@@ -311,7 +298,6 @@ const importFaceDetector = ref('s3fd')
 const importFileInput = ref(null)
 const canStartImport = computed(() => !!importFile.value && !importing.value)
 
-const onImportDragOver = () => {}
 const onImportDrop = (event) => {
   const file = event.dataTransfer?.files?.[0]
   if (file) importFile.value = file
@@ -326,7 +312,7 @@ const onImportFileChange = (event) => {
 const handleImportCharacter = async () => {
   if (!canStartImport.value) return
   created.value = ''
-  try {
+  await report(async () => {
     const result = await importCharacter({
       file: importFile.value,
       engine: 'musetalk',
@@ -340,10 +326,8 @@ const handleImportCharacter = async () => {
     importAvatarId.value = ''
     importFaceDetector.value = 's3fd'
     if (importFileInput.value) importFileInput.value.value = ''
-    emit('notification', t('notifications.avatarImported'), 'success')
-  } catch (error) {
-    emit('notification', error.message, 'error')
-  }
+    return t('notifications.avatarImported')
+  })
 }
 </script>
 

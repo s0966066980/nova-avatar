@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {
-  applyTurnCommitted,
-  isTurnCommitError,
-} from '../src/console/consoleTurnCommit.js'
+import { applyTurnCommitted } from '../src/console/consoleTurnCommit.js'
 
 test('輪次提交後控制台改為已播回覆並結束預覽', () => {
   const next = applyTurnCommitted(
@@ -67,7 +64,4 @@ test('成功提交不影響其他輪次，錯誤原因可辨識', () => {
 
   assert.equal(next[0].text, '上一輪')
   assert.equal(next[1].text, '實際唸出')
-  assert.equal(isTurnCommitError('tts_error_before_commit'), true)
-  assert.equal(isTurnCommitError('interrupt'), false)
-  assert.equal(isTurnCommitError('completed'), false)
 })

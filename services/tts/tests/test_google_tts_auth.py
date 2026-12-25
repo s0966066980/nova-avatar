@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import base64
 from concurrent.futures import ThreadPoolExecutor
+import importlib.util
 import json
+import os
 from pathlib import Path
 import threading
 
@@ -420,16 +422,27 @@ def test_auth_headers_and_status_fallback_to_api_key_and_adc(
 
 
 
-def test_configure_google_tts_script_writes_credentials_and_api_key_with_0600(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    import importlib.util
-
+@pytest.fixture
+def configure_script():
     script_path = Path(__file__).resolve().parents[1] / "scripts" / "configure-google-tts.py"
     spec = importlib.util.spec_from_file_location("configure_google_tts", script_path)
     assert spec and spec.loader
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
+    return mod
+
+
+def test_configure_google_tts_script_writes_credentials_and_api_key_with_0600(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, configure_script
+) -> None:
+    mod = configure_script
+    real_replace, modes = os.replace, []
+
+    def replace(source, target):
+        modes.append(os.stat(source).st_mode & 0o777)
+        real_replace(source, target)
+
+    monkeypatch.setattr(os, "replace", replace)
 
     _, pem = _generate_rsa_keypair()
     sa_path = _write_service_account(tmp_path / "secrets" / "sa.json", pem)
@@ -444,3 +457,30 @@ def test_configure_google_tts_script_writes_credentials_and_api_key_with_0600(
     mod.write_google_tts_env(env_path, mode="api_key", value="AIzaTestKey123")
     assert (env_path.stat().st_mode & 0o777) == 0o600
     assert env_path.read_text(encoding="utf-8") == "NOVA_GOOGLE_TTS_API_KEY=AIzaTestKey123\n"
+    assert modes == [0o600, 0o600]
+
+
+def test_configure_google_tts_script_refuses_a_symlinked_target(tmp_path: Path, configure_script) -> None:
+    elsewhere = tmp_path / "elsewhere.env"
+    elsewhere.write_text("old\n", encoding="utf-8")
+    env_path = tmp_path / "google_tts.env"
+    env_path.symlink_to(elsewhere)
+    with pytest.raises(ValueError, match="symlink"):
+        configure_script.write_google_tts_env(env_path, mode="api_key", value="AIzaTestKey123")
+    assert env_path.is_symlink() and elsewhere.read_text(encoding="utf-8") == "old\n"
+
+
+def test_configure_google_tts_script_keeps_the_old_file_when_the_write_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, configure_script
+) -> None:
+    env_path = tmp_path / "google_tts.env"
+    env_path.write_text("old\n", encoding="utf-8")
+
+    def boom(*_args):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(os, "replace", boom)
+    with pytest.raises(OSError, match="disk full"):
+        configure_script.write_google_tts_env(env_path, mode="api_key", value="AIzaTestKey123")
+    assert env_path.read_text(encoding="utf-8") == "old\n"
+    assert [item.name for item in tmp_path.iterdir()] == ["google_tts.env"]

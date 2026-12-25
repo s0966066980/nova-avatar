@@ -153,15 +153,6 @@ CURATED_MODELS: dict[str, CuratedEmbeddingModel] = {spec.id: spec for spec in _C
 _CURATED_FILENAMES: frozenset[str] = frozenset(spec.filename for spec in _CURATED_SPECS)
 
 
-def _format_bytes(size: int) -> str:
-    value = float(max(0, size))
-    for unit in ("B", "KB", "MB", "GB", "TB"):
-        if value < 1024 or unit == "TB":
-            return f"{int(value)} {unit}" if unit in {"B", "KB"} else f"{value:.1f} {unit}"
-        value /= 1024
-    return ""
-
-
 def _safe_local_id(stem: str) -> str:
     cleaned = _SAFE_LOCAL_ID_RE.sub("-", stem).strip("-")
     if not cleaned:
@@ -186,16 +177,6 @@ def _default_model_probe(base_url: str) -> str:
         return str(data[0]["id"])
     except (requests.RequestException, ValueError, AttributeError, LookupError, TypeError):
         return ""
-
-
-def _tail_log(path: Optional[Path], lines_count: int = 6) -> str:
-    if path is None or not path.is_file():
-        return ""
-    try:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return ""
-    return " | ".join(line.strip() for line in lines[-lines_count:] if line.strip())
 
 
 def _atexit_close(ref: "weakref.ReferenceType[EmbeddingSupervisor]") -> None:
@@ -542,7 +523,7 @@ class EmbeddingSupervisor:
                 context_size=ctx,
                 languages="本機自訂",
                 license="自訂權重",
-                size_label=_format_bytes(size_bytes),
+                size_label=llamacpp._format_bytes(size_bytes),
                 source="local",
                 downloaded=True,
                 active=(model_id == active_id),
@@ -851,7 +832,7 @@ class EmbeddingSupervisor:
         deadline = time.monotonic() + self._startup_timeout
         while time.monotonic() < deadline:
             if proc.poll() is not None:
-                detail = _tail_log(self._log_path)
+                detail = llamacpp._tail_log(self._log_path)
                 self._stop_owned_process()
                 suffix = f"：{detail}" if detail else ""
                 self._last_error = f"本機嵌入服務啟動後即退出{suffix}"

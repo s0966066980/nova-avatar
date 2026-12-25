@@ -68,6 +68,7 @@ export function createKnowledgeApi(fetchImpl = (...args) => globalThis.fetch(...
     getChunks: (id, docId) => get(`${documentPath(id, docId)}/chunks`),
     deleteDocument: (id, docId) => request('DELETE', documentPath(id, docId)),
     testRetrieval: (question, datasetIds) => post(`${BASE}/test`, { question, dataset_ids: datasetIds }),
+    testProfileScope: (profileId, selection, question) => post(`${BASE}/test`, { profile_id: profileId, selection, question }),
     listModels: () => get(`${BASE}/models`),
     downloadModel: modelId => post(`${BASE}/models/download`, { model_id: modelId }),
     activateModel: body => post(`${BASE}/models/activate`, body),

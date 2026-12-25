@@ -42,7 +42,7 @@ export async function fetchJsonWithTimeout(url, options = {}, timeoutMs = STAGE_
     let data = null
     try {
       data = await response.json()
-    } catch (error) {
+    } catch {
       if (controller.signal.aborted) throw controller.signal.reason
     }
     return { ok: Boolean(response.ok), status: response.status, data }

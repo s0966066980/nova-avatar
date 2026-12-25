@@ -11,7 +11,7 @@ from nova_core.greetings.content import validate_interval, validate_content
 from nova_contracts.avatar import AvatarService
 from nova_contracts.common import ServiceError
 from nova_core.server.runtime_settings import shared
-from nova_core.server.runtime_settings.shared import SettingsError
+from nova_core.server.runtime_settings.shared import SettingsError, _validate_int_range
 
 
 DEFAULT_STAGE_CAPTION_MAX_CHARS = 120
@@ -100,34 +100,8 @@ MAX_BOARD_HEIGHT = 720
 
 def validate_stage_caption_max_chars(value) -> int:
     """驗證舞台字幕顯示上限。"""
-    if isinstance(value, bool):
-        raise ValueError("舞台字幕顯示上限必須是整數")
-    try:
-        normalized = int(value)
-    except (TypeError, ValueError) as exc:
-        raise ValueError("舞台字幕顯示上限必須是整數") from exc
-    if isinstance(value, float) and not value.is_integer():
-        raise ValueError("舞台字幕顯示上限必須是整數")
-    if not MIN_STAGE_CAPTION_MAX_CHARS <= normalized <= MAX_STAGE_CAPTION_MAX_CHARS:
-        raise ValueError(
-            f"舞台字幕顯示上限必須介於 {MIN_STAGE_CAPTION_MAX_CHARS} 到 "
-            f"{MAX_STAGE_CAPTION_MAX_CHARS} 之間"
-        )
-    return normalized
-
-
-def _validate_int_range(value, *, field: str, minimum: int, maximum: int) -> int:
-    if isinstance(value, bool):
-        raise ValueError(f"{field}必須是整數")
-    try:
-        normalized = int(value)
-    except (TypeError, ValueError) as exc:
-        raise ValueError(f"{field}必須是整數") from exc
-    if isinstance(value, float) and not value.is_integer():
-        raise ValueError(f"{field}必須是整數")
-    if not minimum <= normalized <= maximum:
-        raise ValueError(f"{field}必須介於 {minimum} 到 {maximum} 之間")
-    return normalized
+    return _validate_int_range(value, field="舞台字幕顯示上限", minimum=MIN_STAGE_CAPTION_MAX_CHARS,
+                               maximum=MAX_STAGE_CAPTION_MAX_CHARS)
 
 
 def validate_board_style(value) -> str:

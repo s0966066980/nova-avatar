@@ -4,10 +4,10 @@
 """執行時設定：數位人切換、嘴型畫質與輸出尺寸。"""
 from __future__ import annotations
 
-import gc
 from typing import Any, Dict
 from nova_contracts.avatar import AvatarService
 from nova_contracts.common import ServiceError
+from nova_core.profiles.coordinator import _release_gpu_memory
 from nova_core.utils.avatar_ids import is_safe_avatar_id
 from nova_core.utils.logging import logger
 from nova_core.server.runtime_settings import shared
@@ -215,7 +215,7 @@ def _reload_avatar(
 
         if load_model and old_model is not new_model:
             del old_model, old_avatar
-            _release_gpu_resources(clear_state=False)
+            _release_gpu_memory()
 
         logger.info(f"數字人已切換: {previous} -> {engine}/{avatar_id}")
         return {
@@ -237,19 +237,3 @@ def _reload_avatar(
         raise SettingsError(f"切換數字人失敗: {exc}", status=500) from exc
     finally:
         state.switching = False
-
-
-def _release_gpu_resources(*, clear_state: bool = True) -> None:
-    from nova_core.server.state import state
-
-    if clear_state:
-        state.model = None
-        state.avatar = None
-    gc.collect()
-    try:
-        import torch
-
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
-    except Exception:
-        pass

@@ -62,7 +62,7 @@ const Panel = await loadComponent(new URL('../src/components/SettingsPanel.vue',
   './settings/SettingsRecycleBin.vue': { default: { props: ['title', 'rows', 'labelKey', 'busy', 'purgeable'], emits: ['restore', 'purge'], setup: () => () => h('div') } },
   '../composables/useI18n': { useI18n: () => ({ t: key => key, setLocale() {} }) },
   '../composables/useRuntimeSettings': { useRuntimeSettings: () => ({ ...useRuntimeSettings(),
-    loadRuntimeSettings: async () => {}, loadOllamaModels: async () => {},
+    loadRuntimeSettings: async () => {},
     loadBackgrounds: async () => {}, loadArchivedCharacters: async () => {},
     applyStageSettings: async () => { saves.push('stage') },
     applyVisitorSettings: async () => { saves.push('interaction') },
@@ -120,8 +120,7 @@ test('儲存排版頁只套用本頁，不提交訪客設定且不離開目前�
   settings.selectedCaptionX.value = 55
   settings.selectedVisitorResetSeconds.value = 120
   settings.vadDraft.threshold = .8
-  let closed = 0
-  const view = mount(Panel, { initialTab: 'stage', onCloseSettings: () => { closed++ } })
+  const view = mount(Panel, { initialTab: 'stage' })
   t.after(() => {
     view.unmount(); globalThis.window = previousWindow; globalThis.fetch = previousFetch
     Object.defineProperty(globalThis, 'localStorage', storageDescriptor)
@@ -132,7 +131,6 @@ test('儲存排版頁只套用本頁，不提交訪客設定且不離開目前�
   await button(view.root, '儲存並套用本頁設定').props.onClick()
   await settle()
   assert.deepEqual(saves, ['stage'])
-  assert.equal(closed, 0)
   assert.equal(button(view.root, '舞台與看板排版').props['aria-selected'], true)
   assert.equal(settings.selectedVisitorResetSeconds.value, 120)
 })
@@ -143,9 +141,8 @@ test('對話設定分類沿用目前場次、轉送摘要，設定中心不再�
   globalThis.localStorage = { getItem: () => null, setItem() {} }
   globalThis.fetch = async () => ({ ok: true, json: async () => ({ code: 0, data: {} }) })
   const summaries = []
-  let returned = 0
   const view = mount(Panel, { initialTab: 'conversation', sessionId: 7,
-    onConversationSummary: value => summaries.push(value), onCloseSettings: () => returned++ })
+    onConversationSummary: value => summaries.push(value) })
   t.after(() => { view.unmount(); globalThis.window = previousWindow; globalThis.fetch = previousFetch; globalThis.localStorage = previousStorage })
   await settle()
   assert.equal(button(view.root, '對話記憶與語系').props['aria-selected'], true)
@@ -154,7 +151,6 @@ test('對話設定分類沿用目前場次、轉送摘要，設定中心不再�
   assert.equal(all(view.root, node => node.props.class === 'settings-fixed-footer')[0].style.display, 'none',
     '記憶與語系沿用自己的套用操作，不顯示其他分類的儲存鈕')
   assert.ok(!button(view.root, '返回控制台'), '回到控制台改用頂列的檢視切換')
-  assert.equal(returned, 0)
 })
 
 test('數位人、AI 與知識設定分成三個分頁，方向鍵切換，組合分頁顯示未儲存數', async t => {

@@ -11,7 +11,7 @@ function setup(t, { backendReady = true, modelReady = true, vad = false, open } 
   t.mock.method(console, 'error', () => {})
   const messages = []
   const captures = []
-  const calls = { stop: 0, interrupt: 0, record: 0 }
+  const calls = { stop: 0, interrupt: 0 }
   const connectionStatus = ref('disconnected')
   const sessionId = ref(0)
   const voiceState = ref('disconnected')
@@ -40,8 +40,6 @@ function setup(t, { backendReady = true, modelReady = true, vad = false, open } 
     avatarSpeaking: computed(() => voiceState.value === 'avatar_speaking'),
     backendReady: ref(backendReady),
     modelReady: ref(modelReady),
-    appSettings: ref({ autoRecord: false }),
-    startRecord: () => { calls.record += 1 },
     showNotification: (message, type) => messages.push([message, type]),
     t: (key) => key
   })

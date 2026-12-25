@@ -698,7 +698,7 @@ def _tail_log(path: Optional[Path], n: int = 6) -> str:
     if path is None:
         return ""
     try:
-        lines = path.read_text(errors="replace").splitlines()
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
         return ""
     return " | ".join(line.strip() for line in lines[-n:] if line.strip())
