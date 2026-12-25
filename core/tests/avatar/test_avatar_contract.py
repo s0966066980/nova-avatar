@@ -55,7 +55,7 @@ def _renderer():
 
     return BaseAvatar(SimpleNamespace(
         model=SimpleNamespace(type="none"), audio=SimpleNamespace(fps=50),
-        video=SimpleNamespace(max_height=0), sessionid=7, customopt=[],
+        video=SimpleNamespace(max_height=0), sessionid=7,
     ))
 
 

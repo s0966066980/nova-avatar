@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import os
 import subprocess
 import threading
 from pathlib import Path
@@ -387,7 +388,7 @@ def recording_avatar(tmp_path, monkeypatch, wait=None):
     monkeypatch.setattr(avatar_base, "RECORDS_DIR", tmp_path / "records")
     monkeypatch.setattr(avatar_base.tempfile, "tempdir", str(tmp_path))
     monkeypatch.setattr(avatar_base.subprocess, "Popen", lambda *_a, **_k: FakePipe(wait))
-    monkeypatch.setattr(avatar_base.os, "system", forbid)
+    monkeypatch.setattr(os, "system", forbid)
     avatar.start_recording()
     avatar.record_video_data(np.zeros((4, 6, 3), np.uint8))
     avatar.record_audio_data(np.zeros(320, np.int16))

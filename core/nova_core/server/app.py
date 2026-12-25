@@ -7,7 +7,6 @@
 # Based on LiveTalking (C) 2024 LiveTalking@lipku https://github.com/lipku/LiveTalking (Apache-2.0).
 
 """主啟動檔案"""
-import json
 import logging
 import sys
 import time
@@ -192,12 +191,6 @@ def main():
     from nova_llm.adapter import create_llm_service
 
     state.llm = create_llm_service()
-    
-    # 載入自定義影片配置
-    state.config.customopt = []
-    if state.config.custom_video.config_path:
-        with open(state.config.custom_video.config_path, 'r') as file:
-            state.config.customopt = json.load(file)
     
     _load_startup_models()
 

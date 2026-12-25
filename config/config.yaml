@@ -162,7 +162,3 @@ video:
   width: 450
   height: 450
   fps: 25
-
-# CustomVideo配置資訊
-custom_video:
-  config_path: ''

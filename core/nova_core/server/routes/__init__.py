@@ -6,7 +6,7 @@
 from .webrtc import offer
 from .chat import human, interrupt_talk, is_speaking, clear_history
 from .audio import humanaudio, asr
-from .video import set_audiotype, record, download_record
+from .video import record, download_record
 from .health import health_check
 from .voice_tests import list_voice_tests, run_voice_test, clear_voice_tests
 from .knowledge import (
@@ -81,7 +81,6 @@ __all__ = [
     'clear_history',
     'humanaudio',
     'asr',
-    'set_audiotype',
     'record',
     'download_record',
     'health_check',

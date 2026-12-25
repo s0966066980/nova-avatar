@@ -330,7 +330,7 @@ def test_the_renderer_builds_no_tts_and_asks_the_core_whether_pcm_is_due():
 
     renderer = BaseAvatar(SimpleNamespace(
         model=SimpleNamespace(type="none"), audio=SimpleNamespace(fps=50),
-        sessionid=1, customopt=[],
+        sessionid=1,
     ))
 
     assert not hasattr(renderer, "tts")

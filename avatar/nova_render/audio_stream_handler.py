@@ -115,11 +115,6 @@ class BaseAudioStreamHandler:
         return frame, type, eventpoint 
 
     def _idle_audio_frame(self):
-        if self.parent and getattr(self.parent, "curr_state", 0) > 1:
-            return (
-                self.parent.get_audio_stream(self.parent.curr_state),
-                self.parent.curr_state,
-            )
         return np.zeros(self.chunk, dtype=np.float32), 1
 
     def get_audio_frames(self, count: int):

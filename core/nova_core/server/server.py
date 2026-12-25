@@ -163,7 +163,6 @@ def create_app(*, frontend_dir: Path | None = None):
     app.router.add_post("/human", routes.human)
     app.router.add_post("/humanaudio", routes.humanaudio)
     app.router.add_post("/asr", routes.asr)
-    app.router.add_post("/set_audiotype", routes.set_audiotype)
     app.router.add_post("/record", routes.record)
     app.router.add_post("/interrupt_talk", routes.interrupt_talk)
     app.router.add_post("/is_speaking", routes.is_speaking)
