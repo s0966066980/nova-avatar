@@ -33,6 +33,8 @@ class DirectFrameSink:
         return None
 
     def emit(self, samples: np.ndarray, eventpoint: dict) -> None:
+        # Availability can start speculative synthesis; it is not a playback
+        # commit. The bounded playback queue may block below, independently.
         self.first_pcm.set()
         self.sink.put_audio_frame(samples, eventpoint)
 

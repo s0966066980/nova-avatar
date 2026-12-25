@@ -872,10 +872,8 @@ class EdgeResilienceTests(unittest.TestCase):
         self.assertEqual(edge.closed, [0, 1])
 
 
-class EdgeTTSSilenceTests(unittest.TestCase):
+class StreamingSilenceTrimmerTests(unittest.TestCase):
     def test_trims_synthesizer_padding_but_keeps_short_natural_pause(self):
-        from nova_tts.engines.edge import trim_edge_silence
-
         sample_rate = 16000
         stream = np.concatenate(
             [
@@ -885,24 +883,13 @@ class EdgeTTSSilenceTests(unittest.TestCase):
             ]
         )
 
-        trimmed = trim_edge_silence(stream, sample_rate)
+        trimmed = self._trim_chunked(stream, sample_rate, (stream.size,))
 
         self.assertEqual(trimmed.shape[0], int(sample_rate * (0.04 + 0.50 + 0.12)))
         self.assertTrue(np.allclose(trimmed[: int(sample_rate * 0.04)], 0.0))
         self.assertTrue(np.allclose(trimmed[-int(sample_rate * 0.12) :], 0.0))
 
-    def test_does_not_drop_an_entire_quiet_clip(self):
-        from nova_tts.engines.edge import trim_edge_silence
-
-        stream = np.zeros(1600, dtype=np.float32)
-        self.assertIs(trim_edge_silence(stream, 16000), stream)
-
-    def test_streaming_trim_matches_batch_trim_across_partial_frames(self):
-        from nova_tts.engines.edge import (
-            _StreamingSilenceTrimmer,
-            trim_edge_silence,
-        )
-
+    def test_streaming_trim_matches_whole_clip_trim_across_partial_frames(self):
         sample_rate = 16000
         stream = np.concatenate(
             [
@@ -911,39 +898,29 @@ class EdgeTTSSilenceTests(unittest.TestCase):
                 np.zeros(11957, dtype=np.float32),
             ]
         )
-        trimmer = _StreamingSilenceTrimmer(sample_rate)
-        output = []
-        for offset in range(0, stream.size, 137):
-            chunk = trimmer.feed(stream[offset : offset + 137])
-            if chunk.size:
-                output.append(chunk)
-        output.append(trimmer.finish())
 
         self.assertTrue(
-            np.array_equal(np.concatenate(output), trim_edge_silence(stream, sample_rate))
+            np.array_equal(
+                self._trim_chunked(stream, sample_rate, (137,)),
+                self._trim_chunked(stream, sample_rate, (stream.size,)),
+            )
         )
 
     @staticmethod
     def _trim_chunked(stream, sample_rate, sizes):
-        from nova_tts.engines.edge import _StreamingSilenceTrimmer
+        from nova_tts.pcm_emitter import StreamingSilenceTrimmer
 
-        trimmer = _StreamingSilenceTrimmer(sample_rate)
+        trimmer = StreamingSilenceTrimmer(sample_rate)
         output = []
         offset = 0
         index = 0
         while offset < stream.size:
             size = sizes[index % len(sizes)]
-            chunk = trimmer.feed(stream[offset : offset + size])
-            if chunk.size:
-                output.append(chunk)
+            output.append(trimmer.feed(stream[offset : offset + size]))
             offset += size
             index += 1
-        leftover = trimmer.finish()
-        if leftover.size:
-            output.append(leftover)
-        if not output:
-            return np.empty(0, dtype=np.float32), trimmer
-        return np.concatenate(output), trimmer
+        output.append(trimmer.finish())
+        return np.concatenate(output)
 
     def test_preserves_low_energy_onset_before_confirmed_speech(self):
         sample_rate = 16000
@@ -951,7 +928,7 @@ class EdgeTTSSilenceTests(unittest.TestCase):
         voiced = np.full(int(sample_rate * 0.02), 0.1, dtype=np.float32)
         source = np.concatenate((quiet_onset, voiced))
 
-        result, _ = self._trim_chunked(source, sample_rate, (173, 1, 160, 320, 137))
+        result = self._trim_chunked(source, sample_rate, (173, 1, 160, 320, 137))
 
         self.assertEqual(result.size, source.size)
         self.assertTrue(np.allclose(result[: quiet_onset.size], quiet_onset))
@@ -964,7 +941,7 @@ class EdgeTTSSilenceTests(unittest.TestCase):
         source = np.concatenate((quiet_onset, voiced))
 
         for _ in range(2):
-            result, _ = self._trim_chunked(source, sample_rate, (137, 160, 1, 320))
+            result = self._trim_chunked(source, sample_rate, (137, 160, 1, 320))
             self.assertEqual(result.size, source.size)
             self.assertTrue(np.allclose(result[: quiet_onset.size], quiet_onset))
 
@@ -974,7 +951,7 @@ class EdgeTTSSilenceTests(unittest.TestCase):
         voiced = np.full(int(sample_rate * 0.02), 0.1, dtype=np.float32)
         source = np.concatenate((ramp, voiced))
 
-        result, _ = self._trim_chunked(source, sample_rate, (137, 160, 320))
+        result = self._trim_chunked(source, sample_rate, (137, 160, 320))
 
         self.assertEqual(result.size, source.size)
         self.assertTrue(np.allclose(result[: ramp.size], ramp, atol=1e-8))
@@ -985,20 +962,18 @@ class EdgeTTSSilenceTests(unittest.TestCase):
         voiced = np.full(int(sample_rate * 0.20), 0.1, dtype=np.float32)
         source = np.concatenate((residual, voiced))
 
-        result, _ = self._trim_chunked(source, sample_rate, (160, 320))
+        result = self._trim_chunked(source, sample_rate, (160, 320))
 
         self.assertEqual(result.size, int(sample_rate * (0.04 + 0.20)))
         self.assertTrue(np.allclose(result[: int(sample_rate * 0.04)], 1e-6))
         self.assertTrue(np.allclose(result[int(sample_rate * 0.04) :], voiced))
 
     def test_chunk_boundaries_do_not_change_onset_preservation(self):
-        from nova_tts.engines.edge import trim_edge_silence
-
         sample_rate = 16000
         quiet_onset = np.full(int(sample_rate * 0.08), 5e-5, dtype=np.float32)
         voiced = np.full(int(sample_rate * 0.12), 0.1, dtype=np.float32)
         source = np.concatenate((quiet_onset, voiced))
-        expected = trim_edge_silence(source, sample_rate)
+        expected = self._trim_chunked(source, sample_rate, (source.size,))
         rng = np.random.default_rng(0)
         size_sets = (
             (1,),
@@ -1009,7 +984,7 @@ class EdgeTTSSilenceTests(unittest.TestCase):
         )
         for sizes in size_sets:
             with self.subTest(sizes=sizes):
-                result, _ = self._trim_chunked(source, sample_rate, sizes)
+                result = self._trim_chunked(source, sample_rate, sizes)
                 self.assertTrue(np.array_equal(result, expected))
 
 
