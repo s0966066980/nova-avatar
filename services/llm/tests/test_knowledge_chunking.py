@@ -58,3 +58,11 @@ def test_default_context_keeps_the_existing_chunk_size(tmp_path: Path) -> None:
     chunks = _embed(tmp_path, context_size=2048)
 
     assert max(len(chunk) for chunk in chunks) == MAX_SPLIT_CHARS
+
+
+def test_a_whole_indexed_chunk_reaches_the_model():
+    from nova_llm.knowledge.parsers import MAX_SPLIT_CHARS
+    from nova_llm.knowledge.text_rules import retrieval_prompt
+
+    chunk = "票" * (MAX_SPLIT_CHARS - 1) + "尾"
+    assert chunk in retrieval_prompt([{"document_name": "票價", "content": chunk}])

@@ -12,7 +12,8 @@ from typing import Any
 from nova_llm.knowledge.config import KnowledgeError
 
 MAX_CHUNKS = 4
-MAX_CHUNK_CHARS = 800
+# Longest indexed chunk; retrieval passes the whole chunk to the model.
+MAX_CHUNK_CHARS = 1000
 _EDITABLE_EXTENSIONS = frozenset({".txt", ".md"})
 
 

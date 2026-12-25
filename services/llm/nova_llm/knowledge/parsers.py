@@ -13,10 +13,12 @@ from haystack import Document
 from haystack.components.preprocessors import DocumentSplitter
 from pypdf import PdfReader
 
+from nova_llm.knowledge.text_rules import MAX_CHUNK_CHARS
+
 SUPPORTED_EXTENSIONS = frozenset({".txt", ".md", ".pdf", ".docx"})
 
 # Strictly under a 2048-token embedding context even for dense CJK text.
-MAX_SPLIT_CHARS = 1000
+MAX_SPLIT_CHARS = MAX_CHUNK_CHARS
 SPLIT_OVERLAP_CHARS = 120
 # Tokens reserved for special tokens such as [CLS]/[SEP]; see max_chars_for_context.
 _CONTEXT_RESERVED_TOKENS = 48
