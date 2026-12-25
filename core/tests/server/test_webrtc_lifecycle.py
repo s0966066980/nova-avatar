@@ -137,6 +137,19 @@ def test_microphone_preparation_runs_in_parallel_with_negotiation(rtc):
     asyncio.run(run())
 
 
+@pytest.mark.parametrize("connection_state, kept", [("connecting", 0), ("connected", 1)])
+def test_page_gone_before_ice_completes_releases_its_place(rtc, monkeypatch, connection_state, kept):
+    monkeypatch.setattr(webrtc, "CONNECT_TIMEOUT_SECONDS", .01)
+
+    async def run():
+        assert (await webrtc.offer(rtc.request("stage"))).status == 200
+        rtc.peers[0].connectionState = connection_state
+        await asyncio.sleep(.05)
+        assert state.count_sessions("stage") == kept
+        assert (await webrtc.offer(rtc.request("stage"))).status == (429 if kept else 200)
+    asyncio.run(run())
+
+
 def test_voice_cleanup_failure_still_closes_the_peer(rtc):
     async def run():
         await webrtc.offer(rtc.request())
