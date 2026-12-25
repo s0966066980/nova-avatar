@@ -807,6 +807,19 @@ class SessionThreadSafetyTests(unittest.IsolatedAsyncioTestCase):
         session._emit("state", state="probe")
         self.assertEqual(events[-1].get("state"), "probe")
 
+    async def test_reopening_the_microphone_recovers_from_a_failed_preparation(self):
+        session, _events = self.make_session()
+        session.config.vad.enabled = True
+        session._prepare_sync = Mock(side_effect=[RuntimeError("CUDA out of memory"), None])
+        await session.prepare()
+        self.assertFalse(session._gate_open)
+
+        session.handle_control(json.dumps({"type": "capture", "enabled": True}))
+        await asyncio.sleep(0.05)
+
+        self.assertEqual(session._prepare_error, "")
+        self.assertTrue(session._gate_open)
+
     async def test_tts_failure_without_event_loop_is_dropped(self):
         session, events = self.make_session()
         eventpoint = self.register_fragment(session, "orphan-turn")

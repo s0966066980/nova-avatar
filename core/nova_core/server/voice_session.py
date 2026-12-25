@@ -217,6 +217,13 @@ class VoiceTurnSession:
         self._board_display_receipts = RecentKeys(256)
         self._conversation_dirty = False
         self._idle_reset_task: Optional[asyncio.Task] = None
+        # When the running countdown started, and where the next one resumes.
+        self._idle_started_at: Optional[float] = None
+        self._idle_resume_from: Optional[float] = None
+        # The turn of speech still being captured, and the idle state (dirty,
+        # countdown start) it goes back to when that sound is discarded.
+        self._capture_turn_id: Optional[str] = None
+        self._before_speech: Optional[tuple[bool, Optional[float]]] = None
         from nova_core.server.attachments import AttachmentStore
         self.attachments = AttachmentStore()
         self._attachment_busy = 0
@@ -331,6 +338,7 @@ class VoiceTurnSession:
             self._emit("state", state="paused")
             return
         self._preparing = True
+        self._prepare_error = ""
         self._close_gate()
         self._emit("state", state="preparing")
         loop = asyncio.get_running_loop()
@@ -436,7 +444,7 @@ class VoiceTurnSession:
                 self._emit("state", state="paused")
                 self._finalize_task = self._spawn(self._finalize_capture())
                 return
-            if enabled and self._stt is None and not self._preparing:
+            if enabled and (self._stt is None or self._prepare_error) and not self._preparing:
                 self._preparing = True
                 self._spawn(self.prepare())
             if enabled and self._output_active:
@@ -634,16 +642,20 @@ class VoiceTurnSession:
         if (not was_speaking and is_speaking) or segments:
             self.greetings.reset(stop_playing=preparing_at_input)
         if not was_speaking and is_speaking:
-            self._turn_id = uuid4().hex
-            self._start_turn_context(self._turn_id)
+            self._begin_speech_turn()
+            self._capture_turn_id = self._turn_id
             self._emit("state", state="speech_detected")
         if not segments:
+            if was_speaking and not is_speaking and self._capture_turn_id is not None:
+                # VAD dropped a sound shorter than min_speech_ms, such as a cough.
+                self._release_rejected_speech_turn(self._capture_turn_id, self._generation)
             return
         # max_speech_ms and normal endpointing both finalize exactly one turn.
+        if self._turn_id is None:
+            self._begin_speech_turn()
+        self._capture_turn_id = None
         self._close_gate()
         segment = segments[0]
-        if self._turn_id is None:
-            self._turn_id = uuid4().hex
         self._start_turn_context(self._turn_id)
         self._metrics.mark_speech_end()
         endpoint_wait = getattr(segment, "endpoint_wait_ms", None)
@@ -764,10 +776,13 @@ class VoiceTurnSession:
             if self._closed or generation != self._generation:
                 return
             if not segments:
+                if self._capture_turn_id is not None:
+                    self._release_rejected_speech_turn(self._capture_turn_id, generation)
                 return
-            self._close_gate()
             if self._turn_id is None:
-                self._turn_id = uuid4().hex
+                self._begin_speech_turn()
+            self._capture_turn_id = None
+            self._close_gate()
             self._start_turn_context(self._turn_id)
             self._metrics.mark_speech_end()
             generation = self._generation
@@ -830,6 +845,7 @@ class VoiceTurnSession:
                 self._release_rejected_speech_turn(turn_id, generation)
                 return
             text = result.text.strip()
+            self._before_speech = None
             self._emit("user_transcript", text=text, turn_id=turn_id)
             await self._generate_turn(
                 text,
@@ -842,12 +858,27 @@ class VoiceTurnSession:
         except Exception as exc:
             self._handle_turn_error(exc, turn_id, generation)
 
+    def _begin_speech_turn(self) -> None:
+        """Open a turn for detected speech, remembering the idle state before it."""
+        before = (self._conversation_dirty, self._idle_started_at)
+        self._turn_id = uuid4().hex
+        self._start_turn_context(self._turn_id)
+        self._before_speech = before
+
+    def _discard_speech_turn(self) -> None:
+        """Forget discarded speech: it was no interaction, so the idle countdown resumes."""
+        self._turn_id = None
+        self._turn_task = None
+        self._capture_turn_id = None
+        if self._before_speech is not None:
+            self._conversation_dirty, self._idle_resume_from = self._before_speech
+            self._before_speech = None
+
     def _release_rejected_speech_turn(self, turn_id: str, generation: int) -> None:
         """Release a discarded speech turn and immediately resume listening."""
         if not self._is_current(turn_id, generation):
             return
-        self._turn_id = None
-        self._turn_task = None
+        self._discard_speech_turn()
         self._refresh_gate()
 
     async def _process_text_turn(
@@ -1888,6 +1919,7 @@ class VoiceTurnSession:
         if origin == "visitor":
             self.greeting_playback.cancel_trial()
             self._conversation_dirty = True
+            self._idle_resume_from = None
             self._cancel_idle_reset()
         if (
             self._turn_context is None
@@ -2062,6 +2094,7 @@ class VoiceTurnSession:
     def _cancel_idle_reset(self) -> None:
         task = self._idle_reset_task
         self._idle_reset_task = None
+        self._idle_started_at = None
         if task is not None and not task.done():
             task.cancel()
 
@@ -2069,7 +2102,8 @@ class VoiceTurnSession:
         """Count down independently for each idle console or stage conversation.
 
         The countdown starts when no turn is running and restarts after any
-        new interaction or turn ends.
+        new interaction or turn ends. Discarded speech is no interaction: the
+        countdown it paused resumes from its original start.
         """
         if self._role_coordinator is not None and not self._role_coordinator.input_allowed(self):
             self._cancel_idle_reset()
@@ -2089,24 +2123,29 @@ class VoiceTurnSession:
             loop = asyncio.get_running_loop()
         except RuntimeError:
             return
-        self._idle_reset_task = loop.create_task(self._reset_after_idle(delay))
+        started = self._idle_resume_from if self._idle_resume_from is not None else loop.time()
+        self._idle_resume_from = None
+        self._idle_started_at = started
+        self._idle_reset_task = loop.create_task(self._reset_after_idle(delay, loop.time() - started))
 
     def note_interaction(self) -> None:
         """Restart visitor deadlines; actual input also invalidates greeting preparation."""
         self.greetings.reset(stop_playing=True)
         self._conversation_dirty = True
+        self._before_speech = None
+        self._idle_resume_from = None
         self._cancel_idle_reset()
         self._schedule_idle_reset()
 
-    async def _reset_after_idle(self, delay: float) -> None:
+    async def _reset_after_idle(self, delay: float, elapsed: float = 0.0) -> None:
         try:
             full_delay = self._full_reset_delay()
             short_delay = min(float(getattr(self.config.stage, "clear_display_seconds", 15)), full_delay)
-            await asyncio.sleep(short_delay)
+            await asyncio.sleep(max(0.0, short_delay - elapsed))
             if self._conversation_dirty and self._is_conversation_idle():
                 self._emit('board_clear')
                 self._emit('answer_clear')
-            await asyncio.sleep(max(0.0, full_delay - short_delay))
+            await asyncio.sleep(max(0.0, full_delay - max(short_delay, elapsed)))
         except asyncio.CancelledError:
             return
         self._idle_reset_task = None
@@ -2151,6 +2190,7 @@ class VoiceTurnSession:
             from nova_core.server.conversations import configure_avatar
             configure_avatar(self.avatar, self._conversation)
         was_open = self._gate_open
+        capturing = self._capture_turn_id is not None and self._turn_id == self._capture_turn_id
         allowed = (
             not self._closed
             and not self._settings_switching
@@ -2166,8 +2206,15 @@ class VoiceTurnSession:
             and not self._output_active
             and self._turn_task is None
             and self._finalize_task is None
-            and (self._turn_id is None or self.is_greeting and not self.greeting_playback.started)
+            and (self._turn_id is None or capturing
+                 or self.is_greeting and not self.greeting_playback.started)
         )
+        if capturing:
+            if allowed and was_open:
+                return  # The visitor is mid-sentence and nothing closes the gate.
+            if self._finalize_task is None:
+                # The segmenter loses the unfinished speech with the gate.
+                self._discard_speech_turn()
         self._gate_open = allowed
         if allowed and not was_open:
             self._segmenter_reset_pending = True

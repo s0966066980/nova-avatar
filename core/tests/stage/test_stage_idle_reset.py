@@ -32,6 +32,25 @@ def forgetting(session):
     yield forget
 
 
+class ScriptedSegmenter:
+    """Reports the given speaking states, one per chunk, and never a finished segment."""
+
+    def __init__(self, speaking):
+        self._script = list(speaking)
+        self.is_speaking = False
+
+    def process(self, _pcm):
+        self.is_speaking = self._script.pop(0)
+        return []
+
+    def flush(self):
+        self.is_speaking = False
+        return []
+
+    def reset(self):
+        self.is_speaking = False
+
+
 class StageIdleResetTests(unittest.IsolatedAsyncioTestCase):
     def make_session(self, *, presenter="stage", seconds=DELAY, segment=None):
         config = SimpleNamespace(
@@ -120,6 +139,55 @@ class StageIdleResetTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0.6)
 
         clear.assert_called_once_with(SessionRef(session_id=7))
+
+    async def cough(self, session):
+        """VAD hears speech start, then drops the sound as shorter than min_speech_ms."""
+        session._segmenter = ScriptedSegmenter([True, False])
+        await session.feed_pcm(np.ones(512, dtype=np.int16))
+        self.assertIsNotNone(session._turn_id)
+        await session.feed_pcm(np.ones(512, dtype=np.int16))
+
+    async def test_a_cough_neither_holds_the_turn_nor_delays_the_reset(self):
+        session, _events = self.make_session(seconds=0.4)
+        with forgetting(session) as clear:
+            await self.finish_one_turn(session)
+            for _ in range(3):
+                await asyncio.sleep(0.1)
+                await self.cough(session)
+                self.assertIsNone(session._turn_id)
+                self.assertTrue(session._gate_open)
+            clear.assert_not_called()
+            await asyncio.sleep(0.2)  # 0.5 s after the turn, 0.2 s after the last cough
+
+        clear.assert_called_once_with(SessionRef(session_id=7))
+
+    async def test_a_cough_in_an_empty_venue_starts_no_visitor_conversation(self):
+        session, _events = self.make_session()
+        await self.cough(session)
+        self.assertFalse(session._conversation_dirty)
+        self.assertIsNone(session._idle_reset_task)
+
+    async def test_microphone_off_mid_speech_releases_the_turn(self):
+        for finalize in (False, True):
+            with self.subTest(finalize=finalize):
+                session, _events = self.make_session()
+                session._segmenter = ScriptedSegmenter([True])
+                await session.feed_pcm(np.ones(512, dtype=np.int16))
+                session.handle_control(json.dumps({"type": "capture", "enabled": False, "finalize": finalize}))
+                await asyncio.sleep(0.05)
+                self.assertIsNone(session._turn_id)
+                self.assertFalse(session._gate_open)
+                session.handle_control(json.dumps({"type": "capture", "enabled": True}))
+                self.assertTrue(session._gate_open)
+
+    async def test_a_gate_refresh_mid_speech_keeps_the_capture(self):
+        session, _events = self.make_session()
+        session._segmenter = ScriptedSegmenter([True])
+        await session.feed_pcm(np.ones(512, dtype=np.int16))
+        turn_id = session._turn_id
+        session._refresh_gate()
+        self.assertTrue(session._gate_open)
+        self.assertEqual(session._turn_id, turn_id)
 
     async def test_reset_happens_once_until_another_conversation_starts(self):
         session, _events = self.make_session()
