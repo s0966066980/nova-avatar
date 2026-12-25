@@ -25,6 +25,7 @@ from nova_core.server.runtime_settings import (
     MAX_STAGE_CAPTION_MAX_CHARS,
     MIN_STAGE_CAPTION_MAX_CHARS,
     SettingsError,
+    apply_stage_background,
     apply_stage_settings,
     _is_embedding_model,
     apply_llm_model,
@@ -312,6 +313,17 @@ class DefaultPromptSettingsTests(unittest.TestCase):
         self.assertEqual(result["caption_max_chars"], 360)
         self.assertEqual(result["board_style"], "glass")
         persist.assert_called_once_with(config)
+
+    def test_background_choice_survives_a_stage_save_made_while_it_loads(self):
+        config = Config()
+
+        def select(_background_id):
+            apply_stage_settings(config, {"caption_max_chars": 360})
+
+        with patch("nova_core.server.runtime_settings.shared.persist_runtime_overrides"):
+            apply_stage_background(config, "lobby", avatars=SimpleNamespace(select_background=select))
+        self.assertEqual(config.stage.background_id, "lobby")
+        self.assertEqual(config.stage.caption_max_chars, 360)
 
     def test_apply_stage_settings_updates_board_window(self):
         config = Config()
