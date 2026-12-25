@@ -17,7 +17,7 @@ import numpy as np
 from nova_core.config.schema import Config
 from clock_fakes import FakeClock
 from llm_fakes import FakeLlm, answering, reply_events
-from session_fakes import FakeAvatar
+from session_fakes import FakeAvatar, FakePlayer
 from nova_core.server.reply_streaming.latency_baseline import (
     CATEGORIES,
     FIXTURES,
@@ -347,25 +347,8 @@ class OutboundAudioPeakTests(unittest.IsolatedAsyncioTestCase):
 
         reported = []
 
-        class Player:
-            @staticmethod
-            def _start(_track):
-                return None
-
-            @staticmethod
-            def notify(_eventpoint):
-                return None
-
-            @staticmethod
-            def notify_media_timing(_kind, _seconds, _eventpoint=None):
-                return None
-
-            @staticmethod
-            def _stop(_track):
-                return None
-
-            @staticmethod
-            def notify_audio_activity(active, peak=None):
+        class Player(FakePlayer):
+            def notify_audio_activity(self, active, peak=None):
                 reported.append((active, peak))
 
         frame = AudioFrame(format="s16", layout="mono", samples=320)

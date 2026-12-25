@@ -5,14 +5,12 @@
 from __future__ import annotations
 
 import unittest
-from types import SimpleNamespace
 from unittest.mock import patch
 
 from edge_tts import communicate
 
 from nova_tts import edge_endpoint
-from edge_fakes import _mp3_fixture
-from edge_fakes import _handshake_error  # noqa: F401
+from edge_fakes import _handshake_error, _mp3_fixture, make_edge_tts
 import pytest
 
 pytestmark = pytest.mark.speech
@@ -81,8 +79,6 @@ class EdgeWorkerHostFailoverTests(unittest.TestCase):
         self.addCleanup(edge_endpoint.reset)
 
     def test_first_attempt_rejection_retries_on_the_other_host_and_speaks(self):
-        from nova_tts.engines.edge import EdgeTTS
-
         payload = _mp3_fixture()
         hosts_used = []
         frames = []
@@ -103,16 +99,7 @@ class EdgeWorkerHostFailoverTests(unittest.TestCase):
                 yield {"type": "audio", "data": payload}
 
         communicates = [Rejected, Working]
-        config = SimpleNamespace(
-            audio=SimpleNamespace(fps=50),
-            tts=SimpleNamespace(
-                ref_file="zh-TW-YunJheNeural",
-                edge_persistent_worker=True,
-                edge_prefetch=True,
-            ),
-        )
-        tts = EdgeTTS(config, Parent())
-        self.addCleanup(tts.close_worker)
+        tts = make_edge_tts(self, Parent())
 
         with patch(
             "nova_tts.engines.edge.edge_tts.Communicate",

@@ -5,6 +5,7 @@ from fractions import Fraction
 from types import SimpleNamespace
 
 import numpy as np
+from session_fakes import FakePlayer
 import pytest
 
 pytestmark = pytest.mark.conversation
@@ -553,25 +554,8 @@ class WebRTCMediaFenceTests(unittest.IsolatedAsyncioTestCase):
     async def test_video_repeats_last_valid_frame_when_gpu_is_late(self):
         from nova_core.server.webrtc_player import PlayerStreamTrack
 
-        class Player:
-            @staticmethod
-            def _start(_track):
-                return None
-
-            @staticmethod
-            def _stop(_track):
-                return None
-
-            @staticmethod
-            def notify(_eventpoint):
-                return None
-
-            @staticmethod
-            def notify_media_timing(_kind, _seconds, _eventpoint=None):
-                return None
-
         frame = SimpleNamespace(pts=None, time_base=None)
-        track = PlayerStreamTrack(Player(), kind="video")
+        track = PlayerStreamTrack(FakePlayer(), kind="video")
         await track.enqueue(frame)
 
         first = await track.recv()
@@ -842,27 +826,6 @@ class WebRTCMediaFenceTests(unittest.IsolatedAsyncioTestCase):
         generation = [1]
         stale_drops = []
 
-        class Player:
-            @staticmethod
-            def _start(_track):
-                return None
-
-            @staticmethod
-            def _stop(_track):
-                return None
-
-            @staticmethod
-            def notify(_eventpoint):
-                return None
-
-            @staticmethod
-            def notify_media_timing(_kind, _seconds, _eventpoint=None):
-                return None
-
-            @staticmethod
-            def notify_audio_activity(_active, _peak=None):
-                return None
-
         def event(frame_generation):
             return {
                 "turn_id": "turn-1",
@@ -883,7 +846,7 @@ class WebRTCMediaFenceTests(unittest.IsolatedAsyncioTestCase):
             )
 
         track = PlayerStreamTrack(
-            Player(),
+            FakePlayer(),
             kind="audio",
             media_guard=media_guard,
             on_stale_drop=lambda stage, reason: stale_drops.append((stage, reason)),
@@ -906,17 +869,9 @@ class WebRTCMediaFenceTests(unittest.IsolatedAsyncioTestCase):
         generation = [1]
         callbacks = []
 
-        class Player:
-            _start = staticmethod(lambda _track: None)
-            _stop = staticmethod(lambda _track: None)
-            notify = staticmethod(lambda _eventpoint: None)
-            notify_media_timing = staticmethod(
-                lambda _kind, _seconds, _eventpoint=None: None
-            )
-            notify_audio_activity = staticmethod(lambda _active, _peak=None: None)
-            notify_audio_frame = staticmethod(
-                lambda eventpoint, _active: callbacks.append(eventpoint["generation"])
-            )
+        class Player(FakePlayer):
+            def notify_audio_frame(self, eventpoint, _active):
+                callbacks.append(eventpoint["generation"])
 
         def event(value):
             return {"turn_id": "turn-1", "generation": value, "media_sequence": value}

@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
-from unittest.mock import MagicMock, Mock
+from unittest.mock import MagicMock
 
 from nova_core.config.schema import Config
 from nova_llm.engines.openai import OpenAILLM
@@ -16,6 +16,7 @@ from nova_llm.prompts import compose_system_prompt
 from nova_llm.router import ReplyMode
 from nova_core.profiles.routing import route_question
 from llm_fakes import FakeLlm
+from routing_fakes import routing_client
 from nova_core.profiles.store import ProfileStore
 import pytest
 
@@ -80,18 +81,9 @@ def _routing(raw, *, provider="llamacpp", model=E2B):
     config.llm.base_url = "http://127.0.0.1:18080/v1"
     library = _library(config)
     library["composition"]["enabled"] = True
-    response = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=raw))])
-    create = Mock(return_value=response)
-
-    class Client:
-        def __init__(self, **_):
-            self.chat = SimpleNamespace(completions=SimpleNamespace(create=create))
-
-        def close(self):
-            pass
-
+    client, create = routing_client(raw)
     routed = route_question(config, library, "main", "介紹你們的服務", [], {},
-                            llm=FakeLlm(routing_client_factory=Client))
+                            llm=FakeLlm(routing_client_factory=client))
     return routed, create.call_args.kwargs
 
 

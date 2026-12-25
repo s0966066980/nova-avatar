@@ -3,8 +3,6 @@
 
 """A specialist hands non-specialist questions back through the playback fence."""
 import asyncio
-import json
-from types import SimpleNamespace
 from unittest.mock import Mock
 from uuid import uuid4
 
@@ -12,6 +10,7 @@ import pytest
 
 from nova_core.profiles.routing import route_question
 from llm_fakes import FakeLlm
+from routing_fakes import routing_client
 from role_fakes import (answers, async_test, connect, field, remember, route_to,  # noqa: F401
                               session_history, wait_until)
 
@@ -220,13 +219,9 @@ async def test_reverse_handoff_checks_main_attachment_capability_before_announci
 
 def test_nonweather_routing_is_not_rejected_for_weather_location_fields(field):
     result = {'target': 'main', 'county': '臺北市', 'town': '中正區'}
-    response = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(result)))])
-    create = Mock(return_value=response)
-    class Client:
-        def __init__(self, **_): self.chat = SimpleNamespace(completions=SimpleNamespace(create=create))
-        def close(self): pass
+    client, create = routing_client(result)
     routed = route_question(field.state.config, field.library, 'weather',
-        '比較台北和高雄的公司服務', [], {}, llm=FakeLlm(routing_client_factory=Client))
+        '比較台北和高雄的公司服務', [], {}, llm=FakeLlm(routing_client_factory=client))
     assert routed['target'] == 'main'
     assert routed['county'] == routed['town'] == ''
     prompt = create.call_args.kwargs['messages'][0]['content']

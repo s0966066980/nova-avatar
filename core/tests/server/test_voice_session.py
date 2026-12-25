@@ -10,15 +10,14 @@ import numpy as np
 
 from nova_core.server.voice_session import (
     OUTPUT_STALL_FRAMES,
-    VoiceTurnSession,
     speech_input_rejection_reason,
 )
 from nova_contracts.llm import (BoardItemShown, BoardReceipt, BoardStart, ModelChunk, Outcome, ReplyDone,
                                 SpeechEnd, SpokenDelta)
 from nova_contracts.stt import Transcription, TranscriptionOptions
-from llm_fakes import FakeLlm, answering, reply_events, started as reply_started
+from llm_fakes import answering, reply_events, started as reply_started
 from clock_fakes import FakeClock
-from session_fakes import fake_stt, FakeAvatar, FakeSegmenter  # noqa: F401
+from session_fakes import FakeSegmenter, fake_stt, make_session
 import pytest
 
 pytestmark = pytest.mark.conversation
@@ -57,7 +56,7 @@ class VoiceTurnSessionTests(unittest.IsolatedAsyncioTestCase):
             sample_rate=16000,
             speech_ms=700,
         )
-        session, _, events = self.make_session(segment, clock=lambda: 0.0)
+        session, _, events = make_session(segment, clock=lambda: 0.0)
         session.config.asr = SimpleNamespace(
             min_speech_ms=450,
             min_audio_rms=0.003,
@@ -96,7 +95,7 @@ class VoiceTurnSessionTests(unittest.IsolatedAsyncioTestCase):
             sample_rate=16000,
             speech_ms=200,
         )
-        session, _, events = self.make_session(segment)
+        session, _, events = make_session(segment)
         session.config.asr = SimpleNamespace(
             min_speech_ms=450,
             min_audio_rms=0.003,
@@ -114,26 +113,12 @@ class VoiceTurnSessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(events[-1]["state"], "listening")
         await session.close()
 
-    def make_session(self, segment=None, *, clock=time.monotonic):
-        config = SimpleNamespace(
-            asr=SimpleNamespace(type="whisper", model_size="base"),
-            vad=SimpleNamespace(),
-            reply_streaming=SimpleNamespace(),
-        )
-        avatar = FakeAvatar()
-        session = VoiceTurnSession(7, config, avatar, clock=clock, llm=FakeLlm())
-        session._segmenter = FakeSegmenter(segment)
-        session._stt = fake_stt()
-        events = []
-        session.attach_event_sink(lambda raw: events.append(json.loads(raw)))
-        return session, avatar, events
-
     async def test_final_transcript_and_response_share_one_turn(self):
         segment = SimpleNamespace(
             audio=np.ones(1600, dtype=np.int16),
             sample_rate=16000,
         )
-        session, avatar, events = self.make_session(segment)
+        session, avatar, events = make_session(segment)
 
         # 串流時核心把口語增量切成可播回覆片段，每段由 LLM 審查後送進 avatar。
         def fake_llm(request):
@@ -176,7 +161,7 @@ class VoiceTurnSessionTests(unittest.IsolatedAsyncioTestCase):
         )
         for locale in ("zh-TW", "en-US"):
             with self.subTest(locale=locale):
-                session, _, _ = self.make_session(segment)
+                session, _, _ = make_session(segment)
                 session._conversation["locale"] = locale
                 session._stt = Mock(wraps=fake_stt("hello"))
                 with answering(session, "ok"):
@@ -196,7 +181,7 @@ class VoiceTurnSessionTests(unittest.IsolatedAsyncioTestCase):
             audio=np.ones(1600, dtype=np.int16),
             sample_rate=16000,
         )
-        session, _, _ = self.make_session(segment, clock=clock)
+        session, _, _ = make_session(segment, clock=clock)
 
         with answering(session, "您好"):
             await session.feed_pcm(np.ones(512, dtype=np.int16))
@@ -217,7 +202,7 @@ class VoiceTurnSessionTests(unittest.IsolatedAsyncioTestCase):
                 release.wait(timeout=0.15)
                 return []
 
-        session, _, _ = self.make_session()
+        session, _, _ = make_session()
         session._segmenter = SlowSegmenter()
 
         started_at = time.monotonic()
@@ -254,7 +239,7 @@ class VoiceTurnSessionTests(unittest.IsolatedAsyncioTestCase):
                     return object()
                 await keep_track_open.wait()
 
-        session, _, _ = self.make_session()
+        session, _, _ = make_session()
         session._resampler = SlowResampler()
 
         started_at = time.monotonic()
@@ -291,7 +276,7 @@ class VoiceTurnSessionTests(unittest.IsolatedAsyncioTestCase):
                     return object()
                 await keep_track_open.wait()
 
-        session, _, _ = self.make_session()
+        session, _, _ = make_session()
         session._resampler = FlakyResampler()
         session.start_track(TwoFrameTrack(), on_lost=lambda: lost.append(True))
         self.assertTrue(await asyncio.to_thread(resampled.wait, 1))
@@ -310,7 +295,7 @@ class VoiceTurnSessionTests(unittest.IsolatedAsyncioTestCase):
                 release.wait(timeout=0.15)
                 return []
 
-        session, _, _ = self.make_session()
+        session, _, _ = make_session()
         session._segmenter = SlowFlushSegmenter()
 
         started_at = time.monotonic()
@@ -327,7 +312,7 @@ class VoiceTurnSessionTests(unittest.IsolatedAsyncioTestCase):
         await session.close()
 
     async def test_outbound_audio_closes_gate_and_emits_speaking_edges(self):
-        session, _, events = self.make_session()
+        session, _, events = make_session()
         self.assertTrue(session._gate_open)
         session.on_output_audio(True)
         self.assertFalse(session._gate_open)
@@ -340,7 +325,7 @@ class VoiceTurnSessionTests(unittest.IsolatedAsyncioTestCase):
         await session.close()
 
     async def test_interrupt_flushes_old_turn_and_reopens_after_guard(self):
-        session, avatar, events = self.make_session()
+        session, avatar, events = make_session()
         session._turn_id = "old-turn"
 
         class MediaPlayer:
@@ -361,7 +346,7 @@ class VoiceTurnSessionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_talk_button_works_with_vad_off(self):
         spoken = SimpleNamespace(audio=np.ones(16000, dtype=np.int16) * 600, sample_rate=16000, speech_ms=700)
-        session, _, events = self.make_session()
+        session, _, events = make_session()
         session.config.vad.enabled = False
         session._prepare_sync = lambda: None
         session._segmenter.flush = lambda: [spoken]
@@ -385,7 +370,7 @@ class VoiceTurnSessionTests(unittest.IsolatedAsyncioTestCase):
     async def test_interrupting_with_vad_off_listens_only_while_the_button_is_held(self):
         for held in (True, False):
             with self.subTest(held=held):
-                session, _, _ = self.make_session()
+                session, _, _ = make_session()
                 session.config.vad.enabled = False
                 self.addAsyncCleanup(session.close)
                 session._turn_id = "old-turn"
@@ -398,7 +383,7 @@ class VoiceTurnSessionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_lost_release_does_not_keep_the_microphone_open(self):
         spoken = SimpleNamespace(audio=np.ones(16000, dtype=np.int16) * 600, sample_rate=16000, speech_ms=700)
-        session, _, _ = self.make_session(spoken)
+        session, _, _ = make_session(spoken)
         session.config.vad.enabled = False
         session._process_turn = AsyncMock()
         self.addAsyncCleanup(session.close)
@@ -419,7 +404,7 @@ class VoiceTurnSessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(session._gate_open)
 
     async def test_stage_without_vad_never_listens(self):
-        session, _, _ = self.make_session()
+        session, _, _ = make_session()
         session.config.vad.enabled = False
         session._presenter = "stage"
         self.addAsyncCleanup(session.close)
@@ -430,7 +415,7 @@ class VoiceTurnSessionTests(unittest.IsolatedAsyncioTestCase):
         session._prepare_sync.assert_not_called()
 
     async def test_replacement_turn_skips_the_capture_tail_guard(self):
-        session, avatar, events = self.make_session()
+        session, avatar, events = make_session()
 
         async def hold_turn(*_args, **_kwargs):
             await asyncio.Event().wait()
@@ -454,7 +439,7 @@ class VoiceTurnSessionTests(unittest.IsolatedAsyncioTestCase):
         await session.close()
 
     async def test_plain_interrupt_keeps_the_capture_tail_guard(self):
-        session, _avatar, _events = self.make_session()
+        session, _avatar, _events = make_session()
         session._turn_id = "old-turn"
         sleep = AsyncMock()
         with patch("nova_core.server.voice_session.asyncio.sleep", new=sleep):
@@ -463,7 +448,7 @@ class VoiceTurnSessionTests(unittest.IsolatedAsyncioTestCase):
         await session.close()
 
     async def test_avatar_media_guard_rejects_cancelled_generation(self):
-        session, avatar, _ = self.make_session()
+        session, avatar, _ = make_session()
         session._turn_id = "turn-1"
         session._start_turn_context("turn-1")
         eventpoint = {
@@ -493,7 +478,7 @@ class VoiceTurnSessionTests(unittest.IsolatedAsyncioTestCase):
             audio=np.ones(1600, dtype=np.int16),
             sample_rate=16000,
         )
-        session, avatar, _ = self.make_session(segment)
+        session, avatar, _ = make_session(segment)
         started = Event()
         release = Event()
         finished = Event()
@@ -523,7 +508,7 @@ class VoiceTurnSessionTests(unittest.IsolatedAsyncioTestCase):
             audio=np.ones(1600, dtype=np.int16),
             sample_rate=16000,
         )
-        session, avatar, _ = self.make_session(segment)
+        session, avatar, _ = make_session(segment)
         started = Event()
         release = Event()
         finished = Event()
@@ -548,22 +533,8 @@ class VoiceTurnSessionTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ReplyModeBehaviorTests(unittest.IsolatedAsyncioTestCase):
-    def make_session(self):
-        config = SimpleNamespace(
-            asr=SimpleNamespace(type="whisper", model_size="base"),
-            vad=SimpleNamespace(),
-            reply_streaming=SimpleNamespace(),
-        )
-        avatar = FakeAvatar()
-        session = VoiceTurnSession(7, config, avatar, llm=FakeLlm())
-        events = []
-        session.attach_event_sink(lambda raw: events.append(json.loads(raw)))
-        session._segmenter = FakeSegmenter()
-        session._stt = fake_stt()
-        return session, avatar, events
-
     async def test_text_turn_pauses_microphone_before_llm_or_avatar_output(self):
-        session, _avatar, events = self.make_session()
+        session, _avatar, events = make_session()
         microphone_segment = SimpleNamespace(
             audio=np.ones(1600, dtype=np.int16),
             sample_rate=16000,
@@ -585,7 +556,7 @@ class ReplyModeBehaviorTests(unittest.IsolatedAsyncioTestCase):
         await session.close()
 
     async def test_board_events_include_a_stable_board_id(self):
-        session, _avatar, events = self.make_session()
+        session, _avatar, events = make_session()
 
         def fake_llm(request):
             yield reply_started(request)
@@ -605,7 +576,7 @@ class ReplyModeBehaviorTests(unittest.IsolatedAsyncioTestCase):
         await session.close()
 
     async def test_display_receipt_is_forwarded_once_per_presenter_item(self):
-        session, _avatar, _events = self.make_session()
+        session, _avatar, _events = make_session()
 
         acknowledge = session._llm.acknowledge_board_item = Mock(return_value=Outcome(done=True))
         receipt = json.dumps(
@@ -630,7 +601,7 @@ class ReplyModeBehaviorTests(unittest.IsolatedAsyncioTestCase):
         await session.close()
 
     async def test_no_first_audio_fails_and_releases_turn(self):
-        session, avatar, events = self.make_session()
+        session, avatar, events = make_session()
 
         with answering(session, "完整但沒有開始播放的回覆", speak=True):
             await session.start_text_turn("測試無首音", interrupt=False)
@@ -650,7 +621,7 @@ class ReplyModeBehaviorTests(unittest.IsolatedAsyncioTestCase):
         await session.close()
 
     async def test_streaming_text_turn_uses_guarded_played_fragment_delivery(self):
-        session, avatar, events = self.make_session()
+        session, avatar, events = make_session()
 
         with answering(session, "逐段回覆", speak=True) as llm:
             started = await session.start_text_turn("請串流", interrupt=False)
@@ -676,7 +647,7 @@ class ReplyModeBehaviorTests(unittest.IsolatedAsyncioTestCase):
         first = "這是一段足夠長度的第一句話用來觸發分段語音合成開始。"
         second = "這是接在後面的第二句，用來模擬模型還在繼續生成內容。"
         gap = 0.08
-        session, avatar, _events = self.make_session()
+        session, avatar, _events = make_session()
         started_at = time.perf_counter()
         first_tts_at = []
 
@@ -707,7 +678,7 @@ class ReplyModeBehaviorTests(unittest.IsolatedAsyncioTestCase):
         self.assertLess(first_tts_at[0] - started_at, gap / 2)
 
     async def test_streaming_inter_fragment_gap_does_not_falsely_stall(self):
-        session, avatar, events = self.make_session()
+        session, avatar, events = make_session()
 
         def slow_streaming_llm(request):
             event0 = {"turn_id": request.turn_id, "generation": session._generation,
@@ -827,16 +798,7 @@ class SessionThreadSafetyTests(unittest.IsolatedAsyncioTestCase):
     """Cross-thread events and overlapping interrupts must not wedge a kiosk."""
 
     def make_session(self):
-        config = SimpleNamespace(
-            asr=SimpleNamespace(type="whisper", model_size="base"),
-            vad=SimpleNamespace(enabled=False),
-            reply_streaming=SimpleNamespace(),
-            stage=SimpleNamespace(idle_greeting_seconds=60),
-        )
-        avatar = FakeAvatar()
-        session = VoiceTurnSession(7, config, avatar, llm=FakeLlm())
-        session._segmenter = FakeSegmenter()
-        session._stt = fake_stt()
+        session, _avatar, _events = make_session(stage=SimpleNamespace(idle_greeting_seconds=60))
         events = []
 
         def loop_bound_sink(raw):

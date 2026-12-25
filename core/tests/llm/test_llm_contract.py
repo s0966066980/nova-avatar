@@ -228,6 +228,8 @@ from nova_contracts.llm import (  # noqa: E402
     WeatherQuery,
 )
 
+from routing_fakes import routing_client  # noqa: E402
+
 pytestmark = pytest.mark.llm
 
 
@@ -257,16 +259,8 @@ def test_a_clear_weather_question_is_routed_to_the_weather_holder_without_the_mo
 
 
 def test_an_unusable_handoff_decision_is_a_service_error():
-    response = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="not json"))])
-
-    class Client:
-        def __init__(self, **_):
-            self.chat = SimpleNamespace(completions=SimpleNamespace(create=lambda **_: response))
-
-        def close(self):
-            pass
-
-    service = InProcessLlmService(routing_client_factory=Client)
+    client, _ = routing_client("not json")
+    service = InProcessLlmService(routing_client_factory=client)
 
     with pytest.raises(ServiceError):
         service.route_handoff(HandoffRequest(
