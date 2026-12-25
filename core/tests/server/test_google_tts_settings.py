@@ -808,6 +808,7 @@ def test_role_coordinator_reapply_googletts_validates_and_syncs_without_preview(
         config=cfg,
         avatar_streams={},
         voice_sessions={},
+        model=object(),
         avatar=SimpleNamespace(config=deepcopy(cfg)),
         avatar_service=SimpleNamespace(
             bootable=lambda *_a, **_k: SimpleNamespace(bootable=True, reason=""),
