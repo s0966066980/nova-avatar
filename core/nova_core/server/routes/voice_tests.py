@@ -11,10 +11,6 @@ from aiohttp import web
 from nova_core.server.state import state
 
 
-def _json(payload: dict[str, Any], *, status: int = 200) -> web.Response:
-    return web.json_response(payload, status=status)
-
-
 def _setting_value(container: Any, name: str, default: str = "") -> str:
     return str(getattr(container, name, default) or default)
 
@@ -40,7 +36,7 @@ async def list_voice_tests(request: web.Request) -> web.Response:
         limit = int(request.query.get("limit", 50))
     except ValueError:
         raise web.HTTPBadRequest(text="limit 必須是整數")
-    return _json({"code": 0, "results": state.voice_test_history.list(limit=limit)})
+    return web.json_response({"code": 0, "results": state.voice_test_history.list(limit=limit)})
 
 
 async def run_voice_test(request: web.Request) -> web.Response:
@@ -80,7 +76,7 @@ async def run_voice_test(request: web.Request) -> web.Response:
         environment=_environment_snapshot(),
         label=label,
     )
-    return _json(
+    return web.json_response(
         {
             "code": 0,
             "msg": "accepted",
@@ -95,4 +91,4 @@ async def clear_voice_tests(_request: web.Request) -> web.Response:
     if state.voice_test_history.has_running:
         raise web.HTTPConflict(text="測試執行中，請等待完成後再清除紀錄")
     count = state.voice_test_history.clear()
-    return _json({"code": 0, "msg": "測試紀錄已清除", "cleared": count})
+    return web.json_response({"code": 0, "msg": "測試紀錄已清除", "cleared": count})
