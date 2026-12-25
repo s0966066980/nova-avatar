@@ -866,20 +866,6 @@ onMounted(async () => {
   z-index: 1;
 }
 
-.video-overlay {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  background: rgba(8, 11, 17, 0.75);
-  backdrop-filter: blur(8px);
-  z-index: 5;
-  text-align: center;
-  padding: 20px;
-}
-
 .notification-container {
   position: fixed;
   top: 68px;

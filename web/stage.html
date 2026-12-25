@@ -243,14 +243,6 @@ See LICENSE and NOTICE.
   .btn:active{transform:scale(.97)}
   .btn.ghost{border-color:rgba(255,255,255,.12); background:transparent; color:var(--ink-dim); font-size:12.5px; padding:8px 18px}
 
-  .spinner{
-    width:26px;height:26px;border-radius:50%;
-    border:2px solid rgba(255,255,255,.16);
-    border-top-color:rgba(255,255,255,.75);
-    animation:spin .8s linear infinite;
-  }
-  @keyframes spin{to{transform:rotate(360deg)}}
-
   /* ── 浮動看板（控制台套用後疊在影像上） ── */
   .float-board{
     position:absolute; z-index:4;
@@ -330,7 +322,6 @@ See LICENSE and NOTICE.
   }
   @media (prefers-reduced-motion:reduce){
     .ring{animation:none; opacity:.4}
-    .spinner{animation-duration:2s}
   }
 </style>
 </head>

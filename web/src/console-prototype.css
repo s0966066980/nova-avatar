@@ -15,12 +15,11 @@
       --font-main: var(--font-latin), var(--font-cjk);
 
       /* 4px 間距階 */
-      --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px; --s8: 32px;
+      --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px;
 
       --radius-sm: 6px;
       --radius-md: 10px;
       --radius-lg: 14px;
-      --radius-xl: 14px;
 
       --anim-fast: 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
       --anim-normal: 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -45,7 +44,6 @@
       --bg-sunken: light-dark(#edf0f5, #0b0e14);
       --bg-input: light-dark(#ffffff, #0c1017);
       --bg-hover: light-dark(#e8ecf3, #1d2431);
-      --bg-active: light-dark(#dfe4ec, #253042);
 
       --border: light-dark(#d6dce6, #262e3c);
       --border-strong: light-dark(#aeb8c8, #3e4a5e);
@@ -79,30 +77,21 @@
       --shadow-2: 0 10px 30px light-dark(rgba(16, 24, 40, 0.16), rgba(0, 0, 0, 0.6));
       --scrim: light-dark(rgba(16, 24, 40, 0.45), rgba(0, 0, 0, 0.7));
 
-      /* 舞台畫面（預覽與 9:16 框）固定沿用舞台配色，不隨主題變化 */
-      --stage-bg: #08090c;
-
       /* 舊名稱：元件樣式仍使用，統一指向上面的 token */
       --bg-surface-elevated: var(--bg-raised);
       --bg-surface-hover: var(--bg-hover);
-      --bg-surface-active: var(--bg-active);
       --border-subtle: var(--border);
       --border-default: var(--border-strong);
-      --border-emphasis: var(--brand);
       --text-primary: var(--text);
       --text-secondary: var(--text-2);
       --text-tertiary: var(--text-3);
       --text-muted: var(--text-3);
       --brand-light: var(--brand-ink);
-      --brand-dark: var(--brand-hover);
       --success: var(--ok);
       --success-surface: var(--ok-surface);
       --warning: var(--warn);
-      --warning-surface: var(--warn-surface);
       --shadow-sm: var(--shadow-1);
-      --shadow-md: var(--shadow-1);
       --shadow-lg: var(--shadow-2);
-      --shadow-glow: none;
 
       /* Bootstrap 元件（登入表單等）跟著主題 */
       --bs-body-bg: var(--bg-page);
@@ -215,8 +204,7 @@
     .status-chip.is-busy .status-dot { background: var(--brand); }
 
     /* ② 欄位與區塊內的錯誤、警示訊息：圖示 + 文字 */
-    :is(.form-error-text, .composer-error, .conversation-error, .error-message, .voice-library-alert,
-      .admin-login-error, .rag-alert, .role-alert, .profile-alert, .field-error)::before {
+    :is(.form-error-text, .composer-error, .conversation-error, .error-message, .rag-alert, .role-alert, .profile-alert)::before {
       font-family: "bootstrap-icons";
       font-weight: 400;
       line-height: 1;
@@ -224,8 +212,7 @@
       margin-right: 6px;
       vertical-align: -0.125em;
     }
-    :is(.form-error-text, .composer-error, .conversation-error, .error-message, .voice-library-alert,
-      .admin-login-error, .field-error)::before,
+    :is(.form-error-text, .composer-error, .conversation-error, .error-message)::before,
     :is(.rag-alert, .role-alert, .profile-alert)[role="alert"]::before {
       content: "\F336" / "";
     }
@@ -592,17 +579,6 @@
       flex-direction: column;
       gap: 10px;
     }
-    .input-box-row {
-      display: flex;
-      background: var(--bg-input);
-      border: 1px solid var(--border-default);
-      border-radius: var(--radius-md);
-      transition: border-color var(--anim-fast);
-    }
-    .input-box-row:focus-within {
-      border-color: var(--brand);
-      box-shadow: 0 0 0 1px var(--brand);
-    }
     .chat-text-entry {
       flex: 1;
       border: none;
@@ -753,11 +729,6 @@
       z-index: 10;
       box-shadow: 0 12px 30px rgba(0,0,0,0.5);
       transition: all var(--anim-normal);
-    }
-    .board-float-window.closed {
-      transform: scale(0.9);
-      opacity: 0;
-      pointer-events: none;
     }
     .board-window-header {
       display: flex;
@@ -1054,9 +1025,6 @@
       min-width: 0;
       container-type: inline-size;
     }
-    .setting-card.full-span {
-      grid-column: 1 / -1;
-    }
     .card-title-row {
       display: flex;
       justify-content: space-between;
@@ -1121,9 +1089,6 @@
       gap: 18px;
       padding: 4px 0;
     }
-    .setting-form-row.align-start {
-      align-items: flex-start;
-    }
     .field-label-group {
       display: flex;
       flex-direction: column;
@@ -1151,11 +1116,6 @@
     /* 窄卡片（三欄或小視窗）把標籤疊在控制項上方 */
     @container (max-width: 440px) {
       .setting-form-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-    }
-    .field-control-area.flex-col {
-      flex-direction: column;
-      align-items: stretch;
-      gap: 8px;
     }
 
     /* 公整控制元件 (100% 空間自適應) */
@@ -1339,18 +1299,6 @@
       font-weight: 700;
       color: var(--text-primary);
     }
-    .opt-badge {
-      font-size: 10px;
-      padding: 1px 6px;
-      border-radius: 4px;
-      background: var(--success-surface);
-      color: var(--success);
-      font-weight: 700;
-    }
-    .opt-badge.opt-badge-info {
-      background: var(--brand-surface);
-      color: var(--brand-ink);
-    }
     .opt-detail {
       font-size: 11.5px;
       color: var(--text-tertiary);
@@ -1416,13 +1364,6 @@
       font-family: var(--font-mono);
     }
 
-    /* 滿板舞台九宮格與即時對照大視窗 */
-    .stage-layout-bento {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 20px;
-      width: 100%;
-    }
     .position-alignment-box {
       display: flex;
       flex-direction: column;
@@ -1659,7 +1600,6 @@
       font-size: 12px;
     }
     .stage-position-sliders .std-range { width: 100%; }
-    .prompt-editor { min-height: 176px; resize: vertical; }
     .theme-choice-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); margin-bottom: 10px; }
 
 
@@ -1819,20 +1759,11 @@
       }
     }
 
-    @media (max-width: 1279.98px) {
-      .stage-layout-bento {
-        grid-template-columns: 1fr;
-      }
-    }
-
     @media (max-width: 1100px) {
       .studio-layout {
         grid-template-columns: minmax(0, 1fr) minmax(340px, 42%);
         padding: 12px;
         gap: 12px;
-      }
-      .sample-badges > span:not(.sample-tag) {
-        display: none;
       }
       .settings-content-scroll { padding: 18px; }
     }
