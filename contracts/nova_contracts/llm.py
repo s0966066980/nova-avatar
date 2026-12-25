@@ -83,6 +83,13 @@ class LocalServerSettings(ContractModel):
     allow_partial_offload: bool = False
 
 
+class VenueIdentity(ContractModel):
+    """The public identity of the place the avatar serves; both fields are optional."""
+
+    name: str = ""
+    description: str = ""
+
+
 class LlmSettings(ContractModel):
     """The answer model one request uses: an allowlisted endpoint and its options."""
 
@@ -100,6 +107,8 @@ class LlmSettings(ContractModel):
     # The effective prompt: the profile's, or the legacy ``llm.system_prompt``.
     system_prompt: str = ""
     assistant_profile: AssistantProfile = Field(default_factory=AssistantProfile)
+    # Lets the web-search planner tell venue questions from public ones.
+    venue_identity: VenueIdentity = Field(default_factory=VenueIdentity)
     # Set for ``llamacpp``: the server is started when it is not running.
     local_server: Optional[LocalServerSettings] = None
 

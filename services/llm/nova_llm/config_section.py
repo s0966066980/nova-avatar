@@ -20,6 +20,7 @@ from nova_contracts.llm import (
     LlmSettings,
     LocalServerSettings,
     ReplyRules,
+    VenueIdentity,
 )
 from nova_llm.base import (
     DEFAULT_RESPONSE_MAX_CHARS,
@@ -144,6 +145,7 @@ def llm_settings(config: Any, *, profile: Any = None, locale: Optional[str] = No
     llm = getattr(config, "llm", None) or SimpleNamespace()
     if profile is None:
         profile = getattr(llm, "assistant_profile", None)
+    venue = getattr(llm, "venue_identity", None)
     output_locale = locale or str(getattr(profile, "output_locale", "zh-TW") or "zh-TW")
     view = SimpleNamespace(llm=SimpleNamespace(
         assistant_profile=profile, system_prompt=getattr(llm, "system_prompt", "") or ""))
@@ -174,6 +176,9 @@ def llm_settings(config: Any, *, profile: Any = None, locale: Optional[str] = No
             enforce_output_locale=bool(getattr(profile, "enforce_output_locale", True)),
             forbidden_self_names=tuple(getattr(profile, "forbidden_self_names", None) or ()),
         ),
+        venue_identity=VenueIdentity(
+            name=str(getattr(venue, "name", "") or ""),
+            description=str(getattr(venue, "description", "") or "")),
         local_server=local_server_settings(llm) if provider == "llamacpp" else None,
     )
 

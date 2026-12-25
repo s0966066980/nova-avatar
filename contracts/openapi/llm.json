@@ -3436,6 +3436,9 @@
           "assistant_profile": {
             "$ref": "#/components/schemas/AssistantProfile"
           },
+          "venue_identity": {
+            "$ref": "#/components/schemas/VenueIdentity"
+          },
           "local_server": {
             "anyOf": [
               {
@@ -4686,6 +4689,24 @@
           "content_b64"
         ],
         "title": "UploadDocumentRequest",
+        "type": "object"
+      },
+      "VenueIdentity": {
+        "additionalProperties": false,
+        "description": "The public identity of the place the avatar serves; both fields are optional.",
+        "properties": {
+          "name": {
+            "default": "",
+            "title": "Name",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          }
+        },
+        "title": "VenueIdentity",
         "type": "object"
       },
       "WeatherQuery": {
