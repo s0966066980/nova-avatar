@@ -19,7 +19,7 @@ from nova_llm.history import TransactionalHistory
 from nova_core.server import conversations
 from nova_core.server.state import state
 from nova_core.server.voice_session import VoiceTurnSession
-from llm_fakes import FakeLlm, ask
+from llm_fakes import ask
 from speech_fakes import engine_answer, spoken_answer
 
 pytestmark = pytest.mark.conversation

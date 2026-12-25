@@ -4,7 +4,6 @@
 import asyncio
 from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase
-from unittest.mock import Mock
 
 from nova_core.server.presentation import SessionPresentation
 import pytest

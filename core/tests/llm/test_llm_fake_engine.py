@@ -23,7 +23,6 @@ from nova_contracts.llm import (
     ReplyEvent,
     ReplyModeChosen,
     ReplyRequest,
-    ReplyRules,
     ReplyStarted,
     SessionRef,
     SpeechEnd,

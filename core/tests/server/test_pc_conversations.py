@@ -8,7 +8,6 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-import yaml
 
 from nova_contracts.llm import GreetingReceipt, HistoryLimit, MemoryQuery
 from nova_llm.history import TransactionalHistory
