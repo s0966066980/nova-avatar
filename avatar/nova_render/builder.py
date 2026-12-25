@@ -79,6 +79,8 @@ def extract_frames(video_path: Path, dest_dir: Path, max_frames: int = MAX_FRAME
                 break
             # Keep creation assets clean. The live output adds project branding
             # after any green-screen background composition.
+            # H.264 output takes even dimensions only.
+            frame = frame[:frame.shape[0] & ~1, :frame.shape[1] & ~1]
             cv2.imwrite(str(dest_dir / f"{count:08d}.png"), frame)
             count += 1
     finally:

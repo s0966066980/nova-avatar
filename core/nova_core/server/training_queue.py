@@ -189,7 +189,13 @@ class TrainingQueue:
                     return False
                 stage = job["stage"]
                 job.update(status="running", started=time.time())
-                await self.persist(job)
+                try:
+                    await self.persist(job)
+                except OSError:
+                    # Failing, not requeueing: a retry would drop the visitors again.
+                    logger.exception("Training record could not be written")
+                    job.update(status="failed", error="無法寫入工作紀錄，請確認磁碟空間後重試。")
+                    return True
 
             def update(values):
                 if "loss" in values:
@@ -247,5 +253,10 @@ class TrainingQueue:
                         "paused" if job["command"] == "pause" else "cancelled"
                     )
                 job.update(command="", updated=time.time())
-                await self.persist(job)
+                try:
+                    await self.persist(job)
+                except OSError:
+                    logger.exception("Training record could not be written")
+                    if job["status"] != "completed":
+                        job.update(status="failed", error="無法寫入工作紀錄，請確認磁碟空間後重試。")
             return True

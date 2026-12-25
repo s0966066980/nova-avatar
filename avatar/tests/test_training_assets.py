@@ -40,3 +40,8 @@ def test_publication_is_idempotent_and_continuation_adds_a_new_version(
     roles = [role for role in list_avatar_characters() if role["type"] == "feathertalk"]
     assert len(roles) == 2
     assert all(r["green_screen"] and r["has_preview"] for r in roles)
+    # Continued training after the source avatar was deleted keeps its backdrop.
+    (source / "avator_info.json").unlink()
+    source.rmdir()
+    third = publish(run, dict(options, epochs=120, green_screen=True))
+    assert json.loads((avatars / third / "avator_info.json").read_text())["green_screen"]

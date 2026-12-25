@@ -12,7 +12,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from nova_core.utils.avatar_ids import is_safe_avatar_id
-from nova_render.catalog import avatars_root, avatar_uses_green_screen
+from nova_render.catalog import avatars_root, avatar_uses_green_screen, detect_avatar_type
 
 
 def publish(folder: Path, options: dict) -> str:
@@ -52,7 +52,9 @@ def publish(folder: Path, options: dict) -> str:
     info = {
         "avatar_id": avatar_id,
         "engine": "feathertalk",
-        "green_screen": avatar_uses_green_screen(source_id),
+        # The source may be deleted by now; the job keeps the flag from its submission.
+        "green_screen": (avatar_uses_green_screen(source_id)
+                         if detect_avatar_type(root / source_id) else options.get("green_screen") is True),
         "idle_motion": True,
         "source_avatar_id": source_id,
         "training_key": key,

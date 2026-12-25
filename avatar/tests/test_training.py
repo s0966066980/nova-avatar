@@ -87,3 +87,51 @@ copyfile('fixture.pth', Path(arg('--save_dir')) / '9.pth')
     assert {"epoch": 10, "loss": 0.325} in events
     assert events[-1] == {"checkpoint": 10}
     assert torch.load(checkpoints / "last.pth", weights_only=True)["epoch"] == 9
+
+
+def test_frames_of_an_odd_sized_video_are_cropped_to_even_dimensions(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from nova_render import builder
+
+    # OpenCV's writer rounds odd sizes itself, so the source video is a stand-in.
+    frames = iter([(True, np.zeros((27, 33, 3), dtype=np.uint8)), (False, None)])
+    monkeypatch.setattr(builder.cv2, "VideoCapture", lambda _path: SimpleNamespace(
+        isOpened=lambda: True, read=lambda: next(frames), release=lambda: None))
+    assert builder.extract_frames(tmp_path / "odd.mp4", tmp_path / "frames") == 1
+    assert cv2.imread(str(tmp_path / "frames/00000000.png")).shape == (26, 32, 3)
+
+
+def test_a_killed_backend_takes_its_training_process_along(tmp_path):
+    import subprocess
+    import sys
+    import time
+    from pathlib import Path
+
+    backend = subprocess.Popen([sys.executable, "-c", (
+        "import sys; from pathlib import Path; from nova_render.training import _run;"
+        "root = Path(sys.argv[1]);"
+        "_run(['-c', 'import os, pathlib, time;"
+        "pathlib.Path(\"pid.tmp\").write_text(str(os.getpid()));"
+        "os.rename(\"pid.tmp\", \"pid\"); time.sleep(60)'], root, root / 'log', lambda: '')"
+    ), str(tmp_path)])
+    try:
+        deadline = time.monotonic() + 20
+        while not (tmp_path / "pid").exists():
+            assert time.monotonic() < deadline and backend.poll() is None
+            time.sleep(0.05)
+        child = Path("/proc") / (tmp_path / "pid").read_text()
+        assert child.exists()
+    finally:
+        backend.kill()
+        backend.wait()
+
+    def running():
+        try:
+            return (child / "stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+        except OSError:
+            return False
+
+    deadline = time.monotonic() + 5
+    while running():
+        assert time.monotonic() < deadline, "the training process outlived the backend"
+        time.sleep(0.05)
