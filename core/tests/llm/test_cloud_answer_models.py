@@ -38,6 +38,25 @@ def credential_file(monkeypatch, tmp_path):
     return path
 
 
+def test_a_slow_provider_is_reported_as_a_cloud_error(monkeypatch):
+    async def run():
+        async def hang(_request):
+            await asyncio.sleep(5)
+
+        app = web.Application()
+        app.router.add_route("*", "/v1/{path:.*}", hang)
+        async with TestServer(app) as server:
+            endpoint = SimpleNamespace(provider="openai", base_url=str(server.make_url("/v1")),
+                                       model="fixture-model", api_key="fixture-key")
+            with pytest.raises(cloud.CloudModelError):
+                await cloud.complete(endpoint, [{"role": "user", "content": "Hi"}], 8, timeout=0.05)
+            real = cloud.aiohttp.ClientTimeout
+            monkeypatch.setattr(cloud.aiohttp, "ClientTimeout", lambda **_kwargs: real(total=0.05))
+            with pytest.raises(cloud.CloudModelError):
+                await cloud.models(endpoint, api_key="fixture-key")
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize("provider", ["claude", "openai-gpt", "gemini", "nim", "openai"])
 def test_local_fixture_exercises_provider_headers_and_both_stream_consumers(provider):
     async def run():
