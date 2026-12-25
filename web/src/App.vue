@@ -47,9 +47,9 @@ See LICENSE and NOTICE.
       </nav>
 
       <div class="nav-status-group">
-        <div class="webrtc-chip" :class="{ 'is-ok': isConnected, 'is-busy': connectionStatus === 'connecting' }" role="status">
+        <div class="webrtc-chip" :class="{ 'is-ok': isConnected, 'is-busy': isConnecting }" role="status">
           <span class="live-dot" :class="{ 'connected': isConnected }" aria-hidden="true"></span>
-          <span>{{ isConnected ? 'WebRTC 已連線' : (connectionStatus === 'connecting' ? '連線中...' : 'WebRTC 未連線') }}</span>
+          <span>{{ isConnected ? 'WebRTC 已連線' : (isConnecting ? '連線中...' : 'WebRTC 未連線') }}</span>
           <span class="webrtc-session-id">{{ sessionId > 0 ? '#' + sessionId : '—' }}</span>
         </div>
         <div v-if="voiceBadgeText" class="voice-badge-pill" id="voiceStatusBadge" role="status">
@@ -448,7 +448,7 @@ See LICENSE and NOTICE.
       <div class="page-view" :class="{ active: currentMainView === 'settings' }" id="viewSettings">
         <SettingsPanel
           ref="settingsPanelRef"
-          :is-connected="isConnected || connectionStatus === 'connecting'"
+          :is-connected="isConnected || isConnecting"
           :theme-preference="themePreference"
           :connection-status="connectionStatus"
           :llm-partial-gpu="llmPartialGpu"
@@ -663,6 +663,8 @@ const videoRef = ref(null)
 const { appSettings, themePreference, onSettingsChanged } = useConsolePreferences({ setLocale, videoRef })
 
 const isConnected = computed(() => connectionStatus.value === 'connected')
+// 'reconnecting' waits for the next automatic retry; the user may connect by hand meanwhile.
+const isConnecting = computed(() => ['connecting', 'reconnecting'].includes(connectionStatus.value))
 const canConnect = computed(() => (
   backendReady.value
   && modelReady.value
@@ -729,7 +731,7 @@ const webrtc = useWebRTC({
     if (state === 'connected') connectionStatus.value = 'connected'
     if (state === 'failed') connectionStatus.value = 'disconnected'
     if (state === 'preparing' || state === 'reconnecting') {
-      connectionStatus.value = 'connecting'
+      connectionStatus.value = state === 'reconnecting' ? 'reconnecting' : 'connecting'
       voiceState.value = 'reconnecting'
     }
     if (state === 'text_only') voiceState.value = 'degraded'

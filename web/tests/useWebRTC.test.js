@@ -145,3 +145,94 @@ test('重複 startPlay 共用 offer，分開抵達的音畫軌維持同一播放
     }
   }
 })
+
+function fakeBrowser(t, fetchOffer) {
+  const track = { enabled: true, stop() {} }
+  const stream = { getAudioTracks: () => [track], getTracks: () => [track] }
+  const peers = []
+  const values = {
+    navigator: { mediaDevices: { getUserMedia: async () => stream } },
+    RTCPeerConnection: class {
+      constructor() { peers.push(this) }
+      createDataChannel() {
+        this.channel = { readyState: 'open', send() {}, close() {} }
+        return this.channel
+      }
+      addTrack() {}
+      addTransceiver() {}
+      async createOffer() { return { sdp: 'offer', type: 'offer' } }
+      async setLocalDescription(value) { this.localDescription = value }
+      async setRemoteDescription() {}
+      close() {}
+    },
+    RTCSessionDescription: class { constructor(value) { Object.assign(this, value) } },
+    MediaStream: class { getTracks() { return [] } addTrack() {} },
+    fetch: fetchOffer,
+    document: { getElementById: () => null }
+  }
+  for (const [name, value] of Object.entries(values)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, name)
+    Object.defineProperty(globalThis, name, { value, configurable: true, writable: true })
+    t.after(() => previous ? Object.defineProperty(globalThis, name, previous) : delete globalThis[name])
+  }
+  return peers
+}
+
+const settle = () => new Promise(resolve => setImmediate(resolve))
+
+test('斷線後以漸增間隔持續重連，後端恢復即連上，且只通知一次失敗', async (t) => {
+  let online = true
+  let offers = 0
+  const peers = fakeBrowser(t, async () => {
+    offers += 1
+    if (!online) throw new Error('offline')
+    return { ok: true, json: async () => ({ sessionid: 7, sdp: 'answer', type: 'answer' }) }
+  })
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const states = []
+  const notices = []
+  const rtc = useWebRTC({ onConnectionState: s => states.push(s), onNotification: m => notices.push(m) })
+  await rtc.startPlay()
+  online = false
+  peers.at(-1).channel.onclose()
+  for (const delay of [500, 1000, 2000]) {
+    assert.equal(states.at(-1), 'reconnecting', 'the page stays connectable between retries')
+    const before = offers
+    t.mock.timers.tick(delay - 1)
+    await settle()
+    assert.equal(offers, before)
+    t.mock.timers.tick(1)
+    await settle()
+    assert.equal(offers, before + 1)
+  }
+  assert.equal(notices.length, 1)
+  online = true
+  t.mock.timers.tick(4000)
+  await settle()
+  assert.equal(offers, 5)
+  assert.equal(states.at(-1), 'preparing')
+  rtc.stopPlay()
+})
+
+test('手動中斷或手動連線失敗後不再自動重連', async (t) => {
+  let offers = 0
+  let online = true
+  const peers = fakeBrowser(t, async () => {
+    offers += 1
+    if (!online) throw new Error('offline')
+    return { ok: true, json: async () => ({ sessionid: 7, sdp: 'answer', type: 'answer' }) }
+  })
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const rtc = useWebRTC()
+  await rtc.startPlay()
+  online = false
+  peers.at(-1).channel.onclose()
+  rtc.stopPlay()
+  t.mock.timers.tick(60000)
+  await settle()
+  assert.equal(offers, 1)
+  await assert.rejects(rtc.startPlay(), /offline/)
+  t.mock.timers.tick(60000)
+  await settle()
+  assert.equal(offers, 2)
+})

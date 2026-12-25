@@ -11,7 +11,7 @@ function consoleRow(connectionStatus, sessionId) {
   if (connectionStatus === 'connected') {
     return { tone: 'ok', icon: 'bi bi-broadcast', name, text: `WebRTC 已連線${sessionId > 0 ? ` · #${sessionId}` : ''}` }
   }
-  if (connectionStatus === 'connecting') return { tone: 'busy', icon: 'bi bi-arrow-repeat', name, text: '連線中…' }
+  if (['connecting', 'reconnecting'].includes(connectionStatus)) return { tone: 'busy', icon: 'bi bi-arrow-repeat', name, text: '連線中…' }
   return { tone: 'idle', icon: 'bi bi-broadcast', name, text: '尚未連線' }
 }
 
