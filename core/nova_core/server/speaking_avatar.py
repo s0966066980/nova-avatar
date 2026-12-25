@@ -1,8 +1,7 @@
 # Copyright (c) 2026 HongXian0903
 # SPDX-License-Identifier: Apache-2.0
 #
-# _decode_audio_file and SpeakingAvatar.put_audio_file were moved from
-# avatar/nova_render/base.py: derived from Kedreamix/Linly-Talker-Stream
+# Parts were moved from avatar/nova_render/base.py: derived from Kedreamix/Linly-Talker-Stream
 # (Copyright [Linly-talker-stream@kedreamix], Apache-2.0), based on LiveTalking
 # (C) 2024 LiveTalking@lipku (Apache-2.0). Modified by HongXian0903, 2026.
 # See LICENSE and NOTICE for details.
@@ -19,44 +18,11 @@ Everything else the core asks of the renderer goes to ``renderer``
 # pyright: reportAttributeAccessIssue=error
 from __future__ import annotations
 
-from io import BytesIO
 from typing import Any
-
-import numpy as np
-import resampy
-import soundfile as sf
 
 from nova_contracts.avatar import AvatarRenderer
 from nova_contracts.tts import TtsRuntime, strip_visual_markup
 from nova_tts import config_section as tts_section
-from nova_core.utils.logging import logger
-from nova_core.vad.audio import AudioTooLongError
-
-SAMPLE_RATE = 16000
-# Audio files sent to /humanaudio are decoded only up to this length.
-MAX_AUDIO_FILE_SECONDS = 300.0
-
-
-def _decode_audio_file(byte_stream) -> np.ndarray:
-    """Decode to mono float32 PCM at 16 kHz, refusing overlong audio."""
-    with sf.SoundFile(byte_stream) as audio_file:
-        # Check the header's length before decoding; read at most the limit.
-        limit = int(MAX_AUDIO_FILE_SECONDS * audio_file.samplerate)
-        if audio_file.frames > limit:
-            raise AudioTooLongError(MAX_AUDIO_FILE_SECONDS)
-        sample_rate = audio_file.samplerate
-        stream = audio_file.read(frames=limit + 1)  # [T*sample_rate,] float64
-    if stream.shape[0] > limit:
-        raise AudioTooLongError(MAX_AUDIO_FILE_SECONDS)
-    logger.info(f'[INFO]put audio stream {sample_rate}: {stream.shape}')
-    stream = stream.astype(np.float32)
-    if stream.ndim > 1:
-        logger.info(f'[WARN] audio has {stream.shape[1]} channels, only use the first.')
-        stream = stream[:, 0]
-    if sample_rate != SAMPLE_RATE and stream.shape[0] > 0:
-        logger.info(f'[WARN] audio sample rate is {sample_rate}, resampling into {SAMPLE_RATE}.')
-        stream = resampy.resample(x=stream, sr_orig=sample_rate, sr_new=SAMPLE_RATE)
-    return stream
 
 
 class SpeakingAvatar:
@@ -157,18 +123,6 @@ class SpeakingAvatar:
             # A renderer that failed before its own cleanup must not leave the
             # TTS thread running for a session that has no output.
             quit_event.set()
-
-    def put_audio_file(self, filebyte, datainfo: dict | None = None) -> None:
-        """Play an uploaded audio file in renderer-sized frames.
-
-        Blocks while decoding and while waiting for queue space: call it from
-        a worker thread.
-        """
-        stream = _decode_audio_file(BytesIO(filebyte))
-        chunk = self.renderer.chunk
-        datainfo = datainfo or {}
-        for start in range(0, stream.shape[0] - chunk + 1, chunk):
-            self.renderer.put_audio_frame(stream[start:start + chunk], datainfo)
 
     def notify(self, eventpoint: dict) -> None:
         """The media player played a boundary (speech or fragment start or end)."""

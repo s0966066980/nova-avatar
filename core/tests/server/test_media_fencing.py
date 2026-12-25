@@ -257,8 +257,6 @@ class MuseTalkEnvelopePropagationTests(unittest.TestCase):
         valid = [True]
 
         class Parent:
-            curr_state = 0
-
             @staticmethod
             def accepts_media(_eventpoint, _stage):
                 return valid[0]
@@ -687,8 +685,6 @@ class WebRTCMediaFenceTests(unittest.IsolatedAsyncioTestCase):
         avatar.config = SimpleNamespace(sessionid=7)
         avatar.res_frame_queue = queue.Queue()
         avatar.frame_list_cycle = [np.zeros((8, 8, 3), dtype=np.uint8)]
-        avatar.custom_index = {}
-        avatar.custom_img_cycle = {}
         avatar.speaking = False
         avatar.record_video_data = lambda _frame: None
         avatar.record_audio_data = lambda _frame: None
@@ -794,8 +790,6 @@ class WebRTCMediaFenceTests(unittest.IsolatedAsyncioTestCase):
         avatar.config = SimpleNamespace(sessionid=7)
         avatar.res_frame_queue = queue.Queue()
         avatar.frame_list_cycle = [source]
-        avatar.custom_index = {}
-        avatar.custom_img_cycle = {}
         avatar.speaking = False
         avatar._direct_audio_track = None
         avatar._direct_audio_loop = None

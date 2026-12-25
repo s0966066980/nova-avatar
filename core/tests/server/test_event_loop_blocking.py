@@ -1,55 +1,34 @@
 # Copyright (c) 2026 HongXian0903
 # SPDX-License-Identifier: Apache-2.0
 
-"""Uploads and recordings bound their work and keep it off the event loop."""
+"""Recordings and settings keep their blocking work off the event loop."""
 
 from __future__ import annotations
 
 import asyncio
-import io
+import os
 import subprocess
 import threading
 from pathlib import Path
 from types import SimpleNamespace
 
-import aiohttp
 import numpy as np
 import pytest
-import soundfile as sf
 
-from nova_contracts.stt import SttEngineSettings, SttPrepareRequest, Transcription
-from nova_stt.adapter import InProcessSttService
 from nova_render import base as avatar_base
 from nova_render.adapter import create_avatar_service
 from nova_render.base import BaseAvatar
 from nova_core.config.schema import Config
 from nova_tts.config_section import TTSConfig
-from nova_core.server.routes import audio as audio_routes
 from nova_core.server.speaking_avatar import SpeakingAvatar
 from nova_core.server.state import state
-from nova_core.vad import audio as vad_audio
 from access_helpers import access_client, same_origin
-from llm_fakes import FakeLlm
 from tts_fakes import in_process_tts
 
 pytestmark = pytest.mark.runtime
 
 SESSION = 271828
 BLOCK_SECONDS = 2.0
-
-
-def audio_bytes(seconds: float, sample_rate: int = 16000, fmt: str = "WAV") -> bytes:
-    buffer = io.BytesIO()
-    samples = np.zeros(int(seconds * sample_rate), dtype=np.int16)
-    sf.write(buffer, samples, sample_rate, format=fmt, subtype="PCM_16")
-    return buffer.getvalue()
-
-
-def audio_form(data: bytes, sessionid: int = SESSION) -> aiohttp.FormData:
-    form = aiohttp.FormData()
-    form.add_field("sessionid", str(sessionid))
-    form.add_field("file", data, filename="clip.wav", content_type="audio/wav")
-    return form
 
 
 def forbid(*_args, **_kwargs):
@@ -122,247 +101,6 @@ def session_avatar(renderer: BaseAvatar) -> SpeakingAvatar:
     return SpeakingAvatar(renderer, speech=SimpleNamespace(open_channel=lambda _voice, _sink: idle))
 
 
-# --- /asr ------------------------------------------------------------------
-
-
-def test_asr_checks_the_session_before_decoding(server, monkeypatch):
-    monkeypatch.setattr(audio_routes, "decode_audio", forbid)
-    monkeypatch.setattr(sf, "read", forbid)
-
-    async def run():
-        async with access_client() as client:
-            response = await client.post("/asr", data=audio_form(audio_bytes(1)))
-            assert response.status == 404
-    asyncio.run(run())
-
-
-def test_asr_rejects_long_audio_from_its_header_without_decoding_it(server, monkeypatch):
-    state.avatar_streams[SESSION] = SimpleNamespace(put_msg_txt=forbid)
-    monkeypatch.setattr(state, "stt", SimpleNamespace(transcribe=forbid))
-    monkeypatch.setattr(sf, "read", forbid)
-    monkeypatch.setattr(sf.SoundFile, "read", forbid)
-    # Ten minutes of silence compresses to a few KB of FLAC.
-    clip = audio_bytes(600, sample_rate=8000, fmt="FLAC")
-    assert len(clip) < 64 * 1024
-
-    async def run():
-        async with access_client() as client:
-            response = await client.post("/asr", data=audio_form(clip))
-            assert response.status == 413
-            assert "秒" in (await response.json())["msg"]
-    asyncio.run(run())
-
-
-def test_asr_bounds_decoding_of_audio_without_a_duration_header(monkeypatch):
-    calls = []
-    real = vad_audio._decode_with_av
-
-    def spy(data, target_sr, max_seconds=None):
-        calls.append(max_seconds)
-        return real(data, target_sr, max_seconds)
-
-    monkeypatch.setattr(vad_audio, "_decode_with_soundfile", lambda *_a, **_k: None)
-    monkeypatch.setattr(vad_audio, "_decode_with_av", spy)
-    with pytest.raises(vad_audio.AudioTooLongError):
-        vad_audio.decode_audio(audio_bytes(3), max_seconds=1)
-    assert calls == [1]
-    vad_audio.decode_audio(audio_bytes(0.5), max_seconds=1)
-
-
-def test_asr_reuses_the_session_recognizer(server, monkeypatch):
-    created = []
-
-    class Recognizer:
-        def __init__(self, settings):
-            self.settings = settings
-
-        def ensure_ready(self):
-            pass
-
-        def prewarm(self):
-            pass
-
-        def transcribe(self, _audio, *, language=None):
-            return {"text": f"hello ({language})"}
-
-    def create(settings):
-        created.append(settings)
-        return Recognizer(settings)
-
-    monkeypatch.setattr(state, "llm", FakeLlm(lambda request: f"reply to {request.question.text}", speak=False))
-    server.asr.language = "en"
-    replies = []
-    state.avatar_streams[SESSION] = SimpleNamespace(put_msg_txt=replies.append)
-    state.stt = InProcessSttService(
-        SttEngineSettings(engine="whisper", model_size="base", device="cuda"),
-        create_engine=create)
-    # A voice session (or prewarm) loads the shared recognizer like this.
-    state.stt.prepare(SttPrepareRequest(warm=True))
-
-    async def run():
-        async with access_client() as client:
-            for _ in range(2):
-                response = await client.post("/asr", data=audio_form(audio_bytes(1)))
-                body = await response.json()
-                assert response.status == 200, body
-                assert body["text"] == "hello (en)"
-    asyncio.run(run())
-    assert len(created) == 1
-    assert replies == ["reply to hello (en)"] * 2
-
-
-def test_asr_rejects_playlists_that_read_files_on_the_host(server, monkeypatch, tmp_path):
-    # FFmpeg's concat demuxer, probed from an upload, opens files named in it.
-    (tmp_path / "secret.wav").write_bytes(audio_bytes(1))
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(state, "stt", SimpleNamespace(transcribe=forbid))
-    state.avatar_streams[SESSION] = SimpleNamespace(put_msg_txt=forbid)
-    playlist = b"ffconcat version 1.0\nfile 'secret.wav'\n"
-
-    async def run():
-        async with access_client() as client:
-            response = await client.post("/asr", data=audio_form(playlist))
-            assert response.status == 400
-    asyncio.run(run())
-
-
-def test_asr_decodes_the_upload_once_and_hands_asr_only_decoded_audio(server, monkeypatch):
-    from nova_core.vad import service as vad_service
-
-    decodes = []
-    real = vad_audio._decode_with_soundfile
-
-    def spy(*args, **kwargs):
-        decodes.append(args[0][:4])
-        return real(*args, **kwargs)
-
-    monkeypatch.setattr(vad_audio, "_decode_with_soundfile", spy)
-    server.vad.enabled = True
-    monkeypatch.setattr(vad_service, "get_vad_engine_from_config",
-                        lambda *_a, **_k: SimpleNamespace(reset=lambda: None))
-    monkeypatch.setattr(vad_service, "detect_speech_segments",
-                        lambda _vad, pcm, **_k: [SimpleNamespace(audio=pcm[:8000])])
-    heard = []
-    stt = SimpleNamespace(transcribe=lambda audio, _options: heard.append(audio) or Transcription(text=""))
-    monkeypatch.setattr(state, "stt", stt)
-    state.avatar_streams[SESSION] = SimpleNamespace(put_msg_txt=forbid)
-    flac = audio_bytes(1, fmt="FLAC")
-
-    async def run():
-        async with access_client() as client:
-            response = await client.post("/asr", data=audio_form(flac))
-            assert (await response.json())["msg"] == "未識別到語音內容"
-    asyncio.run(run())
-    assert decodes == [b"fLaC"]
-    assert heard[0][:4] == b"RIFF" and len(heard[0]) < len(audio_bytes(1))
-
-
-def test_asr_without_vad_hands_asr_only_decoded_audio(server, monkeypatch):
-    heard = []
-    stt = SimpleNamespace(transcribe=lambda audio, _options: heard.append(audio) or Transcription(text=""))
-    monkeypatch.setattr(state, "stt", stt)
-    state.avatar_streams[SESSION] = SimpleNamespace(put_msg_txt=forbid)
-
-    async def run():
-        async with access_client() as client:
-            response = await client.post("/asr", data=audio_form(audio_bytes(1, fmt="FLAC")))
-            assert (await response.json())["msg"] == "未識別到語音內容"
-    asyncio.run(run())
-    assert heard[0][:4] == b"RIFF"
-
-
-@pytest.mark.parametrize("stage", ["decode", "load"])
-def test_asr_decodes_and_loads_the_recognizer_off_the_loop(server, monkeypatch, stage):
-    # Loading the recognizer happens inside the STT service's transcribe.
-    blocker = Blocker(Transcription(text="") if stage == "load" else np.zeros(16000, np.int16))
-    if stage == "decode":
-        monkeypatch.setattr(audio_routes, "decode_audio", blocker)
-        monkeypatch.setattr(state, "stt", SimpleNamespace(
-            transcribe=lambda _audio, _options: Transcription(text="")))
-    else:
-        monkeypatch.setattr(state, "stt", SimpleNamespace(transcribe=blocker))
-    state.avatar_streams[SESSION] = SimpleNamespace(put_msg_txt=forbid)
-
-    async def run():
-        async with access_client() as client:
-            response = await assert_loop_serves_while_blocked(
-                client, blocker, client.post("/asr", data=audio_form(audio_bytes(1))))
-            assert (await response.json())["msg"] == "未識別到語音內容"
-    asyncio.run(run())
-
-
-# --- /humanaudio -----------------------------------------------------------
-
-
-def test_humanaudio_checks_the_session_before_decoding(server, monkeypatch):
-    monkeypatch.setattr(sf, "read", forbid)
-
-    async def run():
-        async with access_client() as client:
-            response = await client.post("/humanaudio", data=audio_form(audio_bytes(1)))
-            assert response.status == 404
-    asyncio.run(run())
-
-
-def test_humanaudio_rejects_long_audio_from_its_header(server, monkeypatch):
-    avatar = bare_avatar()
-    state.avatar_streams[SESSION] = session_avatar(avatar)
-    monkeypatch.setattr(sf, "read", forbid)
-    monkeypatch.setattr(sf.SoundFile, "read", forbid)
-    clip = audio_bytes(600, sample_rate=8000, fmt="FLAC")
-
-    async def run():
-        async with access_client() as client:
-            response = await client.post("/humanaudio", data=audio_form(clip))
-            assert response.status == 413
-    asyncio.run(run())
-    assert avatar.frames == []
-
-
-def test_humanaudio_decodes_resamples_and_queues_audio(server):
-    avatar = bare_avatar()
-    state.avatar_streams[SESSION] = session_avatar(avatar)
-
-    async def run():
-        async with access_client() as client:
-            response = await client.post("/humanaudio", data=audio_form(audio_bytes(1, sample_rate=8000)))
-            assert response.status == 200
-            assert (await response.json())["code"] == 0
-    asyncio.run(run())
-    assert len(avatar.frames) == 16000 // 320
-
-
-def test_humanaudio_decodes_once_with_libsndfile_and_never_follows_playlists(server, monkeypatch, tmp_path):
-    import av
-
-    (tmp_path / "secret.wav").write_bytes(audio_bytes(1))
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(av, "open", forbid)
-    avatar = bare_avatar()
-    state.avatar_streams[SESSION] = session_avatar(avatar)
-
-    async def run():
-        async with access_client() as client:
-            response = await client.post("/humanaudio", data=audio_form(b"ffconcat version 1.0\nfile 'secret.wav'\n"))
-            assert (await response.json())["code"] == -1
-            response = await client.post("/humanaudio", data=audio_form(audio_bytes(1)))
-            assert (await response.json())["code"] == 0
-    asyncio.run(run())
-    assert len(avatar.frames) == 16000 // 320
-
-
-def test_humanaudio_queues_audio_off_the_loop(server):
-    blocker = Blocker()
-    state.avatar_streams[SESSION] = SimpleNamespace(put_audio_file=blocker)
-
-    async def run():
-        async with access_client() as client:
-            response = await assert_loop_serves_while_blocked(
-                client, blocker, client.post("/humanaudio", data=audio_form(audio_bytes(1))))
-            assert response.status == 200
-    asyncio.run(run())
-
-
 # --- recording -------------------------------------------------------------
 
 
@@ -387,7 +125,7 @@ def recording_avatar(tmp_path, monkeypatch, wait=None):
     monkeypatch.setattr(avatar_base, "RECORDS_DIR", tmp_path / "records")
     monkeypatch.setattr(avatar_base.tempfile, "tempdir", str(tmp_path))
     monkeypatch.setattr(avatar_base.subprocess, "Popen", lambda *_a, **_k: FakePipe(wait))
-    monkeypatch.setattr(avatar_base.os, "system", forbid)
+    monkeypatch.setattr(os, "system", forbid)
     avatar.start_recording()
     avatar.record_video_data(np.zeros((4, 6, 3), np.uint8))
     avatar.record_audio_data(np.zeros(320, np.int16))

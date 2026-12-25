@@ -9,18 +9,15 @@
 import numpy as np
 
 import subprocess
-import os
 import shutil
 import tempfile
 import time
 import cv2
-import glob
 from datetime import datetime
 from pathlib import Path
 
 import queue
 from threading import Event, RLock
-import soundfile as sf
 
 import asyncio
 from contextlib import nullcontext
@@ -30,8 +27,6 @@ from av import AudioFrame, VideoFrame
 
 from nova_core.utils.logging import logger
 from nova_render.video_output import limit_video_height
-
-from tqdm import tqdm
 
 # Finished recordings; /download serves files from here.
 RECORDS_DIR = Path('data/records')
@@ -109,14 +104,6 @@ def drain_media_queue(target) -> None:
             return
 
 
-def read_imgs(img_list):
-    frames = []
-    logger.info('reading images...')
-    for img_path in tqdm(img_list):
-        frame = cv2.imread(img_path)
-        frames.append(frame)
-    return frames
-
 class BaseAvatar:
     # How long the frame processor waits for a result before it checks for quit.
     result_poll_seconds = 1.0
@@ -142,13 +129,6 @@ class BaseAvatar:
         self.current_record_file = None  # 當前錄製的檔名
         self._init_recording_state()
 
-        # 自定義音影片迴圈播放相關
-        self.curr_state=0
-        self.custom_img_cycle = {}
-        self.custom_audio_cycle = {}
-        self.custom_audio_index = {}
-        self.custom_index = {}
-        self.custom_opt = {}
         self._media_guard = None
         self._on_stale_drop = None
         self._on_stage_end = None
@@ -162,7 +142,6 @@ class BaseAvatar:
         self._avatar_transition = None
         # The stage canvas of role composition; the core turns it on or off.
         self._role_presentation = None
-        self.__loadcustom()
 
     def configure_media_fence(
         self,
@@ -401,24 +380,8 @@ class BaseAvatar:
             frame = scene_service.compose(frame, green_screen=True)
         return frame, eventpoint
     
-    def __loadcustom(self):
-        # 讀取自定義音影片素材（用於特殊動作/表情）
-        for item in self.config.customopt:
-            logger.info(item)
-            input_img_list = glob.glob(os.path.join(item['imgpath'], '*.[jpJP][pnPN]*[gG]'))
-            input_img_list = sorted(input_img_list, key=lambda x: int(os.path.splitext(os.path.basename(x))[0]))
-            self.custom_img_cycle[item['audiotype']] = read_imgs(input_img_list)
-            self.custom_audio_cycle[item['audiotype']], sample_rate = sf.read(item['audiopath'], dtype='float32')
-            self.custom_audio_index[item['audiotype']] = 0
-            self.custom_index[item['audiotype']] = 0
-            self.custom_opt[item['audiotype']] = item
-
     def init_customindex(self):
-        self.curr_state=0
-        for key in self.custom_audio_index:
-            self.custom_audio_index[key]=0
-        for key in self.custom_index:
-            self.custom_index[key]=0
+        """Nothing to reset any more; MuseTalk's ``render`` still calls it."""
 
     def notify(self,eventpoint):
         if not isinstance(eventpoint, dict):
@@ -449,24 +412,6 @@ class BaseAvatar:
         else:
             return size - res - 1 
     
-    def get_audio_stream(self,audiotype):
-        # 按 chunk 切片返回自定義音訊片段
-        idx = self.custom_audio_index[audiotype]
-        stream = self.custom_audio_cycle[audiotype][idx:idx+self.chunk]
-        self.custom_audio_index[audiotype] += self.chunk
-        if self.custom_audio_index[audiotype]>=self.custom_audio_cycle[audiotype].shape[0]:
-            self.curr_state = 1  #當前影片不迴圈播放，切換到靜音狀態
-        return stream
-    
-    def set_custom_state(self,audiotype, reinit=True):
-        print('set_custom_state:',audiotype)
-        if self.custom_audio_index.get(audiotype) is None:
-            return
-        self.curr_state = audiotype
-        if reinit:
-            self.custom_audio_index[audiotype] = 0
-            self.custom_index[audiotype] = 0
-
     def process_frames(self,quit_event,loop=None,audio_track=None,video_track=None):
         logger.info(f'[幀處理] process_frames 執行緒啟動, sessionid={self.config.sessionid}')
         try:
@@ -576,13 +521,7 @@ class BaseAvatar:
                     continue
                 if audio_frames[0][1] != 0 and audio_frames[1][1] != 0:
                     self.speaking = False
-                    audiotype = audio_frames[0][1]
-                    if self.custom_index.get(audiotype) is not None:
-                        mirindex = self.mirror_index(len(self.custom_img_cycle[audiotype]), self.custom_index[audiotype])
-                        combine_frame = self.custom_img_cycle[audiotype][mirindex]
-                        self.custom_index[audiotype] += 1
-                    else:
-                        combine_frame = self.frame_list_cycle[idx]
+                    combine_frame = self.frame_list_cycle[idx]
                 else:
                     self.speaking = True
                     try:
@@ -593,7 +532,7 @@ class BaseAvatar:
                         continue
                 combine_frame = self._compose_avatar_transition(
                     combine_frame, index=idx, is_speech=self.speaking,
-                    frame_type=0 if self.speaking else audiotype, eventpoint=video_eventpoint)
+                    frame_type=0 if self.speaking else 1, eventpoint=video_eventpoint)
                 combine_frame, video_eventpoint = self._present_frame(combine_frame, video_eventpoint)
             cv2.putText(combine_frame, "Nova Avatar", (10, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.3, (128,128,128), 1)
            

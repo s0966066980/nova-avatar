@@ -80,6 +80,3 @@ video:
   
   height: 450
   fps: 25
-
-custom_video:
-  config_path: ''

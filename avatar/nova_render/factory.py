@@ -23,7 +23,7 @@ def create_avatar(config: Any, model: Any, avatar: Any, sessionid: int) -> BaseA
         BaseAvatar: Avatar 例項
     """
     model_type = config.model.type
-    # 每個 session 使用獨立 config，避免併發會話互相汙染（sessionid / customopt 等）
+    # 每個 session 使用獨立 config，避免併發會話互相汙染（sessionid 等）
     session_config = deepcopy(config)
     session_config.sessionid = sessionid
     

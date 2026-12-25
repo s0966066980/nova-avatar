@@ -14,29 +14,6 @@ from nova_core.utils.logging import logger
 from nova_core.server.state import state
 
 
-async def set_audiotype(request):
-    """設定音訊型別"""
-    try:
-        params = await request.json()
-        sessionid = params.get('sessionid', 0)
-        state.avatar_streams[sessionid].renderer.set_custom_state(params['audiotype'], params['reinit'])
-
-        return web.Response(
-            content_type="application/json",
-            text=json.dumps(
-                {"code": 0, "msg": "ok"}
-            ),
-        )
-    except Exception as e:
-        logger.exception('exception:')
-        return web.Response(
-            content_type="application/json",
-            text=json.dumps(
-                {"code": -1, "msg": str(e)}
-            ),
-        )
-
-
 async def record(request):
     """處理錄製請求"""
     try:

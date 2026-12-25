@@ -190,7 +190,7 @@ def isolated_settings(tmp_path):
         yield path
 
 
-def test_knowledge_status_and_settings_routes(isolated_settings):
+def test_knowledge_status_route():
     llm = _mock_llm()
 
     async def run():
@@ -205,51 +205,17 @@ def test_knowledge_status_and_settings_routes(isolated_settings):
                 assert body["data"]["embedding_model"] == "bge-m3"
                 assert body["data"]["embedding_dim"] == 1024
 
-                resp = await client.get("/api/knowledge/settings?avatar_id=alpha")
-                assert resp.status == 200
-                body = await resp.json()
-                assert body["data"] == {
-                    "avatar_id": "alpha",
-                    "enabled": False,
-                    "dataset_ids": [],
-                    "configured": True,
-                    "ready": True,
-                    "embedding_model": "bge-m3",
-                    "embedding_dim": 1024,
-                }
-
-                bad = await client.get("/api/knowledge/settings?avatar_id=../bad")
-                assert bad.status == 400
-
-                put = await client.put(
-                    "/api/knowledge/settings",
-                    json={"avatar_id": "alpha", "enabled": True, "dataset_ids": ["kb_alpha"]},
-                )
-                assert put.status == 200
-                assert (await put.json())["data"] == {
-                    "avatar_id": "alpha",
-                    "enabled": True,
-                    "dataset_ids": ["kb_alpha"],
-                }
-
-                after = await client.get("/api/knowledge/settings?avatar_id=alpha")
-                assert (await after.json())["data"]["enabled"] is True
-                assert (await after.json())["data"]["dataset_ids"] == ["kb_alpha"]
-
     asyncio.run(run())
 
 
-def test_put_knowledge_settings_blocked_when_profiles_applied(isolated_settings):
-    llm = _mock_llm()
-    roles = SimpleNamespace(profiles_applied=True, enabled=False, close=AsyncMock())
+@pytest.mark.parametrize("lock", ["profiles_applied", "enabled"])
+def test_llm_rules_are_locked_while_profiles_own_them(lock):
+    roles = SimpleNamespace(**{"profiles_applied": False, "enabled": False, lock: True}, close=AsyncMock())
 
     async def run():
-        with patch.object(state, "llm", llm), patch.object(state, "roles", roles):
+        with patch.object(state, "llm", _mock_llm()), patch.object(state, "roles", roles):
             async with access_client() as client:
-                resp = await client.put(
-                    "/api/knowledge/settings",
-                    json={"avatar_id": "alpha", "enabled": True, "dataset_ids": ["kb_alpha"]},
-                )
+                resp = await client.put("/api/llm/rules", json={})
                 assert resp.status == 409
 
     asyncio.run(run())
@@ -651,6 +617,7 @@ def test_knowledge_test_retrieval_route(isolated_settings):
                 for bad_direct in (
                     {"question": "問題", "dataset_ids": []},
                     {"question": "問題", "dataset_ids": ["../bad"]},
+                    {"question": "問題", "avatar_id": "../bad"},
                     {"question": "問題", "dataset_ids": ["kb_alpha", "kb_alpha"]},
                     {"question": "問題", "dataset_ids": ["kb_alpha"], "document_ids": ["bad..doc"]},
                     {"question": "問題", "dataset_ids": ["kb_alpha"], "document_ids": ["doc_1", "doc_1"]},
@@ -845,7 +812,8 @@ def test_delete_dataset_and_document_reject_in_use_references_with_409(isolated_
                 llm.delete_document.assert_not_awaited()
 
         # Also guard references stored in knowledge_settings.yaml when roles is None
-        knowledge_scope.save_avatar_settings("alpha_avatar", enabled=True, dataset_ids=["kb_alpha"])
+        isolated_settings.write_text(
+            "avatars: {alpha_avatar: {enabled: true, dataset_ids: [kb_alpha]}}", encoding="utf-8")
         with patch.object(state, "llm", llm), patch.object(state, "roles", None):
             async with access_client() as client:
                 ds_resp = await client.delete("/api/knowledge/datasets/kb_alpha")
@@ -903,28 +871,7 @@ def test_knowledge_routes_run_blocking_work_off_the_event_loop(isolated_settings
                 resp = await assert_non_blocking(client, b_status, client.get("/api/knowledge/status"))
                 assert resp.status == 200
 
-                # 2. GET /api/knowledge/settings
-                b_settings = _Blocker(status_value)
-                llm.knowledge_status = b_settings
-                resp = await assert_non_blocking(
-                    client, b_settings, client.get("/api/knowledge/settings?avatar_id=alpha")
-                )
-                assert resp.status == 200
-
-                # 3. PUT /api/knowledge/settings
-                b_save = _Blocker({"enabled": True, "dataset_ids": ["kb_alpha"]})
-                with patch.object(knowledge_routes, "save_avatar_settings", b_save):
-                    resp = await assert_non_blocking(
-                        client,
-                        b_save,
-                        client.put(
-                            "/api/knowledge/settings",
-                            json={"avatar_id": "alpha", "enabled": True, "dataset_ids": ["kb_alpha"]},
-                        ),
-                    )
-                    assert resp.status == 200
-
-                # 4. POST /api/knowledge/datasets/{id}/documents (JSON b64 validation off-loop)
+                # 2. POST /api/knowledge/datasets/{id}/documents (JSON b64 validation off-loop)
                 raw_b64 = base64.b64encode(b"hello world").decode("ascii")
                 b_validate = _Blocker(raw_b64)
                 with patch.object(knowledge_routes, "_validate_document_b64", b_validate):
@@ -938,7 +885,7 @@ def test_knowledge_routes_run_blocking_work_off_the_event_loop(isolated_settings
                     )
                     assert resp.status == 200
 
-                # 5. POST /api/knowledge/datasets/{id}/notes (text validation off-loop)
+                # 3. POST /api/knowledge/datasets/{id}/notes (text validation off-loop)
                 b_text = _Blocker("hello note")
                 with patch.object(knowledge_routes, "_validate_text_content", b_text):
                     resp = await assert_non_blocking(

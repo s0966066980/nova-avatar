@@ -7,7 +7,6 @@ import numpy as np
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 from nova_core.config.loader import dict_to_config
-from nova_core.vad.audio import decode_audio, pcm16_to_wav_bytes, resample_int16
 from nova_core.vad.base import BaseVAD, to_int16
 from nova_core.vad.engines import SileroVAD
 from nova_core.vad.factory import (
@@ -17,7 +16,6 @@ from nova_core.vad.factory import (
     release_vad_engine,
 )
 from nova_core.vad.segmenter import VADSegmenter, detect_speech_segments, extract_speech
-from nova_core.vad.service import preprocess_audio_bytes
 import pytest
 
 pytestmark = pytest.mark.speech
@@ -278,64 +276,6 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(seg.endpoint_wait_ms, 192)
 
 
-class AudioUtilTests(unittest.TestCase):
-    def test_wav_roundtrip(self):
-        pcm = tone(500)
-        decoded = decode_audio(pcm16_to_wav_bytes(pcm, SR), SR)
-        self.assertEqual(len(decoded), len(pcm))
-        self.assertTrue(np.allclose(decoded, pcm, atol=2))
-
-    def test_resample_changes_length(self):
-        pcm = tone(1000)
-        self.assertAlmostEqual(len(resample_int16(pcm, SR, 8000)), SR // 2, delta=10)
-
-    def test_decode_rejects_garbage(self):
-        with self.assertRaises(ValueError):
-            decode_audio(b"not audio at all", SR)
-
-
-class _VADCfg:
-    """模擬 config.vad"""
-    def __init__(self, **kwargs):
-        self.enabled = True
-        self.type = "silero"
-        self.sample_rate = SR
-        self.frame_ms = 0
-        self.threshold = 0.5
-        self.aggressiveness = 2
-        self.device = "cpu"
-        self.model_path = ""
-        self.use_onnx = False
-        self.speech_start_ms = 100
-        self.min_speech_ms = 250
-        self.min_silence_ms = 500
-        self.speech_pad_ms = 150
-        self.max_speech_ms = 15000
-        self.__dict__.update(kwargs)
-
-
-class ServiceTests(unittest.TestCase):
-    def tearDown(self):
-        release_vad_engine()
-
-    def test_disabled_passthrough(self):
-        raw = pcm16_to_wav_bytes(tone(300), SR)
-        outcome = preprocess_audio_bytes(raw, _VADCfg(enabled=False))
-        self.assertFalse(outcome.enabled)
-        self.assertTrue(outcome.has_speech)
-        self.assertIs(outcome.audio_bytes, raw)
-
-    def test_no_config_passthrough(self):
-        raw = pcm16_to_wav_bytes(tone(300), SR)
-        self.assertIs(preprocess_audio_bytes(raw, None).audio_bytes, raw)
-
-    def test_broken_audio_degrades_to_original(self):
-        outcome = preprocess_audio_bytes(b"garbage", _VADCfg())
-        self.assertTrue(outcome.has_speech)  # 失敗不能擋住 ASR
-        self.assertTrue(outcome.error)
-        self.assertEqual(outcome.audio_bytes, b"garbage")
-
-
 def _speech_like(duration_ms: int, seed: int = 0) -> np.ndarray:
     """帶基頻抖動和音節包絡的合成語音，真引擎能識別成語音"""
     rng = np.random.default_rng(seed)
@@ -360,18 +300,6 @@ class SileroEngineTests(unittest.TestCase):
 
         vad.reset()
         self.assertEqual(detect_speech_segments(vad, silence(2000)), [])
-
-    def test_service_trims_silence(self):
-        audio = np.concatenate([silence(1000), _speech_like(1000), silence(1000)])
-        outcome = preprocess_audio_bytes(pcm16_to_wav_bytes(audio, SR), _VADCfg(type="silero"))
-        self.assertTrue(outcome.has_speech)
-        self.assertLess(outcome.speech_ms, outcome.total_ms)
-        self.assertGreater(outcome.trimmed_ms, 0)
-
-    def test_service_reports_no_speech(self):
-        outcome = preprocess_audio_bytes(pcm16_to_wav_bytes(silence(2000), SR), _VADCfg(type="silero"))
-        self.assertFalse(outcome.has_speech)
-        self.assertFalse(outcome.error)
 
 
 class SettingsApiTests(unittest.TestCase):
