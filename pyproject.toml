@@ -62,7 +62,6 @@ dev = [
 ci = [
     # Weight validation reads the UNet constructor defaults without loading a model.
     "diffusers==0.30.2",
-    "ffmpeg-python>=0.2.0",
     # Match the pinned torch release even if newer audio wheels relax metadata.
     "torchaudio==2.5.0",
 ]

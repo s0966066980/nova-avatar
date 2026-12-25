@@ -23,9 +23,9 @@ SPDX-License-Identifier: Apache-2.0
 
 | 第三方依賴 | 用途 |
 | --- | --- |
-| `librosa`、`soundfile`、`numpy<2` | 音訊特徵 |
+| `numpy<2` | 音訊特徵 |
 | `opencv-python-headless`、`Pillow`、`av` | 影像與影片 |
-| `omegaconf`、`tqdm` | 設定與進度 |
+| `tqdm` | 進度 |
 | `nova-avatar-musetalk`（`musetalk` extra） | MuseTalk 移植碼與 OpenMMLab 依賴（MIT，Tencent Music Entertainment Group） |
 | `tensorrt-cu12==10.16.1.11`、`onnx==1.17.0`（`tensorrt` extra） | UNet／VAE FP16 引擎，僅 Linux x86_64 |
 

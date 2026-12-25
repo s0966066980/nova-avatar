@@ -31,7 +31,7 @@ class IntegrationCheckTests(unittest.TestCase):
         self.assertIn("Software stack", notices)
 
     def test_runtime_module_contract_covers_selected_optional_engines(self):
-        self.assertEqual(integration_check.RUNTIME_MODULES["musetalk"], ("diffusers", "ffmpeg"))
+        self.assertEqual(integration_check.RUNTIME_MODULES["musetalk"], ("diffusers",))
 
     def test_check_no_tracked_secrets_passes_on_repo(self):
         integration_check.check_no_tracked_secrets()
