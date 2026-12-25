@@ -55,7 +55,7 @@ from nova_core.server.playback_gate import PlaybackGate
 from nova_core.server.recent_keys import RecentKeys
 from nova_core.server.turn_metrics_recorder import TurnMetricsRecorder
 from nova_core.server.answer_stages import (
-    AnswerInputs, Speak, StageContext, run_answer_stages, run_input_stages, web_search,
+    AnswerInputs, Speak, StageContext, run_answer_stages, run_input_stages,
 )
 from nova_core.server.reply_streaming.circuit_breaker import ReplyCircuitBreaker
 from nova_core.server.reply_streaming.llm_reply import conversation_session, stream_reply
@@ -1113,11 +1113,6 @@ class VoiceTurnSession:
             outcome, turn_id, generation, input_source, role_plan)
         if response is not None:
             self._finish_answer(response, turn_id, generation, input_source)
-
-    async def _web_inputs(self, inputs, question, turn_id, generation, role_plan):
-        """The web search stage alone: the inputs with its evidence, or ``None`` once stale."""
-        return await web_search.search(
-            StageContext(self, turn_id, generation), inputs, question, role_plan)
 
     async def _answer_inputs(self, text, turn_id, generation) -> Optional[AnswerInputs]:
         """Attachments and bounded retrieval; ``None`` once the turn is stale."""
