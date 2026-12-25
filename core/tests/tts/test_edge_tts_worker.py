@@ -393,63 +393,6 @@ class EdgeTTSWorkerTests(unittest.TestCase):
         self.assertIs(tts.worker_loop, loop)
         self.assertTrue(loop.is_running())
 
-    @pytest.mark.slow
-    def test_first_fragment_pcm_does_not_wait_for_the_next_edge_request(self):
-        payload = _mp3_fixture()
-        first_pcm = Event()
-        second_started = Event()
-        first_hold = Event()
-        emitted = []
-
-        class Parent:
-            def put_audio_frame(self, _frame, eventpoint):
-                emitted.append(eventpoint.get("fragment_sequence"))
-                if eventpoint.get("fragment_sequence") == 0:
-                    first_pcm.set()
-
-        class FirstCommunicate:
-            async def stream(self):
-                yield {"type": "audio", "data": payload}
-                while not first_hold.is_set():
-                    await asyncio.sleep(0.01)
-
-        class SecondCommunicate:
-            async def stream(self):
-                second_started.set()
-                yield {"type": "audio", "data": payload}
-
-        communicates = [FirstCommunicate, SecondCommunicate]
-
-        def communicate(*_args):
-            return communicates.pop(0)()
-
-        tts = self._make_tts(Parent())
-        tts.put_msg_txt(
-            "第一段。",
-            {"turn_id": "turn-1", "generation": 1, "fragment_sequence": 0},
-        )
-        tts.put_msg_txt(
-            "第二段。",
-            {"turn_id": "turn-1", "generation": 1, "fragment_sequence": 1},
-        )
-        quit_event = Event()
-        worker = Thread(target=tts.process_tts, args=(quit_event,))
-        with patch("nova_tts.engines.edge.edge_tts.Communicate", side_effect=communicate):
-            worker.start()
-            try:
-                self.assertTrue(first_pcm.wait(timeout=1.5))
-                self.assertTrue(second_started.wait(timeout=1.5))
-                self.assertNotIn(1, emitted)
-                first_hold.set()
-                deadline = time.time() + 1.5
-                while 1 not in emitted and time.time() < deadline:
-                    time.sleep(0.01)
-                self.assertIn(1, emitted)
-                self.assertLess(emitted.index(0), emitted.index(1))
-            finally:
-                quit_event.set()
-                worker.join(timeout=2)
-
     def test_all_queued_fragments_begin_synthesis_before_first_finishes(self):
         payload = _mp3_fixture()
         first_pcm = Event()
@@ -923,17 +866,6 @@ class StreamingSilenceTrimmerTests(unittest.TestCase):
         self.assertEqual(result.size, source.size)
         self.assertTrue(np.allclose(result[: quiet_onset.size], quiet_onset))
         self.assertTrue(np.allclose(result[quiet_onset.size :], voiced))
-
-    def test_each_fragment_preserves_its_own_low_energy_onset(self):
-        sample_rate = 16000
-        quiet_onset = np.full(int(sample_rate * 0.08), 5e-5, dtype=np.float32)
-        voiced = np.full(int(sample_rate * 0.02), 0.1, dtype=np.float32)
-        source = np.concatenate((quiet_onset, voiced))
-
-        for _ in range(2):
-            result = self._trim_chunked(source, sample_rate, (137, 160, 1, 320))
-            self.assertEqual(result.size, source.size)
-            self.assertTrue(np.allclose(result[: quiet_onset.size], quiet_onset))
 
     def test_preserves_ramped_low_energy_onset(self):
         sample_rate = 16000

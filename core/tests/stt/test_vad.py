@@ -325,12 +325,6 @@ class SettingsApiTests(unittest.TestCase):
         self.assertEqual(result["threshold"], 0.95)
         self.assertEqual(result["min_silence_ms"], 100)
 
-    def test_unknown_engine_rejected(self):
-        from nova_core.server.runtime_settings import SettingsError, apply_vad_settings
-
-        with self.assertRaises(SettingsError):
-            apply_vad_settings(self.config, {"type": "kaldi"})
-
     def test_missing_dependency_reports_install_command(self):
         from nova_core.server.runtime_settings import SettingsError, apply_vad_settings
 

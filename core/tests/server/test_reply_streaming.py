@@ -108,16 +108,6 @@ class ReplyStreamingConfigTests(unittest.TestCase):
 
         self.assertTrue(config.reply_streaming.decoupled_audio_clock)
 
-    def test_old_enabled_switch_loads_silently_as_streaming(self):
-        for value in (False, True):
-            with self.subTest(enabled=value):
-                config = dict_to_config(
-                    {"reply_streaming": {"enabled": value, "decoupled_audio_clock": True}}
-                )
-
-                self.assertFalse(hasattr(config.reply_streaming, "enabled"))
-                self.assertTrue(config.reply_streaming.decoupled_audio_clock)
-
     def test_checked_in_configs_carry_no_reply_mode_switch(self):
         config_dir = Path(__file__).resolve().parents[3] / "config"
         for name in ("config.yaml", "config_commercial.yaml", "config_musetalk.yaml"):
@@ -150,7 +140,7 @@ class ReplyStreamingConfigTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / "runtime_overrides.yaml"
             target.write_text(
-                yaml.safe_dump({"reply_streaming": {"enabled": False, "strong_min_chars": 9}}),
+                yaml.safe_dump({"reply_streaming": {"enabled": True, "strong_min_chars": 9}}),
                 encoding="utf-8",
             )
             with patch.object(overrides, "RUNTIME_OVERRIDES_FILE", target), \

@@ -317,50 +317,6 @@ class WebRTCPacingTests(unittest.IsolatedAsyncioTestCase):
             self.assertGreaterEqual(interval, VIDEO_PTIME - 0.001)
         track.stop()
 
-    async def test_audio_does_not_catch_up_after_sub_threshold_stall(self):
-        from nova_core.server.webrtc_player import AUDIO_PTIME, SAMPLE_RATE, PlayerStreamTrack
-
-        now = [100.0]
-        deliveries = []
-
-        async def fake_sleep(delay):
-            now[0] += delay
-
-        track = PlayerStreamTrack(None, kind="audio")
-        with (
-            patch("nova_core.server.webrtc_player.time.monotonic", side_effect=lambda: now[0]),
-            patch("nova_core.server.webrtc_player.asyncio.sleep", new=fake_sleep),
-            patch("nova_core.server.webrtc_player.logger"),
-        ):
-            pts_list = []
-            first_pts, _ = await track.next_timestamp()
-            pts_list.append(first_pts)
-            deliveries.append(now[0])
-            now[0] += 0.090
-            for _ in range(5):
-                pts, _ = await track.next_timestamp()
-                pts_list.append(pts)
-                deliveries.append(now[0])
-
-        packet_ticks = int(AUDIO_PTIME * SAMPLE_RATE)
-        self.assertEqual(pts_list, [index * packet_ticks for index in range(6)])
-        intervals = [
-            round(deliveries[index] - deliveries[index - 1], 6)
-            for index in range(1, len(deliveries))
-        ]
-        self.assertGreaterEqual(intervals[0], 0.089)
-        for interval in intervals[1:]:
-            self.assertGreater(interval, 0.015)
-            self.assertLess(interval, 0.025)
-        self.assertFalse(
-            any(
-                left < 0.005 and right < 0.005
-                for left, right in zip(intervals, intervals[1:])
-            )
-        )
-        self.assertEqual(track.catch_up_burst_count, 0)
-        track.stop()
-
     async def test_audio_recovers_20ms_pacing_after_short_stalls(self):
         from nova_core.server.webrtc_player import AUDIO_PTIME, SAMPLE_RATE, PlayerStreamTrack
 

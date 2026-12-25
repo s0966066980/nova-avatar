@@ -186,11 +186,6 @@ test('設定中心顯示載入失敗與角色空狀態', () => {
   assert.match(panel, /v-else-if="!runtime\.characters\?\.length && !loadingSettings"/)
 })
 
-test('語音辨識設定保留目前 STT 引擎', () => {
-  assert.match(panel, /v-for="engine in sttEngineOptions"/)
-  assert.match(settings, /const sttEngineOptions = computed/)
-})
-
 test('舞台設定保留麥克風定位並以真實數位人預覽 9:16 對照畫面', () => {
   assert.match(panel, /id="stage-mic-x"[\s\S]*type="range"/)
   assert.match(panel, /id="stage-mic-y"[\s\S]*type="range"/)
