@@ -63,12 +63,11 @@ async def profile_settings_guard(request, handler):
     ):
         return web.json_response({"code": -1, "msg": "請在主數位人設定檔選擇引擎和人物素材，再套用組合"}, status=409)
     if roles and getattr(roles, "profiles_applied", False) and request.method in {"POST", "PUT"} and request.path in {
-        "/api/llm/model", "/api/llm/rules", "/api/llm/behavior", "/api/knowledge/settings",
+        "/api/llm/model", "/api/llm/rules", "/api/llm/behavior",
     }:
         return web.json_response({"code": -1, "msg": "請至數位人設定檔修改模型、規則與知識範圍並套用"}, status=409)
     if roles and roles.enabled and request.method in {"POST", "PUT"} and request.path in {
         "/api/llm/model", "/api/llm/rules", "/api/llm/behavior", "/api/avatar", "/api/avatar/quality",
-        "/api/knowledge/settings",
     }:
         return web.json_response({"code": -1, "msg": "角色組合啟用中，請至數位人設定檔修改並套用"}, status=409)
     return await handler(request)
@@ -161,14 +160,11 @@ def create_app(*, frontend_dir: Path | None = None):
     app.router.add_post("/human", routes.human)
     app.router.add_post("/record", routes.record)
     app.router.add_post("/interrupt_talk", routes.interrupt_talk)
-    app.router.add_post("/is_speaking", routes.is_speaking)
     app.router.add_post("/clear_history", routes.clear_history)
     app.router.add_get("/health", routes.health_check)
     app.router.add_get("/download/{filename}", routes.download_record)
     app.router.add_get("/api/settings", routes.get_settings)
     app.router.add_get("/api/knowledge/status", routes.knowledge_status)
-    app.router.add_get("/api/knowledge/settings", routes.get_knowledge_settings)
-    app.router.add_put("/api/knowledge/settings", routes.put_knowledge_settings)
     app.router.add_get("/api/knowledge/datasets", routes.list_knowledge_datasets)
     app.router.add_post("/api/knowledge/datasets", routes.create_knowledge_dataset)
     app.router.add_patch("/api/knowledge/datasets/{dataset_id}", routes.update_knowledge_dataset)
