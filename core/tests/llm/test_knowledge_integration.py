@@ -63,7 +63,8 @@ class KnowledgeTurnTests(unittest.IsolatedAsyncioTestCase):
             settings, "SETTINGS_FILE", Path(self.directory.name) / "knowledge_settings.yaml"
         )
         self.path_patch.start()
-        settings.save_avatar_settings("alpha", enabled=True, dataset_ids=["kb_alpha"])
+        settings.SETTINGS_FILE.write_text(
+            "avatars: {alpha: {enabled: true, dataset_ids: [kb_alpha]}}", encoding="utf-8")
         self.avatar = FakeAvatar()
         config = SimpleNamespace(
             model=SimpleNamespace(avatar_id="alpha"),

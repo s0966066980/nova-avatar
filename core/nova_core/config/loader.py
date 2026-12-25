@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Optional, Dict
 from .schema import (
     Config, AppConfig, ModelConfig, VADConfig, LLMConfig,
-    AudioConfig, VideoConfig, CustomVideoConfig,
+    AudioConfig, VideoConfig,
     MuseTalkQualityConfig, ReplyStreamingConfig, StageConfig,
     BoardConfig, ReplyRulesConfig, AssistantProfileConfig, GreetingConfig, ConversationConfig,
 )
@@ -109,7 +109,8 @@ def dict_to_config(config_dict: Dict) -> Config:
     llm_section.validate_config(llm_config)
     audio_config = AudioConfig(**config_dict.get('audio', {}))
     video_config = VideoConfig(**config_dict.get('video', {}))
-    custom_video_config = CustomVideoConfig(**config_dict.get('custom_video', {}))
+    if config_dict.get('custom_video') is not None:
+        logger.info("custom_video 設定段落已不再使用：自訂影音片段功能已移除")
     reply_streaming_dict = dict(config_dict.get('reply_streaming') or {})
     # Streaming is the only reply mode; an older file's switch is dropped.
     if reply_streaming_dict.pop('enabled', None) is not None:
@@ -138,7 +139,6 @@ def dict_to_config(config_dict: Dict) -> Config:
         llm=llm_config,
         audio=audio_config,
         video=video_config,
-        custom_video=custom_video_config,
         reply_streaming=reply_streaming_config,
         stage=stage_config,
         greeting=greeting,

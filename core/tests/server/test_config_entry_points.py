@@ -74,3 +74,19 @@ def test_an_old_runtime_overrides_file_with_removed_engines_and_fields_still_loa
     assert not hasattr(config.model, "wav2lip")
     assert (config.tts.type, config.tts.ref_file) == ("edgetts", "zh-TW-HsiaoYuNeural")
     assert not hasattr(config.tts, "speaker")
+
+
+@pytest.mark.parametrize("section", [{"config_path": "clips.json"}, {"config_path": ""}, None])
+def test_an_old_config_file_with_a_custom_video_section_still_loads(tmp_path, monkeypatch, section):
+    from nova_core.config import loader
+
+    monkeypatch.setenv("NOVA_AVATAR_RUNTIME_OVERRIDES_ENABLED", "0")
+    config_file = tmp_path / "config.yaml"
+    config_file.write_text(yaml.safe_dump({
+        "video": {"fps": 30}, "custom_video": section,
+    }), "utf-8")
+
+    config = loader.load_config(str(config_file))
+
+    assert config.video.fps == 30
+    assert not hasattr(config, "custom_video")

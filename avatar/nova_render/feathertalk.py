@@ -323,7 +323,6 @@ class FeatherTalkRenderer(BaseAvatar):
 
     def render(self, quit_event: Any, loop: Any = None, audio_track: Any = None,
                video_track: Any = None) -> None:
-        self.init_customindex()
         process_quit = Event()
         consumer = Thread(target=self.process_frames, args=(process_quit, loop, audio_track, video_track))
         consumer.start()

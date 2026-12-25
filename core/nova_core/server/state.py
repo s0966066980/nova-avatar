@@ -35,7 +35,7 @@ class ServerState:
         self.model = None
         self.avatar = None
         self.roles = None
-        # The STT layer's service, shared by every voice session and /asr.
+        # The STT layer's service, shared by every voice session.
         self.stt: Optional["SttService"] = None
         # The LLM layer's service: answers, handoffs, greetings, tools and memory.
         self.llm: Optional["LlmService"] = None

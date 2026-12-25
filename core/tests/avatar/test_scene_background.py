@@ -351,6 +351,5 @@ def test_base_avatar_applies_the_background_by_asset_flag(tmp_path, monkeypatch,
         model=SimpleNamespace(type="feathertalk", avatar_id="ft"),
         audio=SimpleNamespace(fps=50),
         sessionid=1,
-        customopt=[],
     )
     assert BaseAvatar(config)._green_screen is flag

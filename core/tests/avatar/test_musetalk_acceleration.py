@@ -244,8 +244,6 @@ def test_renderer_limits_output_height_without_stretching_or_upscaling(
         avatar.config = SimpleNamespace(sessionid=7, video=SimpleNamespace(max_height=max_height))
         avatar.res_frame_queue = queue.Queue()
         avatar.frame_list_cycle = [np.zeros((1920, 1080, 3), dtype=np.uint8)]
-        avatar.custom_index = {}
-        avatar.custom_img_cycle = {}
         avatar.record_video_data = lambda _frame: None
         avatar.record_audio_data = lambda _frame: None
         avatar.res_frame_queue.put((None, 0, [(np.zeros(320, np.float32), 1, None)] * 2))

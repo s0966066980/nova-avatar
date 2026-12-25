@@ -4,15 +4,12 @@
 
 """路由模組"""
 from .webrtc import offer
-from .chat import human, interrupt_talk, is_speaking, clear_history
-from .audio import humanaudio, asr
-from .video import set_audiotype, record, download_record
+from .chat import human, interrupt_talk, clear_history
+from .video import record, download_record
 from .health import health_check
 from .voice_tests import list_voice_tests, run_voice_test, clear_voice_tests
 from .knowledge import (
     knowledge_status,
-    get_knowledge_settings,
-    put_knowledge_settings,
     list_knowledge_datasets,
     create_knowledge_dataset,
     update_knowledge_dataset,
@@ -77,11 +74,7 @@ __all__ = [
     'offer',
     'human',
     'interrupt_talk', 
-    'is_speaking',
     'clear_history',
-    'humanaudio',
-    'asr',
-    'set_audiotype',
     'record',
     'download_record',
     'health_check',
@@ -89,8 +82,6 @@ __all__ = [
     'run_voice_test',
     'clear_voice_tests',
     'knowledge_status',
-    'get_knowledge_settings',
-    'put_knowledge_settings',
     'list_knowledge_datasets',
     'create_knowledge_dataset',
     'update_knowledge_dataset',

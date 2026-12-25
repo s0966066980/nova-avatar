@@ -20,7 +20,7 @@ from nova_contracts.http import (
     health_operation,
 )
 
-# Speech turns detect Chinese or English per turn; ``/asr`` uploads may fix one.
+# Speech turns detect Chinese or English per turn; a request may fix one.
 SttLanguage = Literal["zh", "en", "auto"]
 SttDevice = Literal["auto", "cpu", "cuda"]
 

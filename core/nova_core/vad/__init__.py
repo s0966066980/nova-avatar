@@ -19,7 +19,7 @@ from .segmenter import (
     detect_speech_segments,
     extract_speech,
 )
-from .service import VADOutcome, create_segmenter, preprocess_audio_bytes, preprocess_pcm
+from .service import create_segmenter
 
 __all__ = [
     # base
@@ -39,8 +39,5 @@ __all__ = [
     "detect_speech_segments",
     "extract_speech",
     # service
-    "VADOutcome",
-    "preprocess_audio_bytes",
-    "preprocess_pcm",
     "create_segmenter",
 ]
