@@ -394,6 +394,7 @@ class VoiceTurnSession:
 
     def detach_event_sink(self) -> None:
         self._event_sink = None
+        self._talk_held = False
         self._stage_ready = False
         self.greetings.reset(stop_playing=True)
         self._close_gate()
@@ -658,7 +659,9 @@ class VoiceTurnSession:
                 # VAD dropped a sound shorter than min_speech_ms, such as a cough.
                 self._release_rejected_speech_turn(self._capture_turn_id, self._generation)
             return
-        # max_speech_ms and normal endpointing both finalize exactly one turn.
+        # max_speech_ms and normal endpointing both finalize exactly one turn. With
+        # VAD off it was max_speech_ms: listening again takes a new press.
+        self._talk_held = False
         if self._turn_id is None:
             self._begin_speech_turn()
         self._capture_turn_id = None

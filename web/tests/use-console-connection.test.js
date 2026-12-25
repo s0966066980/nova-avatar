@@ -17,6 +17,12 @@ function setup(t, { backendReady = true, modelReady = true, vad = false, open } 
   const voiceState = ref('disconnected')
   const isRecordingVoice = ref(false)
   const handsFreeTalk = ref(vad)
+  const roleInputAllowed = ref(true)
+  const listeners = new Map()
+  globalThis.addEventListener = (name, handler) => listeners.set(name, handler)
+  globalThis.removeEventListener = (name) => listeners.delete(name)
+  t.after(() => { delete globalThis.addEventListener; delete globalThis.removeEventListener })
+  const release = (name = 'mouseup') => listeners.get(name)?.()
   const api = useConsoleConnection({
     webrtc: {
       stopPlay: () => { calls.stop += 1 },
@@ -29,7 +35,7 @@ function setup(t, { backendReady = true, modelReady = true, vad = false, open } 
     voiceState,
     isRecordingVoice,
     handsFreeTalk,
-    roleInputAllowed: ref(true),
+    roleInputAllowed,
     isConnected: computed(() => connectionStatus.value === 'connected'),
     avatarSpeaking: computed(() => voiceState.value === 'avatar_speaking'),
     backendReady: ref(backendReady),
@@ -39,7 +45,7 @@ function setup(t, { backendReady = true, modelReady = true, vad = false, open } 
     showNotification: (message, type) => messages.push([message, type]),
     t: (key) => key
   })
-  return { api, messages, captures, calls, connectionStatus, sessionId, voiceState, isRecordingVoice, handsFreeTalk }
+  return { api, messages, captures, calls, connectionStatus, sessionId, voiceState, isRecordingVoice, handsFreeTalk, roleInputAllowed, release }
 }
 
 test('後端未就緒時不連線並警告', async (t) => {
@@ -76,11 +82,11 @@ test('中斷連線重設狀態並停止播放', async (t) => {
 })
 
 test('按住說話在非免持模式開關收音，免持模式則忽略按壓', async (t) => {
-  const { api, captures, connectionStatus, isRecordingVoice, voiceState } = setup(t)
+  const { api, captures, connectionStatus, isRecordingVoice, voiceState, release } = setup(t)
   connectionStatus.value = 'connected'
   api.handleVoiceButtonPress()
   assert.equal(isRecordingVoice.value, true)
-  api.handleVoiceButtonRelease()
+  release()
   assert.equal(voiceState.value, 'paused')
   assert.deepEqual(captures, [[true], [false, { finalize: true }]])
   const hands = setup(t, { vad: true })
@@ -89,14 +95,28 @@ test('按住說話在非免持模式開關收音，免持模式則忽略按壓',
   assert.deepEqual(hands.captures, [])
 })
 
+test('按住期間視窗失焦、角色轉場或重新連線也會關閉麥克風，且只送一次', async (t) => {
+  for (const interrupt of ['blur', 'role', 'reconnecting']) {
+    const { api, captures, connectionStatus, roleInputAllowed, release } = setup(t)
+    connectionStatus.value = 'connected'
+    api.handleVoiceButtonPress()
+    if (interrupt === 'blur') release('blur')
+    else if (interrupt === 'role') roleInputAllowed.value = false
+    else connectionStatus.value = 'reconnecting'
+    await nextTick()
+    release()
+    assert.deepEqual(captures, [[true], [false, { finalize: true }]], interrupt)
+  }
+})
+
 test('按住說話時若數位人正在說話，先打斷再收音', async (t) => {
-  const { api, captures, calls, connectionStatus, isRecordingVoice, voiceState } = setup(t)
+  const { api, captures, calls, connectionStatus, isRecordingVoice, voiceState, release } = setup(t)
   connectionStatus.value = 'connected'
   voiceState.value = 'avatar_speaking'
   api.handleVoiceButtonPress()
   assert.equal(calls.interrupt, 1)
   assert.equal(isRecordingVoice.value, true)
-  api.handleVoiceButtonRelease()
+  release()
   assert.deepEqual(captures, [[false, { finalize: true }]])
 })
 

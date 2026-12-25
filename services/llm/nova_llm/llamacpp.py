@@ -443,9 +443,9 @@ def stop_llama_on_port(port: int) -> None:
     for pid in _pids_listening_on(port):
         cmdline = _process_cmdline(pid)
         if "llama-server" not in cmdline:
-            raise RuntimeError(
-                f"埠 {port} 已被其他程式佔用，無法切換模型：{cmdline[:120] or pid}"
-            )
+            # The message reaches API clients; a command line may carry secrets.
+            logger.warning("埠 %s 被其他程式佔用 pid=%s", port, pid)
+            raise RuntimeError(f"埠 {port} 已被其他程式佔用，無法切換模型")
         logger.info("停止佔用埠 %s 的 llama-server pid=%s", port, pid)
         try:
             os.kill(pid, signal.SIGTERM)

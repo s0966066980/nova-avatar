@@ -396,6 +396,28 @@ class VoiceTurnSessionTests(unittest.IsolatedAsyncioTestCase):
                     await session.interrupt()
                 self.assertEqual(session._gate_open, held)
 
+    async def test_a_lost_release_does_not_keep_the_microphone_open(self):
+        spoken = SimpleNamespace(audio=np.ones(16000, dtype=np.int16) * 600, sample_rate=16000, speech_ms=700)
+        session, _, _ = self.make_session(spoken)
+        session.config.vad.enabled = False
+        session._process_turn = AsyncMock()
+        self.addAsyncCleanup(session.close)
+        press = json.dumps({"type": "capture", "enabled": True})
+
+        session.handle_control(press)
+        await session.feed_pcm(np.ones(512, dtype=np.int16))  # max_speech_ms cuts the segment
+        await session._turn_task
+        session._turn_id = session._turn_task = None
+        session._refresh_gate()
+        self.assertFalse(session._gate_open)
+
+        session.handle_control(press)
+        self.assertTrue(session._gate_open)
+        session.detach_event_sink()
+        session.attach_event_sink(lambda _raw: None)
+        session._refresh_gate()
+        self.assertFalse(session._gate_open)
+
     async def test_stage_without_vad_never_listens(self):
         session, _, _ = self.make_session()
         session.config.vad.enabled = False

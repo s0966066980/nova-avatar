@@ -88,10 +88,11 @@ class GpuLayerPlanningTests(unittest.TestCase):
 class StopLlamaOnPortTests(unittest.TestCase):
     def test_refuses_to_kill_unrelated_process(self):
         with patch("nova_llm.llamacpp._pids_listening_on", return_value=[4242]):
-            with patch("nova_llm.llamacpp._process_cmdline", return_value="python app.py"):
+            with patch("nova_llm.llamacpp._process_cmdline", return_value="python app.py --api-key hunter2"):
                 with self.assertRaises(RuntimeError) as ctx:
                     stop_llama_on_port(8080)
         self.assertIn("其他程式", str(ctx.exception))
+        self.assertNotIn("hunter2", str(ctx.exception))
 
     def test_stops_leftover_llama_server(self):
         killed = []
