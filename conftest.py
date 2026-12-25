@@ -5,9 +5,19 @@
 
 from __future__ import annotations
 
+import os
+import tempfile
 from pathlib import Path
 
 import pytest
+
+# Set before any nova package is imported, and inherited by the processes tests start.
+# Expected failures in tests must not look like faults in the venue's real log, and a
+# test that starts the whole app must not find the real embedding weights: it would
+# launch a llama-server on the port the venue uses.
+_SANDBOX = tempfile.TemporaryDirectory(prefix="nova-avatar-tests-")
+os.environ["NOVA_AVATAR_LOG_DIR"] = f"{_SANDBOX.name}/logs"
+os.environ["NOVA_KNOWLEDGE_MODELS_DIR"] = f"{_SANDBOX.name}/models"
 
 
 # Every test module names its product area itself, with ``pytestmark = pytest.mark.<area>``

@@ -55,3 +55,7 @@ def test_a_new_day_switches_to_a_new_file(tmp_path, monkeypatch):
     second = (tmp_path / "nova-avatar_2026-12-02.log").read_text(encoding="utf-8")
     assert "a" in first and "b" in first and "c" not in first
     assert "c" in second
+
+
+def test_this_run_does_not_write_into_the_real_log_folder():
+    assert nova_logging.PROJECT_ROOT not in nova_logging.LOG_DIR.parents

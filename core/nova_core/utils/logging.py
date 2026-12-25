@@ -3,6 +3,7 @@
 # Modified by HongXian0903, 2026. See LICENSE and NOTICE.
 
 import logging
+import os
 import re
 import time
 from datetime import datetime
@@ -10,7 +11,7 @@ from pathlib import Path
 
 from nova_core.utils.paths import PROJECT_ROOT
 
-LOG_DIR = PROJECT_ROOT / "logs"
+LOG_DIR = Path(os.environ.get("NOVA_AVATAR_LOG_DIR") or PROJECT_ROOT / "logs")
 LOG_PREFIX = "nova-avatar_"
 LOG_RETENTION_DAYS = 14
 _LOG_NAME = re.compile(r"^nova-avatar_.*\.log$")
