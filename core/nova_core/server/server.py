@@ -66,8 +66,6 @@ async def profile_settings_guard(request, handler):
         "/api/llm/model", "/api/llm/rules", "/api/llm/behavior", "/api/knowledge/settings",
     }:
         return web.json_response({"code": -1, "msg": "請至數位人設定檔修改模型、規則與知識範圍並套用"}, status=409)
-    if roles and roles.enabled and request.path == "/humanaudio" and request.method == "POST":
-        return web.json_response({"code": -1, "msg": "角色組合請使用即時麥克風或文字對話"}, status=409)
     if roles and roles.enabled and request.method in {"POST", "PUT"} and request.path in {
         "/api/llm/model", "/api/llm/rules", "/api/llm/behavior", "/api/avatar", "/api/avatar/quality",
         "/api/knowledge/settings",
@@ -161,8 +159,6 @@ def create_app(*, frontend_dir: Path | None = None):
     # 路由集中註冊，避免分散難維護
     app.router.add_post("/offer", routes.offer)
     app.router.add_post("/human", routes.human)
-    app.router.add_post("/humanaudio", routes.humanaudio)
-    app.router.add_post("/asr", routes.asr)
     app.router.add_post("/record", routes.record)
     app.router.add_post("/interrupt_talk", routes.interrupt_talk)
     app.router.add_post("/is_speaking", routes.is_speaking)

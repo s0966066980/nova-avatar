@@ -194,7 +194,7 @@ const responses = {
 
 // Paths the console sends to the backend; everything else is served by Vite.
 export function isBackendPath(pathname) {
-  return /^\/(api|health|human|humanaudio|asr|record|offer|interrupt_talk|is_speaking|download|clear_history)(\/|$)/.test(pathname)
+  return /^\/(api|health|human|record|offer|interrupt_talk|is_speaking|download|clear_history)(\/|$)/.test(pathname)
 }
 
 // A portrait placeholder for avatar, scene and background previews.

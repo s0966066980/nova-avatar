@@ -5,7 +5,6 @@
 """路由模組"""
 from .webrtc import offer
 from .chat import human, interrupt_talk, is_speaking, clear_history
-from .audio import humanaudio, asr
 from .video import record, download_record
 from .health import health_check
 from .voice_tests import list_voice_tests, run_voice_test, clear_voice_tests
@@ -79,8 +78,6 @@ __all__ = [
     'interrupt_talk', 
     'is_speaking',
     'clear_history',
-    'humanaudio',
-    'asr',
     'record',
     'download_record',
     'health_check',

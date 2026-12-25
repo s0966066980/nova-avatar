@@ -338,37 +338,3 @@ def test_the_renderer_builds_no_tts_and_asks_the_core_whether_pcm_is_due():
     assert renderer.has_pending_audio() is False
     renderer.configure_pending_audio(lambda: True)
     assert renderer.has_pending_audio() is True
-
-
-def wav(seconds, rate=8000):
-    import io
-
-    import soundfile as sf
-
-    output = io.BytesIO()
-    sf.write(output, np.full(int(seconds * rate), 0.25, dtype=np.float32), rate, format="WAV")
-    return output.getvalue()
-
-
-def test_an_uploaded_audio_file_plays_as_16k_frames_on_the_renderer():
-    avatar, renderer, _ = speaking()
-
-    avatar.put_audio_file(wav(0.5), {"source": "file"})
-
-    assert len(renderer.frames) == 25
-    assert all(frame.shape == (320,) for frame, _ in renderer.frames)
-    assert all(event == {"source": "file"} for _, event in renderer.frames)
-
-
-def test_an_overlong_audio_file_is_refused_before_playing(monkeypatch):
-    import pytest
-
-    from nova_core.server import speaking_avatar
-    from nova_core.vad.audio import AudioTooLongError
-
-    monkeypatch.setattr(speaking_avatar, "MAX_AUDIO_FILE_SECONDS", 0.25)
-    avatar, renderer, _ = speaking()
-
-    with pytest.raises(AudioTooLongError):
-        avatar.put_audio_file(wav(0.5))
-    assert renderer.frames == []
