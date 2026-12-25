@@ -1120,3 +1120,12 @@ def test_reindex_all_and_supervisor_adapter_integration(tmp_path: Path):
         server_v1.close()
         server_v2.close()
     assert spawned[-1].poll() == 0
+
+
+def test_the_match_threshold_follows_the_embedding_model_unless_configured(monkeypatch):
+    monkeypatch.delenv("NOVA_KNOWLEDGE_SIMILARITY_THRESHOLD", raising=False)
+    config = KnowledgeConfig.from_environment()
+    assert config.threshold_for("bge-m3") == 0.42
+    assert config.threshold_for("unmeasured-model") == 0.2
+    monkeypatch.setenv("NOVA_KNOWLEDGE_SIMILARITY_THRESHOLD", "0.1")
+    assert KnowledgeConfig.from_environment().threshold_for("bge-m3") == 0.1

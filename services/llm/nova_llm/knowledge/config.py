@@ -18,6 +18,10 @@ DEFAULT_EMBEDDING_POOLING = "cls"
 DEFAULT_EMBEDDING_CONTEXT = 2048
 DEFAULT_EMBEDDING_API_KEY = "local"
 DEFAULT_SIMILARITY_THRESHOLD = 0.2
+# Scores are only comparable within one model. bge-m3, measured 2026-12-25: questions a
+# passage answers score 0.47 or more, unrelated ones mostly below 0.43.
+# shortcut: other models keep the permissive default, measure one before adding it here.
+MODEL_SIMILARITY_THRESHOLDS = {"bge-m3": 0.42}
 DEFAULT_MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -44,7 +48,8 @@ def _env_int(name: str, default: int, *, minimum: int = 1) -> int:
     return value if value >= minimum else default
 
 
-def _env_float(name: str, default: float, *, minimum: float = 0.0, maximum: float = 1.0) -> float:
+def _env_float(name: str, default: float | None, *, minimum: float = 0.0,
+               maximum: float = 1.0) -> float | None:
     raw = (os.getenv(name) or "").strip()
     if not raw:
         return default
@@ -66,7 +71,8 @@ class KnowledgeConfig:
     embedding_dim: int = DEFAULT_EMBEDDING_DIM
     storage_dir: Path = DEFAULT_STORAGE_DIR
     embedding_api_key: str = DEFAULT_EMBEDDING_API_KEY
-    similarity_threshold: float = DEFAULT_SIMILARITY_THRESHOLD
+    # ``None`` uses the threshold of the active embedding model.
+    similarity_threshold: float | None = None
     retrieval_timeout: float = 8.0
     index_timeout: float = 60.0
     max_upload_bytes: int = DEFAULT_MAX_UPLOAD_BYTES
@@ -87,11 +93,17 @@ class KnowledgeConfig:
             ).strip(),
             similarity_threshold=_env_float(
                 "NOVA_KNOWLEDGE_SIMILARITY_THRESHOLD",
-                DEFAULT_SIMILARITY_THRESHOLD,
+                None,
                 minimum=0.0,
                 maximum=1.0,
             ),
         )
+
+    def threshold_for(self, model_id: str) -> float:
+        """The lowest similarity that counts as a match for this embedding model."""
+        if self.similarity_threshold is not None:
+            return self.similarity_threshold
+        return MODEL_SIMILARITY_THRESHOLDS.get(model_id, DEFAULT_SIMILARITY_THRESHOLD)
 
     @property
     def configured(self) -> bool:

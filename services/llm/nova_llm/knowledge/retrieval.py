@@ -78,7 +78,7 @@ class Retriever:
             retriever = QdrantEmbeddingRetriever(
                 document_store=store,
                 top_k=MAX_CHUNKS,
-                score_threshold=self._config.similarity_threshold,
+                score_threshold=self._config.threshold_for(emb.model_id),
             )
             result = retriever.run(query_embedding=query_embedding, filters=filters)
             documents: list[Document] = list(result.get("documents") or [])
