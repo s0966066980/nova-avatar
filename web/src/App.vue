@@ -308,7 +308,7 @@ See LICENSE and NOTICE.
                   <path d="M92 135Q100 144 108 135Q100 139 92 135Z" fill="#f43f5e"/>
                 </svg>
 
-                <video id="video" ref="videoRef" autoplay playsinline style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 1;" :style="{ opacity: isConnected ? 1 : 0 }"></video>
+                <video id="video" autoplay playsinline style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 1;" :style="{ opacity: isConnected ? 1 : 0 }"></video>
 
                 <!-- 舞台回答看板 (浮層) -->
                 <div
@@ -616,8 +616,7 @@ const {
   getAcknowledgeBoardDisplay: () => acknowledgeBoardDisplay
 })
 
-const videoRef = ref(null)
-const { appSettings, themePreference, onSettingsChanged } = useConsolePreferences({ setLocale, videoRef })
+const { appSettings, themePreference, onSettingsChanged } = useConsolePreferences({ setLocale })
 
 const isConnected = computed(() => connectionStatus.value === 'connected')
 // 'reconnecting' waits for the next automatic retry; the user may connect by hand meanwhile.
@@ -710,7 +709,7 @@ const {
   handleVoiceButtonClick
 } = useConsoleConnection({
   webrtc,
-  openSession: () => startPlay(null, false),
+  openSession: startPlay,
   connectionStatus,
   sessionId,
   voiceState,
@@ -721,8 +720,6 @@ const {
   avatarSpeaking,
   backendReady,
   modelReady,
-  appSettings,
-  startRecord: handleStartRecord,
   showNotification,
   t
 })

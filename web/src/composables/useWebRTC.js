@@ -19,7 +19,6 @@ export function useWebRTC(options = {}) {
   let reconnectTimer = null
   let reconnectAttempt = 0
   let shouldReconnect = false
-  let lastStunServer = null
   let startPromise = null
   const boardDisplayReceipts = new Set()
   const { onNotification, onVoiceEvent, onConnectionState, onSessionId, onPlaybackState } = options
@@ -39,7 +38,7 @@ export function useWebRTC(options = {}) {
       reconnectTimer = null
       if (!shouldReconnect) return
       try {
-        await shareStart(() => startPlayOnce(lastStunServer, captureRequested))
+        await shareStart(() => startPlayOnce(captureRequested))
       } catch (error) {
         // One notice per outage; the status chip keeps showing the retries.
         if (attempt === 0 && shouldReconnect && onNotification) {
@@ -122,17 +121,14 @@ export function useWebRTC(options = {}) {
     return sent
   }
 
-  const startPlayOnce = async (stunServer = null, initialCapture = false) => {
+  const startPlayOnce = async (initialCapture = false) => {
     disposeConnection(false)
-    lastStunServer = stunServer
     captureRequested = Boolean(initialCapture)
     notifyConnection('preparing')
     lastEventSequence = 0
     roleCaptureAllowed = true
 
-    const configuration = { iceServers: [] }
-    if (stunServer) configuration.iceServers.push({ urls: stunServer })
-    pc = new RTCPeerConnection(configuration)
+    pc = new RTCPeerConnection({ iceServers: [] })
 
     const remoteStream = new MediaStream()
     const video = document.getElementById('video')
@@ -215,7 +211,7 @@ export function useWebRTC(options = {}) {
         try {
           const payload = await response.json()
           message = payload.msg || message
-        } catch (_) {
+        } catch {
           // Keep the HTTP fallback.
         }
         throw new Error(message)
@@ -237,11 +233,11 @@ export function useWebRTC(options = {}) {
   }
 
   // The user's own connect: it replaces a scheduled retry, and its failure ends retrying.
-  const startPlay = (stunServer = null, initialCapture = false) => shareStart(async () => {
+  const startPlay = () => shareStart(async () => {
     clearReconnect()
     shouldReconnect = true
     try {
-      return await startPlayOnce(stunServer, initialCapture)
+      return await startPlayOnce()
     } catch (error) {
       if (shouldReconnect && onNotification) onNotification(`WebRTC 連線失敗：${error.message}`, 'error')
       stopPlay()
