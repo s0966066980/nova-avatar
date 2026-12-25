@@ -240,97 +240,67 @@ export async function applyStageSettings(
   }
 }
 
-export async function loadBackgrounds() {
-  backgrounds.loading = true
+async function trackBackgrounds(flag, work) {
+  backgrounds[flag] = true
   backgrounds.error = ''
   try {
-    const [activeResponse, archivedResponse] = await Promise.all([
-      fetch('/api/backgrounds'),
-      fetch('/api/backgrounds/deleted')
-    ])
-    const [data, archived] = await Promise.all([
-      parseJson(activeResponse),
-      parseJson(archivedResponse)
-    ])
-    backgrounds.items = data.items || []
-    backgrounds.archivedItems = archived.items || []
-    backgrounds.background_id = data.background_id || ''
-    return data
+    return await work()
   } catch (error) {
     backgrounds.error = error.message
     throw error
   } finally {
-    backgrounds.loading = false
+    backgrounds[flag] = false
   }
 }
 
-export async function deleteBackground(backgroundId) {
-  backgrounds.busy = true
-  backgrounds.error = ''
-  try {
-    const result = await parseJson(await fetch(`/api/backgrounds/${encodeURIComponent(backgroundId)}`, {
-      method: 'DELETE'
-    }))
-    await loadBackgrounds()
-    return result
-  } catch (error) {
-    backgrounds.error = error.message
-    throw error
-  } finally {
-    backgrounds.busy = false
-  }
-}
+export const loadBackgrounds = () => trackBackgrounds('loading', async () => {
+  const [activeResponse, archivedResponse] = await Promise.all([
+    fetch('/api/backgrounds'),
+    fetch('/api/backgrounds/deleted')
+  ])
+  const [data, archived] = await Promise.all([
+    parseJson(activeResponse),
+    parseJson(archivedResponse)
+  ])
+  backgrounds.items = data.items || []
+  backgrounds.archivedItems = archived.items || []
+  backgrounds.background_id = data.background_id || ''
+  return data
+})
 
-export async function restoreBackground(archiveName) {
-  backgrounds.busy = true
-  backgrounds.error = ''
-  try {
-    const result = await parseJson(await fetch(`/api/backgrounds/deleted/${encodeURIComponent(archiveName)}/restore`, {
-      method: 'POST'
-    }))
-    await loadBackgrounds()
-    return result
-  } catch (error) {
-    backgrounds.error = error.message
-    throw error
-  } finally {
-    backgrounds.busy = false
-  }
-}
+export const deleteBackground = (backgroundId) => trackBackgrounds('busy', async () => {
+  const result = await parseJson(await fetch(`/api/backgrounds/${encodeURIComponent(backgroundId)}`, {
+    method: 'DELETE'
+  }))
+  await loadBackgrounds()
+  return result
+})
+
+export const restoreBackground = (archiveName) => trackBackgrounds('busy', async () => {
+  const result = await parseJson(await fetch(`/api/backgrounds/deleted/${encodeURIComponent(archiveName)}/restore`, {
+    method: 'POST'
+  }))
+  await loadBackgrounds()
+  return result
+})
 
 export async function uploadBackground(file) {
   if (!file) throw new Error('請先選擇背景檔案')
-  backgrounds.busy = true
-  backgrounds.error = ''
-  try {
+  return trackBackgrounds('busy', async () => {
     const form = new FormData()
     form.append('background', file)
     const item = await parseJson(await fetch('/api/backgrounds', { method: 'POST', body: form }))
     await loadBackgrounds()
     return item
-  } catch (error) {
-    backgrounds.error = error.message
-    throw error
-  } finally {
-    backgrounds.busy = false
-  }
+  })
 }
 
-export async function selectBackground(backgroundId) {
-  backgrounds.busy = true
-  backgrounds.error = ''
-  try {
-    const data = await parseJson(await fetch('/api/background', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ background_id: backgroundId })
-    }))
-    backgrounds.background_id = data.background_id || ''
-    runtime.stage.background_id = backgrounds.background_id
-    return data
-  } catch (error) {
-    backgrounds.error = error.message
-    throw error
-  } finally {
-    backgrounds.busy = false
-  }
-}
+export const selectBackground = (backgroundId) => trackBackgrounds('busy', async () => {
+  const data = await parseJson(await fetch('/api/background', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ background_id: backgroundId })
+  }))
+  backgrounds.background_id = data.background_id || ''
+  runtime.stage.background_id = backgrounds.background_id
+  return data
+})

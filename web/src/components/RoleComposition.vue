@@ -228,6 +228,7 @@ import {
   reconcile, savePlan, scopesFrom, weatherHolder
 } from '../roles/roleComposition.js'
 import RoleHandoffFields from './RoleHandoffFields.vue'
+import RoleSaveState from './RoleSaveState.vue'
 import RoleTopology from './RoleTopology.vue'
 import RoleTransitions from './RoleTransitions.vue'
 
@@ -235,17 +236,6 @@ const emit = defineEmits(['edit-profile', 'notification'])
 const { roleRequest, roleLibrary, roleCompatibility, applyComposition, libraryRuntime: roleRuntime } = useRoles()
 const { speech } = useRuntimeSettings()
 
-// Save state of one scope, shown in its header.
-const RoleSaveState = { props: ['scope'], setup(props) {
-  return () => {
-    const s = props.scope
-    const [cls, icon, text] = s.status === 'saving' ? ['busy', 'bi bi-arrow-repeat spin', '儲存中…']
-      : s.status === 'error' ? ['err', 'bi bi-exclamation-octagon', '儲存失敗，草稿仍保留']
-      : isDirty(s) ? ['dirty', 'bi bi-exclamation-triangle', '有未儲存的變更']
-      : ['', 'bi bi-check-circle', s.base.revision ? `已儲存${s.savedAt ? ` · ${s.savedAt}` : ` · 第 ${s.base.revision} 版`}` : '']
-    return text ? h('span', { class: ['rc-save-state', cls], role: 'status' }, [h('i', { class: icon, 'aria-hidden': 'true' }), text]) : null
-  }
-} }
 const INLINE_FIELDS = ['announcement', 'enabled', 'profile_id', 'tools.weather.enabled']
 // A failed save of one scope; the other scopes are untouched.
 const RoleScopeError = { props: ['scope', 'name'], emits: ['use-latest', 'overwrite', 'reload'], setup(props, { emit: send }) {

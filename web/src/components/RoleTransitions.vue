@@ -7,7 +7,7 @@
     </div>
     <div class="rc-card-body">
       <div class="rc-block-head">
-        <span class="rc-save-state" :class="stateClass" role="status"><i :class="stateIcon" aria-hidden="true"></i>{{ stateText }}</span>
+        <RoleSaveState :scope="scope" />
         <span class="rc-acts">
           <button type="button" class="rc-btn sm ghost" :disabled="!dirty || busy" @click="$emit('revert')"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>還原</button>
           <button type="button" class="rc-btn sm primary" :disabled="!dirty || busy" @click="$emit('save')"><i class="bi bi-check-lg" aria-hidden="true"></i>儲存轉場</button>
@@ -75,6 +75,7 @@
 import { computed, ref } from 'vue'
 import { EFFECTS, isDirty } from '../roles/roleComposition.js'
 import { useRoles } from '../composables/useRoles.js'
+import RoleSaveState from './RoleSaveState.vue'
 
 const scope = defineModel('scope', { type: Object, required: true })
 const media = defineModel('media', { type: Array, required: true })
@@ -87,10 +88,6 @@ const dirty = computed(() => isDirty(scope.value))
 const busy = computed(() => scope.value.status === 'saving')
 const nameOf = id => props.names[id] || id
 const mediaLabel = m => `${m.name} · ${Number(m.duration || 0).toFixed(2)} 秒`
-const stateClass = computed(() => busy.value ? 'busy' : scope.value.status === 'error' ? 'err' : dirty.value ? 'dirty' : '')
-const stateIcon = computed(() => busy.value ? 'bi bi-arrow-repeat spin' : scope.value.status === 'error' ? 'bi bi-exclamation-octagon' : dirty.value ? 'bi bi-exclamation-triangle' : 'bi bi-check-circle')
-const stateText = computed(() => busy.value ? '儲存中…' : scope.value.status === 'error' ? '儲存失敗，草稿仍保留' : dirty.value ? '有未儲存的變更'
-  : `已儲存${scope.value.savedAt ? ` · ${scope.value.savedAt}` : ` · 第 ${scope.value.base.revision} 版`}`)
 function kindChanged(edge) {
   if (edge.kind === 'video' && !edge.asset_id && media.value.length) edge.asset_id = media.value[0].id
 }
