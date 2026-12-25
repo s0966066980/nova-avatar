@@ -21,7 +21,6 @@ dependencies = [
     "aiohttp",
     "aiortc",
     "av",
-    "logger",
     "numpy<2",
     "onnxruntime>=1.16,<1.24",
     "openai",
