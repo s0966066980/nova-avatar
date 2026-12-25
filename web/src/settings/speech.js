@@ -25,7 +25,6 @@ export const speech = reactive({
   stt: {
     type: 'whisper',
     model_size: 'base',
-    language: 'zh',
     device: 'auto',
     engines: [],
     models_by_engine: {
@@ -51,7 +50,6 @@ export const refreshingGoogleVoices = ref(false)
 export const sttDraft = reactive({
   type: 'whisper',
   model_size: 'base',
-  language: 'zh',
   device: 'auto'
 })
 
@@ -70,7 +68,6 @@ export const vadDirty = computed(() => {
 export const sttDirty = computed(() => (
   sttDraft.type !== speech.stt.type ||
   sttDraft.model_size !== speech.stt.model_size ||
-  sttDraft.language !== speech.stt.language ||
   sttDraft.device !== speech.stt.device
 ))
 
@@ -110,7 +107,6 @@ export function applySpeechSnapshot(data) {
     Object.assign(sttDraft, {
       type: data.stt.type,
       model_size: data.stt.model_size,
-      language: data.stt.language,
       device: data.stt.device
     })
   }

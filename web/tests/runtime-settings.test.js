@@ -46,3 +46,16 @@ test('套用收音設定只送出畫面上可調的欄位，回應不帶舊欄�
   assert.deepEqual(requests, [{ url: '/api/vad', body: { enabled: true, type: 'silero', threshold: 0.6, min_silence_ms: 640 } }])
   assert.equal(settings.vadDirty.value, false)
 })
+
+test('語音辨識設定不含辨識語言也不算未儲存，套用時不再送出語言', async t => {
+  const stt = { type: 'whisper', model_size: 'small', device: 'auto', engines: [{ id: 'whisper', label: 'Whisper', models: ['base', 'small'] }] }
+  const requests = stubFetch(t, url => ({ code: 0, data: url === '/api/speech' ? { stt } : { ...stt, model_size: 'base' } }))
+  const settings = useRuntimeSettings()
+  await settings.loadSpeechSettings()
+  assert.equal(settings.sttDirty.value, false)
+  settings.sttDraft.model_size = 'base'
+  assert.equal(settings.sttDirty.value, true)
+  await settings.applySttSettings()
+  assert.deepEqual(requests.at(-1), { url: '/api/speech/stt', body: { type: 'whisper', model_size: 'base', device: 'auto' } })
+  assert.equal(settings.sttDirty.value, false)
+})
