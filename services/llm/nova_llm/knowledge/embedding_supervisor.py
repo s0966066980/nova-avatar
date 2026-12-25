@@ -179,6 +179,15 @@ def _default_health_probe(url: str) -> tuple[bool, str]:
         return False, "無法連線至本機嵌入服務"
 
 
+def _default_model_probe(base_url: str) -> str:
+    """The model alias the server at ``base_url`` serves, or '' when it names none."""
+    try:
+        data = requests.get(f"{base_url}/models", timeout=1.5).json().get("data")
+        return str(data[0]["id"])
+    except (requests.RequestException, ValueError, AttributeError, LookupError, TypeError):
+        return ""
+
+
 def _tail_log(path: Optional[Path], lines_count: int = 6) -> str:
     if path is None or not path.is_file():
         return ""
@@ -209,6 +218,8 @@ class EmbeddingSupervisor:
         threads: Optional[int] = None,
         env: Optional[Mapping[str, str]] = None,
         health_probe: Optional[Callable[[str], tuple[bool, str]]] = None,
+        model_probe: Optional[Callable[[str], str]] = None,
+        port_cleaner: Optional[Callable[[int], None]] = None,
         popen_factory: Optional[Callable[..., Any]] = None,
         binary_finder: Optional[Callable[[], Optional[Path]]] = None,
         startup_timeout: float = DEFAULT_STARTUP_TIMEOUT,
@@ -237,6 +248,8 @@ class EmbeddingSupervisor:
         self._port = self._resolve_port(port)
         self._threads = self._resolve_threads(threads)
         self._health_probe = health_probe or _default_health_probe
+        self._model_probe = model_probe or _default_model_probe
+        self._port_cleaner = port_cleaner or llamacpp.stop_llama_on_port
         self._popen_factory = popen_factory or subprocess.Popen
         self._binary_finder = binary_finder or llamacpp.find_llama_server
         self._startup_timeout = float(startup_timeout)
@@ -451,10 +464,16 @@ class EmbeddingSupervisor:
                 external=is_external,
             )
 
+    def _serves(self, model_id: str) -> bool:
+        """Whether the healthy server on the local port is ours or serves this model."""
+        return self._is_owned_running() or self._model_probe(self.local_base_url) == model_id
+
     def probe_ready(self) -> tuple[bool, str]:
         cfg = self.active_config()
         probe_url = f"{cfg.url}/models" if cfg.external else self.local_health_url
         ok, err = self._health_probe(probe_url)
+        if ok and not cfg.external and not self._serves(cfg.model_id):
+            return False, self._last_error or f"埠 {self._port} 上的服務不是目前啟用的嵌入模型"
         if not ok and self._last_error and not err:
             return False, self._last_error
         return ok, err
@@ -764,6 +783,14 @@ class EmbeddingSupervisor:
         if not model_path.is_file():
             raise KnowledgeError(f"找不到嵌入模型權重檔：{model_path.name}")
 
+        # A server left on the port (a killed backend, a manual start) would answer
+        # the health probe in place of the one started here.
+        try:
+            self._port_cleaner(self._port)
+        except RuntimeError as exc:
+            self._last_error = str(exc)
+            raise KnowledgeError(self._last_error) from exc
+
         env = llamacpp.build_server_env(binary)
         env["CUDA_VISIBLE_DEVICES"] = ""
         ctx = max(256, int(context_size))
@@ -846,7 +873,7 @@ class EmbeddingSupervisor:
             if cfg.external:
                 return
             ok, _ = self._health_probe(self.local_health_url)
-            if ok:
+            if ok and self._serves(cfg.model_id):
                 return
 
             entry = self._find_model_entry(cfg.model_id)
@@ -921,12 +948,17 @@ class EmbeddingSupervisor:
                     "找不到 llama-server 執行檔，請確認 llama.cpp 已安裝或置於 .local/llama.cpp/build/bin/"
                 )
             self._stop_owned_process()
-            self._start_owned_process(
-                model_id=clean_id,
-                model_path=model_path,
-                pooling=effective_pooling,
-                context_size=effective_ctx,
-            )
+            try:
+                self._start_owned_process(
+                    model_id=clean_id,
+                    model_path=model_path,
+                    pooling=effective_pooling,
+                    context_size=effective_ctx,
+                )
+            except KnowledgeError:
+                # Nothing is saved yet, so this starts the previous model again.
+                self.ensure_running()
+                raise
 
             self._save_embedding_section(
                 model_id=clean_id,

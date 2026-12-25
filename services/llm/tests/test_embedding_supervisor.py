@@ -97,6 +97,8 @@ def _make_supervisor(
     health_check: Any = None,
     popen_factory: Any = None,
     binary_finder: Any = None,
+    model_probe: Any = None,
+    port_cleaner: Any = None,
 ) -> EmbeddingSupervisor:
     models_dir = tmp_path / "models" / "knowledge"
     settings_path = tmp_path / "config" / "knowledge_settings.yaml"
@@ -109,6 +111,9 @@ def _make_supervisor(
         health_probe=health_check,
         popen_factory=popen_factory,
         binary_finder=binary_finder,
+        model_probe=model_probe or (lambda _url: ""),
+        # Never touch whatever really listens on the developer's port 11437.
+        port_cleaner=port_cleaner or (lambda _port: None),
         startup_timeout=2.0,
         poll_interval=0.01,
     )
@@ -485,10 +490,11 @@ def test_ensure_running_noop_when_already_healthy_and_activate_handles_early_exi
         spawned.append(proc)
         return proc
 
-    # Already healthy external server -> ensure_running does not spawn
+    # Our model is already served on the port -> ensure_running does not spawn
     sup = _make_supervisor(
         tmp_path,
         health_check=lambda _url: (True, ""),
+        model_probe=lambda _url: "bge-m3",
         popen_factory=failing_popen,
         binary_finder=lambda: fake_bin,
     )
@@ -499,6 +505,78 @@ def test_ensure_running_noop_when_already_healthy_and_activate_handles_early_exi
         # Early process exit during activate_model raises KnowledgeError
         with pytest.raises(KnowledgeError, match="退出"):
             sup.activate_model("bge-m3")
+    finally:
+        sup.close()
+
+
+def _with_weights(tmp_path: Path) -> Path:
+    models_dir = tmp_path / "models" / "knowledge"
+    models_dir.mkdir(parents=True)
+    for name in ("bge-m3-f16.gguf", "Qwen3-Embedding-0.6B-Q8_0.gguf"):
+        (models_dir / name).write_bytes(b"GGUF")
+    binary = tmp_path / "llama-server"
+    binary.write_text("#!/bin/sh\n", encoding="utf-8")
+    return binary
+
+
+def test_a_server_of_another_model_on_the_port_is_replaced(tmp_path: Path):
+    binary = _with_weights(tmp_path)
+    spawned: list[_FakePopen] = []
+    cleaned: list[int] = []
+
+    def popen(cmd: list[str], **kwargs: Any) -> _FakePopen:
+        spawned.append(_FakePopen(cmd, **kwargs))
+        return spawned[-1]
+
+    sup = _make_supervisor(
+        tmp_path, health_check=lambda _url: (True, ""), model_probe=lambda _url: "qwen3-embedding-0.6b",
+        popen_factory=popen, binary_finder=lambda: binary, port_cleaner=cleaned.append)
+    try:
+        ready, reason = sup.probe_ready()
+        assert not ready and "11437" in reason
+        sup.ensure_running()
+        assert len(spawned) == 1 and cleaned == [11437]
+        assert sup.probe_ready() == (True, "")
+    finally:
+        sup.close()
+
+
+def test_a_port_held_by_another_program_is_reported_and_left_alone(tmp_path: Path):
+    binary = _with_weights(tmp_path)
+
+    def refuse(_port: int) -> None:
+        raise RuntimeError("埠 11437 已被其他程式佔用")
+
+    sup = _make_supervisor(
+        tmp_path, health_check=lambda _url: (True, ""), popen_factory=lambda *_a, **_k: pytest.fail("spawned"),
+        binary_finder=lambda: binary, port_cleaner=refuse)
+    try:
+        with pytest.raises(KnowledgeError, match="佔用"):
+            sup.activate_model("bge-m3")
+        assert "佔用" in sup.probe_ready()[1]
+    finally:
+        sup.close()
+
+
+def test_failed_activation_brings_the_previous_model_back(tmp_path: Path):
+    binary = _with_weights(tmp_path)
+    spawned: list[_FakePopen] = []
+
+    def popen(cmd: list[str], **kwargs: Any) -> _FakePopen:
+        broken = cmd[cmd.index("--alias") + 1] != "bge-m3"
+        spawned.append(_FakePopen(cmd, exit_code=1 if broken else None, **kwargs))
+        return spawned[-1]
+
+    sup = _make_supervisor(
+        tmp_path, popen_factory=popen, binary_finder=lambda: binary,
+        health_check=lambda _url: (any(p.poll() is None for p in spawned), ""))
+    try:
+        sup.ensure_running()
+        with pytest.raises(KnowledgeError, match="退出"):
+            sup.activate_model("qwen3-embedding-0.6b")
+        assert [p.cmd[p.cmd.index("--alias") + 1] for p in spawned] == [
+            "bge-m3", "qwen3-embedding-0.6b", "bge-m3"]
+        assert sup.active_config().model_id == "bge-m3" and sup.active_config().owned
     finally:
         sup.close()
 
