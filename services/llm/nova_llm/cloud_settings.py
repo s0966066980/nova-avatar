@@ -7,9 +7,9 @@ from __future__ import annotations
 import json
 import os
 import stat
-import tempfile
 from threading import RLock
 
+from nova_core.utils.files import atomic_write_text
 from nova_core.utils.paths import CONFIG_DIR
 
 BUILTINS = {
@@ -69,24 +69,12 @@ class CloudSettings:
         with self.lock:
             record = {**self.get(endpoint), **patch, "identity": self.identity(endpoint)}
             records = {**self._load(), endpoint.name: record}
-            temp = None
             try:
                 if self.path.is_symlink():
                     raise CloudSettingsError("回答模型金鑰設定不可使用符號連結")
-                fd, temp = tempfile.mkstemp(prefix=".llm-cloud-", suffix=".env", dir=self.path.parent)
-                with os.fdopen(fd, "w", encoding="utf-8") as destination:
-                    json.dump(records, destination, ensure_ascii=False)
-                    destination.flush()
-                    os.fsync(destination.fileno())
-                os.replace(temp, self.path)
+                atomic_write_text(self.path, json.dumps(records, ensure_ascii=False), mode=0o600)
             except OSError:
                 raise CloudSettingsError("無法儲存回答模型金鑰設定") from None
-            finally:
-                if temp is not None:
-                    try:
-                        os.unlink(temp)
-                    except FileNotFoundError:
-                        pass
             self.records = records
             return record
 
