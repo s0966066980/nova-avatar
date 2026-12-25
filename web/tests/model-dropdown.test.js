@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { h, reactive } from 'vue'
-import { all, button, loadComponent, mount, settle } from './helpers/componentHarness.js'
+import { all, button, loadComponent, mount, settle, stubGlobals } from './helpers/componentHarness.js'
 import { useRuntimeSettings } from '../src/composables/useRuntimeSettings.js'
 
 const Editor = await loadComponent(new URL('../src/components/AvatarProfileEditor.vue', import.meta.url), {
@@ -18,13 +18,12 @@ const endpoints = [
 ]
 const reply = data => ({ ok: true, json: async () => ({ code: 0, data }) })
 function editor(t, endpoint, model, fetch) {
-  const savedFetch = globalThis.fetch
-  globalThis.fetch = fetch
+  const restore = stubGlobals({ fetch })
   const profile = reactive({ id: 'main', name: '接待員', avatar_id: '',
     llm: { endpoint, model }, assistant_profile: { system_prompt: '', forbidden_self_names: [] },
     reply_rules: {}, tts: { type: 'edgetts' }, rag: {} })
   const view = mount(Editor, { modelValue: profile, endpoints, initialSection: 'model' })
-  t.after(() => { view.unmount(); globalThis.fetch = savedFetch })
+  t.after(() => { view.unmount(); restore() })
   return { profile, root: view.root }
 }
 const models = root => all(root, n => n.type === 'select' && n.props.id === 'role-model')[0]

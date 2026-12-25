@@ -3,7 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { h } from 'vue'
-import { loadComponent, mount, all, button, textContent, settle } from './helpers/componentHarness.js'
+import { loadComponent, mount, all, button, textContent, settle, stubGlobals } from './helpers/componentHarness.js'
 import { useRuntimeSettings } from '../src/composables/useRuntimeSettings.js'
 import { assignWeights } from '../src/settings/avatar.js'
 
@@ -16,18 +16,17 @@ const AvatarTab = await loadComponent(new URL('../src/components/settings/Settin
 const items = [{ id: '', label: '原始' }, { id: 'anime', label: '動漫' }]
 
 test('選擇 MuseTalk 權重後套用，連線中則告知稍後生效', async t => {
-  const oldFetch = globalThis.fetch
   const { runtime, selectedWeights } = useRuntimeSettings()
   runtime.avatar.type = 'musetalk'
   runtime.model_ready = true
   assignWeights({ selected: '', items })
   const sent = [], notes = []
   let reply = { code: 0, data: { selected: 'anime', items } }
-  globalThis.fetch = async (url, options) => { sent.push([url, options.body]); return { ok: true, json: async () => reply } }
+  const restore = stubGlobals({ fetch: async (url, options) => { sent.push([url, options.body]); return { ok: true, json: async () => reply } } })
   const noop = () => {}
   const view = mount(AvatarTab, { page: 'weights', requestDeleteAvatar: noop, handleRestoreAvatar: noop,
     requestPermanentlyDeleteAvatar: noop, onNotification: message => notes.push(message) })
-  t.after(() => { view.unmount(); globalThis.fetch = oldFetch; assignWeights(null) })
+  t.after(() => { view.unmount(); restore(); assignWeights(null) })
   await settle()
   assert.equal(all(view.root, n => n.props?.name === 'musetalk-weights').length, 2)
   assert.equal(button(view.root, '套用權重').props.disabled, true)
@@ -53,14 +52,13 @@ test('選擇 MuseTalk 權重後套用，連線中則告知稍後生效', async t
 })
 
 test('新增與刪除 MuseTalk 權重，未套用的選擇保留', async t => {
-  const oldFetch = globalThis.fetch
   const { runtime, selectedWeights, uploadMuseTalkWeights, deleteMuseTalkWeights } = useRuntimeSettings()
   assignWeights({ selected: '', items })
   selectedWeights.value = 'anime'
   const sent = []
   let reply = [...items, { id: 'real', label: 'real' }]
-  globalThis.fetch = async (url, options) => { sent.push([url, options]); return { ok: true, json: async () => ({ code: 0, data: { selected: '', items: reply } }) } }
-  t.after(() => { globalThis.fetch = oldFetch; assignWeights(null) })
+  const restore = stubGlobals({ fetch: async (url, options) => { sent.push([url, options]); return { ok: true, json: async () => ({ code: 0, data: { selected: '', items: reply } }) } } })
+  t.after(() => { restore(); assignWeights(null) })
 
   await uploadMuseTalkWeights({ name: 'real', description: '', config: new Blob(['{}']), unet: new Blob(['x']) })
   assert.equal(sent[0][0], '/api/avatar/weights/upload')
@@ -75,11 +73,10 @@ test('新增與刪除 MuseTalk 權重，未套用的選擇保留', async t => {
 })
 
 test('權重回收桶呼叫復原與永久刪除', async t => {
-  const oldFetch = globalThis.fetch
   const { restoreMuseTalkWeights, purgeMuseTalkWeights } = useRuntimeSettings()
   const sent = []
-  globalThis.fetch = async (url, options) => { sent.push([options.method, url]); return { ok: true, json: async () => ({ code: 0, data: { selected: '', items } }) } }
-  t.after(() => { globalThis.fetch = oldFetch; assignWeights(null) })
+  const restore = stubGlobals({ fetch: async (url, options) => { sent.push([options.method, url]); return { ok: true, json: async () => ({ code: 0, data: { selected: '', items } }) } } })
+  t.after(() => { restore(); assignWeights(null) })
   await restoreMuseTalkWeights('anime-0123456789ab')
   await purgeMuseTalkWeights('anime-0123456789ab')
   assert.deepEqual(sent, [['POST', '/api/avatar/weights/deleted/anime-0123456789ab/restore'],

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
 import { h } from 'vue'
-import { loadComponent, mount, all, button, textContent, settle } from './helpers/componentHarness.js'
+import { loadComponent, mount, all, button, textContent, settle, stubGlobals } from './helpers/componentHarness.js'
 import { useRuntimeSettings } from '../src/composables/useRuntimeSettings.js'
 
 // What the server's engine catalog says about each engine's voice; the console reads it instead of engine names.
@@ -37,7 +37,6 @@ const composition = { revision: 2, enabled: true, main: { profile_id: 'main', re
   members: [{ profile_id: 'weather', revision: 1, enabled: true }], transitions: { revision: 1, default: {}, overrides: [] } }
 
 test('切換設定檔保留各自草稿，複製互不影響，只送設定檔清單與設定檔版本', async t => {
-  const previousFetch = globalThis.fetch
   const makeProfile = (id, name) => ({ id, name, avatar_id: 'shared_visual', engine: 'musetalk',
     llm: { endpoint: 'local', model: 'local-model' },
     web_search: { enabled: false, allowed_domains: ['example.com'] },
@@ -47,7 +46,7 @@ test('切換設定檔保留各自草稿，複製互不影響，只送設定檔�
   let activeRevision = 1
   const requests = []
   const runtime = () => ({ enabled: false, phase: 'disabled', profiles_applied: true, active_revision: activeRevision })
-  globalThis.fetch = async (url, options = {}) => {
+  const restore = stubGlobals({ fetch: async (url, options = {}) => {
     const result = data => ({ ok: true, json: async () => data })
     if (url === '/api/profiles') {
       if (options.method === 'PUT') {
@@ -62,9 +61,9 @@ test('切換設定檔保留各自草稿，複製互不影響，只送設定檔�
     if (url === '/api/llm/models') return result({ code: 0, data: { endpoints: [{ name: 'local', provider: 'llamacpp', base_url: 'http://127.0.0.1:8080/v1', models: [] }] } })
     if (url === '/api/llm/rules') return result({ code: 0, data: { defaults: {} } })
     throw Error(`Unexpected endpoint: ${url}`)
-  }
+  } })
   const view = mount(Component, {})
-  t.after(() => { view.unmount(); globalThis.fetch = previousFetch })
+  t.after(() => { view.unmount(); restore() })
   await settle()
   assert.equal(button(view.root, '僅儲存草稿').props.disabled, true)
   const input = () => all(view.root, n => n.props.id === 'profile-name')[0]
@@ -112,7 +111,6 @@ test('數位人設定檔只選擇伺服器設定的 LLM 端點，不能填寫服
 
 test('Google Cloud TTS 設定檔未選聲線時阻擋儲存並提示，不送出儲存或套用', async t => {
   useEngineCatalog(t)
-  const previousFetch = globalThis.fetch
   const makeProfile = (id, name, tts) => ({ id, name, avatar_id: 'shared_visual', engine: 'musetalk',
     llm: { endpoint: 'local', model: 'local-model' }, tts,
     rag: { enabled: false, dataset_ids: [], document_scope: 'all', document_ids: [] } })
@@ -120,15 +118,15 @@ test('Google Cloud TTS 設定檔未選聲線時阻擋儲存並提示，不送出
     profiles: [makeProfile('main', '接待員', { type: 'edgetts', ref_file: 'zh-TW-HsiaoChenNeural' }),
       makeProfile('weather', '氣象員', { type: 'googletts', ref_file: '' })] }
   const requests = []
-  globalThis.fetch = async (url, options = {}) => {
+  const restore = stubGlobals({ fetch: async (url, options = {}) => {
     const result = data => ({ ok: true, json: async () => data })
     if (url === '/api/profiles' && options.method === 'GET') return result({ code: 0, library: structuredClone(library), runtime: { profiles_applied: true, active_revision: 1 }, media: [] })
     if (url === '/api/llm/models' || url === '/api/llm/rules') return result({ code: 0, data: {} })
     requests.push(url)
     return result({ code: 0, library, runtime: {} })
-  }
+  } })
   const view = mount(Component, {})
-  t.after(() => { view.unmount(); globalThis.fetch = previousFetch })
+  t.after(() => { view.unmount(); restore() })
   await settle()
   all(view.root, n => n.props.id === 'profile-name')[0].props.onInput({ target: { value: '新接待員' } })
   await settle()
@@ -144,8 +142,6 @@ test('Google Cloud TTS 設定檔未選聲線時阻擋儲存並提示，不送出
 })
 
 test('主角色使用本機模型時，套用仍需確認雲端專門角色與設定版本', async t => {
-  const previousFetch = globalThis.fetch
-  const previousWindow = globalThis.window
   const makeProfile = (id, name, endpoint) => ({
     id, name, avatar_id: 'shared_visual', engine: 'musetalk', llm: { endpoint, model: 'fixture-model' },
     tts: { type: 'edgetts', ref_file: 'zh-TW-HsiaoChenNeural' },
@@ -155,8 +151,8 @@ test('主角色使用本機模型時，套用仍需確認雲端專門角色與�
     profiles: [makeProfile('main', '接待員', 'local'), makeProfile('weather', '氣象員', 'google-gemini')] }
   const confirmations = [], applied = []
   let consent = false
-  globalThis.window = { confirm: message => { confirmations.push(message); return consent } }
-  globalThis.fetch = async (url, options = {}) => {
+  const restore = stubGlobals({ window: { confirm: message => { confirmations.push(message); return consent } },
+    fetch: async (url, options = {}) => {
     const result = data => ({ ok: true, json: async () => data })
     if (url === '/api/profiles') return result({
       code: 0, library: structuredClone(library), runtime: { profiles_applied: true, active_revision: 1 },
@@ -167,9 +163,9 @@ test('主角色使用本機模型時，套用仍需確認雲端專門角色與�
       return result({ code: 0, runtime: { profiles_applied: true, active_revision: 4 } })
     }
     return result({ code: 0, data: {} })
-  }
+  } })
   const view = mount(Component, {})
-  t.after(() => { view.unmount(); globalThis.fetch = previousFetch; globalThis.window = previousWindow })
+  t.after(() => { view.unmount(); restore() })
   await settle()
   button(view.root, '儲存並套用').props.onClick()
   await settle()

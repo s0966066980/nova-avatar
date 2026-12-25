@@ -3,7 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { h } from 'vue'
-import { loadComponent, mount, all, button, textContent, settle } from './helpers/componentHarness.js'
+import { loadComponent, mount, all, button, textContent, settle, stubGlobals } from './helpers/componentHarness.js'
 import { useRuntimeSettings } from '../src/composables/useRuntimeSettings.js'
 import { importCharacter } from '../src/settings/avatar.js'
 
@@ -57,13 +57,12 @@ test('尚未下載模型時停用動漫臉偵測器並說明原因', async t => 
 })
 
 test('匯入請求帶上偵測器，影片仍是最後一個欄位', async t => {
-  const oldFetch = globalThis.fetch
-  t.after(() => { globalThis.fetch = oldFetch })
   let body
-  globalThis.fetch = async (url, options) => {
+  const restore = stubGlobals({ fetch: async (url, options) => {
     if (options?.body) body = options.body
     return { ok: true, json: async () => ({ code: 0, data: { id: 'job', status: 'done', avatar_id: 'new' } }) }
-  }
+  } })
+  t.after(restore)
   await importCharacter({ file: new Blob(['x']), engine: 'musetalk', faceDetector: 'anime' })
   assert.equal(body.get('face_detector'), 'anime')
   assert.equal([...body.keys()].at(-1), 'video')
