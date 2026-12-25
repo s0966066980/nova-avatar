@@ -5,12 +5,9 @@
 
 ``review_fragment`` keeps no state: the core sends the answer's
 ``ReviewState`` with every fragment and keeps the one returned.
-``SpokenTextReview`` is the same review held in process, for
-``BaseLLM.generate_response``.
 """
 from __future__ import annotations
 
-from threading import RLock
 from typing import Callable, Optional
 
 from nova_contracts.llm import (
@@ -97,7 +94,7 @@ class SpokenTextReview:
 
     Identity restrictions and the web-speech bound need a complete clause, so
     they run on the fragments the core cut. Accepted fragments make up the
-    spoken answer. ``review`` may be called from a timer thread.
+    spoken answer.
     """
 
     def __init__(
@@ -113,27 +110,10 @@ class SpokenTextReview:
         self._web_guard = web_guard
         self._accepted = tuple(accepted)
         self._spoken = join_spoken_fragments(self._accepted)
-        self._lock = RLock()
-
-    @property
-    def bounded(self) -> bool:
-        """Web speech is bounded at playable fragments even when none is played."""
-        return self._web_guard is not None
-
-    @property
-    def previews_fragments(self) -> bool:
-        """The live transcript shows reviewed fragments, never raw deltas."""
-        return bool(self._identity_policy.enabled) or self._web_guard is not None
-
-    @property
-    def spoken(self) -> str:
-        with self._lock:
-            return self._spoken
 
     @property
     def accepted(self) -> tuple[str, ...]:
-        with self._lock:
-            return self._accepted
+        return self._accepted
 
     @property
     def stopped(self) -> bool:
@@ -143,23 +123,22 @@ class SpokenTextReview:
     @property
     def answer(self) -> str:
         """The cleaned spoken answer made of every accepted fragment."""
-        spoken = self.spoken.strip()
+        spoken = self._spoken.strip()
         return self._identity_policy.redact_identity_disclosures(self._normalize(spoken)) if spoken else ""
 
     def review(self, fragment: str) -> Optional[ReviewedFragment]:
         """Return the fragment to play, or ``None`` when it must stay silent."""
         if not fragment:
             return None
-        with self._lock:
-            policy = self._identity_policy
-            text = policy.redact_identity_disclosures(self._normalize(fragment), identity_already_visible=bool(
-                policy.name and policy.name.casefold() in self._spoken.casefold()
-            ))
-            if not text:
-                return None
-            if self._web_guard is not None and not self._web_guard.accept(text):
-                return None
-            previous_length = len(self._spoken)
-            self._accepted += (text,)
-            self._spoken = join_spoken_fragments((self._spoken, text))
-            return ReviewedFragment(text=text, preview=self._spoken[previous_length:])
+        policy = self._identity_policy
+        text = policy.redact_identity_disclosures(self._normalize(fragment), identity_already_visible=bool(
+            policy.name and policy.name.casefold() in self._spoken.casefold()
+        ))
+        if not text:
+            return None
+        if self._web_guard is not None and not self._web_guard.accept(text):
+            return None
+        previous_length = len(self._spoken)
+        self._accepted += (text,)
+        self._spoken = join_spoken_fragments((self._spoken, text))
+        return ReviewedFragment(text=text, preview=self._spoken[previous_length:])

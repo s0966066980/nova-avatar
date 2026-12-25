@@ -11,6 +11,7 @@ from pydantic import TypeAdapter
 
 from nova_contracts.llm import ReviewedFragment, SpeechEnd, SpeechEvent, SpokenDelta
 from nova_core.server.reply_streaming.speech import ReplySpeech
+from speech_fakes import engine_answer
 import pytest
 
 pytestmark = pytest.mark.conversation
@@ -59,9 +60,7 @@ class LLMEmitsSpokenDeltasTests(unittest.TestCase):
     def test_model_chunks_reach_the_core_uncut_and_in_order(self):
         # A sentence boundary inside a chunk is the core's to cut, not the LLM's.
         sink = RecordingSink()
-        ChunkedLLM(Config(), ["第一句。第二", "句還沒說完", "。"]).generate_response(
-            "fixture", speech=sink,
-        )
+        engine_answer(ChunkedLLM(Config(), ["第一句。第二", "句還沒說完", "。"]), "fixture", speech=sink)
 
         deltas = [event for event in sink.events if isinstance(event, SpokenDelta)]
         self.assertEqual([delta.text for delta in deltas], ["第一句。第二", "句還沒說完", "。"])
@@ -79,10 +78,10 @@ class LLMEmitsSpokenDeltasTests(unittest.TestCase):
                 sink.review.review(event.text)
 
         sink.send = core
-        self.assertEqual(llm.generate_response("fixture", speech=sink), "好的。稍後補充。")
+        self.assertEqual(engine_answer(llm, "fixture", speech=sink), "好的。稍後補充。")
 
     def test_without_a_sink_the_spoken_answer_is_returned_whole(self):
-        response = ChunkedLLM(Config(), ["第一句。", "第二句。"]).generate_response("fixture")
+        response = engine_answer(ChunkedLLM(Config(), ["第一句。", "第二句。"]), "fixture")
         self.assertEqual(response, "第一句。第二句。")
 
 
@@ -106,8 +105,9 @@ class CoreCutsPlayableFragmentsTests(unittest.TestCase):
     def test_core_cuts_complete_sentences_and_delivers_them_in_order(self):
         avatar = FragmentAvatar()
         speech = ReplySpeech(avatar, {"turn_id": "turn-1", "generation": 3})
-        response = ChunkedLLM(Config(), ["好的。稍後", "補充。"]).generate_response(
-            "fixture", speech=speech, datainfo={"turn_id": "turn-1", "generation": 3},
+        response = engine_answer(
+            ChunkedLLM(Config(), ["好的。稍後", "補充。"]), "fixture",
+            speech=speech, datainfo={"turn_id": "turn-1", "generation": 3},
         )
 
         self.assertEqual(response, "好的。稍後補充。")
@@ -145,8 +145,8 @@ class CoreCutsPlayableFragmentsTests(unittest.TestCase):
     def test_without_a_turn_the_core_releases_whole_sentences_for_legacy_callers(self):
         avatar = FragmentAvatar()
         speech = ReplySpeech(avatar, {})
-        ChunkedLLM(Config(), ["短句。", "這一句要夠長才會被單獨送出去給語音合成使用。", "尾巴"]).generate_response(
-            "fixture", speech=speech,
+        engine_answer(
+            ChunkedLLM(Config(), ["短句。", "這一句要夠長才會被單獨送出去給語音合成使用。", "尾巴"]), "fixture", speech=speech,
         )
 
         self.assertEqual([text for text, _ in avatar.fragments], [

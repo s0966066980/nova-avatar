@@ -11,7 +11,6 @@ PROJECT_ROOT = Path(__file__).absolute().parents[3]
 # 各資源目錄
 MODELS_DIR = PROJECT_ROOT / "models"
 DATA_DIR = PROJECT_ROOT / "data"
-ASSETS_DIR = PROJECT_ROOT / "assets"
 WEB_DIR = PROJECT_ROOT / "web"
 CONFIG_DIR = PROJECT_ROOT / "config"
 

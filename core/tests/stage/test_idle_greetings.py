@@ -416,7 +416,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
             response = await task
         self.assertEqual(response.status, 409)
         self.assertFalse(avatar.messages)
-        self.assertIsNone(voice._greeting_trial_preparation)
+        self.assertIsNone(voice.greeting_playback.trial_preparation)
 
 
 def test_stage_enable_validates_content_and_persists_atomically():

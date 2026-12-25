@@ -134,10 +134,6 @@ class SemanticFragmenter:
         self._first_fragment_min_units = first_fragment_min_units
         self._emitted = False
 
-    @property
-    def buffered_text(self) -> str:
-        return self._buffer
-
     def feed(self, token: str) -> list[str]:
         if token:
             if not self._buffer:
@@ -281,15 +277,6 @@ class SemanticFragmenter:
         if index == 0 or index + 1 >= len(self._buffer):
             return False
         return self._buffer[index - 1].isdigit() and self._buffer[index + 1].isdigit()
-
-    def _is_safe_boundary(self, boundary: int) -> bool:
-        if boundary <= 0 or boundary > len(self._buffer):
-            return False
-        left = self._buffer[boundary - 1]
-        if boundary >= len(self._buffer):
-            return left.isspace()
-        right = self._buffer[boundary]
-        return left.isspace() or right.isspace()
 
 
 class SemanticWaitTimer:

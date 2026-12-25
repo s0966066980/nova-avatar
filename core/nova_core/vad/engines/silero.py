@@ -18,7 +18,6 @@ CPU 上單幀推理約 1ms 量級，輸出 0~1 的語音機率。
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict
 
 import numpy as np
 
@@ -182,15 +181,6 @@ class SileroVAD(BaseVAD):
         self.model = None
         self._source = ""
         super().close()
-
-    def get_info(self) -> Dict[str, Any]:
-        info = super().get_info()
-        info.update({
-            "device": self.device,
-            "use_onnx": self.use_onnx,
-            "model_source": self._source,
-        })
-        return info
 
 
 __all__ = ["SileroVAD"]

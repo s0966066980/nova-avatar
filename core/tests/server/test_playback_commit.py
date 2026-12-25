@@ -144,7 +144,7 @@ class PlaybackCommitTests(unittest.IsolatedAsyncioTestCase):
         }
         avatar.on_fragment_queued("第一句。", first)
         avatar.on_fragment_queued("第二句。", second)
-        session._llm_finished = True
+        session._fragments.llm_finished = True
         session.on_output_audio_frame(first, True)
         session.on_output_audio(True)
 
@@ -167,7 +167,7 @@ class PlaybackCommitTests(unittest.IsolatedAsyncioTestCase):
             "fragment_sequence": 0,
         }
         avatar.on_fragment_queued("從未播放", metadata)
-        session._llm_finished = True
+        session._fragments.llm_finished = True
         session._silent_output_frames = 49
 
         with committing(session) as commit:
@@ -194,7 +194,7 @@ class PlaybackCommitTests(unittest.IsolatedAsyncioTestCase):
         }
         avatar.on_fragment_queued("仍在合成", metadata)
         avatar.tts = SimpleNamespace(has_pending_work=lambda: True)
-        session._llm_finished = True
+        session._fragments.llm_finished = True
         session._silent_output_frames = 49
 
         with committing(session) as commit:
@@ -214,7 +214,7 @@ class PlaybackCommitTests(unittest.IsolatedAsyncioTestCase):
         }
         avatar.on_fragment_queued("仍在合成但卡住", metadata)
         avatar.tts = SimpleNamespace(has_pending_work=lambda: True)
-        session._llm_finished = True
+        session._fragments.llm_finished = True
 
         max_tts_stall = max(
             OUTPUT_STALL_FRAMES * 4,
@@ -328,7 +328,7 @@ class PlaybackCommitTests(unittest.IsolatedAsyncioTestCase):
             "fragment_end": True,
         }
         avatar.on_fragment_queued("已播放但不可進指標", metadata)
-        session._llm_finished = True
+        session._fragments.llm_finished = True
         session.on_output_audio_frame(metadata, True)
         session.on_output_audio(True)
 
@@ -361,7 +361,7 @@ class PlaybackCommitTests(unittest.IsolatedAsyncioTestCase):
             "fragment_end": True,
         }
         avatar.on_fragment_queued("實際播出的測試回答", metadata)
-        session._llm_finished = True
+        session._fragments.llm_finished = True
         session.on_output_audio_frame(metadata, True)
         session.on_output_audio(True)
 

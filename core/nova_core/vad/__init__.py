@@ -13,12 +13,7 @@ from .factory import (
     list_vad_types,
     release_vad_engine,
 )
-from .segmenter import (
-    SpeechSegment,
-    VADSegmenter,
-    detect_speech_segments,
-    extract_speech,
-)
+from .segmenter import SpeechSegment, VADSegmenter
 from .service import create_segmenter
 
 __all__ = [
@@ -36,8 +31,6 @@ __all__ = [
     # segmenter
     "SpeechSegment",
     "VADSegmenter",
-    "detect_speech_segments",
-    "extract_speech",
     # service
     "create_segmenter",
 ]

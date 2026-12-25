@@ -169,7 +169,7 @@ def test_a_saved_configuration_may_name_the_fake_engine():
 
 def test_no_console_list_offers_the_fake_engine(tts):
     from nova_core.config.schema import Config
-    from nova_core.server.runtime_settings import SettingsError, apply_tts_settings, speech_snapshot
+    from nova_core.server.runtime_settings import SettingsError, speech_snapshot, validate_role_tts_settings
 
     config = Config()
     config.tts.type = "fake"
@@ -178,7 +178,7 @@ def test_no_console_list_offers_the_fake_engine(tts):
 
     assert {item["id"] for item in snapshot["engines"]} == {"edgetts", "googletts"}
     with pytest.raises(SettingsError):
-        apply_tts_settings(config, {"type": "fake"}, session_count=0, tts=tts)
+        validate_role_tts_settings(config, {"type": "fake"})
 
 
 # ---- synthesize: silent 16 kHz s16le PCM of a known length

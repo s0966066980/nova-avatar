@@ -16,6 +16,7 @@ import unittest
 from nova_core.config.loader import load_config
 from nova_llm.engines.openai import OpenAILLM
 from nova_llm.rules import RulesSnapshot, default_rules
+from speech_fakes import engine_answer
 import pytest
 
 pytestmark = [pytest.mark.conversation, pytest.mark.live, pytest.mark.gpu]
@@ -49,12 +50,13 @@ class LiveLLMBoardContractTests(unittest.TestCase):
             model=llm_config.model,
         )
 
-        spoken = llm.generate_response(
+        spoken = engine_answer(
+            llm,
             "請用看板列出三個部署前必須確認的步驟，每項附一句具體說明。",
             datainfo={
                 "turn_id": "live-board-contract",
                 "generation": 0,
-                "on_mode": lambda mode: modes.append(mode.value),
+                "on_mode": lambda mode: modes.append(mode),
                 "on_board": board_events.append,
                 "incremental_board": True,
             },
@@ -81,13 +83,14 @@ class LiveLLMBoardContractTests(unittest.TestCase):
             model=llm_config.model,
         )
 
-        llm.generate_response(
+        engine_answer(
+            llm,
             "請分析台灣的歷史。",
             datainfo={
                 "turn_id": "live-history-board-contract",
                 "generation": 0,
                 "rules_snapshot": self.make_default_rules(),
-                "on_mode": lambda mode: modes.append(mode.value),
+                "on_mode": lambda mode: modes.append(mode),
                 "on_board": board_events.append,
                 "incremental_board": True,
             },

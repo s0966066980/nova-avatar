@@ -388,7 +388,7 @@ class PerTurnMemoryTests(unittest.IsolatedAsyncioTestCase):
                 )
 
         self.assertLessEqual(len(session._history_finalized_turns), 64)
-        self.assertLessEqual(len(session._metrics_emitted_turns), 64)
+        self.assertLessEqual(len(session.metrics.emitted_turns), 64)
         self.assertLessEqual(len(session._board_display_receipts), 256)
         await session.close()
 

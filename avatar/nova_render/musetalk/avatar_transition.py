@@ -79,7 +79,7 @@ class AvatarTransitionController:
             self._mouth_controller.reset()
 
     def compose(self, target_frame: np.ndarray, *, index: int, is_speech: bool,
-                frame_type: int, eventpoint: dict | None) -> np.ndarray:
+                eventpoint: dict | None) -> np.ndarray:
         with self._lock:
             target = np.asarray(target_frame)
             if not self.enabled or target.ndim != 3 or target.shape[2] != 3:
@@ -87,9 +87,6 @@ class AvatarTransitionController:
             self._handle_generation(eventpoint)
             index %= len(self._source_frames)
             self._update_playback_direction(index)
-            if not is_speech and frame_type > 1:
-                self._reset_visual_transition()
-                return target.copy()
             if is_speech:
                 cancelled = self.state in (TransitionState.SETTLING, TransitionState.CROSSFADING)
                 output = self._mouth(target, index, True, eventpoint)

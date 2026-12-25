@@ -13,7 +13,7 @@ VAD 引擎基類
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any, Dict, Iterator, Union
+from typing import Iterator, Union
 
 import numpy as np
 
@@ -160,18 +160,6 @@ class BaseVAD(ABC):
     def close(self):
         """釋放資源（子類按需覆蓋）"""
         self._initialized = False
-
-    def get_info(self) -> Dict[str, Any]:
-        """獲取引擎資訊"""
-        return {
-            "engine": self.__class__.__name__,
-            "type": getattr(self, "ENGINE_TYPE", ""),
-            "sample_rate": self.sample_rate,
-            "frame_ms": self.frame_ms,
-            "frame_samples": self.frame_samples,
-            "threshold": self.threshold,
-            "initialized": self._initialized,
-        }
 
 
 __all__ = ["BaseVAD", "to_int16", "AudioLike"]

@@ -853,8 +853,8 @@ class SessionThreadSafetyTests(unittest.IsolatedAsyncioTestCase):
     def register_fragment(session, turn_id):
         session._turn_id = turn_id
         session._start_turn_context(turn_id, origin="greeting")
-        with session._fragment_lock:
-            session._fragment_texts[0] = "歡迎光臨"
+        with session._fragments.lock:
+            session._fragments.texts[0] = "歡迎光臨"
         return {
             "turn_id": turn_id,
             "generation": session._generation,

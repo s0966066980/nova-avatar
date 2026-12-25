@@ -34,8 +34,8 @@ from nova_core.server.runtime_settings import (
     format_bytes,
     ollama_native_url,
     apply_stt_settings,
-    apply_tts_settings,
     speech_snapshot,
+    validate_role_tts_settings,
     stage_snapshot,
 )
 from nova_core.config.schema import Config
@@ -572,7 +572,7 @@ class SpeechSettingsTests(unittest.TestCase):
 
     def test_tts_rejects_removed_provider(self):
         with self.assertRaises(SettingsError):
-            apply_tts_settings(Config(), {"type": "azuretts"}, session_count=0, tts=in_process_tts())
+            validate_role_tts_settings(Config(), {"type": "azuretts"})
 
     def test_speech_engine_change_requires_disconnect(self):
         with self.assertRaises(SettingsError) as ctx:
@@ -580,29 +580,10 @@ class SpeechSettingsTests(unittest.TestCase):
         self.assertEqual(ctx.exception.status, 409)
         self.assertTrue(ctx.exception.extra["need_disconnect"])
 
-    def test_tts_commits_only_after_preview(self):
-        config = Config()
-        with patch("nova_core.server.runtime_settings.speech._engine_available", return_value=True), patch(
-            "nova_core.server.runtime_settings.speech._preview_tts",
-            return_value="data:audio/wav;base64,dGVzdA==",
-        ), patch("nova_core.server.runtime_settings.shared.persist_runtime_overrides") as persist:
-            result = apply_tts_settings(
-                config,
-                {"type": "edgetts", "ref_file": "zh-TW-HsiaoChenNeural"},
-                session_count=0, tts=in_process_tts(),
-            )
-        self.assertEqual(config.tts.type, "edgetts")
-        self.assertIn("preview_audio", result)
-        persist.assert_called_once()
-
     def test_edge_tts_rejects_non_zh_tw_voice(self):
         with patch("nova_core.server.runtime_settings.speech._engine_available", return_value=True):
             with self.assertRaises(SettingsError) as ctx:
-                apply_tts_settings(
-                    Config(),
-                    {"type": "edgetts", "ref_file": "zh-CN-XiaoxiaoNeural"},
-                    session_count=0, tts=in_process_tts(),
-                )
+                validate_role_tts_settings(Config(), {"type": "edgetts", "ref_file": "zh-CN-XiaoxiaoNeural"})
         self.assertIn("台灣華語聲線", ctx.exception.message)
 
     def test_stt_service_loads_the_engine_before_commit(self):
@@ -677,11 +658,7 @@ class SpeechSettingsTests(unittest.TestCase):
                 stt=Mock(),
             )
         with self.assertRaises(SettingsError):
-            apply_tts_settings(
-                Config(),
-                {"type": "qwen3-tts", "model": "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice"},
-                session_count=0, tts=in_process_tts(),
-            )
+            validate_role_tts_settings(Config(), {"type": "qwen3-tts", "model": "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice"})
         snapshot = speech_snapshot(Config(), tts=in_process_tts())
         self.assertNotIn("qwen3-asr", snapshot["stt"]["models_by_engine"])
         self.assertNotIn(

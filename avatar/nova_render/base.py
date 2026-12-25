@@ -317,12 +317,12 @@ class BaseAvatar:
             return frame
 
     def _compose_avatar_transition(self, frame, *, index: int, is_speech: bool,
-                                   frame_type: int, eventpoint: dict | None):
+                                   eventpoint: dict | None):
         controller = getattr(self, "_avatar_transition", None)
         if controller is None:
             return self._compose_mouth_continuity(frame, index=index, is_speech=is_speech, eventpoint=eventpoint)
         try:
-            return controller.compose(frame, index=index, is_speech=is_speech, frame_type=frame_type, eventpoint=eventpoint)
+            return controller.compose(frame, index=index, is_speech=is_speech, eventpoint=eventpoint)
         except Exception as exc:
             logger.warning("avatar transition fallback: %s", exc)
             self._avatar_transition = None
@@ -380,9 +380,6 @@ class BaseAvatar:
             frame = scene_service.compose(frame, green_screen=True)
         return frame, eventpoint
     
-    def init_customindex(self):
-        """Nothing to reset any more; MuseTalk's ``render`` still calls it."""
-
     def notify(self,eventpoint):
         if not isinstance(eventpoint, dict):
             return
@@ -532,7 +529,7 @@ class BaseAvatar:
                         continue
                 combine_frame = self._compose_avatar_transition(
                     combine_frame, index=idx, is_speech=self.speaking,
-                    frame_type=0 if self.speaking else 1, eventpoint=video_eventpoint)
+                    eventpoint=video_eventpoint)
                 combine_frame, video_eventpoint = self._present_frame(combine_frame, video_eventpoint)
             cv2.putText(combine_frame, "Nova Avatar", (10, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.3, (128,128,128), 1)
            
