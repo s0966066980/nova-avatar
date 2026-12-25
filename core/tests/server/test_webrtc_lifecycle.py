@@ -3,7 +3,6 @@
 """Exercise reservation, negotiation and cleanup through the real offer route."""
 import asyncio
 import json
-import time
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
@@ -304,7 +303,6 @@ def test_questions_and_played_answers_stay_on_the_source_page(rtc, monkeypatch, 
                 messages = [(e['type'], e.get('text')) for e in events[role] if e['type'] in {'user_transcript', 'assistant_fragment'}]
                 expected = [('user_transcript', '目前的問題'), ('assistant_fragment', '實際播出的回答')] if role == source_role else []
                 assert messages == expected
-            from unittest.mock import patch
             viewer = next(v for v in state.voice_sessions.values() if v is not source)
             receipt = json.dumps(dict(type='board_displayed', presenter=viewer._presenter,
                 turn_id='current-turn', board_id='current-turn', item_index=0))

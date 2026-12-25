@@ -3,8 +3,10 @@ import queue
 import unittest
 from fractions import Fraction
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import numpy as np
+from session_fakes import FakePlayer
 import pytest
 
 pytestmark = pytest.mark.conversation
@@ -425,54 +427,30 @@ class MuseTalkEnvelopePropagationTests(unittest.TestCase):
 
 
 class DirectAudioFanoutTests(unittest.IsolatedAsyncioTestCase):
-    async def test_streaming_keeps_validated_coupled_audio_clock_by_default(self):
+    def attach_player(self, *, decoupled_audio_clock):
+        """Attach a player; returns it and what the renderer was configured with."""
         from nova_core.server.voice_session import VoiceTurnSession
 
-        configured = []
-
-        class Renderer:
-            @staticmethod
-            def configure_audio_output(track, loop):
-                configured.append((track, loop))
-
+        configure = Mock()
         player = SimpleNamespace(audio=object())
         session = VoiceTurnSession.__new__(VoiceTurnSession)
-        session.avatar = SimpleNamespace(renderer=Renderer())
+        session.avatar = SimpleNamespace(renderer=SimpleNamespace(configure_audio_output=configure))
         session.config = SimpleNamespace(
-            reply_streaming=SimpleNamespace(
-                decoupled_audio_clock=False,
-            )
+            reply_streaming=SimpleNamespace(decoupled_audio_clock=decoupled_audio_clock)
         )
-
         session.attach_media_player(player)
-
         self.assertIs(session._media_player, player)
-        self.assertEqual(configured, [])
+        return player, configure
+
+    async def test_streaming_keeps_validated_coupled_audio_clock_by_default(self):
+        _player, configure = self.attach_player(decoupled_audio_clock=False)
+
+        configure.assert_not_called()
 
     async def test_decoupled_audio_clock_can_only_be_enabled_explicitly(self):
-        from nova_core.server.voice_session import VoiceTurnSession
+        player, configure = self.attach_player(decoupled_audio_clock=True)
 
-        configured = []
-
-        class Renderer:
-            @staticmethod
-            def configure_audio_output(track, loop):
-                configured.append((track, loop))
-
-        player = SimpleNamespace(audio=object())
-        session = VoiceTurnSession.__new__(VoiceTurnSession)
-        session.avatar = SimpleNamespace(renderer=Renderer())
-        session.config = SimpleNamespace(
-            reply_streaming=SimpleNamespace(
-                decoupled_audio_clock=True,
-            )
-        )
-
-        session.attach_media_player(player)
-
-        self.assertEqual(len(configured), 1)
-        self.assertIs(configured[0][0], player.audio)
-        self.assertIs(configured[0][1], asyncio.get_running_loop())
+        configure.assert_called_once_with(player.audio, asyncio.get_running_loop())
 
     async def test_tts_pcm_is_fanned_out_before_avatar_result(self):
         from nova_render.base import BaseAvatar
@@ -553,25 +531,8 @@ class WebRTCMediaFenceTests(unittest.IsolatedAsyncioTestCase):
     async def test_video_repeats_last_valid_frame_when_gpu_is_late(self):
         from nova_core.server.webrtc_player import PlayerStreamTrack
 
-        class Player:
-            @staticmethod
-            def _start(_track):
-                return None
-
-            @staticmethod
-            def _stop(_track):
-                return None
-
-            @staticmethod
-            def notify(_eventpoint):
-                return None
-
-            @staticmethod
-            def notify_media_timing(_kind, _seconds, _eventpoint=None):
-                return None
-
         frame = SimpleNamespace(pts=None, time_base=None)
-        track = PlayerStreamTrack(Player(), kind="video")
+        track = PlayerStreamTrack(FakePlayer(), kind="video")
         await track.enqueue(frame)
 
         first = await track.recv()
@@ -842,27 +803,6 @@ class WebRTCMediaFenceTests(unittest.IsolatedAsyncioTestCase):
         generation = [1]
         stale_drops = []
 
-        class Player:
-            @staticmethod
-            def _start(_track):
-                return None
-
-            @staticmethod
-            def _stop(_track):
-                return None
-
-            @staticmethod
-            def notify(_eventpoint):
-                return None
-
-            @staticmethod
-            def notify_media_timing(_kind, _seconds, _eventpoint=None):
-                return None
-
-            @staticmethod
-            def notify_audio_activity(_active, _peak=None):
-                return None
-
         def event(frame_generation):
             return {
                 "turn_id": "turn-1",
@@ -883,7 +823,7 @@ class WebRTCMediaFenceTests(unittest.IsolatedAsyncioTestCase):
             )
 
         track = PlayerStreamTrack(
-            Player(),
+            FakePlayer(),
             kind="audio",
             media_guard=media_guard,
             on_stale_drop=lambda stage, reason: stale_drops.append((stage, reason)),
@@ -906,17 +846,9 @@ class WebRTCMediaFenceTests(unittest.IsolatedAsyncioTestCase):
         generation = [1]
         callbacks = []
 
-        class Player:
-            _start = staticmethod(lambda _track: None)
-            _stop = staticmethod(lambda _track: None)
-            notify = staticmethod(lambda _eventpoint: None)
-            notify_media_timing = staticmethod(
-                lambda _kind, _seconds, _eventpoint=None: None
-            )
-            notify_audio_activity = staticmethod(lambda _active, _peak=None: None)
-            notify_audio_frame = staticmethod(
-                lambda eventpoint, _active: callbacks.append(eventpoint["generation"])
-            )
+        class Player(FakePlayer):
+            def notify_audio_frame(self, eventpoint, _active):
+                callbacks.append(eventpoint["generation"])
 
         def event(value):
             return {"turn_id": "turn-1", "generation": value, "media_sequence": value}

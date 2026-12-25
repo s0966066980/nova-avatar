@@ -19,7 +19,7 @@ from nova_llm.history import TransactionalHistory
 from nova_core.server import conversations
 from nova_core.server.state import state
 from nova_core.server.voice_session import VoiceTurnSession
-from llm_fakes import FakeLlm, ask
+from llm_fakes import ask, remember
 from speech_fakes import engine_answer, spoken_answer
 
 pytestmark = pytest.mark.conversation
@@ -49,7 +49,7 @@ def env(monkeypatch):
 def test_history_limit_defers_and_never_restores_evicted_messages():
     history = TransactionalHistory(max_turns=3)
     for number in range(6):
-        history.append_message('user', str(number))
+        remember(history, str(number))
     transaction = history.begin('new', turn_id='turn')
     history.set_limit(2)
     assert len(history.request_messages(transaction)) == 7
@@ -71,7 +71,7 @@ def test_language_switch_preserves_played_history_and_other_sessions(env):
         first._start_turn_context('old')
         llm.begin_history_turn('question', turn_id='old')
         first._fragments.played.append('already heard')
-        other_llm._history.append_message('user', 'unaffected')
+        remember(other_llm._history, 'unaffected')
         await first.apply_conversation({'locale': 'en-US'})
         assert first.avatar.config.llm.assistant_profile.output_locale == 'en-US'
         assert first.avatar.config.tts.ref_file == 'en-US-JennyNeural'
@@ -124,7 +124,7 @@ def test_limit_change_during_turn_applies_at_idle(env):
     _, create = env
     async def run():
         session, llm = create(1)
-        for i in range(20): llm._history.append_message('user', str(i))
+        for i in range(20): remember(llm._history, str(i))
         session._turn_id = 'active'
         await session.apply_conversation({'history_max_messages': 4})
         assert len(llm.conversation_history) == 20
@@ -246,8 +246,8 @@ def test_clear_selected_session_stops_output_and_preserves_other_history(env):
         first, llm = create(1); other, other_llm = create(2)
         first._capture_requested = False
         first._manual_pause = True
-        llm._history.append_message('user', 'clear this')
-        other_llm._history.append_message('user', 'keep this')
+        remember(llm._history, 'clear this')
+        remember(other_llm._history, 'keep this')
         app = web.Application()
         app.router.add_post('/api/conversations/{sessionid}/clear', conversations.clear_conversation)
         async with TestClient(TestServer(app)) as client:
@@ -325,7 +325,7 @@ def test_llama_server_context_overflow_keeps_history_unchanged():
     import httpx2 as httpx
     from openai import BadRequestError
     llm = OpenAILLM(config=Config(), api_key='test')
-    llm._history.append_message('user', 'retain this')
+    remember(llm._history, 'retain this')
     client = Mock()
     llm._client = client
     # llama.cpp's reply when the templated prompt exceeds the slot's n_ctx.
@@ -345,7 +345,7 @@ def test_english_session_overrides_language_preferences_without_rewriting_histor
     config.llm.assistant_profile.output_locale = 'en-US'
     config.llm.assistant_profile.system_prompt = '請一律使用中文。'
     engine = OpenAILLM(config=config, api_key='test')
-    engine._history.append_message('user', '記住 NOVA42')
+    remember(engine._history, '記住 NOVA42')
     prompts = []
     def stream(*args, **kwargs):
         prompts.append(kwargs['system_prompt'])

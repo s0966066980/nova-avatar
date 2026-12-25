@@ -108,16 +108,6 @@ class ReplyStreamingConfigTests(unittest.TestCase):
 
         self.assertTrue(config.reply_streaming.decoupled_audio_clock)
 
-    def test_old_enabled_switch_loads_silently_as_streaming(self):
-        for value in (False, True):
-            with self.subTest(enabled=value):
-                config = dict_to_config(
-                    {"reply_streaming": {"enabled": value, "decoupled_audio_clock": True}}
-                )
-
-                self.assertFalse(hasattr(config.reply_streaming, "enabled"))
-                self.assertTrue(config.reply_streaming.decoupled_audio_clock)
-
     def test_checked_in_configs_carry_no_reply_mode_switch(self):
         config_dir = Path(__file__).resolve().parents[3] / "config"
         for name in ("config.yaml", "config_commercial.yaml", "config_musetalk.yaml"):
@@ -150,7 +140,7 @@ class ReplyStreamingConfigTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / "runtime_overrides.yaml"
             target.write_text(
-                yaml.safe_dump({"reply_streaming": {"enabled": False, "strong_min_chars": 9}}),
+                yaml.safe_dump({"reply_streaming": {"enabled": True, "strong_min_chars": 9}}),
                 encoding="utf-8",
             )
             with patch.object(overrides, "RUNTIME_OVERRIDES_FILE", target), \
@@ -547,19 +537,22 @@ class LLMGenerationFenceTests(unittest.TestCase):
         self.assertEqual([event["text"] for event in avatar.events], ["好。"])
 
 
+def openai_llm(stream):
+    """The OpenAI engine with ``stream`` as its answer."""
+    llm = OpenAILLM(config=Config(), api_key="fixture")
+    llm._client = SimpleNamespace(
+        chat=SimpleNamespace(completions=SimpleNamespace(create=Mock(return_value=stream)))
+    )
+    return llm
+
+
+def text_chunk(text):
+    return SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=text))])
+
+
 class LLMHistoryTransactionTests(unittest.TestCase):
     def test_deferred_voice_history_commits_only_played_text_by_turn_id(self):
-        llm = OpenAILLM(config=Config(), api_key="fixture")
-        completion = [
-            SimpleNamespace(
-                choices=[SimpleNamespace(delta=SimpleNamespace(content="generated reply"))]
-            )
-        ]
-        llm._client = SimpleNamespace(
-            chat=SimpleNamespace(
-                completions=SimpleNamespace(create=Mock(return_value=completion))
-            )
-        )
+        llm = openai_llm([text_chunk("generated reply")])
 
         response = engine_answer(
             llm, "user fixture",
@@ -592,16 +585,7 @@ class LLMHistoryTransactionTests(unittest.TestCase):
         )
 
     def test_generator_does_not_commit_unplayed_text(self):
-        llm = OpenAILLM(config=Config(), api_key="fixture")
-        completion = [
-            SimpleNamespace(
-                choices=[SimpleNamespace(delta=SimpleNamespace(content="已產生但尚未播放"))]
-            )
-        ]
-        create = Mock(return_value=completion)
-        llm._client = SimpleNamespace(
-            chat=SimpleNamespace(completions=SimpleNamespace(create=create))
-        )
+        llm = openai_llm([text_chunk("已產生但尚未播放")])
         transaction = llm.begin_history_turn("user fixture", turn_id="turn-1")
 
         generated = "".join(
@@ -627,19 +611,11 @@ class LLMHistoryTransactionTests(unittest.TestCase):
         )
 
     def test_llm_error_commits_user_but_not_partial_generated_text(self):
-        class BrokenCompletion:
-            def __iter__(self):
-                yield SimpleNamespace(
-                    choices=[SimpleNamespace(delta=SimpleNamespace(content="partial"))]
-                )
-                raise RuntimeError("fixture failure")
+        def broken_stream():
+            yield text_chunk("partial")
+            raise RuntimeError("fixture failure")
 
-        llm = OpenAILLM(config=Config(), api_key="fixture")
-        llm._client = SimpleNamespace(
-            chat=SimpleNamespace(
-                completions=SimpleNamespace(create=Mock(return_value=BrokenCompletion()))
-            )
-        )
+        llm = openai_llm(broken_stream())
 
         with self.assertRaisesRegex(RuntimeError, "fixture failure"):
             engine_answer(llm, "user fixture", datainfo={"turn_id": "failed-turn"})

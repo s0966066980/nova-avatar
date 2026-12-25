@@ -3,15 +3,14 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { loadComponent, mount, all, button, settle, textContent } from './helpers/componentHarness.js'
+import { loadComponent, mount, all, button, settle, textContent, stubGlobals } from './helpers/componentHarness.js'
 
 const panel = await loadComponent(new URL('../src/components/settings/TrainingWorkbench.vue', import.meta.url))
 
 async function fixture(t, jobs = []) {
-  const original = globalThis.fetch
   const requests = []
   const avatars = [{ type: 'musetalk', id: 'angela' }, { type: 'feathertalk', id: 'angela_v1' }]
-  globalThis.fetch = async (url, init = {}) => {
+  const restore = stubGlobals({ fetch: async (url, init = {}) => {
     const ok = data => ({ ok: true, json: async () => data })
     if (url.startsWith('/api/llm/models')) {
       return ok({ code: 0, data: { endpoints: [{ name: 'local', models: ['gemma'] }] } })
@@ -21,9 +20,9 @@ async function fixture(t, jobs = []) {
       return ok({ id: 'new' })
     }
     return ok({ avatars, jobs, gpu: {}, maintenance: false })
-  }
+  } })
   const view = mount(panel, { active: true })
-  t.after(() => { view.unmount(); globalThis.fetch = original })
+  t.after(() => { view.unmount(); restore() })
   await settle()
   return { root: view.root, requests }
 }

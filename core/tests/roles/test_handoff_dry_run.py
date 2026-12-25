@@ -4,9 +4,6 @@
 """Console handoff dry run: the saved composition routes a test question, nothing else happens."""
 from __future__ import annotations
 
-import json
-from types import SimpleNamespace
-from unittest.mock import Mock
 
 import pytest
 
@@ -14,6 +11,7 @@ from nova_llm.handoff import CLARIFY, route_schema
 from nova_core.profiles.routing import route_question
 from nova_core.profiles.store import ProfileError
 from llm_fakes import FakeLlm
+from routing_fakes import routing_client
 from role_fakes import _config, _prompt, _schema, composition
 from composition_fakes import _request, composition_routes, store  # noqa: F401
 
@@ -117,18 +115,8 @@ def test_an_unreachable_model_is_reported_as_unavailable(routes, monkeypatch):
 
 
 def _route(library, current, text, decision, *, explain=False):
-    raw = json.dumps(decision, ensure_ascii=False)
-    create = Mock(return_value=SimpleNamespace(
-        choices=[SimpleNamespace(message=SimpleNamespace(content=raw))]))
-
-    class Client:
-        def __init__(self, **_):
-            self.chat = SimpleNamespace(completions=SimpleNamespace(create=create))
-
-        def close(self):
-            pass
-
-    return route_question(_config(), library, current, text, [], {}, llm=FakeLlm(routing_client_factory=Client),
+    client, create = routing_client(decision)
+    return route_question(_config(), library, current, text, [], {}, llm=FakeLlm(routing_client_factory=client),
                           explain=explain), create
 
 

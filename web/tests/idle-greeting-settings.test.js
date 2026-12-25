@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { loadComponent, mount, all, button, textContent, settle } from './helpers/componentHarness.js'
+import { loadComponent, mount, all, button, textContent, settle, stubGlobals } from './helpers/componentHarness.js'
 import { useRuntimeSettings } from '../src/composables/useRuntimeSettings.js'
 
 const Editor = await loadComponent(new URL('../src/components/IdleGreetingEditor.vue', import.meta.url))
@@ -10,14 +10,13 @@ const Page = await loadComponent(new URL('../src/components/IdleGreetingSettings
   './IdleGreetingEditor.vue': { default: Editor }
 })
 function fixture(t, { enabled = false, failApply = false } = {}) {
-  const previousFetch = globalThis.fetch
   let library = { version: 2, revision: 7, profiles_revision: 3, profiles: [
     { id: 'main', name: '接待員', tts: { type: 'edgetts' }, greeting: { mode: 'scripts', scripts: ['歡迎光臨'], prompt: '', min_chars: 20, max_chars: 60 } },
     { id: 'specialist', name: '氣象員', greeting: { mode: 'scripts', scripts: ['未修改的專門角色文案'], prompt: '', min_chars: 20, max_chars: 60 } }
   ], composition: { revision: 2, enabled: false, main: { profile_id: 'main', revision: 1 }, members: [{ profile_id: 'specialist', revision: 1, enabled: true }] } }
   let stage = { idle_greeting_enabled: enabled, idle_greeting_seconds: 60, idle_reset_seconds: 10, caption_max_chars: 120 }
   const requests = []
-  globalThis.fetch = async (url, options = {}) => {
+  const restore = stubGlobals({ fetch: async (url, options = {}) => {
     const body = options.body ? JSON.parse(options.body) : undefined
     requests.push({ url, method: options.method || 'GET', body })
     const ok = data => ({ ok: true, json: async () => ({ code: 0, ...data }) })
@@ -38,9 +37,9 @@ function fixture(t, { enabled = false, failApply = false } = {}) {
     if (url === '/api/stage') { if (body) stage = { ...stage, ...body }; return ok({ data: { ...stage }, greetings: [] }) }
     if (url === '/api/profiles/greeting/preview') return ok({ text: '您好，我可以協助導覽，歡迎向我提問。', length: 19, in_range: true })
     throw Error(`Unexpected API ${url}`)
-  }
+  } })
   const view = mount(Page, { active: true })
-  t.after(() => { view.unmount(); globalThis.fetch = previousFetch })
+  t.after(() => { view.unmount(); restore() })
   return { view, requests, get library() { return library }, get stage() { return stage } }
 }
 const input = (root, id) => all(root, node => node.props.id === id)[0]
@@ -113,11 +112,11 @@ test('套用失敗會保留同頁草稿並說明哪些步驟未完成', async t 
 })
 
 test('套用舞台排版不會送出其他頁的招呼或清場草稿', async t => {
-  const settings = useRuntimeSettings(), requests = [], oldFetch = globalThis.fetch
+  const settings = useRuntimeSettings(), requests = []
   const oldReset = settings.selectedVisitorResetSeconds.value
-  t.after(() => { globalThis.fetch = oldFetch; settings.selectedVisitorResetSeconds.value = oldReset })
+  t.after(() => { restore(); settings.selectedVisitorResetSeconds.value = oldReset })
   settings.selectedVisitorResetSeconds.value = 90
-  globalThis.fetch = async (_url, options) => { const body = JSON.parse(options.body); requests.push(body); return { ok: true, json: async () => ({ code: 0, data: { ...settings.runtime.stage, ...body } }) } }
+  const restore = stubGlobals({ fetch: async (_url, options) => { const body = JSON.parse(options.body); requests.push(body); return { ok: true, json: async () => ({ code: 0, data: { ...settings.runtime.stage, ...body } }) } } })
   await settings.applyStageSettings()
   assert.ok(requests[0].caption_max_chars)
   assert.equal('idle_reset_seconds' in requests[0], false)

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as vue from 'vue'
-import { all, button, loadComponent, mount, settle, textContent } from './helpers/componentHarness.js'
+import { all, button, loadComponent, mount, settle, textContent, stubGlobals } from './helpers/componentHarness.js'
 
 const lifecycle = { ...vue, onMounted() {},
   TransitionGroup: { inheritAttrs: false, setup: (_props, { slots }) => () => slots.default?.() } }
@@ -20,10 +20,8 @@ const Settings = { props: ['sessionId'], emits: ['conversation-summary'], setup:
 async function consoleView(t, { connected = true, rolePhase = 'disabled', humanResponse, voiceResponse } = {}) {
   let transport
   const calls = []
-  const previousFetch = globalThis.fetch
-  const previousWindow = globalThis.window
-  globalThis.window = { visualViewport: null, setTimeout, clearTimeout, setInterval, clearInterval }
-  globalThis.fetch = async (url, options = {}) => {
+  const restore = stubGlobals({ window: { visualViewport: null, setTimeout, clearTimeout, setInterval, clearInterval },
+    fetch: async (url, options = {}) => {
     calls.push({ url, body: options.body ? JSON.parse(options.body) : undefined })
     if (url === '/human' && humanResponse) return typeof humanResponse === 'function' ? humanResponse() : humanResponse
     if (url.startsWith('/api/voice-tests') && voiceResponse) return {
@@ -32,7 +30,7 @@ async function consoleView(t, { connected = true, rolePhase = 'disabled', humanR
     return { ok: true, json: async () => ({ code: 0, data: url === '/human'
       ? { turn_id: 'shortcut-turn' }
       : { files: [], selection: [], bytes: 0, vision_ready: false } }) }
-  }
+  } })
   const App = await loadComponent(new URL('../src/App.vue', import.meta.url), {
     vue: lifecycle,
     './components/ConversationComposer.vue': { default: Composer },
@@ -52,11 +50,7 @@ async function consoleView(t, { connected = true, rolePhase = 'disabled', humanR
     } }
   }, { inlineTemplate: false })
   const view = mount(App, {})
-  t.after(() => {
-    view.unmount(); globalThis.fetch = previousFetch
-    if (previousWindow === undefined) delete globalThis.window
-    else globalThis.window = previousWindow
-  })
+  t.after(() => { view.unmount(); restore() })
   if (connected) { transport.onSessionId(7); transport.onConnectionState('connected') }
   await settle()
   return { ...view, calls, transport }

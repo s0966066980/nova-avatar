@@ -30,6 +30,7 @@ from nova_tts.google_auth import (
     load_service_account,
     resolve_credentials_path,
 )
+from tts_fakes import FakeResponse
 
 pytestmark = pytest.mark.speech
 
@@ -200,16 +201,6 @@ def test_build_jwt_assertion_is_verifiable_rs256_jwt(tmp_path: Path) -> None:
     )
 
 
-
-class _FakeResponse:
-    def __init__(self, status_code: int, payload: object) -> None:
-        self.status_code = status_code
-        self._payload = payload
-
-    def json(self) -> object:
-        return self._payload
-
-
 def test_token_provider_caches_and_proactively_refreshes_before_expiry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _, pem = _generate_rsa_keypair()
     sa_path = _write_service_account(tmp_path / "sa.json", pem)
@@ -221,7 +212,7 @@ def test_token_provider_caches_and_proactively_refreshes_before_expiry(tmp_path:
     def fake_post(url: str, data: dict | None = None, timeout: float | None = None):
         del timeout
         calls.append((url, dict(data or {})))
-        return _FakeResponse(200, {"access_token": f"tok-{len(calls)}", "expires_in": 3600})
+        return FakeResponse(200, {"access_token": f"tok-{len(calls)}", "expires_in": 3600})
 
     provider = GoogleTokenProvider(
         project_root=tmp_path,
@@ -261,7 +252,7 @@ def test_token_provider_thread_safe_single_exchange_and_module_cache(tmp_path: P
         with count_lock:
             call_count += 1
             idx = call_count
-        return _FakeResponse(200, {"access_token": f"shared-{idx}", "expires_in": 3600})
+        return FakeResponse(200, {"access_token": f"shared-{idx}", "expires_in": 3600})
 
     monkeypatch.setattr("nova_tts.google_auth.requests.post", slow_post)
 
@@ -284,7 +275,7 @@ def test_token_exchange_error_does_not_leak_secrets(tmp_path: Path, monkeypatch:
 
     def failing_post(url: str, data: dict | None = None, timeout: float | None = None):
         del url, data, timeout
-        return _FakeResponse(401, {"error": "invalid_grant", "error_description": "bad jwt"})
+        return FakeResponse(401, {"error": "invalid_grant", "error_description": "bad jwt"})
 
     provider = GoogleTokenProvider(project_root=tmp_path, http_post=failing_post)
     with pytest.raises(GoogleAuthError) as exc_info:
@@ -396,7 +387,7 @@ def test_auth_headers_and_status_fallback_to_api_key_and_adc(
     monkeypatch.setenv("NOVA_GOOGLE_TTS_CREDENTIALS", str(sa_path))
     monkeypatch.setattr(
         "nova_tts.google_auth.requests.post",
-        lambda url, data=None, timeout=None: _FakeResponse(200, {"access_token": "sa-tok", "expires_in": 3600}),
+        lambda url, data=None, timeout=None: FakeResponse(200, {"access_token": "sa-tok", "expires_in": 3600}),
     )
     clear_token_cache()
     assert auth_headers(project_root=tmp_path) == {"Authorization": "Bearer sa-tok"}

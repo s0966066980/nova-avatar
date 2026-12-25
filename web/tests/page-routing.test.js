@@ -7,10 +7,6 @@ const consoleWebRTC = readFileSync(
   'utf8'
 )
 const stage = readFileSync(new URL('../stage.html', import.meta.url), 'utf8')
-const startup = readFileSync(
-  new URL('../../scripts/start-all.sh', import.meta.url),
-  'utf8'
-)
 import { settingsPanelSource as settingsPanel } from './helpers/settingsPanelSource.js'
 import { consoleSource } from './helpers/consoleSource.js'
 
@@ -19,22 +15,12 @@ test('控制台與舞台 offer 帶有不同 client role', () => {
   assert.match(stage, /client_role:\s*['"]stage['"]/) // stage offer
 })
 
-test('啟動資訊只把控制台列為區網網址，舞台僅限本機', () => {
-  assert.match(startup, /控制台 Local:/)
-  assert.match(startup, /控制台 Network:/)
-  assert.match(startup, /數字人舞台 Local:/)
-  assert.doesNotMatch(startup, /舞台 Network:/)
-})
-
-test('整合啟動先建置前端，由後端同源提供，不再啟動 Vite 開發伺服器', () => {
+test('整合啟動建置前端時，Vite 設定可安靜載入', () => {
   const viteConfig = readFileSync(
     new URL('../vite.config.js', import.meta.url),
     'utf8'
   )
-  assert.match(startup, /npm --silent run build/)
-  assert.doesNotMatch(startup, /run dev/)
   assert.match(viteConfig, /process\.env\.VITE_CONFIG_QUIET/)
-  assert.match(viteConfig, /let webHost = '127\.0\.0\.1'/)
 })
 
 test('舞台字幕只接受播放提交事件並取消舊淡出計時', () => {

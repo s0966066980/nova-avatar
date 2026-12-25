@@ -14,9 +14,8 @@ from unittest.mock import Mock
 import numpy as np
 
 from nova_contracts.llm import SessionRef
-from nova_core.server.voice_session import VoiceTurnSession
-from llm_fakes import FakeLlm, answering
-from session_fakes import fake_stt, FakeAvatar, FakeSegmenter
+from llm_fakes import answering
+from session_fakes import fake_stt, make_session
 import pytest
 
 pytestmark = pytest.mark.conversation
@@ -53,17 +52,8 @@ class ScriptedSegmenter:
 
 class StageIdleResetTests(unittest.IsolatedAsyncioTestCase):
     def make_session(self, *, presenter="stage", seconds=DELAY, segment=None):
-        config = SimpleNamespace(
-            asr=SimpleNamespace(type="whisper", model_size="base"),
-            vad=SimpleNamespace(),
-            reply_streaming=SimpleNamespace(),
-            stage=SimpleNamespace(idle_reset_seconds=seconds),
-        )
-        session = VoiceTurnSession(7, config, FakeAvatar(), presenter=presenter, llm=FakeLlm())
-        session._segmenter = FakeSegmenter(segment)
-        session._stt = fake_stt()
-        events = []
-        session.attach_event_sink(lambda raw: events.append(json.loads(raw)))
+        session, _avatar, events = make_session(
+            segment, stage=SimpleNamespace(idle_reset_seconds=seconds), presenter=presenter)
         self.addAsyncCleanup(session.close)
         return session, events
 

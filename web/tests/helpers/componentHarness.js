@@ -86,3 +86,13 @@ export function all(root, predicate) {
 export const textContent = root => root.text + root.children.map(textContent).join('')
 export const button = (root, label) => all(root, n => n.type === 'button' && textContent(n).includes(label))[0]
 export async function settle() { for (let i = 0; i < 12; i++) { await Promise.resolve(); await nextTick() } }
+
+/** Replace globals; returns the function that restores them. Unmount views before calling it. */
+export function stubGlobals(values) {
+  const previous = Object.keys(values).map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)])
+  for (const [name, value] of Object.entries(values)) {
+    Object.defineProperty(globalThis, name, { value, configurable: true, writable: true })
+  }
+  return () => previous.forEach(([name, descriptor]) =>
+    descriptor ? Object.defineProperty(globalThis, name, descriptor) : delete globalThis[name])
+}

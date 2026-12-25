@@ -6,7 +6,7 @@
 // on their own, and a version conflict stays with the one that caused it.
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { loadComponent, mount, all, button, textContent, settle } from './helpers/componentHarness.js'
+import { loadComponent, mount, all, button, textContent, settle, stubGlobals } from './helpers/componentHarness.js'
 
 const url = name => new URL(`../src/components/${name}`, import.meta.url)
 const stubs = {
@@ -23,7 +23,6 @@ const member = (profile_id, extra = {}) => ({ profile_id, revision: 2, enabled: 
 
 // The role-composition routes, enough to check what the console sends.
 function server(t, setup = () => {}) {
-  const previousFetch = globalThis.fetch
   const library = {
     version: 2, revision: 20, profiles_revision: 5,
     profiles: [profile('main', '接待員'), profile('weather', '氣象員'), profile('guide', '展覽導覽員'),
@@ -43,7 +42,7 @@ function server(t, setup = () => {}) {
   const reply = (status, data) => ({ ok: status < 400, status, json: async () => data })
   const saved = () => reply(200, { code: 0, library: structuredClone(library), compatibility, runtime: { profiles_applied: true, active_revision: 20 } })
   const conflict = (scope, revision, current, extra = {}) => reply(409, { code: -1, msg: '已被其他控制台修改，請重新載入', conflict: { scope, revision, current: structuredClone(current), ...extra } })
-  globalThis.fetch = async (path, options = {}) => {
+  const restore = stubGlobals({ fetch: async (path, options = {}) => {
     const method = options.method || 'GET'
     const body = options.body ? JSON.parse(options.body) : undefined
     requests.push({ path, method, body })
@@ -72,10 +71,10 @@ function server(t, setup = () => {}) {
     } else throw Error(`Unexpected ${method} ${path}`)
     library.revision += 1
     return saved()
-  }
+  } })
   setup(library)
   const view = mount(Composition, {})
-  t.after(() => { view.unmount(); globalThis.fetch = previousFetch })
+  t.after(() => { view.unmount(); restore() })
   return { view, library, requests, fail, dryRun, conflict, writes: () => requests.filter(r => r.method !== 'GET') }
 }
 

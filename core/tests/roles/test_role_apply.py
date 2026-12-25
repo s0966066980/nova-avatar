@@ -3,6 +3,7 @@
 
 import asyncio
 from copy import deepcopy
+from functools import partial
 from threading import Event
 
 from aiohttp import web
@@ -11,7 +12,7 @@ import pytest
 
 from nova_core.profiles.store import ProfileError
 from nova_llm.adapter import CloudModelError
-from role_fakes import async_test, field  # noqa: F401
+from role_fakes import async_test, field, wait_until  # noqa: F401
 
 pytestmark = pytest.mark.conversation
 
@@ -117,17 +118,8 @@ async def test_startup_and_subsequent_apply_keep_an_existing_unlisted_edge_voice
     assert field.store.load_active() == target
 
 
-@async_test
-async def test_repeated_request_cancellation_waits_for_greeting_publication(field, monkeypatch):
-    from role_fakes import wait_until
-
-    monkeypatch.setattr("nova_render.catalog.avatar_bootable", lambda *_: (True, ""))
-    monkeypatch.setattr("nova_render.catalog.avatar_uses_green_screen", lambda *_: True)
-    before = deepcopy(field.library)
-    await field.apply(before)
-    saved = field.store.load()
-    next(p for p in saved["profiles"] if p["id"] == "main")["greeting"]["scripts"] = ["您好。"]
-    saved = field.store.save_profiles(saved["profiles"], expected_revision=saved["profiles_revision"])
+async def cancel_twice_while_publishing(field, monkeypatch, apply, target):
+    """Cancel ``apply(target)`` twice while its publication is held up, then let it finish."""
     started, finish = Event(), Event()
     publish = field.store.publish
 
@@ -137,7 +129,7 @@ async def test_repeated_request_cancellation_waits_for_greeting_publication(fiel
         publish(library)
 
     monkeypatch.setattr(field.store, "publish", delayed_publication)
-    applying = asyncio.create_task(field.apply_greeting("main", expected_revision=saved["revision"]))
+    applying = asyncio.create_task(apply(target))
     try:
         await wait_until(started.is_set)
         for _ in range(2):
@@ -149,6 +141,20 @@ async def test_repeated_request_cancellation_waits_for_greeting_publication(fiel
         finish.set()
         with pytest.raises(asyncio.CancelledError):
             await applying
+
+
+@async_test
+async def test_repeated_request_cancellation_waits_for_greeting_publication(field, monkeypatch):
+    monkeypatch.setattr("nova_render.catalog.avatar_bootable", lambda *_: (True, ""))
+    monkeypatch.setattr("nova_render.catalog.avatar_uses_green_screen", lambda *_: True)
+    before = deepcopy(field.library)
+    await field.apply(before)
+    saved = field.store.load()
+    next(p for p in saved["profiles"] if p["id"] == "main")["greeting"]["scripts"] = ["您好。"]
+    saved = field.store.save_profiles(saved["profiles"], expected_revision=saved["profiles_revision"])
+
+    await cancel_twice_while_publishing(
+        field, monkeypatch, partial(field.apply_greeting, expected_revision=saved["revision"]), "main")
 
     assert field.store.load_active() == field.config_for_session().role_library_snapshot
     assert field.config_for_session().greeting.scripts == ["您好。"]
@@ -178,36 +184,14 @@ async def test_failed_publish_restores_the_previous_managed_model(field, monkeyp
 
 @async_test
 async def test_repeated_request_cancellation_waits_for_role_publication(field, monkeypatch):
-    from role_fakes import wait_until
-
     monkeypatch.setattr("nova_render.catalog.avatar_bootable", lambda *_: (True, ""))
     monkeypatch.setattr("nova_render.catalog.avatar_uses_green_screen", lambda *_: True)
     before = deepcopy(field.library)
     await field.apply(before)
     target = deepcopy(before)
     target["revision"] += 1
-    started = Event()
-    finish = Event()
-    publish = field.store.publish
 
-    def delayed_publication(library):
-        started.set()
-        assert finish.wait(3)
-        publish(library)
-
-    monkeypatch.setattr(field.store, "publish", delayed_publication)
-    applying = asyncio.create_task(field.apply(target))
-    try:
-        await wait_until(started.is_set)
-        for _ in range(2):
-            applying.cancel()
-            await asyncio.sleep(0)
-        assert field.snapshot()["applying"]
-        assert not applying.done()
-    finally:
-        finish.set()
-        with pytest.raises(asyncio.CancelledError):
-            await applying
+    await cancel_twice_while_publishing(field, monkeypatch, field.apply, target)
 
     assert field.store.load_active() == target
     assert field.config_for_session().role_library_snapshot == target
@@ -316,7 +300,7 @@ async def test_routing_provider_failure_ends_the_turn_without_a_clarification(fi
 async def test_reply_failure_after_handoff_keeps_the_destination_and_flushes_unplayed_audio(field):
     from llm_fakes import started
     from nova_contracts.llm import ModelChunk, SpeechEnd, SpokenDelta
-    from role_fakes import answers, connect, route_to, wait_until
+    from role_fakes import answers, connect, route_to
 
     release_error = Event()
     pending_text = "這段回答尚未播放。"

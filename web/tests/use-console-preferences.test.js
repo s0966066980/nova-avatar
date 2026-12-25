@@ -6,7 +6,7 @@ import test from 'node:test'
 import { h as vueH } from 'vue'
 import { useConsolePreferences } from '../src/console/useConsolePreferences.js'
 import { STORAGE_KEYS } from '../src/storageKeys.js'
-import { all, loadComponent, mount, settle, textContent } from './helpers/componentHarness.js'
+import { all, loadComponent, mount, settle, textContent, stubGlobals } from './helpers/componentHarness.js'
 
 const ExperienceTab = await loadComponent(new URL('../src/components/settings/SettingsExperienceTab.vue', import.meta.url), {
   '../../composables/useI18n': { useI18n: () => ({ t: key => key, setLocale() {} }) }
@@ -41,16 +41,15 @@ test('設定缺少主題與語言時不改動它們', (t) => {
 })
 
 test('舊版儲存的偏好仍可載入：還在使用的選項照舊生效並可再儲存，已移除的選項不影響畫面', async (t) => {
-  const previous = globalThis.localStorage
   const stored = new Map([[STORAGE_KEYS.settings, JSON.stringify({
     useStun: true, stunServer: 'stun:old.example:3478', customStunServer: 'stun:mine.example', autoRecord: true,
     recordFormat: 'webm', showDebugPanel: true, showTimestamp: false, theme: 'dark', uiLanguage: 'en-US', videoSize: 40
   })]])
-  globalThis.localStorage = { getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) }
+  const restore = stubGlobals({ localStorage: { getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) } })
   const changes = []
   let tab
   const view = mount({ setup: () => () => vueH(ExperienceTab, { ref: value => { tab = value }, themePreference: 'light', onSettingsChanged: value => changes.push({ ...value }) }) }, {})
-  t.after(() => { view.unmount(); globalThis.localStorage = previous })
+  t.after(() => { view.unmount(); restore() })
   await settle()
   const expected = { showDebugPanel: true, showTimestamp: false, theme: 'light', uiLanguage: 'en-US' }
   const kept = saved => Object.fromEntries(Object.keys(expected).map(key => [key, saved[key]]))

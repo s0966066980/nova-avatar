@@ -7,10 +7,9 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import numpy as np
 
-from nova_core.server.voice_session import OUTPUT_STALL_FRAMES, VoiceTurnSession
+from nova_core.server.voice_session import OUTPUT_STALL_FRAMES
 from nova_contracts.llm import Outcome, TurnCommit
-from llm_fakes import FakeLlm
-from session_fakes import FakeAvatar
+from session_fakes import FakePlayer, make_session
 from speech_fakes import spoken_answer
 import pytest
 
@@ -26,15 +25,7 @@ def committing(session):
 
 class PlaybackCommitTests(unittest.IsolatedAsyncioTestCase):
     def make_session(self):
-        config = SimpleNamespace(
-            asr=SimpleNamespace(type="whisper", model_size="base"),
-            vad=SimpleNamespace(),
-            reply_streaming=SimpleNamespace(),
-        )
-        avatar = FakeAvatar()
-        session = VoiceTurnSession(9, config, avatar, llm=FakeLlm())
-        events = []
-        session.attach_event_sink(lambda raw: events.append(json.loads(raw)))
+        session, avatar, events = make_session()
         session._turn_id = "turn-1"
         session._start_turn_context("turn-1")
         return session, avatar, events
@@ -91,7 +82,7 @@ class PlaybackCommitTests(unittest.IsolatedAsyncioTestCase):
             await session.interrupt()
 
         commit.assert_called_once_with(TurnCommit(
-            session_id=9,
+            session_id=7,
             turn_id="turn-1",
             assistant_text="已播放。",
             terminal_reason="interrupt",
@@ -174,7 +165,7 @@ class PlaybackCommitTests(unittest.IsolatedAsyncioTestCase):
             session.on_output_audio(False)
 
         commit.assert_called_once_with(TurnCommit(
-            session_id=9,
+            session_id=7,
             turn_id="turn-1",
             assistant_text="",
             terminal_reason="playback_error_before_commit",
@@ -252,7 +243,7 @@ class PlaybackCommitTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0)
 
         commit.assert_called_once_with(TurnCommit(
-            session_id=9,
+            session_id=7,
             turn_id="turn-1",
             assistant_text="已播放。",
             terminal_reason="tts_error_after_commit",
@@ -388,22 +379,7 @@ class PlaybackMetadataTests(unittest.IsolatedAsyncioTestCase):
 
         callbacks = []
 
-        class Player:
-            def _start(self, _track):
-                return None
-
-            def _stop(self, _track):
-                return None
-
-            def notify(self, _eventpoint):
-                return None
-
-            def notify_media_timing(self, _kind, _seconds, _eventpoint=None):
-                return None
-
-            def notify_audio_activity(self, _active, _peak=None):
-                return None
-
+        class Player(FakePlayer):
             def notify_audio_frame(self, eventpoint, active):
                 callbacks.append((eventpoint, active))
 

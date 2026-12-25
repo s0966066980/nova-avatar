@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import base64
-import io
 import threading
 import time
 from pathlib import Path
@@ -16,7 +15,6 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 import requests
-import soundfile as sf
 
 from nova_tts import google_auth
 from nova_tts.engines import google as google_engine
@@ -34,6 +32,9 @@ from nova_tts.engines.prefetching import PrefetchingTTS
 from nova_tts.factory import create_tts_engine
 from nova_tts.google_auth import GoogleAuthError
 from nova_tts.voice_catalog import classify_google_voice_tier
+from tts_fakes import (
+    MISSING_CREDS, READY_CREDS, FakeResponse, google_credentials, tone_wav_b64, wav_b64,
+)
 
 pytestmark = pytest.mark.speech
 
@@ -68,28 +69,6 @@ class _Sink:
 
     def mark_stage_end(self, stage: str) -> None:
         self.stages.append(stage)
-
-
-class _FakeResponse:
-    def __init__(self, status_code: int, payload: dict) -> None:
-        self.status_code = status_code
-        self._payload = payload
-
-    def json(self) -> dict:
-        return self._payload
-
-
-def _wav_b64(samples: np.ndarray, rate: int = 16000) -> str:
-    buf = io.BytesIO()
-    sf.write(buf, samples, rate, format="WAV", subtype="PCM_16")
-    return base64.b64encode(buf.getvalue()).decode("ascii")
-
-
-def _sine_wav_b64(duration_s: float = 0.2, sample_rate: int = 16000, freq: float = 440.0) -> str:
-    n_samples = int(duration_s * sample_rate)
-    t = np.linspace(0.0, duration_s, n_samples, endpoint=False, dtype=np.float32)
-    pcm = 0.35 * np.sin(2.0 * np.pi * freq * t)
-    return _wav_b64(pcm.astype(np.float32), sample_rate)
 
 
 def _config(
@@ -128,7 +107,7 @@ def test_synthesize_posts_with_api_key_and_speaking_rate(
             captured["json"] = json
             captured["headers"] = headers
             captured["timeout"] = timeout
-            return _FakeResponse(200, {"audioContent": _wav_b64(tone, 16000)})
+            return FakeResponse(200, {"audioContent": wav_b64(tone)})
 
     sink = _Sink()
     engine = GoogleCloudTTS(_config("cmn-TW-Wavenet-B", speaking_rate=1.35), sink, session=_Session())
@@ -167,7 +146,7 @@ def test_synthesize_uses_bearer_auth_and_conversation_voice_fallback(
     class _Session:
         def post(self, url, *, json, headers, timeout):
             captured.append({"url": url, "json": json, "headers": headers})
-            return _FakeResponse(200, {"audioContent": _sine_wav_b64(0.16, 16000)})
+            return FakeResponse(200, {"audioContent": tone_wav_b64(0.16)})
 
     sink = _Sink()
     engine = GoogleCloudTTS(cfg, sink, session=_Session())
@@ -189,7 +168,7 @@ def test_failed_http_and_background_prefetch_report_the_failure_reason(
 
     class _FailingSession:
         def post(self, *args, **kwargs):
-            return _FakeResponse(500, {"error": "server error"})
+            return FakeResponse(500, {"error": "server error"})
 
     sink = _Sink()
     engine = GoogleCloudTTS(_config("cmn-TW-Standard-A"), sink, session=_FailingSession())
@@ -254,7 +233,7 @@ def test_missing_credentials_and_http_errors(tmp_path: Path, monkeypatch: pytest
 def test_401_retry_refreshes_bearer_token(
     monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    audio_b64 = _sine_wav_b64(0.16, 16000)
+    audio_b64 = tone_wav_b64(0.16)
     post_calls: list[str] = []
     tokens = ["expired-tok", "fresh-tok"]
 
@@ -270,8 +249,8 @@ def test_401_retry_refreshes_bearer_token(
         del url, json, timeout
         post_calls.append(headers["Authorization"])
         if len(post_calls) == 1:
-            return _FakeResponse(401, {"error": {"code": 401}})
-        return _FakeResponse(200, {"audioContent": audio_b64})
+            return FakeResponse(401, {"error": {"code": 401}})
+        return FakeResponse(200, {"audioContent": audio_b64})
 
     with patch.object(google_auth, "clear_token_cache") as mock_clear, patch(
         "nova_tts.engines.google.requests.post", side_effect=_fake_post
@@ -323,11 +302,7 @@ def test_list_google_voices_static_fallback_and_live_cache() -> None:
     clear_google_voices_cache()
 
     # Unconfigured -> static fallback
-    with patch.object(
-        google_auth,
-        "credentials_status",
-        return_value={"configured": False, "ready": False, "source": "none", "reason": "none"},
-    ), patch(
+    with google_credentials(MISSING_CREDS), patch(
         "nova_tts.engines.google.requests.get",
         side_effect=AssertionError("should not call /v1/voices when credentials are not ready"),
     ):
@@ -352,14 +327,10 @@ def test_list_google_voices_static_fallback_and_live_cache() -> None:
     def _fake_get(url: str, *, headers=None, timeout=None):
         del timeout
         api_calls.append({"url": url, "headers": headers})
-        return _FakeResponse(200, api_payload)
+        return FakeResponse(200, api_payload)
 
     clock_value = [1000.0]
-    with patch.object(
-        google_auth,
-        "credentials_status",
-        return_value={"configured": True, "ready": True, "source": "env", "reason": "ok"},
-    ), patch.object(
+    with google_credentials(READY_CREDS), patch.object(
         google_auth, "auth_headers", return_value={"Authorization": "Bearer tok-v1"}
     ), patch("nova_tts.engines.google.requests.get", side_effect=_fake_get), patch(
         "nova_tts.engines.google.time.monotonic", side_effect=lambda: clock_value[0]
@@ -394,14 +365,10 @@ def test_list_google_voices_static_fallback_and_live_cache() -> None:
         del url, timeout
         get_auths.append(headers["Authorization"])
         if len(get_auths) == 1:
-            return _FakeResponse(401, {"error": {"code": 401}})
-        return _FakeResponse(200, api_payload)
+            return FakeResponse(401, {"error": {"code": 401}})
+        return FakeResponse(200, api_payload)
 
-    with patch.object(
-        google_auth,
-        "credentials_status",
-        return_value={"configured": True, "ready": True, "source": "env", "reason": "ok"},
-    ), patch.object(
+    with google_credentials(READY_CREDS), patch.object(
         google_auth,
         "auth_headers",
         side_effect=lambda *, force_refresh=False, **_kw: {
@@ -508,7 +475,7 @@ def test_adapter_passes_speaking_rate_and_maps_google_auth_errors(
     def _fake_post(url: str, *, headers=None, json=None, timeout=None):
         del url, headers, timeout
         captured_rate.append(json["audioConfig"]["speakingRate"])
-        return _FakeResponse(200, {"audioContent": _sine_wav_b64(0.1, 16000)})
+        return FakeResponse(200, {"audioContent": tone_wav_b64(0.1)})
 
     with patch("nova_tts.engines.google.requests.post", side_effect=_fake_post):
         pcm = b"".join(tts.synthesize(SynthesisRequest(fragment=frag, voice=voice)))

@@ -12,6 +12,7 @@ import pytest
 from nova_llm.web_search import service
 from nova_core.profiles.knowledge_scope import web_access as settings
 from nova_core.server import web_evidence
+from nova_core.server.answer_stages import AnswerInputs, StageContext, web_search
 from llm_fakes import FakeLlm
 from session_fakes import FakeAvatar, FakeSegmenter
 from nova_core.config.schema import Config
@@ -234,20 +235,25 @@ def test_web_turn_bounds_speech_at_fragment_boundaries():
     asyncio.run(run())
 
 
+async def web_stage(voice, text, question, role_plan=None):
+    """The web search stage alone: the inputs with its evidence."""
+    return await web_search.search(
+        StageContext(voice, 'turn', 0), AnswerInputs(text, None), question, role_plan)
+
+
 def test_disabled_weather_and_no_search_never_call_external_service():
     async def run():
-        from nova_core.server.voice_session import AnswerInputs
         voice, _, _ = session()
         try:
             with patch('nova_llm.web_search.planner.plan', AsyncMock(return_value={'search': False, 'query': '', 'reuse': False})) as planner, patch('nova_llm.web_search.service.search', AsyncMock()) as external:
                 voice.config.profile_web_search['enabled'] = False
-                await voice._web_inputs(AnswerInputs('hello', None), 'hello', 'unused', 0, None)
+                await web_stage(voice, 'hello', 'hello')
                 planner.assert_not_called()
                 voice.config.profile_web_search['enabled'] = True
-                await voice._web_inputs(AnswerInputs('weather', None), 'weather', 'unused', 0, {'weather': {}})
+                await web_stage(voice, 'weather', 'weather', {'weather': {}})
                 planner.assert_not_called()
                 with patch.object(voice, '_is_current', return_value=True):
-                    await voice._web_inputs(AnswerInputs('hello', None), 'hello', 'unused', 0, None)
+                    await web_stage(voice, 'hello', 'hello')
                 external.assert_not_called()
         finally:
             await voice.close()
@@ -256,7 +262,6 @@ def test_disabled_weather_and_no_search_never_call_external_service():
 
 def test_followup_reuses_evidence_but_explicit_refresh_fetches_again_and_reset_clears():
     async def run():
-        from nova_core.server.voice_session import AnswerInputs
         voice, _, _ = session()
         policy = voice.config.profile_web_search
         voice._web_cache.put('role1', policy, deepcopy(RESULT))
@@ -264,10 +269,10 @@ def test_followup_reuses_evidence_but_explicit_refresh_fetches_again_and_reset_c
             with patch.object(voice, '_is_current', return_value=True), patch('nova_llm.web_search.planner.plan', AsyncMock(
                     return_value={'search': True, 'query': '台北活動', 'reuse': True})), patch(
                     'nova_llm.web_search.service.search', AsyncMock(return_value=deepcopy(RESULT))) as external:
-                followup = await voice._web_inputs(AnswerInputs('地點？', None), '活動地點在哪裡？', 'turn', 0, None)
+                followup = await web_stage(voice, '地點？', '活動地點在哪裡？')
                 assert followup.web_result['reused']
                 external.assert_not_called()
-                refresh = await voice._web_inputs(AnswerInputs('最新', None), '請重新查最新活動', 'turn', 0, None)
+                refresh = await web_stage(voice, '最新', '請重新查最新活動')
                 assert not refresh.web_result.get('reused')
                 assert external.call_count == 1
             voice.reset_conversation()
@@ -374,12 +379,11 @@ def test_a_fixed_reply_found_beside_routing_is_spoken_only_once_the_role_is_kept
 
 def test_planning_failure_supplies_unverified_context_instead_of_claiming_success():
     async def run():
-        from nova_core.server.voice_session import AnswerInputs
         voice, _, events = session()
         try:
             with patch.object(voice, '_is_current', return_value=True), patch('nova_llm.web_search.planner.plan', AsyncMock(side_effect=ValueError())), patch(
                     'nova_llm.web_search.service.search', AsyncMock()) as external:
-                value = await voice._web_inputs(AnswerInputs('最新消息', None), '最新消息', 'turn', 0, None)
+                value = await web_stage(voice, '最新消息', '最新消息')
                 assert value.web_result['status'] == 'planning_failed'
                 assert '未能查證' in service.reference_prompt(value.web_result)
                 external.assert_not_called()

@@ -7,11 +7,11 @@ from __future__ import annotations
 from datetime import datetime
 import json
 from types import SimpleNamespace
-from unittest.mock import Mock
 
 import pytest
 
 from nova_llm.handoff import HandoffContext, RoleCandidate, RoutingError, route
+from routing_fakes import routing_client
 
 pytestmark = pytest.mark.conversation
 
@@ -25,20 +25,6 @@ def _config(locale="zh-TW"):
         conversation=SimpleNamespace(locale=locale))
 
 
-def _client(raw):
-    create = Mock(return_value=SimpleNamespace(
-        choices=[SimpleNamespace(message=SimpleNamespace(content=raw))]))
-
-    class Client:
-        def __init__(self, **_):
-            self.chat = SimpleNamespace(completions=SimpleNamespace(create=create))
-
-        def close(self):
-            pass
-
-    return Client, create
-
-
 MAIN = RoleCandidate(id="main", name="主數位人", main=True,
                      description="公司簡介與一般問題。", rules="")
 SERVICE = RoleCandidate(id="service", name="客服小幫手", main=False,
@@ -48,7 +34,7 @@ WEATHER = RoleCandidate(id="weather", name="天氣小幫手", main=False, descri
 
 
 def test_the_members_and_handoff_rules_the_core_sends_decide_the_target():
-    factory, create = _client(json.dumps({"target": "service", "clarification": "", "context": "訂單"}))
+    factory, create = routing_client({"target": "service", "clarification": "", "context": "訂單"})
     history = [{"role": "user", "content": "我的訂單到哪了？"}]
 
     routed = route(_config(), "那退貨呢？", [MAIN, SERVICE],
@@ -66,7 +52,7 @@ def test_the_members_and_handoff_rules_the_core_sends_decide_the_target():
 
 
 def test_a_weather_question_uses_the_site_location_the_core_sends():
-    factory, create = _client("{}")
+    factory, create = routing_client("{}")
 
     routed = route(_config(), "臺北市明天天氣如何？", [MAIN, WEATHER],
                    HandoffContext(current_role="main"), client_factory=factory)
@@ -79,7 +65,7 @@ def test_a_weather_question_uses_the_site_location_the_core_sends():
 def test_the_visitor_location_comes_from_this_conversation_only():
     decision = {"target": "weather", "clarification": "", "county": "臺南市", "town": "東區",
                 "kind": "forecast", "start_date": "", "end_date": "", "context": ""}
-    factory, _ = _client(json.dumps(decision, ensure_ascii=False))
+    factory, _ = routing_client(decision)
 
     confirmed = route(_config(), "那週末呢？", [MAIN, WEATHER],
                       HandoffContext(current_role="weather", confirmed={"county": "臺南市", "town": "東區"}),
@@ -93,7 +79,7 @@ def test_the_visitor_location_comes_from_this_conversation_only():
 
 
 def test_an_unusable_decision_is_a_routing_error_of_the_llm_layer():
-    factory, _ = _client("not json")
+    factory, _ = routing_client("not json")
 
     with pytest.raises(RoutingError):
         route(_config(), "你好", [MAIN, SERVICE], HandoffContext(current_role="main"), client_factory=factory)
