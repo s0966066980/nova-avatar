@@ -5,7 +5,10 @@ import os
 import struct
 import subprocess
 import tempfile
+import threading
+import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -293,6 +296,36 @@ class FullGpuStartupTests(unittest.TestCase):
 
     def _ngl(self, cmd):
         return int(cmd[cmd.index("-ngl") + 1]) if "-ngl" in cmd else 0
+
+    def test_a_second_caller_waits_for_the_loading_server_and_reuses_it(self):
+        loading, ready = threading.Event(), threading.Event()
+
+        def load(*_args, **_kwargs):
+            loading.set()
+            self.assertTrue(ready.wait(5))
+            self.running = True
+
+        def status(host="127.0.0.1", port=8080):
+            return {"running": ready.is_set(), "owned": bool(self.launched)}
+
+        with patch.object(self.llamacpp, "cuda_free_mb", return_value=16000), \
+                patch.object(self.llamacpp, "server_status", side_effect=status), \
+                patch.object(self.llamacpp, "_wait_until_ready", side_effect=load), \
+                patch.object(self.llamacpp, "_stop_owned_server") as stop, ThreadPoolExecutor(2) as pool:
+            first = pool.submit(self.llamacpp.ensure_server, str(self.model), port=18080)
+            self.assertTrue(loading.wait(5))
+            stop.reset_mock()
+            second = pool.submit(self.llamacpp.ensure_server, str(self.model), port=18080)
+            time.sleep(0.05)
+            self.assertFalse(second.done())
+            ready.set()
+            self.assertEqual(first.result(5), second.result(5))
+            stop.assert_not_called()
+        self.assertEqual(len(self.launched), 1)
+
+    def test_shutdown_stops_a_server_that_is_still_loading(self):
+        with patch.object(self.llamacpp, "_server_proc", None), self.assertRaisesRegex(RuntimeError, "停止"):
+            self.llamacpp._wait_until_ready("127.0.0.1", 18080, timeout=5)
 
     def test_refuses_partial_offload_and_names_vram_need_and_holders(self):
         with patch.object(self.llamacpp, "cuda_free_mb", return_value=4000):

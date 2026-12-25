@@ -13,6 +13,7 @@ import signal
 import struct
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
@@ -22,6 +23,9 @@ from nova_core.utils.paths import get_project_root
 from nova_llm.model_profile import projector_for
 
 _server_proc: Optional[subprocess.Popen] = None
+# One launch at a time: a second caller waits for a loading server and reuses it.
+# Shutdown takes no lock, so a signal handler can stop a server that is loading.
+_launch_lock = threading.Lock()
 _loaded_model: str = ""
 # GPU placement of the llama-server this backend uses: {full, gpu_layers,
 # total_layers, error}. None until a launch or reuse has been evaluated.
@@ -459,18 +463,19 @@ def stop_llama_on_port(port: int) -> None:
                 pass
 
 
-def _refreshes_model_info(start: Callable[..., str]) -> Callable[..., str]:
-    """Ask the loaded model's context size once, so answers never ask it."""
+def _one_launch_at_a_time(start: Callable[..., str]) -> Callable[..., str]:
+    """Serialize launches and ask the loaded model's context size once, so answers never ask it."""
     @functools.wraps(start)
     def ensure(*args, **kwargs) -> str:
-        base_url = start(*args, **kwargs)
+        with _launch_lock:
+            base_url = start(*args, **kwargs)
         from nova_llm.context_usage import deployed_capacity
         deployed_capacity(base_url, refresh=True)
         return base_url
     return ensure
 
 
-@_refreshes_model_info
+@_one_launch_at_a_time
 def ensure_server(
     model: str,
     *,
@@ -675,7 +680,10 @@ def _wait_until_ready(
 ) -> None:
     deadline = time.time() + timeout
     while time.time() < deadline:
-        if _server_proc is not None and _server_proc.poll() is not None:
+        proc = _server_proc
+        if proc is None:
+            raise RuntimeError("llama-server 在載入途中被停止")
+        if proc.poll() is not None:
             detail = _tail_log(log_path)
             suffix = f"：{detail}" if detail else "，請檢視 logs/llama-server.log"
             raise RuntimeError(f"llama-server 啟動後立刻退出{suffix}")
