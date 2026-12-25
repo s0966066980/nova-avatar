@@ -43,7 +43,7 @@ def _web_search_applies(ctx: StageContext, role_plan: Optional[dict]) -> bool:
 
 async def search(ctx: StageContext, inputs: AnswerInputs, question: str,
                  role_plan: Optional[dict]) -> Optional[AnswerInputs]:
-    """Search only after routing, using the raw question, never attachment/RAG text.
+    """Plan beside routing, search only after it; use the raw question, never attachment/RAG text.
 
     Returns the inputs with the search result, its selected evidence and any quote
     that answers the question by itself; ``None`` once the turn is no longer current.
@@ -84,6 +84,7 @@ async def search(ctx: StageContext, inputs: AnswerInputs, question: str,
         return await _search_official(ctx, inputs, question, query, official)
     if decision is not None and not decision['search']:
         return inputs
+    await ctx.role_confirmed()
     ctx.emit('state', state='searching')
     ctx.stage_start('web_search')
     if decision is None:
@@ -157,6 +158,7 @@ async def _search_official(ctx: StageContext, inputs: AnswerInputs, question: st
     back to the knowledge base when it matched, else ends in the no-data reply of an
     unconfigured venue, never in an unrestricted search.
     """
+    await ctx.role_confirmed()
     ctx.emit('state', state='searching')
     ctx.stage_start('web_search')
     result = (await ctx.llm.search_web(WebSearchRequest(

@@ -48,6 +48,10 @@ class FakeLlm:
                           quote="the quote")
 
 
+async def role_confirmed():
+    pass
+
+
 def make_ctx(llm, locale="zh-TW", official=(), allowed=(), name=""):
     cache = SimpleNamespace(previous=lambda role, policy: None, put=lambda *a: None)
     return SimpleNamespace(
@@ -56,7 +60,8 @@ def make_ctx(llm, locale="zh-TW", official=(), allowed=(), name=""):
             profile_web_search={"enabled": True, "allowed_domains": list(allowed)}, profile_id="r",
             llm=SimpleNamespace(venue_identity=SimpleNamespace(
                 name=name, description="", official_domains=list(official)))),
-        emit=lambda *a, **k: None, stage_start=lambda n: None, stage_end=lambda n: None, is_current=lambda: True)
+        emit=lambda *a, **k: None, stage_start=lambda n: None, stage_end=lambda n: None, is_current=lambda: True,
+        role_confirmed=role_confirmed)
 
 
 @pytest.fixture(autouse=True)

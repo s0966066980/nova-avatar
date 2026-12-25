@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import asyncio
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
 import json
 import time
@@ -122,8 +122,10 @@ class HeldAnswer:
     """
 
     inputs: "asyncio.Task[Optional[AnswerInputs]]"
-    answer: "Optional[asyncio.Task[Optional[str]]]" = None
+    answer: "Optional[asyncio.Task[str | Speak | None]]" = None
     worker: "Optional[asyncio.Future]" = None
+    # Set once routing keeps the current role; nothing leaves the server before that.
+    kept: asyncio.Event = field(default_factory=asyncio.Event)
 
 
 class VoiceTurnSession:
@@ -943,10 +945,7 @@ class VoiceTurnSession:
         if roles is None or not roles.enabled:
             await self._answer_turn(text, turn_id, generation, input_source, None)
             return
-        # An enabled role must not search (or publish an unsearched answer) while
-        # routing still has authority to choose a different role.
-        search_enabled = bool(getattr(self.config, 'profile_web_search', {}).get('enabled'))
-        if not roles.continues(self, turn_id) and not search_enabled:
+        if not roles.continues(self, turn_id):
             await self._route_concurrently(roles, text, turn_id, generation, input_source)
             return
         # A handoff continuation already carries its plan; no routing call.
@@ -956,11 +955,12 @@ class VoiceTurnSession:
         await self._follow_role_plan(text, turn_id, generation, input_source, role_plan)
 
     async def _route_concurrently(self, roles, text, turn_id, generation, input_source):
-        """Route while the main answer is generated; play it only if routing keeps it.
+        """Route while the main answer is prepared; play it only if routing keeps it.
 
         The answer starts after retrieval (bounded) with the plan routing
         returns when it keeps the current role, and its audio is held at the
-        TTS boundary. An equal routed plan releases it; any other plan fences
+        TTS boundary. A web search it needs, or a fixed text it ends in, also
+        waits for routing. An equal routed plan releases it; any other plan fences
         it by generation and the turn follows the routed plan (ADR 0022).
         Every path that drops the held answer settles its worker and pending
         history.
@@ -972,7 +972,7 @@ class VoiceTurnSession:
         held = HeldAnswer(inputs=asyncio.create_task(
             self._answer_inputs(text, turn_id, generation)))
         held.answer = asyncio.create_task(self._speculate(
-            held, turn_id, generation, input_source, speculative_plan))
+            held, text, turn_id, generation, input_source, speculative_plan))
         try:
             plan = await routing
         except asyncio.CancelledError:
@@ -994,13 +994,17 @@ class VoiceTurnSession:
             await self._discard_speculation(turn_id, held)
             return
         if plan == speculative_plan:
+            held.kept.set()
             self._gate.release(turn_id, generation)
             try:
                 response = await held.answer
             except asyncio.CancelledError:
                 await self._settle_speculation(turn_id, held)
                 raise
-            if response is not None:
+            if isinstance(response, Speak):
+                if self._is_current(turn_id, generation):
+                    self._speak_fixed(text, response.text, turn_id, generation, input_source)
+            elif response is not None:
                 self._finish_answer(response, turn_id, generation, input_source)
             return
         routed_inputs: Optional[AnswerInputs] = None
@@ -1026,12 +1030,16 @@ class VoiceTurnSession:
             # The caller's generation was fenced with the discarded answer.
             self._handle_turn_error(exc, turn_id, generation)
 
-    async def _speculate(self, held: HeldAnswer, turn_id, generation, input_source, plan):
+    async def _speculate(self, held: HeldAnswer, text, turn_id, generation, input_source, plan):
         inputs = await held.inputs
         if inputs is None:
             return None
+        outcome = await run_answer_stages(
+            StageContext(self, turn_id, generation, role_kept=held.kept), inputs, text, plan)
+        if outcome is None or isinstance(outcome, Speak):
+            return outcome
         return await self._stream_answer(
-            inputs, turn_id, generation, input_source, plan, held=held)
+            outcome, turn_id, generation, input_source, plan, held=held)
 
     async def _settle_speculation(self, turn_id: str, held: HeldAnswer) -> None:
         """Stop a held answer, wait out its LLM worker, drop its pending history.
