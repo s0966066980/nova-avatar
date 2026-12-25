@@ -21,21 +21,13 @@ async def human(request):
         if params['type'] == 'echo':
             if avatar_stream is None:
                 raise KeyError(sessionid)
-            roles = getattr(state, 'roles', None)
-            if roles is not None and roles.enabled:
-                voice = state.voice_sessions.get(sessionid)
-                if voice is None or not voice.event_sink_ready:
-                    raise web.HTTPConflict(text="回覆事件通道尚未就緒，請稍後再試")
-                started = await voice.start_text_turn(params['text'],
-                    interrupt=bool(params.get('interrupt')), _speak_only=True)
-                return web.json_response({'code': 0, 'msg': 'accepted', **started})
-            avatar_stream.put_msg_txt(params['text'])
-            response_text = params['text']
-            response_payload = {
-                "code": 0,
-                "msg": "ok",
-                "response": response_text,
-            }
+            # Speech outside a turn would end the turn that is still being answered.
+            voice = state.voice_sessions.get(sessionid)
+            if voice is None or not voice.event_sink_ready:
+                raise web.HTTPConflict(text="回覆事件通道尚未就緒，請稍後再試")
+            started = await voice.start_text_turn(params['text'],
+                interrupt=bool(params.get('interrupt')), _speak_only=True)
+            return web.json_response({'code': 0, 'msg': 'accepted', **started})
         elif params['type'] == 'chat':
             voice_session = state.voice_sessions.get(sessionid)
             if voice_session is None or avatar_stream is None:

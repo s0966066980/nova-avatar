@@ -706,8 +706,12 @@ class VoiceTurnSession:
             and continuation.get("id") == _handoff_id
             and roles.enabled and roles.phase == "ready"
             and roles.current_id == continuation.get('target_profile_id'))
-        if roles is not None and not accepted_handoff and not roles.input_allowed(self):
-            raise RuntimeError("目前角色正在轉場，請稍候")
+
+        def require_input_allowed():
+            if roles is not None and not accepted_handoff and not roles.input_allowed(self):
+                raise RuntimeError("目前角色正在轉場，請稍候")
+
+        require_input_allowed()
         self.greetings.reset()
         if request_id and request_id in self._cancelled_text_requests:
             raise ValueError('cancelled')
@@ -724,6 +728,7 @@ class VoiceTurnSession:
                 raise ValueError('cancelled')
             if request_id and request_id in self._cancelled_text_requests:
                 raise ValueError('cancelled')
+            require_input_allowed()  # A role switch may have begun while waiting.
             if interrupt and (
                 self._turn_id is not None
                 or self._turn_task is not None
@@ -732,6 +737,7 @@ class VoiceTurnSession:
                 await self._interrupt_locked(tail_guard=False)
             if self._turn_id is not None or self._turn_task is not None:
                 raise RuntimeError("上一個對話輪次尚未結束")
+            require_input_allowed()
             if request_id and request_id in self._cancelled_text_requests:
                 raise ValueError('cancelled')
             if _handoff_id is None and roles is not None:
@@ -2074,14 +2080,20 @@ class VoiceTurnSession:
     def can_enter_maintenance(self) -> bool:
         return self._is_conversation_idle() and not self._conversation_dirty
 
+    def has_active_turn(self) -> bool:
+        """Whether speech is being heard, answered or played right now."""
+        return bool(
+            self._turn_id is not None
+            or self._turn_task is not None
+            or self._finalize_task is not None
+            or self._output_active
+        )
+
     def _is_conversation_idle(self) -> bool:
         return (
             not self._closed
             and not self._settings_switching
-            and self._turn_id is None
-            and self._turn_task is None
-            and self._finalize_task is None
-            and not self._output_active
+            and not self.has_active_turn()
             and not self._attachment_busy
         )
 

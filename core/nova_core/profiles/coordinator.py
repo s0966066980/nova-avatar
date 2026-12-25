@@ -340,7 +340,9 @@ class ConversationRoles:
                 prepared = []
                 for voice in voices:
                     requested, paused = voice._capture_requested, voice._manual_pause
-                    if not voice._is_conversation_idle():
+                    # Interrupting also cancels a pending handoff, so an upload that
+                    # merely keeps the session busy must not trigger it.
+                    if voice.has_active_turn():
                         await voice.interrupt()
                     else:
                         voice._generation += 1

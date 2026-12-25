@@ -309,3 +309,49 @@ async def test_stale_handoff_failure_cannot_cancel_a_new_forward_handoff(field, 
         await asyncio.gather(old, return_exceptions=True)
         await voice.close()
 
+
+@async_test
+async def test_a_question_waiting_for_the_vision_check_yields_to_a_role_switch(field, monkeypatch):
+    from threading import Event
+    from session_fakes import picture
+
+    voice, _ = connect(field)
+    roles = voice._role_coordinator
+    item = voice.attachments.add_batch([('question.png', picture())], 0)[0]
+    checking, resume = Event(), Event()
+
+    def vision_ready(_):
+        checking.set()
+        assert resume.wait(3)
+        return True
+    monkeypatch.setattr('nova_core.server.attachments.vision_ready', vision_ready)
+    question = asyncio.create_task(voice.start_text_turn('這是什麼？', attachments=[{'id': item['id']}]))
+    try:
+        assert await asyncio.to_thread(checking.wait, 2)
+        roles.phase = 'transition'
+        resume.set()
+        with pytest.raises(RuntimeError, match='轉場'):
+            await question
+        assert voice._turn_id is None and voice._turn_task is None
+    finally:
+        roles.phase = 'ready'
+        resume.set()
+        await asyncio.gather(question, return_exceptions=True)
+        await voice.close()
+
+
+@async_test
+async def test_an_upload_in_progress_does_not_cancel_the_handoff(field):
+    voice, _ = connect(field)
+    roles = voice._role_coordinator
+    voice._media_player = None
+    roles.pending[7] = pending = dict(id='handoff', source_turn='s', target_profile_id='weather',
+                                      question='明天會下雨嗎？', context='', readers={})
+    voice._attachment_busy = 1
+    try:
+        await roles._switch('weather', voice)
+        assert roles.current_id == 'weather'
+        assert roles.pending.get(7) is pending
+    finally:
+        voice._attachment_busy = 0
+        await voice.close()

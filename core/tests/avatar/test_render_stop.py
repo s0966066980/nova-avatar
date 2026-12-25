@@ -17,23 +17,25 @@ from nova_core.server.webrtc_player import HumanPlayer
 pytestmark = pytest.mark.conversation
 
 
-def test_echo_without_roles_reports_success_after_speaking_once():
+def test_reading_aloud_without_roles_is_a_turn_of_its_own():
     from nova_core.server.routes.chat import human
     from nova_core.server.state import state
 
     request = AsyncMock()
-    request.json.return_value = {"type": "echo", "text": "你好", "sessionid": 7}
+    request.json.return_value = {"type": "echo", "text": "你好", "interrupt": True, "sessionid": 7}
     avatar = SimpleNamespace(put_msg_txt=Mock())
+    voice = SimpleNamespace(event_sink_ready=True, start_text_turn=AsyncMock(return_value={"turn_id": "t"}))
     with (
         patch.object(state, "avatar_streams", {7: avatar}),
+        patch.object(state, "voice_sessions", {7: voice}),
         patch.object(state, "roles", None, create=True),
     ):
         response = asyncio.run(human(request))
 
     payload = json.loads(response.text)
-    assert payload["code"] == 0
-    assert payload["response"] == "你好"
-    avatar.put_msg_txt.assert_called_once_with("你好")
+    assert payload["code"] == 0 and payload["turn_id"] == "t"
+    voice.start_text_turn.assert_awaited_once_with("你好", interrupt=True, _speak_only=True)
+    avatar.put_msg_txt.assert_not_called()
 
 
 class StubbornRenderer:
