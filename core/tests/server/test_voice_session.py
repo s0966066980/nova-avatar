@@ -116,7 +116,7 @@ class VoiceTurnSessionTests(unittest.IsolatedAsyncioTestCase):
 
     def make_session(self, segment=None, *, clock=time.monotonic):
         config = SimpleNamespace(
-            asr=SimpleNamespace(type="whisper", model_size="base", language="zh"),
+            asr=SimpleNamespace(type="whisper", model_size="base"),
             vad=SimpleNamespace(),
             reply_streaming=SimpleNamespace(),
         )
@@ -550,7 +550,7 @@ class VoiceTurnSessionTests(unittest.IsolatedAsyncioTestCase):
 class ReplyModeBehaviorTests(unittest.IsolatedAsyncioTestCase):
     def make_session(self):
         config = SimpleNamespace(
-            asr=SimpleNamespace(type="whisper", model_size="base", language="zh"),
+            asr=SimpleNamespace(type="whisper", model_size="base"),
             vad=SimpleNamespace(),
             reply_streaming=SimpleNamespace(),
         )
@@ -828,7 +828,7 @@ class SessionThreadSafetyTests(unittest.IsolatedAsyncioTestCase):
 
     def make_session(self):
         config = SimpleNamespace(
-            asr=SimpleNamespace(type="whisper", model_size="base", language="zh"),
+            asr=SimpleNamespace(type="whisper", model_size="base"),
             vad=SimpleNamespace(enabled=False),
             reply_streaming=SimpleNamespace(),
             stage=SimpleNamespace(idle_greeting_seconds=60),
@@ -853,8 +853,8 @@ class SessionThreadSafetyTests(unittest.IsolatedAsyncioTestCase):
     def register_fragment(session, turn_id):
         session._turn_id = turn_id
         session._start_turn_context(turn_id, origin="greeting")
-        with session._fragment_lock:
-            session._fragment_texts[0] = "歡迎光臨"
+        with session._fragments.lock:
+            session._fragments.texts[0] = "歡迎光臨"
         return {
             "turn_id": turn_id,
             "generation": session._generation,

@@ -20,7 +20,6 @@ model:
   type: musetalk
   avatar_id: musetalk_1
   batch_size: 8
-  model_path: ./models
   mouth_sharpen: 0.5
   paste_interpolation: lanczos
   musetalk:
@@ -43,10 +42,8 @@ tts:
   edge_connection_reuse: true  # 保留並重用 Edge 連線，避開每段重新建立連線的停頓
 
 asr:
-  mode: server
   type: whisper
   model_size: base
-  language: zh
   device: auto
 
 vad:

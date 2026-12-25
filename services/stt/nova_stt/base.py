@@ -21,19 +21,9 @@ from abc import ABC, abstractmethod
 
 from nova_core.utils.logging import logger
 
-# Conversation locale -> recognizer language.
-_LOCALE_LANGUAGES = {"zh-TW": "zh", "en-US": "en"}
 # Languages "auto" recognition chooses between. Visitors switch language within
 # one conversation, so speech turns detect rather than follow the locale (Q24).
-SPEECH_LANGUAGES = tuple(_LOCALE_LANGUAGES.values())
-
-
-def asr_language(locale: str) -> str:
-    """Recognizer language for a conversation locale (scoring and fixed-language tools)."""
-    try:
-        return _LOCALE_LANGUAGES[locale]
-    except KeyError:
-        raise ValueError(f"不支援的語系: {locale}") from None
+SPEECH_LANGUAGES = ("zh", "en")
 
 
 class BaseASR(ABC):
@@ -42,7 +32,6 @@ class BaseASR(ABC):
     
     統一介面：
     - transcribe: 識別音訊位元組資料
-    - get_info: 獲取引擎資訊
     """
     
     def __init__(self):
@@ -170,19 +159,6 @@ class BaseASR(ABC):
         sf.write(wav, np.zeros(16000, dtype=np.float32), 16000,
                  format="WAV", subtype="PCM_16")
         self.transcribe(wav.getvalue())
-    
-    def get_info(self) -> Dict[str, Any]:
-        """
-        獲取 ASR 引擎資訊
-        
-        Returns:
-            Dict 包含引擎資訊
-        """
-        return {
-            "engine": self.__class__.__name__,
-            "language": self.language,
-            "initialized": self._initialized
-        }
 
 
-__all__ = ["BaseASR", "SPEECH_LANGUAGES", "asr_language"]
+__all__ = ["BaseASR", "SPEECH_LANGUAGES"]

@@ -325,7 +325,6 @@ def test_render_does_not_hold_first_speech_batch_for_a_full_batch(monkeypatch, f
     avatar = module.MuseTalkAvatar.__new__(module.MuseTalkAvatar)
     avatar.batch_size = 8
     avatar.max_tts_audio_wait_seconds = .35
-    avatar.init_customindex = lambda: None
     avatar.configure_pending_audio(lambda: True)
     def run_step():
         runs.append(True)
@@ -383,7 +382,6 @@ def test_render_throttles_only_idle_when_video_queue_is_full(monkeypatch, queued
     avatar = module.MuseTalkAvatar.__new__(module.MuseTalkAvatar)
     avatar.batch_size = 8
     avatar.max_tts_audio_wait_seconds = .2
-    avatar.init_customindex = lambda: None
     avatar.configure_pending_audio(lambda: False)
     avatar.audio_stream = SimpleNamespace(
         queue=SimpleNamespace(qsize=lambda: queued_audio, empty=lambda: queued_audio == 0),

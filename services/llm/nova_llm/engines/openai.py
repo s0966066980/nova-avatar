@@ -83,12 +83,6 @@ class OpenAILLM(BaseLLM):
             # 延遲建立客戶端，避免無效配置時提前報錯
             self._client = OpenAI(api_key=self.api_key, base_url=self.base_url)
         return self._client
-    
-    def add_to_history(self, role: str, content: str):
-        """新增訊息到對話歷史"""
-        self._history.append_message(role, content)
-        
-        logger.debug(f"Added to history: {role}, history length: {len(self.conversation_history)}")
 
     @property
     def conversation_history(self) -> list[dict[str, str]]:

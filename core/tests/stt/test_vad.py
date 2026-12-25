@@ -15,7 +15,7 @@ from nova_core.vad.factory import (
     list_vad_types,
     release_vad_engine,
 )
-from nova_core.vad.segmenter import VADSegmenter, detect_speech_segments, extract_speech
+from nova_core.vad.segmenter import VADSegmenter
 import pytest
 
 pytestmark = pytest.mark.speech
@@ -75,9 +75,9 @@ class BaseVADTests(unittest.TestCase):
 
     def test_lazy_model_load(self):
         vad = EnergyVAD(sample_rate=SR)
-        self.assertFalse(vad.get_info()["initialized"])
+        self.assertFalse(vad._initialized)
         vad.speech_prob(silence(20))
-        self.assertTrue(vad.get_info()["initialized"])
+        self.assertTrue(vad._initialized)
 
 
 class SegmenterTests(unittest.TestCase):
@@ -176,9 +176,8 @@ class SegmenterTests(unittest.TestCase):
 
     def test_streaming_chunks_match_single_shot(self):
         audio = np.concatenate([silence(400), tone(700), silence(700), tone(500), silence(600)])
-        one_shot = detect_speech_segments(EnergyVAD(sample_rate=SR, frame_ms=20), audio,
-                                          speech_start_ms=60, min_speech_ms=200,
-                                          min_silence_ms=300, speech_pad_ms=100, max_speech_ms=0)
+        whole = self._segmenter()
+        one_shot = [*whole.process(audio), *whole.flush()]
 
         segmenter = self._segmenter()
         streamed = []
@@ -196,17 +195,6 @@ class SegmenterTests(unittest.TestCase):
         audio = np.concatenate([silence(300), tone(700), silence(700)])
         segments = list(self._segmenter().process(audio.tobytes()))
         self.assertEqual(len(segments), 1)
-
-    def test_extract_speech_drops_silence(self):
-        audio = np.concatenate([silence(600), tone(700), silence(900)])
-        speech = extract_speech(EnergyVAD(sample_rate=SR, frame_ms=20), audio,
-                                speech_start_ms=60, min_speech_ms=200,
-                                min_silence_ms=300, speech_pad_ms=100, max_speech_ms=0)
-        self.assertIsNotNone(speech)
-        self.assertLess(len(speech), len(audio))
-
-    def test_extract_speech_returns_none_on_silence(self):
-        self.assertIsNone(extract_speech(EnergyVAD(sample_rate=SR, frame_ms=20), silence(2000)))
 
 
 class FrameNormalizationTests(unittest.TestCase):
@@ -293,13 +281,14 @@ class SileroEngineTests(unittest.TestCase):
 
     def test_detects_speech_and_ignores_silence(self):
         vad = get_vad_engine("silero", sample_rate=SR)
-        vad.reset()
+        segmenter = VADSegmenter(vad)
+        segmenter.reset()
         audio = np.concatenate([silence(600), _speech_like(1200), silence(800)])
-        segments = detect_speech_segments(vad, audio)
+        segments = [*segmenter.process(audio), *segmenter.flush()]
         self.assertEqual(len(segments), 1)
 
-        vad.reset()
-        self.assertEqual(detect_speech_segments(vad, silence(2000)), [])
+        segmenter.reset()
+        self.assertEqual([*segmenter.process(silence(2000)), *segmenter.flush()], [])
 
 
 class SettingsApiTests(unittest.TestCase):
@@ -312,14 +301,12 @@ class SettingsApiTests(unittest.TestCase):
         self.addCleanup(patcher.stop)
         self.addCleanup(release_vad_engine)
 
-    def test_snapshot_is_always_server_side(self):
+    def test_snapshot_reports_the_enabled_vad(self):
         from nova_core.server.runtime_settings import vad_snapshot
 
-        self.config.asr.mode = "browser"
         snapshot = vad_snapshot(self.config)
         self.assertTrue(snapshot["enabled"])
         self.assertTrue(snapshot["effective"])
-        self.assertEqual(snapshot["asr_mode"], "server")
 
     def test_silero_is_enforced_and_persisted(self):
         from nova_core.server.runtime_settings import SettingsError, apply_vad_settings
@@ -329,7 +316,6 @@ class SettingsApiTests(unittest.TestCase):
         result = apply_vad_settings(self.config, {"type": "silero"})
         self.assertEqual(result["type"], "silero")
         self.assertEqual(self.config.vad.type, "silero")
-        self.assertEqual(self.config.asr.mode, "server")
         self.assertTrue(self.persist.called)
 
     def test_values_are_clamped(self):

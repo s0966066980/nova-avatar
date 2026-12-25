@@ -339,10 +339,10 @@ def test_an_answer_that_needs_no_search_is_generated_beside_routing():
                 await voice.start_text_turn('怎麼樣才能睡得比較好？')
                 task = voice._turn_task
                 await _until(lambda: voice._llm.calls == 1)
-                assert voice._playback_held()
+                assert voice._gate.is_held()
                 release.set()
                 await task
-                assert not voice._playback_held() and voice._llm.calls == 1
+                assert not voice._gate.is_held() and voice._llm.calls == 1
         finally:
             voice._role_coordinator = None
             await voice.close()

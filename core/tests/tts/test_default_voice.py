@@ -27,6 +27,7 @@ from nova_core.profiles.store import ProfileStore
 from nova_core.server import deferred_settings
 from llm_fakes import FakeLlm
 from nova_core.server.state import state
+from nova_tts import voice_catalog
 from tts_fakes import in_process_tts
 
 pytestmark = pytest.mark.speech
@@ -111,14 +112,14 @@ def roles_state(tmp_path, config):
 def test_failed_startup_apply_still_speaks_with_the_main_voice(tmp_path, monkeypatch):
     saved_profiles(tmp_path, monkeypatch, main_voice={"ref_file": "zh-TW-YunJheNeural"})
     monkeypatch.setattr("nova_render.catalog.avatar_bootable", lambda *_: (False, "素材不存在"))
-    apply_tts = Mock(side_effect=AssertionError("startup must not synthesize a preview"))
-    monkeypatch.setattr("nova_core.server.runtime_settings.apply_tts_settings", apply_tts)
+    preview = Mock(side_effect=AssertionError("startup must not synthesize a preview"))
+    monkeypatch.setattr("nova_core.server.runtime_settings.speech._preview_tts", preview)
     roles_state_ = roles_state(tmp_path, Config())
     roles = asyncio.run(coordinator.initialize_roles(roles_state_))
     assert not roles.profiles_applied
     assert roles_state_.config.tts.ref_file == "zh-TW-YunJheNeural"
     assert roles.config_for_session().tts.ref_file == "zh-TW-YunJheNeural"
-    apply_tts.assert_not_called()
+    preview.assert_not_called()
 
 
 def test_applying_a_new_main_voice_updates_the_default_voice_without_saving_it(tmp_path, monkeypatch, overrides_file):
@@ -133,7 +134,9 @@ def test_applying_a_new_main_voice_updates_the_default_voice_without_saving_it(t
     (tmp_path / f"{library['profiles'][0]['llm']['model']}.gguf").touch()
     roles = coordinator.RoleCoordinator(roles_state(tmp_path, config), store, library)
     library["profiles"][0]["tts"]["ref_file"] = "zh-TW-YunJheNeural"
+    voice_catalog.migrate_tts_values({"type": "xtts", "ref_file": ""}, where="設定檔")
     asyncio.run(roles.apply(library))
+    assert voice_catalog.removed_engine_notice() == ""
     assert config.tts.ref_file == "zh-TW-YunJheNeural"
     assert config.conversation.voice_zh_tw == "zh-TW-YunJheNeural"
     assert config.conversation.voice_en_us == "en-US-JennyNeural"

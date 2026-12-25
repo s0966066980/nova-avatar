@@ -111,7 +111,7 @@ class _Answer:
 def _streaming_config(**extra):
     return SimpleNamespace(
         model=SimpleNamespace(avatar_id="alpha"),
-        asr=SimpleNamespace(type="whisper", model_size="base", language="zh"),
+        asr=SimpleNamespace(type="whisper", model_size="base"),
         vad=SimpleNamespace(),
         reply_streaming=SimpleNamespace(),
         **extra,
@@ -255,7 +255,7 @@ class HandoffTurnTests(_SessionCase):
         spoken = [(text, data) for text, data in self.avatar.messages]
         self.assertEqual(spoken[-1][0], FIXED)
         self.assertGreater(spoken[-1][1]["generation"], generation)
-        self.assertEqual(self.session._fragment_texts, {0: FIXED})
+        self.assertEqual(self.session._fragments.texts, {0: FIXED})
         self.assertNotIn("主回答。", self._deltas())
         self.assertNotIn("殘留。", self._deltas())
         self.assertEqual(self._deltas(), [FIXED])
@@ -386,7 +386,7 @@ class CancellationTests(_SessionCase):
         await self.session._turn_task
         await asyncio.to_thread(thread.join, 2)
         self.assertEqual(results, [False])
-        self.assertFalse(self.session._playback_held())
+        self.assertFalse(self.session._gate.is_held())
         self.assertEqual(self._deltas(), [])
 
     async def test_input_failure_after_the_fence_ends_the_turn(self):

@@ -23,6 +23,7 @@ from nova_core.server.voice_session import VoiceTurnSession
 from nova_llm.base import BaseLLM
 from nova_llm.knowledge.service import retrieval_prompt
 from session_fakes import FakeAvatar
+from speech_fakes import engine_answer
 
 pytestmark = pytest.mark.llm
 
@@ -47,8 +48,8 @@ class KnowledgePromptTests(unittest.TestCase):
 
         llm = StubLLM(Config())
         context = retrieval_prompt([{"document_name": "手冊", "content": "只限本輪的資料"}])
-        llm.generate_response("問題", rag_context=context)
-        spoken = llm.generate_response("另一個問題")
+        engine_answer(llm, "問題", rag_context=context)
+        spoken = engine_answer(llm, "另一個問題")
         self.assertIn("只限本輪的資料", llm.prompts[0])
         self.assertNotIn("只限本輪的資料", llm.prompts[1])
         self.assertNotIn("只限本輪的資料", " ".join(llm.committed))
@@ -68,7 +69,7 @@ class KnowledgeTurnTests(unittest.IsolatedAsyncioTestCase):
         self.avatar = FakeAvatar()
         config = SimpleNamespace(
             model=SimpleNamespace(avatar_id="alpha"),
-            asr=SimpleNamespace(type="whisper", model_size="base", language="zh"),
+            asr=SimpleNamespace(type="whisper", model_size="base"),
             vad=SimpleNamespace(),
             reply_streaming=SimpleNamespace(),
         )

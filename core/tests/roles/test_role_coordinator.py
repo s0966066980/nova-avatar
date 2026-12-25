@@ -451,8 +451,8 @@ async def test_idle_greeting_starts_fresh_interval_after_automatic_main_return(f
         voice.greetings.tick()
         assert voice.greetings.deadline is None
         voice.reset_conversation()
-        assert voice._greeting_returning
-        await wait_until(lambda: voice._role_coordinator.current_id == 'main' and not voice._greeting_returning)
+        assert voice.greeting_playback.returning
+        await wait_until(lambda: voice._role_coordinator.current_id == 'main' and not voice.greeting_playback.returning)
         assert voice.greetings.deadline == 120
         assert not voice.avatar.messages
         now[0] = 120
