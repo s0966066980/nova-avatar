@@ -5,9 +5,19 @@
 
 from __future__ import annotations
 
+import os
+import tempfile
 from pathlib import Path
 
 import pytest
+
+# Set before any nova package is imported, and inherited by the processes tests start.
+# Expected failures in tests must not look like faults in the venue's real log, and a
+# test that starts the whole app must not find the real embedding weights: it would
+# launch a llama-server on the port the venue uses.
+_SANDBOX = tempfile.TemporaryDirectory(prefix="nova-avatar-tests-")
+os.environ["NOVA_AVATAR_LOG_DIR"] = f"{_SANDBOX.name}/logs"
+os.environ["NOVA_KNOWLEDGE_MODELS_DIR"] = f"{_SANDBOX.name}/models"
 
 
 # Every test module names its product area itself, with ``pytestmark = pytest.mark.<area>``
@@ -66,10 +76,3 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
 def _voice_test_history_in_tmp(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory) -> None:
     """Keep tests from reading, moving or writing the venue's real voice-test history."""
     monkeypatch.setenv("NOVA_AVATAR_VOICE_TEST_HISTORY", str(tmp_path_factory.mktemp("voice-history") / "history.json"))
-
-
-@pytest.fixture(autouse=True)
-def _google_tts_quota_in_tmp(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory) -> None:
-    """Keep tests isolated from the venue's real ``data/tts_quota`` ledger."""
-    quota_data = tmp_path_factory.mktemp("tts-quota-data")
-    monkeypatch.setattr("nova_tts.google_quota.get_data_dir", lambda: quota_data)

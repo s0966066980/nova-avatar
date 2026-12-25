@@ -20,6 +20,7 @@ from nova_core.config.schema import Config
 from nova_render.adapter import create_avatar_service
 from nova_core.server import import_jobs
 from nova_core.server.routes import settings as settings_routes
+from nova_core.server.runtime_settings import SettingsError
 from nova_core.server.state import state
 from access_helpers import access_client, same_origin
 
@@ -288,6 +289,17 @@ def post_import(form: aiohttp.FormData):
             response = await client.post("/api/avatars/import", data=form, headers=same_origin(client))
             return response.status, await response.json()
     return asyncio.run(run())
+
+
+@pytest.mark.parametrize("busy", ["training", "switching"])
+def test_import_does_not_start_while_training_holds_the_gpu(import_server, monkeypatch, busy):
+    from nova_core.server.import_jobs import validate_import_request
+
+    monkeypatch.setattr(state, busy, True)
+    with pytest.raises(SettingsError) as refused:
+        validate_import_request(engine="musetalk", avatar_id="new", original_name="clip.mp4",
+                                overwrite=False, session_count=0)
+    assert refused.value.status == 409
 
 
 def test_import_refuses_to_overwrite_the_live_avatar(import_server):

@@ -72,6 +72,7 @@ export function useConsoleConnection({
 
   const handleStopConnection = () => {
     connectionAttempt++
+    handleVoiceButtonRelease()
     handsFreePaused.value = false
     webrtc.stopPlay()
     sessionId.value = 0
@@ -82,20 +83,40 @@ export function useConsoleConnection({
   }
 
   // WebRTC microphone controls; server-side Silero owns endpointing and STT.
+  // The release is watched on the window: the pointer may leave the button, or the
+  // button may be disabled, before it is let go, and the microphone must still close.
+  let talkHeld = false
+  const releaseEvents = ['mouseup', 'pointerup', 'touchend', 'touchcancel', 'pointercancel', 'blur']
+
   const handleVoiceButtonPress = () => {
     if (!roleInputAllowed.value) return
-    if (handsFreeTalk.value || !isConnected.value) return
+    if (talkHeld || handsFreeTalk.value || !isConnected.value) return
+    talkHeld = true
+    releaseEvents.forEach((name) => globalThis.addEventListener?.(name, handleVoiceButtonRelease))
     handsFreePaused.value = false
-    voiceState.value = 'listening'
     isRecordingVoice.value = true
+    if (avatarSpeaking.value) {
+      webrtc.interruptVoice()
+      return
+    }
+    voiceState.value = 'listening'
     webrtc.setCaptureEnabled(true)
   }
 
+  // Preventing the touch also suppresses the click that toggles hands-free capture.
+  const handleVoiceButtonTouch = (event) => {
+    if (handsFreeTalk.value) return
+    event.preventDefault()
+    handleVoiceButtonPress()
+  }
+
   const handleVoiceButtonRelease = () => {
-    if (!roleInputAllowed.value) return
-    if (handsFreeTalk.value || !isConnected.value) return
+    if (!talkHeld) return
+    talkHeld = false
+    releaseEvents.forEach((name) => globalThis.removeEventListener?.(name, handleVoiceButtonRelease))
     isRecordingVoice.value = false
-    voiceState.value = 'paused'
+    if (isConnected.value) voiceState.value = 'paused'
+    // Also while reconnecting, or the new connection would resume the capture.
     webrtc.setCaptureEnabled(false, { finalize: true })
   }
 
@@ -111,7 +132,12 @@ export function useConsoleConnection({
     webrtc.setCaptureEnabled(!handsFreePaused.value)
   }
 
+  watch(roleInputAllowed, (allowed) => {
+    if (!allowed) handleVoiceButtonRelease()
+  })
+
   watch(handsFreeTalk, () => {
+    handleVoiceButtonRelease()
     // Changing VAD mode changes endpointing only; it is not consent to begin
     // capture. A microphone-button click remains required after every change.
     handsFreePaused.value = true
@@ -123,7 +149,7 @@ export function useConsoleConnection({
     handleStartConnection,
     handleStopConnection,
     handleVoiceButtonPress,
-    handleVoiceButtonRelease,
+    handleVoiceButtonTouch,
     handleVoiceButtonClick
   }
 }

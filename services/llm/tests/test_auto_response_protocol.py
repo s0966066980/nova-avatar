@@ -133,6 +133,44 @@ class AutoResponseProtocolTests(unittest.TestCase):
         self.assertIsNotNone(board)
         self.assertEqual(board.title, "台灣歷史")
 
+    def _speak(self, text, mode=ReplyMode.SIMPLE, size=1):
+        parser = ResponseProtocolParser(mode=mode)
+        spoken = [part for start in range(0, len(text), size) for part in parser.feed(text[start:start + size])]
+        tail, board = parser.flush()
+        return "".join(spoken + tail), board, parser
+
+    def test_brackets_and_data_words_in_a_sentence_are_spoken_for_any_chunking(self):
+        for text in (
+            "根據官網 [1]，票價 200 元。",
+            "[1] 官網寫著票價 200 元。",
+            "依照公開資料：票價 200 元。[2] 另見看板：售票口。",
+            "你好口語很好，請看[",
+        ):
+            for size in (1, 2, 3, len(text)):
+                with self.subTest(text=text, size=size):
+                    self.assertEqual(self._speak(text, size=size)[0], text)
+                    for mode in ("[[MODE:SIMPLE]]\n[[SPEECH]]\n", "模式：簡答\n口語：", "模式：簡答\n"):
+                        spoken, board, parser = self._speak(mode + text, ReplyMode.AUTO, size)
+                        # An unfinished bracket at the very end may be a cut-off marker.
+                        self.assertEqual(spoken.rstrip("["), text.rstrip("["))
+                        self.assertIsNone(board)
+                        self.assertEqual(parser.mode, ReplyMode.SIMPLE)
+
+    def test_raw_json_is_never_spoken_for_any_chunking(self):
+        for payload in ('{"title": "票價"}', '[{"title": "票價"}]', '["票價", "時間"]', '{ "title": 1}'):
+            text = "以下是整理。" + payload
+            for size in (1, 2, 3, len(text)):
+                with self.subTest(payload=payload, size=size):
+                    self.assertEqual(self._speak(text, size=size)[0], "以下是整理。")
+
+    def test_chinese_board_marker_counts_only_at_a_line_start(self):
+        text = '模式：看板\n口語：公開資料：共有兩項。\n資料：{"title":"票價","items":[{"title":"全票","content":"200 元"}]}'
+        for size in (1, 2, 3, len(text)):
+            with self.subTest(size=size):
+                spoken, board, _ = self._speak(text, ReplyMode.AUTO, size)
+                self.assertEqual(spoken.strip(), "公開資料：共有兩項。")
+                self.assertEqual(board.items[0].title, "全票")
+
     def test_auto_board_marker_after_a_short_model_preamble_stays_a_board(self):
         """A small model may state intent before emitting its required marker."""
         modes = []

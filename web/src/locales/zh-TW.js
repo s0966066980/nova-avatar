@@ -371,6 +371,7 @@ export default {
     recordStop: '錄製已儲存，點下載按鈕取得影片',
     recordStopSimple: '錄製已儲存',
     recordStopFailed: '停止錄製失敗',
+    recordInterrupted: '連線已結束，尚未停止的錄製不會保留',
     noRecordFile: '沒有可下載的錄製檔',
     downloading: '開始下載...',
     messageFailed: '訊息送出失敗，請重試',
@@ -393,7 +394,6 @@ export default {
     playbackErrorBeforeCommit: '回覆還沒出聲就中斷，未出聲的文字已移除',
     playbackErrorAfterCommit: '回覆播放中途中斷，只保留已唸出的內容',
     pipelineError: '這一輪回覆處理失敗',
-    googleTtsQuotaExceeded: 'Google Cloud TTS 免費額度已達停止門檻或階級已鎖定，請切換語音引擎／聲線或於額度護欄調整',
     googleCredentialsNotReady: 'Google Cloud TTS 伺服器端憑證尚未就緒，請先完成伺服器憑證設定'
   },
 

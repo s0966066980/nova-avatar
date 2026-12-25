@@ -35,7 +35,7 @@
           </aside>
           <section v-if="profile" class="role-card role-editor-card">
             <div class="role-editor-title"><div><h3>{{ profile.name }}</h3><p>目前編輯的數位人 · {{ profile.id }}</p></div><span v-if="roleRuntime.active_profile_id === profile.id">目前作用中</span></div>
-            <AvatarProfileEditor ref="editorRef" v-model="draft.profiles[profileIndex]" :avatars="runtime.characters" :default-quality="runtime.avatar_quality" :endpoints="endpoints" :initial-section="initialSection" :session-id="sessionId" :disabled="busy" @restore-rules="restoreRules" @open-knowledge-workbench="emit('open-knowledge-workbench')" @open-google-quota="emit('open-google-quota')" />
+            <AvatarProfileEditor ref="editorRef" v-model="draft.profiles[profileIndex]" :avatars="runtime.characters" :default-quality="runtime.avatar_quality" :endpoints="endpoints" :initial-section="initialSection" :session-id="sessionId" :disabled="busy" @restore-rules="restoreRules" @open-knowledge-workbench="emit('open-knowledge-workbench')" />
           </section>
         </div>
       </fieldset>
@@ -52,7 +52,7 @@ import { knowledgeScopeLabel } from '../knowledgeScope.js'
 import { ttsVoiceProblem } from '../voiceSelection.js'
 import AvatarProfileEditor from './AvatarProfileEditor.vue'
 const props = defineProps({ initialSection: { type: String, default: 'identity' }, sessionId: { type: Number, default: 0 } })
-const emit = defineEmits(['open-knowledge-workbench', 'open-google-quota'])
+const emit = defineEmits(['open-knowledge-workbench'])
 const { libraryRuntime: roleRuntime, roleRequest, roleLibrary, applyComposition } = useRoles()
 const { runtime, speech } = useRuntimeSettings()
 // draft holds only the profile list; the composition is saved on its own page.
@@ -114,7 +114,8 @@ async function saveAndApplyFromParent() {
   try { await saveAndApply() } catch (e) { error.value = e.message; throw e } finally { busy.value = false }
 }
 function cloneProfile() {
-  const p = structuredClone(toRaw(profile.value))
+  // Edited sections hold nested reactive proxies, which structuredClone refuses.
+  const p = JSON.parse(JSON.stringify(profile.value))
   p.id = 'role_' + crypto.randomUUID().replaceAll('-', '').slice(0,12); p.name += ' 副本'
   draft.value.profiles.push(p); selected.value = p.id
 }

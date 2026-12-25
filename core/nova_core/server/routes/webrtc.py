@@ -27,6 +27,11 @@ def build_speaking_avatar(config, model, avatar_data, sessionid, *, avatars: Ava
     return SpeakingAvatar(avatars.create_renderer(config, model, avatar_data, sessionid), speech=state.tts_runtime)
 
 
+# A page that vanishes before ICE completes never reaches "failed": aioice keeps
+# waiting for more candidates. Longer than the stage page's own 25 s watchdog.
+CONNECT_TIMEOUT_SECONDS = 30.0
+
+
 async def offer(request):
     """Negotiate media while preparing speech only for an incoming audio track."""
     params = await request.json()
@@ -59,6 +64,7 @@ async def offer(request):
     state.add_session(sessionid, None, role=client_role)
     logger.info("WebRTC session %d (%s) reserved", sessionid, client_role)
     pc = voice_session = prepare_task = player = presentation = lost_cleanup = None
+    connect_deadline = None
     cleaning = False
 
     async def cleanup():
@@ -66,6 +72,8 @@ async def offer(request):
         if cleaning:
             return
         cleaning = True
+        if connect_deadline is not None:
+            connect_deadline.cancel()
         try:
             if prepare_task is not None:
                 prepare_task.cancel()
@@ -187,6 +195,12 @@ async def offer(request):
                 logger.warning("WebRTC session %d: microphone track lost, closing", sessionid)
                 lost_cleanup = asyncio.ensure_future(cleanup())
 
+        def close_if_never_connected():
+            nonlocal lost_cleanup
+            if pc.connectionState in {"new", "connecting"} and lost_cleanup is None and not cleaning:
+                logger.warning("WebRTC session %d: never connected, closing", sessionid)
+                lost_cleanup = asyncio.ensure_future(cleanup())
+
         @pc.on("track")
         def on_track(track):
             nonlocal prepare_task
@@ -226,6 +240,8 @@ async def offer(request):
         await pc.setRemoteDescription(description)
         answer = await pc.createAnswer()
         await pc.setLocalDescription(answer)
+        connect_deadline = asyncio.get_running_loop().call_later(
+            CONNECT_TIMEOUT_SECONDS, close_if_never_connected)
         return web.json_response({
             "sdp": pc.localDescription.sdp, "type": pc.localDescription.type,
             "sessionid": sessionid, "conversation": dict(voice_session._conversation),

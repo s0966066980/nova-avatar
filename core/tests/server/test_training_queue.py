@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import asyncio
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -116,3 +117,51 @@ def test_training_script_runs_selected_gguf_and_restores_original(
         lambda: "",
     )
     assert calls == ["new", "old"]
+
+
+def test_a_full_disk_fails_the_job_instead_of_leaving_it_running(tmp_path, monkeypatch):
+    async def scenario():
+        ran = []
+        queue = TrainingQueue(tmp_path, lambda stage, *_args: ran.append(stage))
+        job = await queue.submit(dict(avatar_id="angela", script="測試"))
+        full = AsyncMock(side_effect=OSError(28, "No space left on device"))
+        with monkeypatch.context() as patch:
+            patch.setattr(queue, "persist", full)
+            assert await queue.step()
+            assert not await queue.step(), "a failed write must not requeue the job forever"
+        assert ran == [] and job["status"] == "failed" and "磁碟" in job["error"]
+        await queue.action(job["id"], "resume")
+        monkeypatch.setattr(queue, "persist", AsyncMock(side_effect=[None, OSError(28, "full")]))
+        await queue.step()
+        assert ran == ["audio"] and job["status"] == "failed"
+
+    asyncio.run(scenario())
+
+
+def test_settings_saved_for_later_are_applied_once_training_ends(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from nova_core.server import training_api
+    from nova_core.server.state import state
+
+    async def scenario():
+        queue = TrainingQueue(tmp_path, lambda *_args: None)
+        await queue.submit(dict(avatar_id="angela", script="測試", staged=True))
+        applied = []
+
+        async def apply(label):
+            applied.append((label, state.switching, state.training))
+            if label == "roles":
+                queue.stop = True
+                queue.wakeup.set()
+
+        for name, value in dict(pcs=set(), avatar_streams={}, voice_sessions={}, model_ready=False,
+                                switching=False, training=False, settings_applying=False, config=object(),
+                                model=None, avatar=None,
+                                roles=SimpleNamespace(apply_pending=lambda: apply("roles"))).items():
+            monkeypatch.setattr(state, name, value, raising=False)
+        monkeypatch.setattr(training_api, "_release_gpu_resources", lambda **_kwargs: None)
+        monkeypatch.setattr(training_api, "apply_pending", lambda: apply("resources"))
+        await asyncio.wait_for(training_api.maintain(queue), 10)
+        assert applied == [("resources", False, False), ("roles", False, False)]
+
+    asyncio.run(scenario())

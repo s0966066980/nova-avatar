@@ -60,6 +60,29 @@ GOOGLE_TTS_EN_US_VOICES = (
 REMOVED_TTS_FIELDS = ("mode", "language", "speaker", "instruct", "device",
                       "ref_text", "tts_server", "model")
 
+_GOOGLE_TIER_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("instant-custom", re.compile(r"(?:^|[-_\s:])(?:instant[-_\s]*)?custom(?:$|[-_\s:])")),
+    ("chirp3-hd", re.compile(r"(?:^|[-_\s:])chirp(?:\s*3)?[-_\s:]*hd(?:$|[-_\s:])")),
+    ("standard", re.compile(r"(?:^|[-_\s:])standard(?:$|[-_\s:])")),
+    ("wavenet", re.compile(r"(?:^|[-_\s:])wavenet(?:$|[-_\s:])")),
+    ("neural2", re.compile(r"(?:^|[-_\s:])neural2(?:$|[-_\s:])")),
+    ("polyglot", re.compile(r"(?:^|[-_\s:])polyglot(?:$|[-_\s:])")),
+    ("studio", re.compile(r"(?:^|[-_\s:])studio(?:$|[-_\s:])")),
+)
+
+
+def classify_google_voice_tier(voice_name: str | None) -> str:
+    """Classify a Google Cloud TTS voice name into the model tier Google prices it by."""
+    if not isinstance(voice_name, str):
+        return "unknown"
+    normalized = voice_name.strip().lower()
+    if not normalized:
+        return "unknown"
+    for tier, pattern in _GOOGLE_TIER_PATTERNS:
+        if pattern.search(normalized):
+            return tier
+    return "unknown"
+
 
 class VoiceChoiceError(ValueError):
     """A voice choice that breaks a rule; the text is shown to the administrator."""

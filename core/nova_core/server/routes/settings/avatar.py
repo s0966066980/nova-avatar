@@ -41,7 +41,8 @@ async def set_avatar(request):
         return _json({"code": -1, "msg": "服務尚未就緒"}, status=503)
     try:
         params = await request.json()
-        result = apply_avatar(
+        result = await asyncio.to_thread(
+            apply_avatar,
             state.config,
             params.get("type", ""),
             params.get("avatar_id", ""),

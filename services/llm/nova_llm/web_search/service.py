@@ -83,6 +83,15 @@ class PageText(HTMLParser):
             self.parts.append(data)
 
 
+def page_text(body, charset, is_html):
+    raw = body.decode(charset, errors='replace')
+    if is_html:
+        parser = PageText()
+        parser.feed(raw)
+        raw = ' '.join(parser.parts)
+    return re.sub(r'\s+', ' ', raw).strip()[:8000]
+
+
 async def read_page(client, url, domains):
     for _ in range(4):
         url = public_url(url, domains)
@@ -99,12 +108,8 @@ async def read_page(client, url, domains):
                 body.extend(chunk)
                 if len(body) > MAX_BYTES:
                     raise ValueError('page too large')
-            raw = body.decode(response.charset or 'utf-8', errors='replace')
-            if 'html' in kind:
-                parser = PageText()
-                parser.feed(raw)
-                raw = ' '.join(parser.parts)
-            return url, re.sub(r'\s+', ' ', raw).strip()[:8000]
+            return url, await asyncio.to_thread(
+                page_text, body, response.charset or 'utf-8', 'html' in kind)
     raise ValueError('too many redirects')
 
 

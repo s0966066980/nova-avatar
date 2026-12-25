@@ -8,6 +8,8 @@
 
 """主啟動檔案"""
 import json
+import logging
+import sys
 import time
 import argparse
 from threading import Thread
@@ -122,8 +124,17 @@ def _load_startup_models() -> None:
     _load_startup_avatar()
 
 
+def _log_to_console() -> None:
+    """Print every module's INFO records; the daily file holds only the nova logger's."""
+    console = logging.StreamHandler(sys.stdout)
+    console.setLevel(logging.INFO)
+    logging.basicConfig(level=logging.INFO, handlers=[console], datefmt="[%d/%b/%Y %H:%M:%S]",
+                        format="%(asctime)s %(levelname)s - %(message)s")
+
+
 def main():
     """主啟動函式"""
+    _log_to_console()
     # 設定 multiprocessing 啟動方式
     try:
         mp.set_start_method('spawn')

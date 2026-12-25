@@ -1019,6 +1019,7 @@ def test_reindex_all_and_supervisor_adapter_integration(tmp_path: Path):
         health_probe=lambda _url: (True, ""),
         popen_factory=fake_popen,
         binary_finder=lambda: fake_bin,
+        port_cleaner=lambda _port: None,
         startup_timeout=2.0,
         poll_interval=0.01,
     )

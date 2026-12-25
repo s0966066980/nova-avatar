@@ -11,7 +11,8 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from nova_contracts.llm import WebSearchPlan
+from nova_contracts.llm import LlmSettings, VenueIdentity, WebSearchPlan
+from nova_llm.adapter import _settings_view
 from nova_llm.web_search import planner
 
 pytestmark = pytest.mark.llm
@@ -86,6 +87,15 @@ def test_identity_description_is_bounded():
     _, payload, _ = _run(_config(description="長" * 5000), "hi",
                          {"search": False, "query": "", "reuse": False, "venue": False})
     assert len(payload["venue_identity"]["description"]) <= 200
+
+
+def test_the_llm_service_hands_the_planner_everything_it_reads():
+    """The adapter builds the planner's configuration; a hand-made one cannot catch a missing field."""
+    settings = LlmSettings(provider="ollama", base_url="http://127.0.0.1:1/v1", model="m",
+                           venue_identity=VenueIdentity(name="海景展館"))
+    _, payload, _ = _run(_settings_view(settings), "票價？",
+                         {"search": False, "query": "", "reuse": False, "venue": True})
+    assert payload["venue_identity"] == {"name": "海景展館", "description": ""}
 
 
 def test_missing_venue_field_is_rejected():

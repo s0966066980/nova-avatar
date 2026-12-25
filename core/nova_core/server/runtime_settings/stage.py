@@ -391,20 +391,20 @@ def apply_stage_settings(config, params: Dict[str, Any], *, greeting_content=Non
 
 def apply_stage_background(config, background_id: str, *, avatars: AvatarService) -> Dict[str, Any]:
     """Switch the shared scene without rebuilding an avatar or WebRTC session."""
-    stage = getattr(config, "stage", None)
-    if stage is None:
+    if getattr(config, "stage", None) is None:
         raise SettingsError("當前配置不支援舞台背景", status=400)
     selected = str(background_id or "").strip()
-    previous = str(getattr(stage, "background_id", "") or "")
+    previous = str(getattr(config.stage, "background_id", "") or "")
     try:
         result = avatars.select_background(selected)
     except ServiceError as exc:
         raise SettingsError(str(exc), status=400) from exc
-    stage.background_id = selected
+    # Saving the stage settings replaces config.stage, possibly while the scene loaded.
+    config.stage.background_id = selected
     try:
         shared.persist_runtime_overrides(config)
     except Exception:
-        stage.background_id = previous
+        config.stage.background_id = previous
         avatars.select_background(previous)
         raise
     return result

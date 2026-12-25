@@ -47,7 +47,7 @@ class WebRTCPacingTests(unittest.IsolatedAsyncioTestCase):
             with (
                 patch("nova_core.server.webrtc_player.time.monotonic", side_effect=lambda: now[0]),
                 patch("nova_core.server.webrtc_player.asyncio.sleep", new=overshooting_sleep),
-                patch("nova_core.server.webrtc_player.mylogger"),
+                patch("nova_core.server.webrtc_player.logger"),
             ):
                 for _ in range(160):
                     pts, _ = await track.next_timestamp()
@@ -228,7 +228,7 @@ class WebRTCPacingTests(unittest.IsolatedAsyncioTestCase):
             patch("nova_core.server.webrtc_player.time.time", side_effect=lambda: now[0]),
             patch("nova_core.server.webrtc_player.time.monotonic", side_effect=lambda: now[0]),
             patch("nova_core.server.webrtc_player.asyncio.sleep", new=sleeper),
-            patch("nova_core.server.webrtc_player.mylogger") as pacing_logger,
+            patch("nova_core.server.webrtc_player.logger") as pacing_logger,
         ):
             await audio.next_timestamp()
             await video.next_timestamp()
@@ -265,7 +265,7 @@ class WebRTCPacingTests(unittest.IsolatedAsyncioTestCase):
                     patch("nova_core.server.webrtc_player.time.time", side_effect=lambda: now[0]),
                     patch("nova_core.server.webrtc_player.time.monotonic", side_effect=lambda: now[0]),
                     patch("nova_core.server.webrtc_player.asyncio.sleep", new=sleeper),
-                    patch("nova_core.server.webrtc_player.mylogger") as pacing_logger,
+                    patch("nova_core.server.webrtc_player.logger") as pacing_logger,
                 ):
                     first_pts, _ = await track.next_timestamp()
                     now[0] += 1.0
@@ -299,7 +299,7 @@ class WebRTCPacingTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch("nova_core.server.webrtc_player.time.monotonic", side_effect=lambda: now[0]),
             patch("nova_core.server.webrtc_player.asyncio.sleep", new=fake_sleep),
-            patch("nova_core.server.webrtc_player.mylogger"),
+            patch("nova_core.server.webrtc_player.logger"),
         ):
             await track.next_timestamp()
             deliveries.append(now[0])
@@ -330,7 +330,7 @@ class WebRTCPacingTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch("nova_core.server.webrtc_player.time.monotonic", side_effect=lambda: now[0]),
             patch("nova_core.server.webrtc_player.asyncio.sleep", new=fake_sleep),
-            patch("nova_core.server.webrtc_player.mylogger"),
+            patch("nova_core.server.webrtc_player.logger"),
         ):
             pts_list = []
             first_pts, _ = await track.next_timestamp()
@@ -375,7 +375,7 @@ class WebRTCPacingTests(unittest.IsolatedAsyncioTestCase):
                 with (
                     patch("nova_core.server.webrtc_player.time.monotonic", side_effect=lambda: now[0]),
                     patch("nova_core.server.webrtc_player.asyncio.sleep", new=fake_sleep),
-                    patch("nova_core.server.webrtc_player.mylogger"),
+                    patch("nova_core.server.webrtc_player.logger"),
                 ):
                     pts_list = []
                     deliveries = []
@@ -420,7 +420,7 @@ class WebRTCPacingTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch("nova_core.server.webrtc_player.time.monotonic", side_effect=lambda: now[0]),
             patch("nova_core.server.webrtc_player.asyncio.sleep", new=fake_sleep),
-            patch("nova_core.server.webrtc_player.mylogger"),
+            patch("nova_core.server.webrtc_player.logger"),
         ):
             await player.audio.next_timestamp()
             now[0] += 0.090

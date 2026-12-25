@@ -135,16 +135,11 @@ async def warm_voice(config, values: dict, tts: TtsService | None = None) -> Non
                 await asyncio.to_thread(tts.prepare_voice, VoicePreparation(voice=voice, timeout_seconds=5))
             except TtsError as exc:
                 reason = exc.extra.get('reason') if isinstance(exc.extra, dict) else None
-                if reason in {'google_tts_quota_exceeded', 'google_credentials_not_ready'}:
+                if reason == 'google_credentials_not_ready':
                     raise RuntimeError(reason) from None
                 raise RuntimeError('voice_unavailable') from None
-        else:
-            try:
-                await asyncio.to_thread(tts_section.check_google_voice_ready, target_voice, char_count=0)
-            except tts_section.GoogleAuthError:
-                raise RuntimeError('google_credentials_not_ready') from None
-            except tts_section.GoogleTTSQuotaExceededError:
-                raise RuntimeError('google_tts_quota_exceeded') from None
+        elif not (await asyncio.to_thread(tts_section.google_credentials_status)).get('ready'):
+            raise RuntimeError('google_credentials_not_ready')
 
 
 def snapshot(session) -> dict:

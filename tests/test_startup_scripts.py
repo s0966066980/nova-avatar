@@ -504,51 +504,16 @@ def test_knowledge_embedding_script_uses_knowledge_model_path_without_ragflow_fa
     assert "models/knowledge/bge-m3-f16.gguf" in script
 
 
-def test_start_all_starts_and_stops_local_embedding_when_model_exists(launcher, tmp_path):
+def test_start_all_leaves_the_embedding_service_to_the_backend(launcher):
     state, run = launcher
     project = run.project
     model = project / "models/knowledge/bge-m3-f16.gguf"
     model.parent.mkdir(parents=True, exist_ok=True)
     model.write_bytes(b"fake-gguf")
-    emb_pid_file = state / "embedding-pid"
-    emb_script = project / "services/llm/scripts/knowledge_embedding.sh"
-    emb_script.write_text(
-        f"#!/usr/bin/env bash\necho $$ > {emb_pid_file}\nexec sleep 60\n",
-        encoding="utf-8",
-    )
-    emb_script.chmod(0o755)
+    started = state / "embedding-started"
+    script = project / "services/llm/scripts/knowledge_embedding.sh"
+    script.write_text(f"#!/usr/bin/env bash\ntouch {started}\n", encoding="utf-8")
 
     result, _ = run()
     assert result.returncode == 0, result.stdout + result.stderr
-    assert emb_pid_file.exists(), "embedding script should have been started"
-    emb_pid = int(emb_pid_file.read_text().strip())
-    assert _wait_for(lambda: not _alive(emb_pid), timeout=2), "embedding service should stop on exit"
-
-
-def test_start_all_does_not_stop_preexisting_embedding_listener(launcher, spawn, tmp_path):
-    state, run = launcher
-    project = run.project
-    model = project / "models/knowledge/bge-m3-f16.gguf"
-    model.parent.mkdir(parents=True, exist_ok=True)
-    model.write_bytes(b"fake-gguf")
-    emb_started = state / "embedding-started"
-    emb_script = project / "services/llm/scripts/knowledge_embedding.sh"
-    emb_script.write_text(
-        f"#!/usr/bin/env bash\ntouch {emb_started}\nexec sleep 60\n",
-        encoding="utf-8",
-    )
-    emb_script.chmod(0o755)
-
-    term = tmp_path / "emb-term"
-    existing = spawn(
-        [sys.executable, str(project / "core/nova_core/server/app.py")],
-        cwd=project,
-        NOVA_TEST_TERM_MARKER=str(term),
-    )
-    (state / "listen-11437").write_text(str(existing.pid))
-
-    result, _ = run()
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert not emb_started.exists(), "should not launch a duplicate embedding server"
-    assert _alive(existing.pid)
-    assert not term.exists()
+    assert not started.exists()

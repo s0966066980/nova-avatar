@@ -28,7 +28,7 @@ from nova_core.server.routes import audio as audio_routes
 from nova_core.server.speaking_avatar import SpeakingAvatar
 from nova_core.server.state import state
 from nova_core.vad import audio as vad_audio
-from access_helpers import access_client
+from access_helpers import access_client, same_origin
 from llm_fakes import FakeLlm
 from tts_fakes import in_process_tts
 
@@ -494,4 +494,18 @@ def test_deferred_speech_settings_snapshot_scans_files_off_the_loop(server, monk
                 "/api/speech/stt", json={"type": "whisper"},
                 headers={"Origin": str(client.make_url("/").origin())}))
             assert response.status == 202
+    asyncio.run(run())
+
+
+def test_switching_the_avatar_does_not_block_the_loop(server, monkeypatch):
+    from nova_core.server.routes.settings import avatar as avatar_routes
+
+    blocker = Blocker(result={})
+    monkeypatch.setattr(avatar_routes, "apply_avatar", blocker)
+
+    async def run():
+        async with access_client() as client:
+            response = await assert_loop_serves_while_blocked(client, blocker, client.post(
+                "/api/avatar", json={"type": "musetalk", "avatar_id": "a"}, headers=same_origin(client)))
+            assert response.status == 200
     asyncio.run(run())

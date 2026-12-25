@@ -87,7 +87,7 @@ def field(tmp_path, monkeypatch):
     library = store.initialize(config)
     library['composition']['enabled'] = True
     weather = SimpleNamespace(configured=True, query=Mock())
-    state = SimpleNamespace(config=config, voice_sessions={}, avatar_streams={},
+    state = SimpleNamespace(config=config, model=object(), voice_sessions={}, avatar_streams={},
         avatar=object(), llm=FakeLlm(weather=weather), tts=in_process_tts(),
         avatar_service=create_avatar_service(),
         count_sessions=lambda kind: sum(v._presenter == kind for v in state.voice_sessions.values()))

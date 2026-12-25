@@ -340,7 +340,9 @@ class ConversationRoles:
                 prepared = []
                 for voice in voices:
                     requested, paused = voice._capture_requested, voice._manual_pause
-                    if not voice._is_conversation_idle():
+                    # Interrupting also cancels a pending handoff, so an upload that
+                    # merely keeps the session busy must not trigger it.
+                    if voice.has_active_turn():
                         await voice.interrupt()
                     else:
                         voice._generation += 1
@@ -764,7 +766,10 @@ class RoleCoordinator:
             if aid in cache:
                 continue
             try:
-                if config.model.type != self.state.config.model.type and profile is main:
+                # No model yet (its startup avatar was deleted, or loading failed): load it here,
+                # or every connection is refused while the composition reports success.
+                if profile is main and (config.model.type != self.state.config.model.type
+                                        or getattr(self.state, "model", None) is None):
                     prepared_model, cache[aid] = await asyncio.to_thread(avatars.prepare_model, config)
                 elif aid in self.assets:
                     cache[aid] = self.assets[aid]

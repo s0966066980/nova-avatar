@@ -55,7 +55,7 @@ test('控制台語系摘要不會被正在檢視的舞台場次取代，並隨�
   assert.equal(summaries.at(-1), null, '重連等待新場次時不沿用舊語系')
 })
 
-test('ConversationPanel 正確顯示 Google Cloud TTS 雙語聲線（含階級、剩餘額度與停用狀態）', async t => {
+test('ConversationPanel 正確顯示 Google Cloud TTS 雙語聲線（含階級）與憑證錯誤', async t => {
   const previousFetch = globalThis.fetch
   globalThis.fetch = async (url, options = {}) => {
     if (url === '/api/conversations' && (!options.method || options.method === 'GET')) {
@@ -73,11 +73,11 @@ test('ConversationPanel 正確顯示 Google Cloud TTS 雙語聲線（含階級�
             },
             voices: {
               'zh-TW': [
-                { id: 'cmn-TW-Wavenet-A', name: 'cmn-TW-Wavenet-A', gender: 'female', tier: 'wavenet', remaining_pct: 90, blocked: false },
-                { id: 'cmn-TW-Standard-A', name: 'cmn-TW-Standard-A', gender: 'female', tier: 'standard', remaining_pct: 2.5, blocked: true },
+                { id: 'cmn-TW-Wavenet-A', name: 'cmn-TW-Wavenet-A', gender: 'female', tier: 'wavenet' },
+                { id: 'cmn-TW-Standard-A', name: 'cmn-TW-Standard-A', gender: 'female', tier: 'standard' },
               ],
               'en-US': [
-                { id: 'en-US-Neural2-F', name: 'en-US-Neural2-F', gender: 'female', tier: 'neural2', remaining_pct: 75, blocked: false },
+                { id: 'en-US-Neural2-F', name: 'en-US-Neural2-F', gender: 'female', tier: 'neural2' },
               ],
             },
             model_context: {},
@@ -85,7 +85,7 @@ test('ConversationPanel 正確顯示 Google Cloud TTS 雙語聲線（含階級�
         }),
       }
     }
-    return { ok: false, status: 429, json: async () => ({ code: -1, msg: 'google_tts_quota_exceeded' }) }
+    return { ok: false, status: 400, json: async () => ({ code: -1, msg: 'google_credentials_not_ready' }) }
   }
   const view = mount(Panel, { sessionId: 0 })
   t.after(() => { view.unmount(); globalThis.fetch = previousFetch })
@@ -93,19 +93,17 @@ test('ConversationPanel 正確顯示 Google Cloud TTS 雙語聲線（含階級�
 
   const selects = all(view.root, node => node.type === 'select')
   const zhOptions = all(selects[2], node => node.type === 'option')
-  assert.match(textContent(zhOptions[0]), /cmn-TW-Wavenet-A.*wavenet.*90\.0%/)
-  assert.equal(Boolean(zhOptions[0].props.disabled), false)
-  assert.match(textContent(zhOptions[1]), /cmn-TW-Standard-A.*standard.*2\.5%.*已停用/)
-  assert.equal(Boolean(zhOptions[1].props.disabled), true)
+  assert.match(textContent(zhOptions[0]), /cmn-TW-Wavenet-A.*wavenet/)
+  assert.match(textContent(zhOptions[1]), /cmn-TW-Standard-A.*standard/)
 
   const enOptions = all(selects[3], node => node.type === 'option')
-  assert.match(textContent(enOptions[0]), /en-US-Neural2-F.*neural2.*75\.0%/)
+  assert.match(textContent(enOptions[0]), /en-US-Neural2-F.*neural2/)
 
   selects[1].props['onUpdate:modelValue']('en-US')
   await settle()
   await all(view.root, node => node.type === 'form')[0].props.onSubmit({ preventDefault() {} })
   await settle()
-  assert.match(textContent(view.root), /Google Cloud TTS 免費額度/)
+  assert.match(textContent(view.root), /憑證尚未就緒/)
 })
 
 test('交接後，對話聲線選單跟隨目前角色的引擎', async t => {

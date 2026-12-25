@@ -30,8 +30,6 @@ SPDX-License-Identifier: Apache-2.0
 | `knowledge_settings.yaml` | **否** | 各數位人的知識庫檢索範圍設定 |
 | `pending_settings.json` | **否** | 等所有連線中斷後才套用的資源變更 |
 
-另有 `data/tts_quota/google_tts_usage.json`（不在 `config/`，同樣不進 git）：Google TTS 每月字元用量帳本，用來擋住超額。
-
 機密檔皆可用環境變數取代（見各檔註解與根目錄 [README](../README.md#首次設定)）。
 
 ## 注意

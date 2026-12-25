@@ -371,6 +371,7 @@ export default {
     recordStop: 'Recording saved, click download button to get the video',
     recordStopSimple: 'Recording saved',
     recordStopFailed: 'Failed to stop recording',
+    recordInterrupted: 'The connection ended; the unfinished recording was discarded',
     noRecordFile: 'No recording file available',
     downloading: 'Starting download...',
     messageFailed: 'Failed to send message, please try again',
@@ -393,7 +394,6 @@ export default {
     playbackErrorBeforeCommit: 'Playback stopped before any audio; unspoken text was removed',
     playbackErrorAfterCommit: 'Playback stopped mid-turn; only spoken text was kept',
     pipelineError: 'This reply turn failed',
-    googleTtsQuotaExceeded: 'Google Cloud TTS free-tier quota guard stopped synthesis (tier <= 5% remaining or locked). Switch voice/engine or adjust quota settings.',
     googleCredentialsNotReady: 'Google Cloud TTS server-side credentials are not ready. Configure server credentials first.'
   },
   

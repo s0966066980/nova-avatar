@@ -359,6 +359,76 @@ class VoiceTurnSessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any(item["type"] == "turn_cancelled" for item in events))
         await session.close()
 
+    async def test_talk_button_works_with_vad_off(self):
+        spoken = SimpleNamespace(audio=np.ones(16000, dtype=np.int16) * 600, sample_rate=16000, speech_ms=700)
+        session, _, events = self.make_session()
+        session.config.vad.enabled = False
+        session._prepare_sync = lambda: None
+        session._segmenter.flush = lambda: [spoken]
+        self.addAsyncCleanup(session.close)
+
+        await session.prepare()
+        self.assertFalse(session._gate_open, "nothing is captured before the button is pressed")
+        session.handle_control(json.dumps({"type": "capture", "enabled": True}))
+        self.assertTrue(session._gate_open)
+        await session.feed_pcm(np.ones(512, dtype=np.int16))
+        self.assertFalse(session._segmenter.ends_on_silence)
+        session.handle_control(json.dumps({"type": "capture", "enabled": False, "finalize": True}))
+        self.assertFalse(session._gate_open)
+        for _ in range(500):
+            if any(item["type"] == "user_transcript" for item in events):
+                break
+            await asyncio.sleep(0.01)
+        else:
+            self.fail("releasing the button did not transcribe the speech")
+
+    async def test_interrupting_with_vad_off_listens_only_while_the_button_is_held(self):
+        for held in (True, False):
+            with self.subTest(held=held):
+                session, _, _ = self.make_session()
+                session.config.vad.enabled = False
+                self.addAsyncCleanup(session.close)
+                session._turn_id = "old-turn"
+                session.handle_control(json.dumps({"type": "capture", "enabled": True}))
+                if not held:
+                    session.handle_control(json.dumps({"type": "capture", "enabled": False, "finalize": True}))
+                with patch("nova_core.server.voice_session.asyncio.sleep", new=AsyncMock()):
+                    await session.interrupt()
+                self.assertEqual(session._gate_open, held)
+
+    async def test_a_lost_release_does_not_keep_the_microphone_open(self):
+        spoken = SimpleNamespace(audio=np.ones(16000, dtype=np.int16) * 600, sample_rate=16000, speech_ms=700)
+        session, _, _ = self.make_session(spoken)
+        session.config.vad.enabled = False
+        session._process_turn = AsyncMock()
+        self.addAsyncCleanup(session.close)
+        press = json.dumps({"type": "capture", "enabled": True})
+
+        session.handle_control(press)
+        await session.feed_pcm(np.ones(512, dtype=np.int16))  # max_speech_ms cuts the segment
+        await session._turn_task
+        session._turn_id = session._turn_task = None
+        session._refresh_gate()
+        self.assertFalse(session._gate_open)
+
+        session.handle_control(press)
+        self.assertTrue(session._gate_open)
+        session.detach_event_sink()
+        session.attach_event_sink(lambda _raw: None)
+        session._refresh_gate()
+        self.assertFalse(session._gate_open)
+
+    async def test_stage_without_vad_never_listens(self):
+        session, _, _ = self.make_session()
+        session.config.vad.enabled = False
+        session._presenter = "stage"
+        self.addAsyncCleanup(session.close)
+        session._prepare_sync = Mock()
+        await session.prepare()
+        session.handle_control(json.dumps({"type": "capture", "enabled": True}))
+        self.assertFalse(session._gate_open)
+        session._prepare_sync.assert_not_called()
+
     async def test_replacement_turn_skips_the_capture_tail_guard(self):
         session, avatar, events = self.make_session()
 
@@ -806,6 +876,19 @@ class SessionThreadSafetyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([item["turn_id"] for item in cancelled], ["greeting-turn"])
         session._emit("state", state="probe")
         self.assertEqual(events[-1].get("state"), "probe")
+
+    async def test_reopening_the_microphone_recovers_from_a_failed_preparation(self):
+        session, _events = self.make_session()
+        session.config.vad.enabled = True
+        session._prepare_sync = Mock(side_effect=[RuntimeError("CUDA out of memory"), None])
+        await session.prepare()
+        self.assertFalse(session._gate_open)
+
+        session.handle_control(json.dumps({"type": "capture", "enabled": True}))
+        await asyncio.sleep(0.05)
+
+        self.assertEqual(session._prepare_error, "")
+        self.assertTrue(session._gate_open)
 
     async def test_tts_failure_without_event_loop_is_dropped(self):
         session, events = self.make_session()

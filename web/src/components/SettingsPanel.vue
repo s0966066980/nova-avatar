@@ -94,7 +94,7 @@
             </div>
           </header>
           <div v-show="roleSegment === 'profiles'" class="role-seg-panel" id="roleSeg-profiles" role="tabpanel" aria-labelledby="roleSegTab-profiles">
-            <AvatarProfiles ref="profilesRef" :initial-section="roleInitialSection" :session-id="isConnected ? sessionId : 0" @open-knowledge-workbench="selectSettingsTab('knowledge')" @open-google-quota="openGoogleQuotaSettings" />
+            <AvatarProfiles ref="profilesRef" :initial-section="roleInitialSection" :session-id="isConnected ? sessionId : 0" @open-knowledge-workbench="selectSettingsTab('knowledge')" />
           </div>
           <div v-show="roleSegment === 'compose'" class="role-seg-panel" id="roleSeg-compose" role="tabpanel" aria-labelledby="roleSegTab-compose">
             <RoleComposition v-if="composeVisited" ref="compositionRef" @edit-profile="editRoleProfile" @notification="(message, type) => emit('notification', message, type)" />
@@ -103,9 +103,6 @@
             <SettingsVisitorCard @apply="handleApplyVisitorSettings" />
             <SettingsVadCard @apply="handleApplyVad" />
             <SettingsSttCard @apply="applySttChange" />
-
-            <SettingsVoiceAndQuota @notification="(message, type) => emit('notification', message, type)" />
-
           </div>
         </div>
 
@@ -211,7 +208,6 @@ import AvatarProfiles from './AvatarProfiles.vue'
 import RoleComposition from './RoleComposition.vue'
 import IdleGreetingSettings from './IdleGreetingSettings.vue'
 import SettingsStagePreview from './settings/SettingsStagePreview.vue'
-import SettingsVoiceAndQuota from './settings/SettingsVoiceAndQuota.vue'
 import SettingsVisitorCard from './settings/SettingsVisitorCard.vue'
 import SettingsVadCard from './settings/SettingsVadCard.vue'
 import SettingsSttCard from './settings/SettingsSttCard.vue'
@@ -292,8 +288,7 @@ const {
   selectRoleSegment,
   handleSegmentKeydown,
   selectSettingsTab,
-  handleTabKeydown,
-  openGoogleQuotaSettings
+  handleTabKeydown
 } = useSettingsNavigation({ initialTab: props.initialTab, settingsContentRef })
 
 // The panel keeps the only handle on the apply actions; the cards and tabs emit `apply`.

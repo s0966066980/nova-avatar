@@ -184,7 +184,8 @@ async def complete(llm, messages, max_tokens, *, timeout=15, json_output=False):
                             break
             parser.check_end()
             return "".join(result)
-        except (aiohttp.ClientError, TimeoutError, OSError):
+        # asyncio.TimeoutError is the built-in one only from Python 3.11.
+        except (aiohttp.ClientError, asyncio.TimeoutError, OSError):
             raise CloudModelError("無法連線至供應商或連線逾時") from None
     raise CloudModelError("供應商拒絕模型參數或模型 ID（HTTP 400）")
 
@@ -221,5 +222,5 @@ async def models(endpoint, *, api_key=None):
                 _check_status(response.status)
                 payload = await response.json()
         return _chat_model_ids(payload, endpoint.provider)[:1000]
-    except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError):
+    except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, KeyError, TypeError):
         raise CloudModelError("無法列出供應商模型，可手動輸入模型 ID") from None

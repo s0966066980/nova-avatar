@@ -32,32 +32,17 @@ from nova_contracts.tts import (
     VoicePreparation,
     strip_visual_markup,
 )
-from nova_tts import google_auth, google_quota
+from nova_tts import google_auth
 from nova_tts.base import BaseTTS
 from nova_tts.engines import edge
 from nova_tts.factory import create_tts_engine
 from nova_tts.google_auth import GoogleAuthError
-from nova_tts.google_quota import GoogleTTSQuotaExceededError
-from nova_tts.voice_catalog import DEFAULT_GOOGLE_VOICE
 from nova_core.utils.logging import logger
 
 SAMPLE_RATE = 16000
 _PCM_CHUNK_BYTES = 32 * 1024
 
 EngineFactory = Callable[[str, Any, AudioSink], BaseTTS]
-
-
-def _quota_exceeded_error(exc: GoogleTTSQuotaExceededError) -> TtsError:
-    return TtsError(
-        str(exc),
-        status=429,
-        extra={
-            "reason": "google_tts_quota_exceeded",
-            "tier": exc.tier,
-            "voice": exc.voice_name,
-            "quota_reason": exc.reason,
-        },
-    )
 
 
 def _engine_config(voice: TtsVoice, settings: TtsEngineSettings) -> SimpleNamespace:
@@ -232,11 +217,6 @@ class InProcessTtsService:
                     status=400,
                     extra={"reason": "google_credentials_not_ready", "credentials": cred_status},
                 )
-            voice_name = str(voice.voice or "").strip() or DEFAULT_GOOGLE_VOICE
-            try:
-                google_quota.check_quota(voice_name, 0)
-            except GoogleTTSQuotaExceededError as exc:
-                raise _quota_exceeded_error(exc) from exc
         return voice
 
     def synthesize(self, request: SynthesisRequest) -> Iterator[bytes]:
@@ -249,8 +229,6 @@ class InProcessTtsService:
             engine = self._create_engine(request.voice.engine, _engine_config(request.voice, self._settings), sink)
             engine.txt_to_audio((text, {"synthesis": request.fragment.fragment_id,
                                         "estimated_seconds": request.fragment.estimated_seconds}))
-        except GoogleTTSQuotaExceededError as exc:
-            raise _quota_exceeded_error(exc) from exc
         except GoogleAuthError as exc:
             raise TtsError(
                 str(exc),

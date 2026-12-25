@@ -86,6 +86,8 @@ def validate_import_request(
         raise SettingsError("不支援的臉部偵測器")
     if not detector["available"]:
         raise SettingsError(detector["reason"], status=409)
+    if state.training or state.switching:
+        raise SettingsError("角色訓練或切換中，請稍後再試", status=409)
     if session_count > 0:
         raise SettingsError(
             "製作角色會佔用 GPU，請先斷開當前連線",

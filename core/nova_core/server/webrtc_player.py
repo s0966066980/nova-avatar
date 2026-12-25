@@ -7,7 +7,6 @@
 # Based on LiveTalking (C) 2024 LiveTalking@lipku https://github.com/lipku/LiveTalking (Apache-2.0).
 
 import asyncio
-import logging
 import math
 import threading
 import time
@@ -56,9 +55,8 @@ from aiortc import (
     MediaStreamTrack,
 )
 
-logging.basicConfig()
-logger = logging.getLogger(__name__)
-from logger import logger as mylogger
+from nova_core.utils.logging import logger
+
 
 
 class _MediaPacingClock:
@@ -151,7 +149,7 @@ class PlayerStreamTrack(MediaStreamTrack):
         try:
             return bool(self._media_guard(eventpoint, stage))
         except Exception:
-            mylogger.exception("media generation guard failed closed")
+            logger.exception("media generation guard failed closed")
             return False
 
     def _record_stale_drop(self, reason: str = "stale_generation") -> None:
@@ -239,7 +237,7 @@ class PlayerStreamTrack(MediaStreamTrack):
                     deadline = now
                     late_release = True
                     if lag > MAX_PACING_LAG:
-                        mylogger.warning(
+                        logger.warning(
                             "[AVSync] audio pacing stalled %.0fms; rebased audio clock",
                             lag * 1000.0,
                         )
@@ -249,7 +247,7 @@ class PlayerStreamTrack(MediaStreamTrack):
                 self.current_frame_count += skipped
                 self._timestamp += skipped * ticks
                 deadline = self._start + self._timestamp / clock_rate
-                mylogger.warning(
+                logger.warning(
                     "[AVSync] video pacing stalled %.0fms; skipped %d late frames",
                     lag * 1000.0,
                     skipped,
@@ -268,7 +266,7 @@ class PlayerStreamTrack(MediaStreamTrack):
             self._pacing_clock.ensure_started(now)
             self._timestamp = 0
             self.timelist.append(self._start)
-            mylogger.info("%s start:%f", self.kind, self._start)
+            logger.info("%s start:%f", self.kind, self._start)
 
         if self.kind == "video":
             self._last_video_release_at = time.monotonic()
@@ -371,7 +369,7 @@ class PlayerStreamTrack(MediaStreamTrack):
             rate = VIDEO_CLOCK_RATE if self.kind == "video" else SAMPLE_RATE
             media_s = pts / rate
             elapsed = now - self._start
-            mylogger.info(
+            logger.info(
                 "[AVSync] %-5s media=%8.3fs wall=%8.3fs drift=%+7.0fms qsize=%d",
                 self.kind, media_s, elapsed, (elapsed - media_s) * 1000.0,
                 self._queue.qsize(),
@@ -400,7 +398,7 @@ class PlayerStreamTrack(MediaStreamTrack):
             self.framecount += 1
             self.lasttime = time.perf_counter()
             if self.framecount==100:
-                mylogger.info(f"------actual avg final fps:{self.framecount/self.totaltime:.4f}")
+                logger.info(f"------actual avg final fps:{self.framecount/self.totaltime:.4f}")
                 self.framecount = 0
                 self.totaltime=0
         self.last_eventpoint = eventpoint
@@ -435,7 +433,7 @@ _render_joins: Set["asyncio.Task[None]"] = set()
 
 def _warn_if_alive(thread: threading.Thread) -> None:
     if thread.is_alive():
-        mylogger.warning(
+        logger.warning(
             "render thread %s still running %.1fs after stop; abandoning it",
             thread.name, RENDER_THREAD_JOIN_TIMEOUT,
         )
@@ -606,7 +604,7 @@ class HumanPlayer:
             self.__video._queue.get_nowait()
             discarded_pairs += 1
         if discarded_pairs:
-            mylogger.info(
+            logger.info(
                 "[AVSync] speech start trimmed %d paired idle frames; audio=%.0fms video=%.0fms",
                 discarded_pairs,
                 self.__audio.buffered_duration * 1000.0,
@@ -666,4 +664,4 @@ class HumanPlayer:
             self.__container = None
 
     def __log_debug(self, msg: str, *args) -> None:
-        mylogger.debug(f"HumanPlayer {msg}", *args)
+        logger.debug(f"HumanPlayer {msg}", *args)

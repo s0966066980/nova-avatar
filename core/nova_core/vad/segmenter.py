@@ -76,6 +76,8 @@ class VADSegmenter:
         self.min_silence_ms = int(min_silence_ms)
         self.speech_pad_ms = int(speech_pad_ms)
         self.max_speech_ms = int(max_speech_ms)
+        # False while a talk button is held: a pause is not the end of the turn.
+        self.ends_on_silence = True
 
         self._pad_frames = self._ms_to_frames(self.speech_pad_ms)
         self._start_frames = max(1, self._ms_to_frames(self.speech_start_ms))
@@ -176,7 +178,7 @@ class VADSegmenter:
         else:
             self._silence_run += 1
 
-        if self._silence_run >= self._silence_frames_needed:
+        if self.ends_on_silence and self._silence_run >= self._silence_frames_needed:
             return self._close_segment(trim_trailing_silence=True, endpoint=True)
 
         if self.max_speech_ms and len(self._segment) * self.frame_ms >= self.max_speech_ms:

@@ -593,7 +593,7 @@ class WebRTCMediaFenceTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch("nova_core.server.webrtc_player.time.monotonic", side_effect=lambda: now[0]),
             patch("nova_core.server.webrtc_player.asyncio.sleep", new=AsyncMock()),
-            patch("nova_core.server.webrtc_player.mylogger"),
+            patch("nova_core.server.webrtc_player.logger"),
         ):
             await player.audio.next_timestamp()
             await player.video.next_timestamp()

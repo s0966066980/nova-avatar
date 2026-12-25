@@ -254,7 +254,6 @@ def stt_snapshot(config) -> Dict[str, Any]:
 
 def speech_snapshot(config, *, tts: TtsService) -> Dict[str, Any]:
     cred_status = tts_section.google_credentials_status()
-    quota_snap = tts_section.google_quota_snapshot()
     google_voices = tts_section.list_google_voices(refresh=False)
     return {
         "stt": stt_snapshot(config),
@@ -270,7 +269,6 @@ def speech_snapshot(config, *, tts: TtsService) -> Dict[str, Any]:
             "google_tts_credentials": cred_status,
             "google_credentials_ready": bool(cred_status.get("ready", False)),
             "google_credentials_hint": _google_credentials_hint(cred_status),
-            "google_tts_quota": quota_snap,
             # Saved settings that named a removed engine and now use Edge TTS.
             "notice": tts_section.removed_engine_notice(),
         },
@@ -402,7 +400,6 @@ def _validate_google_voice_choice(
     *,
     locale: str,
     catalog: Dict[str, Any],
-    cred_status: Dict[str, Any],
 ) -> None:
     prefix = tts_section.GOOGLE_LOCALE_VOICE_PREFIXES.get(locale, "cmn-TW-")
     locale_label = "美式英語" if locale == "en-US" else "台灣華語"
@@ -411,21 +408,7 @@ def _validate_google_voice_choice(
     known_ids = {item["id"] for item in catalog.get(locale, ())}
     if voice not in known_ids and catalog.get("source") == "api":
         raise SettingsError(f"無法辨識的 Google Cloud TTS {locale_label}聲線：{voice}")
-    try:
-        tier_status = tts_section.check_google_voice_ready(voice, char_count=0)
-    except tts_section.GoogleAuthError as exc:
-        raise SettingsError(
-            f"Google Cloud TTS 憑證尚未就緒：{_google_credentials_hint(cred_status)}",
-            status=400,
-            extra={"reason": "google_credentials_not_ready"},
-        ) from exc
-    except tts_section.GoogleTTSQuotaExceededError as exc:
-        raise SettingsError(
-            f"Google Cloud TTS 聲線階級（{exc.tier}）目前受額度鎖定或已達上限，請切換其他階級聲線或於額度設定調整",
-            status=429,
-            extra={"reason": "google_tts_quota_exceeded", "tier": exc.tier, "voice": exc.voice_name},
-        ) from exc
-    if voice not in known_ids and tier_status.get("tier") == "unknown":
+    if voice not in known_ids and tts_section.google_voice_tier(voice) == "unknown":
         raise SettingsError(f"無法辨識的 Google Cloud TTS {locale_label}聲線：{voice}")
 
 
@@ -460,22 +443,22 @@ def _resolve_google_tts_settings(
         if "voice_zh_tw" in params:
             voice_zh_tw = str(params.get("voice_zh_tw") or "").strip()
             _validate_google_voice_choice(
-                voice_zh_tw, locale="zh-TW", catalog=catalog, cred_status=cred
+                voice_zh_tw, locale="zh-TW", catalog=catalog
             )
         elif "ref_file" in params and ref_file:
             _validate_google_voice_choice(
-                ref_file, locale="zh-TW", catalog=catalog, cred_status=cred
+                ref_file, locale="zh-TW", catalog=catalog
             )
             voice_zh_tw = ref_file
         else:
             voice_zh_tw = prev_zh
             _validate_google_voice_choice(
-                voice_zh_tw, locale="zh-TW", catalog=catalog, cred_status=cred
+                voice_zh_tw, locale="zh-TW", catalog=catalog
             )
         if "voice_en_us" in params:
             voice_en_us = str(params.get("voice_en_us") or "").strip()
             _validate_google_voice_choice(
-                voice_en_us, locale="en-US", catalog=catalog, cred_status=cred
+                voice_en_us, locale="en-US", catalog=catalog
             )
         else:
             voice_en_us = prev_en
@@ -487,7 +470,7 @@ def _resolve_google_tts_settings(
             preview_ref_file = voice_zh_tw
         preview_locale = "en-US" if tts_section.is_google_en_us_voice(preview_ref_file) else "zh-TW"
         _validate_google_voice_choice(
-            preview_ref_file, locale=preview_locale, catalog=catalog, cred_status=cred
+            preview_ref_file, locale=preview_locale, catalog=catalog
         )
         final_ref_file = voice_en_us if locale == "en-US" else voice_zh_tw
         return _ResolvedGoogleTtsSettings(
@@ -501,13 +484,13 @@ def _resolve_google_tts_settings(
     if "ref_file" in params and ref_file:
         if tts_section.is_google_en_us_voice(ref_file):
             _validate_google_voice_choice(
-                ref_file, locale="en-US", catalog=catalog, cred_status=cred
+                ref_file, locale="en-US", catalog=catalog
             )
             voice_en_us = ref_file
             voice_zh_tw = prev_zh
         elif tts_section.is_google_zh_tw_voice(ref_file):
             _validate_google_voice_choice(
-                ref_file, locale="zh-TW", catalog=catalog, cred_status=cred
+                ref_file, locale="zh-TW", catalog=catalog
             )
             voice_zh_tw = ref_file
             voice_en_us = prev_en
@@ -526,7 +509,7 @@ def _resolve_google_tts_settings(
     final_ref_file = voice_en_us if locale == "en-US" else voice_zh_tw
     target_locale = "en-US" if tts_section.is_google_en_us_voice(final_ref_file) else "zh-TW"
     _validate_google_voice_choice(
-        final_ref_file, locale=target_locale, catalog=catalog, cred_status=cred
+        final_ref_file, locale=target_locale, catalog=catalog
     )
     return _ResolvedGoogleTtsSettings(
         ref_file=final_ref_file,
@@ -662,14 +645,7 @@ def _preview_tts(
     try:
         pcm = b"".join(tts.synthesize(request))
     except TtsError as exc:
-        if exc.extra.get("reason") == "google_tts_quota_exceeded":
-            msg = (
-                f"Google Cloud TTS 聲線階級（{exc.extra.get('tier', '')}）"
-                f"額度已達上限或已鎖定，請切換其他階級聲線或於額度設定調整：{exc.message}"
-            )
-        else:
-            msg = f"TTS 連線或試聽失敗: {exc.message}"
-        raise SettingsError(msg, status=exc.status or 502, extra=exc.extra or None) from exc
+        raise SettingsError(f"TTS 連線或試聽失敗: {exc.message}", status=exc.status or 502, extra=exc.extra or None) from exc
     if not pcm:
         raise SettingsError("TTS 試聽沒有產生音訊，請檢查語音服務與聲線設定", status=502)
     wav = BytesIO()
@@ -714,7 +690,7 @@ def preview_profile_voice(config, params: Dict[str, Any], *, tts: TtsService) ->
         locale = "en-US" if tts_section.is_google_en_us_voice(ref_file) else "zh-TW"
         catalog = tts_section.list_google_voices(refresh=False)
         _validate_google_voice_choice(
-            ref_file, locale=locale, catalog=catalog, cred_status=cred
+            ref_file, locale=locale, catalog=catalog
         )
         if locale == "en-US":
             preview_text = PROFILE_PREVIEW_TEXT_EN

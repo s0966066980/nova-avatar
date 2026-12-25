@@ -569,6 +569,7 @@ def _settings_view(settings: LlmSettings, *, locale: Optional[str] = None,
         board=SimpleNamespace(enabled=True, max_items=settings.board_max_items),
         reply_rules=rules,
         system_prompt=settings.system_prompt,
+        venue_identity=settings.venue_identity,
         assistant_profile=SimpleNamespace(
             **profile.model_dump(exclude={"forbidden_self_names"}),
             forbidden_self_names=list(profile.forbidden_self_names)),

@@ -66,7 +66,8 @@ async def search(ctx: StageContext, inputs: AnswerInputs, question: str,
             previous_queries=(previous['query'],) if previous else ()))).model_dump()
     except asyncio.CancelledError:
         raise
-    except Exception:
+    except Exception as exc:
+        logger.warning('Web search planning failed: %s', type(exc).__name__)
         decision = None
     ctx.stage_end('web_search_plan')
     if not ctx.is_current():

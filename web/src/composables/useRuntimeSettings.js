@@ -159,11 +159,6 @@ import {
   compareVadEngines,
   applyVadSettings,
   refreshingGoogleVoices,
-  updatingGoogleQuota,
-  googleQuotaError,
-  googleVoicesError,
-  loadGoogleTtsQuota,
-  updateGoogleTtsQuota,
   refreshGoogleTtsVoices
 } from '../settings/speech.js'
 
@@ -431,11 +426,6 @@ export function useRuntimeSettings() {
     loadSpeechSettings,
     applySttSettings,
     refreshingGoogleVoices,
-    updatingGoogleQuota,
-    googleQuotaError,
-    googleVoicesError,
-    loadGoogleTtsQuota,
-    updateGoogleTtsQuota,
     refreshGoogleTtsVoices
   }
 }

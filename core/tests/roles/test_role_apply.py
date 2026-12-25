@@ -405,6 +405,22 @@ async def test_engine_switch_release_tolerates_missing_torch(field, monkeypatch)
 
 
 @async_test
+async def test_apply_loads_the_model_when_startup_left_none(field, monkeypatch):
+    """The startup avatar may have been deleted; the same engine still needs its model."""
+    new_model, new_assets = _Engine(), _Engine()
+    target = _switch_setup(field, monkeypatch, lambda config: (new_model, new_assets))
+    main_id = target["composition"]["main"]["profile_id"]
+    next(p for p in target["profiles"] if p["id"] == main_id)["engine"] = "musetalk"
+    field.state.model = field.state.avatar = None
+    field.state.model_ready = False
+
+    await field.apply(target)
+
+    assert field.state.model is new_model and field.state.avatar is new_assets
+    assert field.state.model_ready
+
+
+@async_test
 async def test_failed_engine_switch_keeps_the_old_engine_usable(field, monkeypatch):
     def fail(config):
         raise RuntimeError("out of memory")

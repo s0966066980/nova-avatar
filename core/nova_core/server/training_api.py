@@ -22,6 +22,7 @@ from pathlib import Path
 from aiohttp import web
 from pydantic import ValidationError
 
+from nova_core.server.deferred_settings import apply_pending
 from nova_core.server.import_jobs import import_in_progress, MAX_IMPORT_VIDEO_BYTES
 from nova_core.server.runtime_settings.avatar import _release_gpu_resources
 from nova_core.server.state import state
@@ -244,6 +245,12 @@ async def maintain(queue):
                 logger.exception("Could not restore the stage renderer")
             finally:
                 state.switching = state.training = False
+        if not queue.stop:
+            # Settings saved for "after everyone disconnects" could not apply while
+            # training held the renderer. Both calls record their own failures.
+            await apply_pending()
+            if state.roles is not None:
+                await state.roles.apply_pending()
 
 
 async def lifecycle(app):
@@ -350,6 +357,8 @@ async def submit(request):
             if options.tts == "upload" and not path:
                 raise ValueError("請選擇 WAV 或 MP3。")
             await asyncio.to_thread(preflight, options, bool(video))
+            if not video:
+                options.green_screen = state.avatar_service.uses_green_screen(options.avatar_id)
             return web.json_response(
                 await queue.submit(options.model_dump(), path, video), status=201
             )
@@ -382,6 +391,7 @@ async def action(request):
         elif cmd == "revise":
             options = TrainingOptions.model_validate(data["options"])
             await asyncio.to_thread(preflight, options)
+            options.green_screen = state.avatar_service.uses_green_screen(options.avatar_id)
             if options.tts == "upload":
                 raise ValueError("請重新上傳音訊建立工作。")
             job = await queue.submit(options.model_dump())

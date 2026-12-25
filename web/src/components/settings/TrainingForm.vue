@@ -39,7 +39,7 @@ SPDX-License-Identifier: Apache-2.0
           </label>
           <label>聲線
             <select v-model="draft.voice" required>
-              <option v-for="v in voices" :key="v.id" :value="v.id" :disabled="v.blocked">{{ v.label || v.name || v.id }}</option>
+              <option v-for="v in voices" :key="v.id" :value="v.id">{{ v.label || v.name || v.id }}</option>
             </select>
           </label>
           <label v-if="draft.tts === 'googletts'">語速倍率<input type="number" v-model.number="draft.rate" min="0.5" max="2" step=".05" required></label>
@@ -144,7 +144,7 @@ const voices = computed(() => {
   return english ? [{ id: 'en-US-JennyNeural' }] : EDGE_VOICES
 })
 watch(voices, choices => {
-  if (!choices.some(v => v.id === draft.voice && !v.blocked)) draft.voice = choices.find(v => !v.blocked)?.id || ''
+  if (!choices.some(v => v.id === draft.voice)) draft.voice = choices[0]?.id || ''
 }, { immediate: true })
 
 const sampling = ref(false)

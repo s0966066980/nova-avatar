@@ -3,10 +3,11 @@
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import { useRecording } from '../src/console/useRecording.js'
 
 function setup(t, { sessionId = 7, respond } = {}) {
+  const session = ref(sessionId)
   t.mock.method(console, 'log', () => {})
   t.mock.method(console, 'error', () => {})
   const requests = []
@@ -18,11 +19,11 @@ function setup(t, { sessionId = 7, respond } = {}) {
   }
   t.after(() => { globalThis.fetch = original })
   const api = useRecording({
-    sessionId: ref(sessionId),
+    sessionId: session,
     showNotification: (message, type) => messages.push([message, type]),
     t: (key) => key
   })
-  return { api, requests, messages }
+  return { api, requests, messages, session }
 }
 
 test('沒有 session 時不送出錄影請求並提示先連線', async (t) => {
@@ -47,6 +48,17 @@ test('開始與停止錄影更新狀態並記住檔案資訊', async (t) => {
     { type: 'end_record', sessionid: 7 }
   ])
   assert.deepEqual(messages.map(m => m[0]), ['notifications.recordStart', 'notifications.recordStop'])
+})
+
+test('換成新連線後不再顯示錄影中並提示一次', async (t) => {
+  const { api, messages, session } = setup(t, { respond: () => ({ ok: true, json: async () => ({}) }) })
+  await api.startRecord()
+  session.value = 8
+  await nextTick()
+  session.value = 9
+  await nextTick()
+  assert.equal(api.isRecording.value, false)
+  assert.deepEqual(messages.slice(1), [['notifications.recordInterrupted', 'warning']])
 })
 
 test('開始錄影失敗時保持未錄影並通知狀態碼', async (t) => {

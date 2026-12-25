@@ -58,7 +58,8 @@ def _run(args, cwd, log, control, observe=None):
         return requested
     with log.open("wb") as output, log.open("rb") as reader:
         child = subprocess.Popen(
-            [sys.executable, "-u", *args],
+            # Its own session outlives a killed backend, so the kernel ends it with us.
+            ["setpriv", "--pdeathsig", "KILL", sys.executable, "-u", *args],
             cwd=cwd,
             start_new_session=True,
             stdout=output,

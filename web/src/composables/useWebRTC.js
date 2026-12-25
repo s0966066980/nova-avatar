@@ -4,6 +4,8 @@
 // One peer connection carries avatar A/V, the microphone uplink and voice events.
 import { canRoleInput } from '../roles/roleState.js'
 
+const RECONNECT_DELAYS_MS = [500, 1000, 2000, 4000, 8000, 15000]
+
 export function useWebRTC(options = {}) {
   let pc = null
   let eventChannel = null
@@ -15,11 +17,12 @@ export function useWebRTC(options = {}) {
   let captureRequested = false
   let roleCaptureAllowed = true
   let reconnectTimer = null
+  let reconnectAttempt = 0
   let shouldReconnect = false
   let lastStunServer = null
   let startPromise = null
   const boardDisplayReceipts = new Set()
-  const { onNotification, onVoiceEvent, onConnectionState, onSessionId } = options
+  const { onNotification, onVoiceEvent, onConnectionState, onSessionId, onPlaybackState } = options
 
   const notifyConnection = (state) => {
     if (onConnectionState) onConnectionState(state)
@@ -31,15 +34,20 @@ export function useWebRTC(options = {}) {
     setCaptureEnabled(false)
     captureRequested = resumeCapture
     notifyConnection('reconnecting')
+    const attempt = reconnectAttempt++
     reconnectTimer = setTimeout(async () => {
       reconnectTimer = null
       if (!shouldReconnect) return
       try {
-        await startPlay(lastStunServer, captureRequested)
+        await shareStart(() => startPlayOnce(lastStunServer, captureRequested))
       } catch (error) {
-        if (onNotification) onNotification(`語音通道重連失敗：${error.message}`, 'error')
+        // One notice per outage; the status chip keeps showing the retries.
+        if (attempt === 0 && shouldReconnect && onNotification) {
+          onNotification(`語音通道重連失敗，將持續重試：${error.message}`, 'error')
+        }
+        scheduleReconnect()
       }
-    }, 500)
+    }, RECONNECT_DELAYS_MS[Math.min(attempt, RECONNECT_DELAYS_MS.length - 1)])
   }
 
   const openMicrophone = async () => {
@@ -67,6 +75,21 @@ export function useWebRTC(options = {}) {
     if (!eventChannel || eventChannel.readyState !== 'open') return false
     eventChannel.send(JSON.stringify(message))
     return true
+  }
+
+  const getCaptureRequested = () => captureRequested
+
+  // Browsers may refuse sound before the visitor touches the page; the console then
+  // offers a button that plays from that click.
+  const resumePlayback = async () => {
+    const video = document.getElementById('video')
+    if (!video?.play) return
+    try {
+      await video.play()
+      if (onPlaybackState) onPlaybackState('playing')
+    } catch (error) {
+      if (error.name === 'NotAllowedError' && onPlaybackState) onPlaybackState('blocked')
+    }
   }
 
   const setCaptureEnabled = (enabled, { finalize = false } = {}) => {
@@ -101,7 +124,6 @@ export function useWebRTC(options = {}) {
 
   const startPlayOnce = async (stunServer = null, initialCapture = false) => {
     disposeConnection(false)
-    shouldReconnect = true
     lastStunServer = stunServer
     captureRequested = Boolean(initialCapture)
     notifyConnection('preparing')
@@ -119,10 +141,12 @@ export function useWebRTC(options = {}) {
       if (!remoteStream.getTracks().some((track) => track.id === event.track.id)) {
         remoteStream.addTrack(event.track)
       }
+      resumePlayback()
     }
 
     pc.onconnectionstatechange = () => {
       const state = pc?.connectionState || 'closed'
+      if (state === 'connected') reconnectAttempt = 0
       notifyConnection(state)
       if (state === 'failed' || state === 'disconnected') scheduleReconnect()
     }
@@ -207,15 +231,27 @@ export function useWebRTC(options = {}) {
       }))
       return sessionIdValue
     } catch (error) {
-      if (onNotification) onNotification(`WebRTC 連線失敗：${error.message}`, 'error')
-      stopPlay()
+      disposeConnection(false)
       throw error
     }
   }
 
-  const startPlay = (stunServer = null, initialCapture = false) => {
+  // The user's own connect: it replaces a scheduled retry, and its failure ends retrying.
+  const startPlay = (stunServer = null, initialCapture = false) => shareStart(async () => {
+    clearReconnect()
+    shouldReconnect = true
+    try {
+      return await startPlayOnce(stunServer, initialCapture)
+    } catch (error) {
+      if (shouldReconnect && onNotification) onNotification(`WebRTC 連線失敗：${error.message}`, 'error')
+      stopPlay()
+      throw error
+    }
+  })
+
+  function shareStart(start) {
     if (startPromise) return startPromise
-    const pending = startPlayOnce(stunServer, initialCapture)
+    const pending = start()
     startPromise = pending
     const clearPending = () => {
       if (startPromise === pending) startPromise = null
@@ -224,11 +260,16 @@ export function useWebRTC(options = {}) {
     return pending
   }
 
+  function clearReconnect() {
+    if (reconnectTimer) clearTimeout(reconnectTimer)
+    reconnectTimer = null
+    reconnectAttempt = 0
+  }
+
   function disposeConnection(manual = true) {
     if (manual) {
       shouldReconnect = false
-      if (reconnectTimer) clearTimeout(reconnectTimer)
-      reconnectTimer = null
+      clearReconnect()
     }
     if (eventChannel) {
       eventChannel.onclose = null
@@ -245,6 +286,7 @@ export function useWebRTC(options = {}) {
     sessionIdValue = 0
     const video = document.getElementById('video')
     if (video) video.srcObject = null
+    if (onPlaybackState) onPlaybackState('idle')
     notifyConnection('closed')
   }
 
@@ -255,7 +297,9 @@ export function useWebRTC(options = {}) {
   return {
     startPlay,
     stopPlay,
+    resumePlayback,
     setCaptureEnabled,
+    getCaptureRequested,
     interruptVoice,
     acknowledgeBoardDisplay,
   }

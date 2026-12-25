@@ -102,7 +102,7 @@ def test_startup_keeps_the_configured_voice_when_saved_profiles_are_unreadable(t
 
 
 def roles_state(tmp_path, config):
-    return SimpleNamespace(config=config, config_path=str(tmp_path / "config.yaml"),
+    return SimpleNamespace(config=config, model=object(), config_path=str(tmp_path / "config.yaml"),
                            voice_sessions={}, avatar_streams={}, avatar=object(), tts=in_process_tts(),
                            avatar_service=create_avatar_service(),
                            switching=False, settings_applying=False, llm=FakeLlm())

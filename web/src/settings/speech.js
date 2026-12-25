@@ -6,7 +6,6 @@
 // composables/useRuntimeSettings.js composes this with the other settings.
 
 import { computed, reactive, ref } from 'vue'
-import { annotateGoogleVoicesWithQuota } from '../googleTtsQuota.js'
 import { parseJson } from './shared.js'
 
 export const SILERO_ENGINE = {
@@ -63,16 +62,12 @@ export const speech = reactive({
     google_voices: [],
     google_english_voices: [],
     google_voices_source: 'fallback',
-    google_tts_quota: null,
     google_tts_credentials: null,
     notice: ''
   }
 })
 
 export const refreshingGoogleVoices = ref(false)
-export const updatingGoogleQuota = ref(false)
-export const googleQuotaError = ref('')
-export const googleVoicesError = ref('')
 
 export const sttDraft = reactive({
   type: 'whisper',
@@ -164,86 +159,30 @@ export function applySpeechSnapshot(data) {
   }
   if (data.tts) {
     Object.assign(speech.tts, data.tts)
-    const quota = data.tts.google_tts_quota ?? data.tts.google_quota ?? speech.tts.google_tts_quota
     const credentials = data.tts.google_tts_credentials ?? data.tts.google_credentials ?? speech.tts.google_tts_credentials
-    speech.tts.google_tts_quota = quota || null
     speech.tts.google_tts_credentials = credentials || null
-    if (Array.isArray(data.tts.google_voices)) {
-      speech.tts.google_voices = annotateGoogleVoicesWithQuota(data.tts.google_voices, quota)
-    }
-    if (Array.isArray(data.tts.google_english_voices)) {
-      speech.tts.google_english_voices = annotateGoogleVoicesWithQuota(data.tts.google_english_voices, quota)
-    }
-  }
-}
-
-function applyGoogleQuotaState(data) {
-  if (!data) return
-  if (data.quota) {
-    speech.tts.google_tts_quota = data.quota
-    speech.tts.google_voices = annotateGoogleVoicesWithQuota(speech.tts.google_voices, data.quota)
-    speech.tts.google_english_voices = annotateGoogleVoicesWithQuota(speech.tts.google_english_voices, data.quota)
-  }
-  if (data.credentials) {
-    speech.tts.google_tts_credentials = data.credentials
-  }
-}
-
-export async function loadGoogleTtsQuota() {
-  googleQuotaError.value = ''
-  try {
-    const data = await parseJson(await fetch('/api/settings/google_tts_quota', { cache: 'no-store' }))
-    applyGoogleQuotaState(data)
-    return data
-  } catch (error) {
-    googleQuotaError.value = error.message
-    throw error
-  }
-}
-
-export async function updateGoogleTtsQuota(payload) {
-  updatingGoogleQuota.value = true
-  googleQuotaError.value = ''
-  try {
-    const data = await parseJson(await fetch('/api/settings/google_tts_quota', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    }))
-    applyGoogleQuotaState(data)
-    return data
-  } catch (error) {
-    googleQuotaError.value = error.message
-    throw error
-  } finally {
-    updatingGoogleQuota.value = false
   }
 }
 
 export async function refreshGoogleTtsVoices() {
   refreshingGoogleVoices.value = true
-  googleVoicesError.value = ''
   try {
     const data = await parseJson(await fetch('/api/settings/google_tts_voices/refresh', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' }
     }))
-    const quota = data?.quota || speech.tts.google_tts_quota
     const zhList = data?.voices?.['zh-TW'] ?? data?.zh_tw
     const enList = data?.voices?.['en-US'] ?? data?.en_us
     const source = data?.voices?.source ?? data?.source
     if (Array.isArray(zhList)) {
-      speech.tts.google_voices = annotateGoogleVoicesWithQuota(zhList, quota)
+      speech.tts.google_voices = zhList
     }
     if (Array.isArray(enList)) {
-      speech.tts.google_english_voices = annotateGoogleVoicesWithQuota(enList, quota)
+      speech.tts.google_english_voices = enList
     }
     if (source) speech.tts.google_voices_source = source
-    applyGoogleQuotaState(data)
+    if (data?.credentials) speech.tts.google_tts_credentials = data.credentials
     return data
-  } catch (error) {
-    googleVoicesError.value = error.message
-    throw error
   } finally {
     refreshingGoogleVoices.value = false
   }
@@ -292,19 +231,12 @@ export function previewVoiceFields(tts) {
 
 // Synthesize a short sentence with a profile's unsaved voice; resolves to a WAV data URI.
 export async function previewProfileVoice(tts) {
-  try {
-    const data = await parseJson(await fetch('/api/speech/preview', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tts: previewVoiceFields(tts) })
-    }))
-    return data.audio
-  } catch (error) {
-    if (error.status === 429 || error.payload?.reason === 'google_tts_quota_exceeded') {
-      void loadGoogleTtsQuota().catch(() => {})
-    }
-    throw error
-  }
+  const data = await parseJson(await fetch('/api/speech/preview', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tts: previewVoiceFields(tts) })
+  }))
+  return data.audio
 }
 
 export async function loadVadSettings() {

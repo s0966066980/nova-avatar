@@ -17,15 +17,12 @@ contract's DTOs. Refusals are ``ValueError`` whose text is shown to the administ
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from nova_contracts.tts import TtsEngineSettings, TtsVoice
-from nova_tts import google_auth, google_quota, voice_catalog
+from nova_tts import google_auth, voice_catalog
 from nova_tts.engines import google as google_engine
-from nova_tts.google_auth import GoogleAuthError
-from nova_tts.google_quota import GoogleTTSQuotaExceededError as GoogleTTSQuotaExceededError
 from nova_tts.voice_catalog import REMOVED_TTS_FIELDS, migrate_tts_config
 
 
@@ -67,7 +64,7 @@ ENGINE_META = {
         "description": (
             "雲端商用 API：Google Cloud Text-to-Speech，支援台灣華語與美式英語，"
             "建議於伺服器端設定 Service Account JSON（NOVA_GOOGLE_TTS_CREDENTIALS 或 config/google_tts.env），"
-            "亦相容 API 金鑰，並內建本機免費額度護欄"
+            "亦相容 API 金鑰。用量由 Google Cloud 帳單計費"
         ),
         "setup": "執行 uv run python services/tts/scripts/configure-google-tts.py 設定 Service Account JSON 或 API 金鑰",
         "voice_source": VOICE_SOURCE_GOOGLE,
@@ -214,31 +211,8 @@ def google_credentials_status(*, project_root: Path | None = None) -> dict[str, 
     return google_auth.credentials_status(project_root=project_root)
 
 
-def google_quota_snapshot(*, now: datetime | None = None) -> dict[str, Any]:
-    """Return the current monthly Google Cloud TTS quota snapshot."""
-    return google_quota.quota_snapshot(now=now)
-
-
-def update_google_quota_settings(
-    *,
-    allow_overage: bool | None = None,
-    tier: str | None = None,
-    used_offset: int | None = None,
-    locked: bool | None = None,
-    now: datetime | None = None,
-) -> dict[str, Any]:
-    """Atomically update Google Cloud TTS quota guard settings."""
-    return google_quota.update_quota_settings(
-        allow_overage=allow_overage,
-        tier=tier,
-        used_offset=used_offset,
-        locked=locked,
-        now=now,
-    )
-
-
 def list_google_voices(refresh: bool = False) -> dict[str, Any]:
-    """Return bilingual Google Cloud TTS voices annotated with live quota guard status."""
+    """Return bilingual Google Cloud TTS voices with their model tier."""
     return google_engine.list_google_voices(refresh=refresh)
 
 
@@ -247,15 +221,9 @@ def clear_google_voices_cache() -> None:
     google_engine.clear_google_voices_cache()
 
 
-def check_google_voice_ready(voice_name: str, *, char_count: int = 0) -> dict[str, Any]:
-    """Validate Google Cloud TTS credentials and local quota guard for voice_name."""
-    status = google_auth.credentials_status()
-    if not status.get("ready"):
-        raise GoogleAuthError(
-            str(status.get("reason") or "Google Cloud TTS server credentials are not ready.")
-        )
-    target_voice = str(voice_name or "").strip() or DEFAULT_GOOGLE_VOICE
-    return google_quota.check_quota(target_voice, char_count)
+def google_voice_tier(voice_name: str) -> str:
+    """Return the model tier of a Google Cloud TTS voice name, or "unknown"."""
+    return voice_catalog.classify_google_voice_tier(voice_name)
 
 
 def engine_settings(config: Any) -> TtsEngineSettings:
