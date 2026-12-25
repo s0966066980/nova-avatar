@@ -116,19 +116,6 @@ async def interrupt_talk(request):
         )
 
 
-async def is_speaking(request):
-    """查詢是否正在說話"""
-    params = await request.json()
-    sessionid = params.get('sessionid', 0)
-    
-    return web.Response(
-        content_type="application/json",
-        text=json.dumps(
-            {"code": 0, "data": state.avatar_streams[sessionid].renderer.is_speaking()}
-        ),
-    )
-
-
 async def clear_history(request):
     """清空對話歷史"""
     try:

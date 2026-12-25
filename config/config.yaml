@@ -68,7 +68,7 @@ asr:
   mode: server  # 互動麥克風固定經 WebRTC 送到服務端
   type: whisper  # faster-whisper（唯一的 STT 引擎）
   model_size: small
-  language: zh  # /asr 上傳辨識：zh | en | auto（auto 只在中英文間偵測）；語音輪次一律中英自動偵測
+  language: zh  # zh | en | auto；目前沒有作用，語音輪次一律中英自動偵測
   device: auto  # auto | cpu | cuda
   # 輸入品質閘門：無效音訊或低可信轉寫不得觸發新的對話輪次。
   min_speech_ms: 450
@@ -162,7 +162,3 @@ video:
   width: 450
   height: 450
   fps: 25
-
-# CustomVideo配置資訊
-custom_video:
-  config_path: ''

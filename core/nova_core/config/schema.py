@@ -209,12 +209,6 @@ class VideoConfig:
 
 
 @dataclass
-class CustomVideoConfig:
-    """自定義影片配置"""
-    config_path: str = ""
-
-
-@dataclass
 class ReplyStreamingConfig:
     """回覆語音串流配置"""
     # Phase 10 direct PCM fan-out has not passed the real-device A/V and
@@ -298,7 +292,6 @@ class Config:
     llm: LLMConfig = field(default_factory=LLMConfig)
     audio: AudioConfig = field(default_factory=AudioConfig)
     video: VideoConfig = field(default_factory=VideoConfig)
-    custom_video: CustomVideoConfig = field(default_factory=CustomVideoConfig)
     reply_streaming: ReplyStreamingConfig = field(default_factory=ReplyStreamingConfig)
     stage: StageConfig = field(default_factory=StageConfig)
     greeting: GreetingConfig = field(default_factory=GreetingConfig)
@@ -306,5 +299,4 @@ class Config:
     
     # 其他動態配置
     sessionid: int = 0
-    customopt: List = field(default_factory=list)
     

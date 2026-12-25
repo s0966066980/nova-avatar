@@ -171,8 +171,6 @@ def test_process_frames_failure_ends_speaking_state():
         avatar.config = SimpleNamespace(sessionid=7, video=SimpleNamespace(max_height=0))
         avatar.res_frame_queue = queue.Queue()
         avatar.frame_list_cycle = [np.zeros((32, 32, 3), dtype=np.uint8)]
-        avatar.custom_index = {}
-        avatar.custom_img_cycle = {}
         avatar.speaking = False
         avatar.accepts_media = lambda *_a: True
         avatar.mark_stage_end = lambda *_a: None
