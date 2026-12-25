@@ -473,7 +473,8 @@ class VoiceTurnSessionTests(unittest.IsolatedAsyncioTestCase):
         )
         await session.close()
 
-    async def test_executor_llm_cannot_enqueue_after_turn_is_cancelled(self):
+    async def spoken_after_leaving_a_running_turn(self, leave):
+        """Await ``leave(session)`` while the model still answers; returns what was spoken."""
         segment = SimpleNamespace(
             audio=np.ones(1600, dtype=np.int16),
             sample_rate=16000,
@@ -495,41 +496,23 @@ class VoiceTurnSessionTests(unittest.IsolatedAsyncioTestCase):
         with answering(session, blocked_llm, speak=True):
             await session.feed_pcm(np.ones(512, dtype=np.int16))
             self.assertTrue(await asyncio.to_thread(started.wait, 1))
+            await leave(session)
+            release.set()
+            self.assertTrue(await asyncio.to_thread(finished.wait, 1))
+
+        spoken = list(avatar.messages)
+        await session.close()
+        return spoken
+
+    async def test_executor_llm_cannot_enqueue_after_turn_is_cancelled(self):
+        async def interrupt(session):
             with patch("nova_core.server.voice_session.asyncio.sleep", new=AsyncMock()):
                 await session.interrupt()
-            release.set()
-            self.assertTrue(await asyncio.to_thread(finished.wait, 1))
 
-        self.assertEqual(avatar.messages, [])
-        await session.close()
+        self.assertEqual(await self.spoken_after_leaving_a_running_turn(interrupt), [])
 
     async def test_disconnect_fences_executor_llm_output(self):
-        segment = SimpleNamespace(
-            audio=np.ones(1600, dtype=np.int16),
-            sample_rate=16000,
-        )
-        session, avatar, _ = make_session(segment)
-        started = Event()
-        release = Event()
-        finished = Event()
-
-        def blocked_llm(request):
-            started.set()
-            release.wait(timeout=1)
-            try:
-                # The core fences the stale turn at the first model chunk.
-                yield from reply_events(request, "舊回覆")
-            finally:
-                finished.set()
-
-        with answering(session, blocked_llm, speak=True):
-            await session.feed_pcm(np.ones(512, dtype=np.int16))
-            self.assertTrue(await asyncio.to_thread(started.wait, 1))
-            await session.close()
-            release.set()
-            self.assertTrue(await asyncio.to_thread(finished.wait, 1))
-
-        self.assertEqual(avatar.messages, [])
+        self.assertEqual(await self.spoken_after_leaving_a_running_turn(lambda session: session.close()), [])
 
 
 class ReplyModeBehaviorTests(unittest.IsolatedAsyncioTestCase):
@@ -757,24 +740,7 @@ class ChatReplyModeRouteTests(unittest.IsolatedAsyncioTestCase):
         voice_session.interrupt.assert_not_awaited()
         avatar.flush_talk.assert_not_called()
 
-    async def test_human_chat_rejects_missing_voice_session(self):
-        from aiohttp import web
-        from nova_core.server.routes.chat import human
-        from nova_core.server.state import state
-
-        request = AsyncMock()
-        request.json.return_value = {
-            "type": "chat",
-            "text": "你好",
-            "sessionid": 99,
-        }
-        with patch.object(state, "voice_sessions", {}), patch.object(
-            state, "avatar_streams", {}
-        ):
-            with self.assertRaises(web.HTTPConflict):
-                await human(request)
-
-    async def test_human_chat_rejects_when_event_sink_is_not_ready(self):
+    async def assert_human_chat_conflicts(self, voice_sessions):
         from aiohttp import web
         from nova_core.server.routes.chat import human
         from nova_core.server.state import state
@@ -785,13 +751,18 @@ class ChatReplyModeRouteTests(unittest.IsolatedAsyncioTestCase):
             "text": "你好",
             "sessionid": 7,
         }
-        voice_session = SimpleNamespace(event_sink_ready=False)
         with (
-            patch.object(state, "voice_sessions", {7: voice_session}),
-            patch.object(state, "avatar_streams", {7: object()}),
+            patch.object(state, "voice_sessions", voice_sessions),
+            patch.object(state, "avatar_streams", dict.fromkeys(voice_sessions, object())),
+            self.assertRaises(web.HTTPConflict),
         ):
-            with self.assertRaises(web.HTTPConflict):
-                await human(request)
+            await human(request)
+
+    async def test_human_chat_rejects_missing_voice_session(self):
+        await self.assert_human_chat_conflicts({})
+
+    async def test_human_chat_rejects_when_event_sink_is_not_ready(self):
+        await self.assert_human_chat_conflicts({7: SimpleNamespace(event_sink_ready=False)})
 
 
 class SessionThreadSafetyTests(unittest.IsolatedAsyncioTestCase):

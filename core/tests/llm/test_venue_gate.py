@@ -259,58 +259,35 @@ def run_logged(caplog, llm, question, rag, ctx=None, **venue):
     return turn_lines(caplog)
 
 
-def test_gated_skip_logs_status_top_score_and_path(caplog):
-    lines = run_logged(caplog, FakeLlm(), SECRET, SCORED)
-    assert lines == ["Turn answer path: rag_status=matched top_score=0.91 path=rag_gated_skip"]
+class SelectingLlm(FakeLlm):
+    async def summarize_web(self, request):
+        return WebSummary(selection=WebEvidenceSelection(
+            mode="quote", items=(WebQuote(source_id="s1", quote="x"),)), quote=None)
+
+
+@pytest.mark.parametrize(("llm", "question", "rag", "venue", "logged"), [
+    pytest.param(FakeLlm(), SECRET, SCORED, {},
+                 "rag_status=matched top_score=0.91 path=rag_gated_skip", id="gated skip logs the top score"),
+    pytest.param(FakeLlm(), SECRET, {"status": "matched", "sources": [{"content": "x"}]}, {},
+                 "rag_status=matched top_score=None path=rag_gated_skip", id="missing scores"),
+    pytest.param(FakeLlm(sources=False), SECRET, None, {},
+                 "rag_status=None top_score=None path=fixed_reply", id="no knowledge base"),
+    pytest.param(FakeLlm(plan=VENUE_PLAN), SECRET, EMPTY, {},
+                 "rag_status=empty top_score=None path=venue_blocked", id="venue blocked"),
+    pytest.param(FakeLlm(plan=VENUE_PLAN, summary="ok"), SECRET, EMPTY, {"official": OFFICIAL, "name": "N"},
+                 "rag_status=empty top_score=None path=venue_official_web", id="official web"),
+    pytest.param(SelectingLlm(), SECRET, EMPTY, {},
+                 "rag_status=empty top_score=None path=web", id="public web answer"),
+    pytest.param(FakeLlm(sources=False), SECRET, EMPTY, {},
+                 "rag_status=empty top_score=None path=fixed_reply", id="fixed reply"),
+    pytest.param(FakeLlm(sources=False), "請重新查詢" + SECRET, MATCHED, {},
+                 "rag_status=matched top_score=None path=web_failed_fallback_rag", id="web failed"),
+    pytest.param(FakeLlm(plan=WebSearchPlan(search=False, query="", reuse=False)), SECRET, EMPTY, {},
+                 "rag_status=empty top_score=None path=none", id="planner says no search"),
+])
+def test_a_turn_logs_its_path_and_never_the_question(caplog, llm, question, rag, venue, logged):
+    assert run_logged(caplog, llm, question, rag, **venue) == [f"Turn answer path: {logged}"]
     assert SECRET not in caplog.text and "KBSECRET" not in caplog.text and "9：00" not in caplog.text
-
-
-def test_missing_scores_log_none(caplog):
-    rag = {"status": "matched", "sources": [{"content": "x"}]}
-    assert run_logged(caplog, FakeLlm(), SECRET, rag) == [
-        "Turn answer path: rag_status=matched top_score=None path=rag_gated_skip"]
-    caplog.clear()
-    assert run_logged(caplog, FakeLlm(sources=False), SECRET, None) == [
-        "Turn answer path: rag_status=None top_score=None path=fixed_reply"]
-
-
-def test_venue_blocked_is_logged(caplog):
-    lines = run_logged(caplog, FakeLlm(plan=VENUE_PLAN), SECRET, EMPTY)
-    assert lines == ["Turn answer path: rag_status=empty top_score=None path=venue_blocked"]
-    assert SECRET not in caplog.text
-
-
-def test_official_web_is_logged(caplog):
-    lines = run_logged(caplog, FakeLlm(plan=VENUE_PLAN, summary="ok"), SECRET, EMPTY,
-                       official=("venue.example",), name="N")
-    assert lines[0].endswith("path=venue_official_web")
-
-
-def test_public_web_answer_logs_web(caplog):
-    class Selecting(FakeLlm):
-        async def summarize_web(self, request):
-            return WebSummary(selection=WebEvidenceSelection(
-                mode="quote", items=(WebQuote(source_id="s1", quote="x"),)), quote=None)
-    lines = run_logged(caplog, Selecting(), SECRET, EMPTY)
-    assert lines == ["Turn answer path: rag_status=empty top_score=None path=web"]
-    assert SECRET not in caplog.text
-
-
-def test_fixed_reply_is_logged(caplog):
-    lines = run_logged(caplog, FakeLlm(sources=False), SECRET, EMPTY)
-    assert lines == ["Turn answer path: rag_status=empty top_score=None path=fixed_reply"]
-
-
-def test_web_failed_fallback_rag_is_logged(caplog):
-    lines = run_logged(caplog, FakeLlm(sources=False), "請重新查詢" + SECRET, MATCHED)
-    assert lines[0].endswith("path=web_failed_fallback_rag")
-    assert SECRET not in caplog.text
-
-
-def test_planner_no_search_logs_no_path_label(caplog):
-    plan = WebSearchPlan(search=False, query="", reuse=False)
-    lines = run_logged(caplog, FakeLlm(plan=plan), SECRET, EMPTY)
-    assert lines == ["Turn answer path: rag_status=empty top_score=None path=none"]
 
 
 def test_disabled_web_search_logs_nothing(caplog):

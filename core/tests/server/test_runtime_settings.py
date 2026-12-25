@@ -213,12 +213,14 @@ class OverridePersistTests(unittest.TestCase):
 
 
 class DefaultPromptSettingsTests(unittest.TestCase):
-    def test_snapshot_has_no_reply_mode(self):
-        config = Config()
+    def snapshot(self, config):
         with patch(
             "nova_render.catalog.list_avatar_characters", return_value=[]
         ), patch("nova_render.catalog.list_engines", return_value=[]):
-            snapshot = current_snapshot(config, tts=in_process_tts(), avatars=create_avatar_service())
+            return current_snapshot(config, tts=in_process_tts(), avatars=create_avatar_service())
+
+    def test_snapshot_has_no_reply_mode(self):
+        snapshot = self.snapshot(Config())
 
         self.assertNotIn("reply_mode", snapshot["llm"])
 
@@ -244,10 +246,7 @@ class DefaultPromptSettingsTests(unittest.TestCase):
     def test_snapshot_exposes_effective_default_prompt(self):
         config = Config()
         config.llm.system_prompt = ""
-        with patch(
-            "nova_render.catalog.list_avatar_characters", return_value=[]
-        ), patch("nova_render.catalog.list_engines", return_value=[]):
-            snapshot = current_snapshot(config, tts=in_process_tts(), avatars=create_avatar_service())
+        snapshot = self.snapshot(config)
 
         self.assertEqual(snapshot["llm"]["system_prompt"], "You are a helpful assistant.")
 
@@ -275,30 +274,21 @@ class DefaultPromptSettingsTests(unittest.TestCase):
     def test_snapshot_exposes_response_length(self):
         config = Config()
         config.llm.response_max_chars = 240
-        with patch(
-            "nova_render.catalog.list_avatar_characters", return_value=[]
-        ), patch("nova_render.catalog.list_engines", return_value=[]):
-            snapshot = current_snapshot(config, tts=in_process_tts(), avatars=create_avatar_service())
+        snapshot = self.snapshot(config)
 
         self.assertEqual(snapshot["llm"]["response_max_chars"], 240)
 
     def test_snapshot_exposes_board_item_limit(self):
         config = Config()
         config.llm.board.max_items = 6
-        with patch(
-            "nova_render.catalog.list_avatar_characters", return_value=[]
-        ), patch("nova_render.catalog.list_engines", return_value=[]):
-            snapshot = current_snapshot(config, tts=in_process_tts(), avatars=create_avatar_service())
+        snapshot = self.snapshot(config)
 
         self.assertEqual(snapshot["llm"]["board_max_items"], 6)
 
     def test_snapshot_exposes_stage_caption_limit(self):
         config = Config()
         config.stage.caption_max_chars = 240
-        with patch(
-            "nova_render.catalog.list_avatar_characters", return_value=[]
-        ), patch("nova_render.catalog.list_engines", return_value=[]):
-            snapshot = current_snapshot(config, tts=in_process_tts(), avatars=create_avatar_service())
+        snapshot = self.snapshot(config)
 
         self.assertEqual(snapshot["stage"]["caption_max_chars"], 240)
         self.assertEqual(snapshot["stage"]["board_style"], "glass")

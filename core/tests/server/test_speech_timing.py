@@ -115,16 +115,16 @@ class WebRTCPacingTests(unittest.IsolatedAsyncioTestCase):
         player.audio.stop()
         player.video.stop()
 
-    async def test_speech_start_discards_only_paired_idle_runway(self):
+    async def assert_speech_start_trims_the_idle_runway(self, *eventpoint):
         from nova_core.server.webrtc_player import HumanPlayer, VIDEO_PTIME
 
         player = HumanPlayer(None)
         audio = player.audio
         video = player.video
         for _ in range(audio.max_buffer_frames):
-            await audio.enqueue(object())
+            await audio.enqueue(object(), *eventpoint)
         for _ in range(video.max_buffer_frames):
-            await video.enqueue(object())
+            await video.enqueue(object(), *eventpoint)
 
         await player.prepare_speech_start()
 
@@ -139,26 +139,14 @@ class WebRTCPacingTests(unittest.IsolatedAsyncioTestCase):
         audio.stop()
         video.stop()
 
+    async def test_speech_start_discards_only_paired_idle_runway(self):
+        await self.assert_speech_start_trims_the_idle_runway()
+
     async def test_speech_start_trims_idle_frames_tagged_with_avatar_epoch(self):
         # Since avatar epochs were added, every idle renderer frame carries
         # {"avatar_epoch": n}.  That marker is not reply metadata, so it must
         # not stop the trim (regression: ~0.2 s idle audio before speech).
-        from nova_core.server.webrtc_player import HumanPlayer
-
-        player = HumanPlayer(None)
-        audio = player.audio
-        video = player.video
-        for _ in range(audio.max_buffer_frames):
-            await audio.enqueue(object(), {"avatar_epoch": 3})
-        for _ in range(video.max_buffer_frames):
-            await video.enqueue(object(), {"avatar_epoch": 3})
-
-        await player.prepare_speech_start()
-
-        self.assertLessEqual(audio.buffered_duration, 0.06)
-        self.assertLessEqual(video.buffered_duration, 0.06)
-        audio.stop()
-        video.stop()
+        await self.assert_speech_start_trims_the_idle_runway({"avatar_epoch": 3})
 
     async def test_speech_start_keeps_queued_reply_audio(self):
         from nova_core.server.webrtc_player import HumanPlayer

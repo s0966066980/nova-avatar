@@ -3,6 +3,7 @@ import queue
 import unittest
 from fractions import Fraction
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import numpy as np
 from session_fakes import FakePlayer
@@ -426,54 +427,30 @@ class MuseTalkEnvelopePropagationTests(unittest.TestCase):
 
 
 class DirectAudioFanoutTests(unittest.IsolatedAsyncioTestCase):
-    async def test_streaming_keeps_validated_coupled_audio_clock_by_default(self):
+    def attach_player(self, *, decoupled_audio_clock):
+        """Attach a player; returns it and what the renderer was configured with."""
         from nova_core.server.voice_session import VoiceTurnSession
 
-        configured = []
-
-        class Renderer:
-            @staticmethod
-            def configure_audio_output(track, loop):
-                configured.append((track, loop))
-
+        configure = Mock()
         player = SimpleNamespace(audio=object())
         session = VoiceTurnSession.__new__(VoiceTurnSession)
-        session.avatar = SimpleNamespace(renderer=Renderer())
+        session.avatar = SimpleNamespace(renderer=SimpleNamespace(configure_audio_output=configure))
         session.config = SimpleNamespace(
-            reply_streaming=SimpleNamespace(
-                decoupled_audio_clock=False,
-            )
+            reply_streaming=SimpleNamespace(decoupled_audio_clock=decoupled_audio_clock)
         )
-
         session.attach_media_player(player)
-
         self.assertIs(session._media_player, player)
-        self.assertEqual(configured, [])
+        return player, configure
+
+    async def test_streaming_keeps_validated_coupled_audio_clock_by_default(self):
+        _player, configure = self.attach_player(decoupled_audio_clock=False)
+
+        configure.assert_not_called()
 
     async def test_decoupled_audio_clock_can_only_be_enabled_explicitly(self):
-        from nova_core.server.voice_session import VoiceTurnSession
+        player, configure = self.attach_player(decoupled_audio_clock=True)
 
-        configured = []
-
-        class Renderer:
-            @staticmethod
-            def configure_audio_output(track, loop):
-                configured.append((track, loop))
-
-        player = SimpleNamespace(audio=object())
-        session = VoiceTurnSession.__new__(VoiceTurnSession)
-        session.avatar = SimpleNamespace(renderer=Renderer())
-        session.config = SimpleNamespace(
-            reply_streaming=SimpleNamespace(
-                decoupled_audio_clock=True,
-            )
-        )
-
-        session.attach_media_player(player)
-
-        self.assertEqual(len(configured), 1)
-        self.assertIs(configured[0][0], player.audio)
-        self.assertIs(configured[0][1], asyncio.get_running_loop())
+        configure.assert_called_once_with(player.audio, asyncio.get_running_loop())
 
     async def test_tts_pcm_is_fanned_out_before_avatar_result(self):
         from nova_render.base import BaseAvatar
