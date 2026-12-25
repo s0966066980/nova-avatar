@@ -47,7 +47,8 @@ def _step_index(steps: list[dict], command: str) -> int:
 
 def _lock_check(project: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [UV, "lock", "--check", "--offline", "--directory", str(project)],
+        # --offline does not reach build backends: tensorrt-cu12-libs would download gigabytes.
+        [UV, "lock", "--check", "--offline", "--no-build", "--directory", str(project)],
         capture_output=True,
         text=True,
         timeout=120,
