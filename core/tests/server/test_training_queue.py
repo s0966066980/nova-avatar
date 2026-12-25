@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from nova_core.server.training_queue import TrainingQueue
+from nova_core.server.training_queue import TrainingOptions, TrainingQueue
 
 pytestmark = pytest.mark.avatar
 
@@ -165,3 +165,30 @@ def test_settings_saved_for_later_are_applied_once_training_ends(tmp_path, monke
         assert applied == [("resources", False, False), ("roles", False, False)]
 
     asyncio.run(scenario())
+
+
+def test_the_chosen_face_detector_is_checked_and_builds_the_uploaded_source(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from nova_core.server.state import state
+    from nova_core.server.training_api import execute, preflight
+
+    built = []
+    monkeypatch.setattr(state, "config", SimpleNamespace(model=None))
+    monkeypatch.setattr(state, "avatar_service", SimpleNamespace(
+        list_characters=lambda: [{"id": "anna", "type": "musetalk"}],
+        list_face_detectors=lambda: [
+            {"id": "s3fd", "available": True, "reason": ""},
+            {"id": "anime", "available": False, "reason": "尚未下載模型"},
+        ],
+        avatar_exists=lambda _id: False,
+        quality_from_model=lambda _model: {},
+        build_avatar=lambda *_args, **options: built.append(options["face_detector"]),
+    ))
+    for detector, message in (("anime", "尚未下載模型"), ("../x", "不支援")):
+        with pytest.raises(ValueError, match=message):
+            preflight(TrainingOptions(avatar_id="anna", face_detector=detector))
+    (tmp_path / "source.mp4").touch()
+    # A job saved before the choice existed has no detector.
+    for options in ({"face_detector": "anime"}, {}):
+        execute("source", tmp_path, {"avatar_id": "new", "green_screen": True, **options}, None, None)
+    assert built == ["anime", "s3fd"]

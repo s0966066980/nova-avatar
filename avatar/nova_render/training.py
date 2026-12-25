@@ -20,6 +20,7 @@ import cv2
 import numpy as np
 
 from nova_core.utils.paths import get_models_dir
+from nova_render.face_detectors import ANIME, S3FD, AnimeFaceDetector
 
 
 def _tools() -> Path:
@@ -37,6 +38,28 @@ def _tools() -> Path:
         if not (root / name).is_file():
             raise RuntimeError(f"請補齊 FeatherTalk 的 {name}")
     return root
+
+
+class _AnimeFaces:
+    """The anime detector behind the interface of FeatherTalk's own SCRFD."""
+
+    def __init__(self, *_args, **_kwargs) -> None:
+        self._detector = AnimeFaceDetector()
+
+    def detect(self, image):
+        faces = self._detector.detect_from_image(cv2.cvtColor(image, cv2.COLOR_BGR2RGB))
+        if not faces:
+            raise ValueError("動漫臉偵測器在影格中找不到臉")
+        x1, y1, x2, y2 = faces[0][:4]
+        # Upstream only uses the eye points for a rotation it never applies.
+        return np.array([[x1, y1, x2 - x1, y2 - y1]]), [0], np.zeros((1, 5, 2))
+
+
+def use_anime_faces() -> None:
+    """Called in the preprocessing child, whose working directory holds this module."""
+    import get_landmark  # pyright: ignore[reportMissingImports]
+
+    get_landmark.SCRFD = _AnimeFaces
 
 
 def _frame_count(video: Path) -> int:
@@ -104,7 +127,7 @@ def _verify_frames(directory: Path, count: int) -> None:
             raise ValueError(f"第 {index} 幀臉部關鍵點無效")
 
 
-def _prepare(folder: Path, idle: bool, control) -> str:
+def _prepare(folder: Path, idle: bool, control, face_detector: str) -> str:
     folder = folder.resolve()
     source = folder / ("idle.mp4" if idle else "train.mp4")
     count = _frame_count(source)
@@ -118,6 +141,8 @@ def _prepare(folder: Path, idle: bool, control) -> str:
             return "completed"
 
     tools = _tools() / "data_utils"
+    # FeatherTalk's own SCRFD serves real faces, so S3FD changes nothing here.
+    patch = "from nova_render.training import use_anime_faces; use_anime_faces(); " if face_detector == ANIME else ""
     with TemporaryDirectory(dir=folder) as temp:
         staging = Path(temp) / "data"
         staging.mkdir()
@@ -129,7 +154,7 @@ def _prepare(folder: Path, idle: bool, control) -> str:
             (staging / "landmarks").mkdir()
             args = [
                 "-c",
-                "import process,sys; process.extract_images(sys.argv[1]); "
+                patch + "import process,sys; process.extract_images(sys.argv[1]); "
                 "process.get_landmark(sys.argv[1], sys.argv[2])",
                 video,
                 staging / "landmarks",
@@ -138,7 +163,8 @@ def _prepare(folder: Path, idle: bool, control) -> str:
             weights = get_models_dir() / "feathertalk/feather_hubert.pth"
             if not weights.is_file():
                 raise RuntimeError("請先安裝 feather_hubert.pth")
-            args = ["process.py", video, "--feather_hubert_checkpoint", weights]
+            args = ["-c", patch + "import process; process.main()",
+                    video, "--feather_hubert_checkpoint", weights]
         status = _run(args, tools, folder / f"{target.name}.log", control)
         if status != "completed":
             return status
@@ -158,12 +184,12 @@ def _verify_dataset(directory: Path, count: int, idle: bool) -> None:
             raise ValueError("請檢查訓練影片的音訊長度與影格同步")
 
 
-def prepare(folder: Path, control=lambda: "") -> str:
-    return _prepare(folder, False, control)
+def prepare(folder: Path, control=lambda: "", face_detector: str = S3FD) -> str:
+    return _prepare(folder, False, control, face_detector)
 
 
-def prepare_idle(folder: Path, control=lambda: "") -> str:
-    return _prepare(folder, True, control)
+def prepare_idle(folder: Path, control=lambda: "", face_detector: str = S3FD) -> str:
+    return _prepare(folder, True, control, face_detector)
 
 
 def _valid_checkpoint(path: Path, epoch: int, architecture: str) -> bool:
@@ -290,7 +316,7 @@ def train(folder: Path, options: dict, progress, control) -> str:
     if not all(type(n) is int and n > 0 for n in (batch, epochs)):
         raise ValueError("訓練輪數及批次大小須為正整數")
     folder = folder.resolve()
-    status = prepare(folder, control)
+    status = prepare(folder, control, options.get("face_detector", S3FD))
     if status != "completed":
         return status
     while True:

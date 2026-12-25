@@ -135,3 +135,66 @@ def test_a_killed_backend_takes_its_training_process_along(tmp_path):
     while running():
         assert time.monotonic() < deadline, "the training process outlived the backend"
         time.sleep(0.05)
+
+
+@pytest.mark.parametrize("detector, width", [("s3fd", 1), ("anime", 20)])
+def test_preprocessing_finds_faces_with_the_chosen_detector(tmp_path, monkeypatch, detector, width):
+    import sys
+    from nova_render import training
+
+    # Stand-in tools: every landmark is the width of the face box they were given.
+    root = tmp_path / "feathertalk"
+    (root / "data_utils").mkdir(parents=True)
+    for name in ("__init__.py", "train.py", "data_utils/scrfd_2.5g_kps.onnx",
+                 "data_utils/checkpoint_epoch_335.pth.tar", "data_utils/mean_face.txt"):
+        (root / name).touch()
+    (root / "data_utils/get_landmark.py").write_text("""
+import numpy as np
+class SCRFD:
+    def __init__(self, *args, **kwargs): pass
+    def detect(self, image):
+        return np.array([[0, 0, 1, 1]]), [0], np.zeros((1, 5, 2))
+class Landmark:
+    def __init__(self): self.model = SCRFD('x.onnx', confThreshold=0.1)
+    def detect(self, image):
+        boxes, indices, _ = self.model.detect(image)
+        return boxes[indices[0]]
+""")
+    (root / "data_utils/process.py").write_text("""
+import cv2
+from pathlib import Path
+def extract_images(video):
+    folder = Path(video).parent / 'full_body_img'
+    folder.mkdir()
+    capture = cv2.VideoCapture(video)
+    for index in range(3):
+        cv2.imwrite(str(folder / f'{index}.jpg'), capture.read()[1])
+def get_landmark(video, target):
+    from get_landmark import Landmark
+    faces = Landmark()
+    for index in range(3):
+        width = faces.detect(cv2.imread(f'{Path(video).parent}/full_body_img/{index}.jpg'))[2]
+        Path(target, f'{index}.lms').write_text(f'{width} 0\\n' * 110)
+""")
+    # The child imports this in place of onnxruntime and the optional model.
+    (root / "data_utils/onnxruntime.py").write_text("""
+import numpy as np
+from types import SimpleNamespace
+class SessionOptions: pass
+class InferenceSession:
+    def __init__(self, *args, **kwargs): pass
+    def get_inputs(self): return [SimpleNamespace(name='x')]
+    def run(self, _outputs, inputs):
+        # A 200-pixel face on the 640 canvas is 20 pixels in the 64-pixel frame.
+        return [np.array([[[320], [320], [200], [200], [0.9]]], dtype=np.float32)]
+""")
+    monkeypatch.delitem(sys.modules, "feathertalk", raising=False)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    video = cv2.VideoWriter(
+        str(tmp_path / "idle.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), 25, (64, 64)
+    )
+    for _ in range(3):
+        video.write(np.zeros((64, 64, 3), dtype=np.uint8))
+    video.release()
+    assert training.prepare_idle(tmp_path, face_detector=detector) == "completed"
+    assert np.loadtxt(tmp_path / "idle/landmarks/2.lms")[0, 0] == width

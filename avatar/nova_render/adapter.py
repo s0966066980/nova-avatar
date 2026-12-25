@@ -270,15 +270,17 @@ __all__ = ["InProcessAvatarService", "create_avatar_service"]
 
 def run_training_stage(config, stage, folder, options, progress, control):
     """Keep optional training dependencies out of the serving process at startup."""
+    # Jobs saved before the choice existed have no detector.
+    face_detector = options.get('face_detector', face_detectors.S3FD)
     if stage == 'render':
         from .training_render import render_video
         progress(**render_video(config, folder, options, control))
     elif stage == 'prepare':
         from .training import prepare, prepare_idle
-        result = prepare(folder, control)
+        result = prepare(folder, control, face_detector)
         if result in ('cancel', 'pause'):
             return result
-        return prepare_idle(folder, control)
+        return prepare_idle(folder, control, face_detector)
     elif stage == 'train':
         from .training import train
         from .training_preview import preview
@@ -293,7 +295,7 @@ def run_training_stage(config, stage, folder, options, progress, control):
         from .training_preview import compare
         from .training import prepare
         if not (folder / "dataset/aud_hu.npy").is_file():
-            status = prepare(folder, control)
+            status = prepare(folder, control, face_detector)
             if status != "completed":
                 return status
         progress(**compare(folder, options, control))

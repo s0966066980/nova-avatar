@@ -78,7 +78,11 @@ Wav2Lip 整合已於 2026-11-24 移除、不再內建；它的上游程式與權
 bash avatar/scripts/download_musetalk_weights.sh --anime-face
 ```
 
-選擇會記在該份人物素材 `avator_info.json` 的 `face_detector`，製作後不能更換；要改用另一種，請以原影片重新匯入。角色訓練和 `genavatar_musetalk.py` 固定使用 S3FD。模型的授權尚待確認，見 [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md#anime-face-detector-optional)。
+選擇會記在該份人物素材 `avator_info.json` 的 `face_detector`，製作後不能更換；要改用另一種，請以原影片重新匯入。`genavatar_musetalk.py` 固定使用 S3FD。
+
+「角色訓練」建立 FeatherTalk 角色時也可以選擇，每次預設真人臉。選擇套用在兩處：上傳新的閉嘴影片時製作 MuseTalk 素材，以及 FeatherTalk 前處理找臉。真人臉在前處理沿用 FeatherTalk 內建的 SCRFD；動漫臉改用動漫臉偵測器的框，再由 FeatherTalk 內建的模型標出 110 個關鍵點。該模型以真人臉訓練，正面的動漫臉可用，側臉和非人角色的關鍵點不準。
+
+模型的授權尚待確認，見 [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md#anime-face-detector-optional)。
 
 ## 切換 MuseTalk 權重
 

@@ -24,7 +24,12 @@ from pydantic import ValidationError
 
 from nova_core.profiles.coordinator import _release_gpu_memory
 from nova_core.server.deferred_settings import apply_pending
-from nova_core.server.import_jobs import import_in_progress, MAX_IMPORT_VIDEO_BYTES
+from nova_core.server.import_jobs import (
+    MAX_IMPORT_VIDEO_BYTES,
+    check_face_detector,
+    import_in_progress,
+)
+from nova_core.server.runtime_settings.shared import SettingsError
 from nova_core.server.state import state
 from nova_core.server.training_queue import TrainingOptions, TrainingQueue
 from nova_core.utils.files import move_to_trash
@@ -126,6 +131,7 @@ def execute(stage, folder, options, progress, control):
                 next(folder.glob("source.*")),
                 avatar_id,
                 green_screen=options["green_screen"],
+                face_detector=options.get("face_detector", "s3fd"),
                 quality=state.avatar_service.quality_from_model(config.model),
             )
     elif stage in ("script", "audio"):
@@ -151,6 +157,10 @@ def preflight(options, new_source=False):
         a["id"] == options.avatar_id and a["type"] == "musetalk" for a in avatars
     ):
         raise ValueError("請先匯入 MuseTalk 人物素材。")
+    try:
+        check_face_detector(options.face_detector)
+    except SettingsError as exc:
+        raise ValueError(exc.message) from exc
     if (
         not importlib.util.find_spec("feathertalk")
         or not (get_models_dir() / "feathertalk/feather_hubert.pth").is_file()

@@ -49,6 +49,7 @@ class TrainingOptions(BaseModel):
     epochs: int = Field(default=60, ge=1, le=5000)
     batch_size: int = Field(default=8, ge=1, le=128)
     green_screen: bool = True
+    face_detector: str = Field(default="s3fd", max_length=64)
     staged: bool = False
     immediate: bool = False
     start_at: float = Field(default=0, ge=0)
