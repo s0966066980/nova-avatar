@@ -11,7 +11,7 @@ from nova_llm.response_protocol import (
     ThinkFilter,
 )
 from nova_llm.router import ReplyMode
-from speech_fakes import spoken_answer
+from speech_fakes import engine_answer, spoken_answer
 import pytest
 
 pytestmark = pytest.mark.conversation
@@ -214,17 +214,14 @@ class ResponseProtocolParserTests(unittest.TestCase):
 
 
 class EndToEndProtocolStreamingTests(unittest.TestCase):
-    def test_generate_response_never_falls_back_to_suppressed_raw_json(self):
+    def test_an_answer_never_falls_back_to_suppressed_raw_json(self):
         class RawJsonLLM(BaseLLM):
             def chat_stream(self, message, system_prompt=None, **kwargs):
                 del message, system_prompt, kwargs
                 yield '{"tit'
                 yield 'le":"建議","items":[]}'
 
-        result = RawJsonLLM(Config()).generate_response(
-            "請給我建議",
-            reply_mode=ReplyMode.SIMPLE,
-        )
+        result = engine_answer(RawJsonLLM(Config()), "請給我建議", reply_mode=ReplyMode.SIMPLE)
 
         self.assertEqual(result, FORMAT_RECOVERY_MESSAGE)
         self.assertNotIn('"title"', result)

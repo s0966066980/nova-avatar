@@ -104,11 +104,6 @@ class VADSegmenter:
         """當前是否處於說話狀態"""
         return self._triggered
 
-    @property
-    def position_ms(self) -> int:
-        """已處理的時長（毫秒）"""
-        return self._frame_index * self.frame_ms
-
     # ------------------------------------------------------------------ 主流程
 
     def reset(self):
@@ -240,30 +235,7 @@ class VADSegmenter:
         return max(0, (silence_start - voiced_end) * 1000 // self.vad.sample_rate)
 
 
-def detect_speech_segments(vad: BaseVAD, audio: AudioLike, **kwargs) -> List[SpeechSegment]:
-    """
-    離線：把一整段音訊切成語音片段（kwargs 透傳給 VADSegmenter）
-    """
-    segmenter = VADSegmenter(vad, **kwargs)
-    segmenter.reset()
-    segments = list(segmenter.process(audio))
-    segments.extend(segmenter.flush())
-    return segments
-
-
-def extract_speech(vad: BaseVAD, audio: AudioLike, **kwargs) -> Optional[np.ndarray]:
-    """
-    離線：去掉靜音，只留語音部分（多段會拼接）。沒有檢測到語音時返回 None
-    """
-    segments = detect_speech_segments(vad, audio, **kwargs)
-    if not segments:
-        return None
-    return np.concatenate([seg.audio for seg in segments])
-
-
 __all__ = [
     "SpeechSegment",
     "VADSegmenter",
-    "detect_speech_segments",
-    "extract_speech",
 ]

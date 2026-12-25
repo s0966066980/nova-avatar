@@ -367,7 +367,6 @@ class VoiceTurnSession:
         self._refresh_gate()
 
     def _prepare_sync(self) -> None:
-        self.config.asr.mode = "server"
         self.config.vad.type = "silero"
         self._segmenter = create_segmenter(self.config.vad, self.config)
         self._segmenter.vad.ensure_ready()
@@ -1254,10 +1253,6 @@ class VoiceTurnSession:
         if self._metrics is not None:
             self._metrics.record_stage_duration("routing_hold", seconds)
 
-    def _playback_held(self) -> bool:
-        # Compat alias for tests that read the gate through the session.
-        return self._gate.is_held()
-
     def _end_silent_turn(self, turn_id: str) -> None:
         """Finish a turn that will never produce playback audio."""
         self._commit_history("no_audio", turn_id=turn_id)
@@ -1591,31 +1586,6 @@ class VoiceTurnSession:
     def played_assistant_text(self) -> str:
         return self._fragments.played_text
 
-    # Compatibility aliases: tests read and assign these directly.
-    @property
-    def _llm_finished(self) -> bool:
-        return self._fragments.llm_finished
-
-    @_llm_finished.setter
-    def _llm_finished(self, value: bool) -> None:
-        self._fragments.llm_finished = value
-
-    @property
-    def _fragment_lock(self):
-        return self._fragments.lock
-
-    @property
-    def _fragment_texts(self) -> dict[int, str]:
-        return self._fragments.texts
-
-    @property
-    def _played_fragments(self) -> list[str]:
-        return self._fragments.played
-
-    @_played_fragments.setter
-    def _played_fragments(self, value: list[str]) -> None:
-        self._fragments.played = value
-
     def _tts_has_pending_work(self) -> bool:
         tts = getattr(self.avatar, "tts", None)
         has_pending_work = getattr(tts, "has_pending_work", None)
@@ -1892,15 +1862,9 @@ class VoiceTurnSession:
     def mark_stage_end(self, stage: str) -> None:
         self.metrics.mark_stage_end(stage)
 
-    # Aliases kept so call sites and tests can still reach the recorder state
-    # through the session.
     @property
     def _metrics(self) -> Optional[TurnMetrics]:
         return self.metrics.current
-
-    @property
-    def _metrics_emitted_turns(self) -> RecentKeys:
-        return self.metrics.emitted_turns
 
     def _on_llm_chunk(self, text: str, eventpoint: dict) -> None:
         """Forward generated text to the event loop without blocking LLM work."""
@@ -2054,15 +2018,6 @@ class VoiceTurnSession:
 
     def cancel_greeting_trial(self):
         self.greeting_playback.cancel_trial()
-
-    # Read-only aliases for tests that predate GreetingPlayback.
-    @property
-    def _greeting_returning(self) -> bool:
-        return self.greeting_playback.returning
-
-    @property
-    def _greeting_trial_preparation(self):
-        return self.greeting_playback.trial_preparation
 
     def cancel_greeting(self, *, stop_playing=False) -> None:
         if not self.is_greeting or self.greeting_playback.started and not stop_playing:

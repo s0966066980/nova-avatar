@@ -90,7 +90,7 @@ async def test_idle_deadlines_clear_display_then_reset_and_return_from_each_role
         assert voice.attachments.snapshot()['files']
         assert roles.current_id == profile_id
         await wait_until(lambda: any(e['type'] == 'conversation_reset' for e in events))
-        await wait_until(lambda: roles.current_id == 'main' and not voice._greeting_returning)
+        await wait_until(lambda: roles.current_id == 'main' and not voice.greeting_playback.returning)
         assert not main._history.snapshot() and not weather._history.snapshot()
         assert not voice.attachments.snapshot()['files']
         assert not voice._composer_has_draft
@@ -138,7 +138,7 @@ async def test_idle_deadlines_resume_after_weather_handoff_and_answer_playback(f
         await wait_until(lambda: any(e['type'] == 'answer_clear' for e in events))
         assert voice.attachments.snapshot()['files']
         await wait_until(lambda: any(e['type'] == 'conversation_reset' for e in events))
-        await wait_until(lambda: roles.current_id == 'main' and not voice._greeting_returning)
+        await wait_until(lambda: roles.current_id == 'main' and not voice.greeting_playback.returning)
         assert not voice.attachments.snapshot()['files']
     finally:
         await voice.close()

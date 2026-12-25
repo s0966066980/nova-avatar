@@ -58,8 +58,6 @@ class ReplySpeech:
             self._semantic = SemanticWaitTimer(
                 SemanticFragmenter(
                     weak_min_chars=self._setting("weak_min_chars", 24, int),
-                    soft_limit_chars=self._setting("soft_limit_chars", 72, int),
-                    hard_limit_chars=self._setting("hard_limit_chars", 120, int),
                     strong_min_chars=self._setting("strong_min_chars", 1, int),
                     semantic_wait_seconds=self._setting("semantic_wait_seconds", 0.5, float),
                 ),

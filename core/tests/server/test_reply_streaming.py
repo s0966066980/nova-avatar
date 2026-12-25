@@ -26,7 +26,7 @@ from nova_llm.engines.openai import OpenAILLM
 from nova_core.server.reply_streaming.fragmenter import SemanticFragmenter, SemanticWaitTimer
 from nova_core.server.reply_streaming.soak import build_soak_report
 from clock_fakes import FakeClock
-from speech_fakes import spoken_answer
+from speech_fakes import engine_answer, spoken_answer
 import pytest
 
 pytestmark = pytest.mark.conversation
@@ -561,10 +561,10 @@ class LLMHistoryTransactionTests(unittest.TestCase):
             )
         )
 
-        response = llm.generate_response(
-            "user fixture",
+        response = engine_answer(
+            llm, "user fixture",
             datainfo={"turn_id": "voice-turn"},
-            defer_history_commit=True,
+            commit=False,
         )
 
         self.assertEqual(response, "generated reply")
@@ -642,49 +642,20 @@ class LLMHistoryTransactionTests(unittest.TestCase):
         )
 
         with self.assertRaisesRegex(RuntimeError, "fixture failure"):
-            llm.generate_response(
-                "user fixture",
-                datainfo={"turn_id": "failed-turn"},
-            )
+            engine_answer(llm, "user fixture", datainfo={"turn_id": "failed-turn"})
+        # The failed turn stays pending for the core, which commits what was played.
+        self.assertTrue(llm.commit_pending_history_turn(
+            "failed-turn", assistant_text="", terminal_reason="llm_error"))
 
         self.assertEqual(
             llm.conversation_history,
             [{"role": "user", "content": "user fixture"}],
         )
 
-    def test_legacy_generate_response_commits_after_stream_completes(self):
-        llm = OpenAILLM(config=Config(), api_key="fixture")
-        completion = [
-            SimpleNamespace(
-                choices=[SimpleNamespace(delta=SimpleNamespace(content="full reply"))]
-            )
-        ]
-        llm._client = SimpleNamespace(
-            chat=SimpleNamespace(
-                completions=SimpleNamespace(create=Mock(return_value=completion))
-            )
-        )
-
-        response = llm.generate_response(
-            "user fixture",
-            datainfo={"turn_id": "legacy-turn"},
-        )
-
-        self.assertEqual(response, "full reply")
-        self.assertEqual(
-            llm.conversation_history,
-            [
-                {"role": "user", "content": "user fixture"},
-                {"role": "assistant", "content": "full reply"},
-            ],
-        )
-
 
 class SemanticFragmenterTests(unittest.TestCase):
     def test_strong_minimum_joins_short_sentences_before_tts(self):
         fragmenter = SemanticFragmenter(
-            soft_limit_chars=72,
-            hard_limit_chars=120,
             strong_min_chars=72,
         )
 
@@ -829,7 +800,7 @@ class SemanticFragmenterTests(unittest.TestCase):
         self.assertEqual(emitted, [])
 
     def test_number_sequences_and_decimal_points_stay_intact(self):
-        fragmenter = SemanticFragmenter(soft_limit_chars=24, hard_limit_chars=32)
+        fragmenter = SemanticFragmenter()
         number = "12345678901234567890123456789012"
 
         fragments = fragmenter.feed(f"版本號碼 {number} 還有後續")

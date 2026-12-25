@@ -38,10 +38,8 @@ tts:
   ref_file: zh-TW-HsiaoChenNeural  # 臺灣女聲（曉臻）
 
 asr:
-  mode: server  # 互動麥克風固定經 WebRTC 送到服務端
   type: whisper  # faster-whisper（唯一的 STT 引擎）
   model_size: base  # tiny | base | small | medium | large-v3
-  language: zh  # zh | en | auto
   device: auto  # auto | cpu | cuda
 
 # VAD 固定使用 Silero；WebRTC 只負責音訊傳輸
@@ -51,7 +49,6 @@ vad:
   sample_rate: 16000
   frame_ms: 0  # Silero 固定 512 點 / 32ms
   threshold: 0.5  # silero 語音機率閾值，噪聲大就調高
-  aggressiveness: 2  # 相容舊配置，不再使用
   device: cpu  # silero 專屬：cpu | cuda | auto
   model_path: ''  # silero 專屬：本地 silero_vad.jit/.onnx，留空自動載入
   use_onnx: false  # silero 專屬：用 onnxruntime 推理
@@ -73,10 +70,6 @@ llm:
 
 audio:
   fps: 50
-  sample_rate: 16000
 
 video:
-  width: 450
-  
-  height: 450
   fps: 25

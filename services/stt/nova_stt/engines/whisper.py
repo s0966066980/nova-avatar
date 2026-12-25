@@ -62,7 +62,6 @@ class WhisperASR(BaseASR):
         self.device = configured_device
         self.compute_type = "float16" if self.device == "cuda" else "int8"
         self.model = None
-        self.model_type = None
         
         logger.info(f'[Whisper] 模型大小: {model_size}, 裝置: {self.device}')
     
@@ -85,7 +84,6 @@ class WhisperASR(BaseASR):
             device=self.device,
             compute_type=self.compute_type,
         )
-        self.model_type = "faster-whisper"
         logger.info('[Whisper] faster-whisper 模型載入成功')
     
     def _warm_up(self) -> None:
@@ -153,14 +151,3 @@ class WhisperASR(BaseASR):
             # search adds latency without a measurable accuracy gain.
             beam_size=1,
         )
-
-    def get_info(self) -> Dict[str, Any]:
-        """獲取引擎資訊"""
-        info = super().get_info()
-        info.update({
-            "model_size": self.model_size,
-            "model_type": self.model_type,
-            "device": self.device,
-            "compute_type": self.compute_type,
-        })
-        return info

@@ -133,7 +133,6 @@ def test_render_stops_workers_when_its_loop_fails(monkeypatch, module_name, cls_
     avatar = getattr(module, cls_name).__new__(getattr(module, cls_name))
     avatar.batch_size = 2
     avatar.max_tts_audio_wait_seconds = .2
-    avatar.init_customindex = lambda: None
     avatar.process_frames = process_frames
     avatar.configure_pending_audio(lambda: False)
 

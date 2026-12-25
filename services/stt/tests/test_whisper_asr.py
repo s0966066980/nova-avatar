@@ -12,7 +12,7 @@ from unittest.mock import Mock, patch
 import numpy as np
 import soundfile as sf
 
-from nova_stt.base import SPEECH_LANGUAGES, BaseASR, asr_language
+from nova_stt.base import SPEECH_LANGUAGES, BaseASR
 from nova_stt.engines.whisper import WhisperASR
 import pytest
 
@@ -32,7 +32,6 @@ class WhisperASRLoadingTests(unittest.TestCase):
     def test_auto_device_loads_float16_on_cuda(self):
         engine, constructor = self._load("auto", cuda_available=True)
         constructor.assert_called_once_with("base", device="cuda", compute_type="float16")
-        self.assertEqual(engine.model_type, "faster-whisper")
 
     def test_auto_device_falls_back_to_int8_on_cpu(self):
         _, constructor = self._load("auto", cuda_available=False)
@@ -52,7 +51,6 @@ def _ready_engine(model) -> WhisperASR:
     engine.device = "cpu"
     engine.compute_type = "int8"
     engine.model = model
-    engine.model_type = "faster-whisper"
     engine._initialized = True
     return engine
 
@@ -203,12 +201,6 @@ class WhisperASRTranscribeTests(unittest.TestCase):
 class ConversationLanguageTests(unittest.TestCase):
     def test_detection_covers_exactly_the_conversation_languages(self):
         self.assertEqual(SPEECH_LANGUAGES, ("zh", "en"))
-
-    def test_conversation_locale_maps_to_a_recognizer_language(self):
-        self.assertEqual(asr_language("zh-TW"), "zh")
-        self.assertEqual(asr_language("en-US"), "en")
-        with self.assertRaises(ValueError):
-            asr_language("ja-JP")
 
 
 class SharedRecognizerConcurrencyTests(unittest.TestCase):

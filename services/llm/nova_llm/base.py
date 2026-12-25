@@ -9,8 +9,7 @@ from __future__ import annotations
 import math
 import time
 from abc import ABC, abstractmethod
-from typing import Callable, Generator, Iterator, Optional
-from uuid import uuid4
+from typing import Generator, Iterator, Optional
 
 from nova_contracts.llm import (
     Board,
@@ -23,19 +22,17 @@ from nova_contracts.llm import (
     ReplyModeChosen,
     ReplyStarted,
     SpeechEnd,
-    SpeechSink,
     SpokenDelta,
 )
 from nova_llm.prompts import compose_system_prompt
 from nova_llm.identity_policy import IdentityPolicy
-from nova_llm.reply_events import SpokenTextReview, review_context, review_for, visible_text_normalizer
+from nova_llm.reply_events import review_context, visible_text_normalizer
 from nova_llm.response_protocol import (
     BoardItem,
     BoardPayload,
     ResponseProtocolParser,
     SessionBoardContext,
 )
-from nova_llm.rules import snapshot_from_config
 from nova_llm.router import ReplyMode
 from nova_core.utils.logging import logger
 
@@ -400,143 +397,3 @@ class BaseLLM(ABC):
         # back to raw model output after structured data was suppressed.
         clean_full = "" if parser.structured_payload_suppressed else identity_policy.redact_identity_disclosures(full_response.strip())
         yield ReplyDone(spoken=clean_spoken, visible=clean_full)
-
-    def generate_response(
-        self,
-        message: str,
-        *,
-        speech: Optional[SpeechSink] = None,
-        datainfo: Optional[dict] = None,
-        chunk_guard: Optional[Callable[[int], bool]] = None,
-        defer_history_commit: bool = False,
-        reply_mode: Optional[ReplyMode | str] = None,
-        rag_context: str = "",
-    ) -> str:
-        """One answer in process, with the fragment review held here.
-
-        ``reply_events`` is the layer's reply; this drives it the way the core
-        does: spoken deltas go to ``speech``, the callbacks in ``datainfo``
-        (``on_mode``, ``on_board``) receive mode and board, and ``chunk_guard``
-        cancels before a model chunk is used. Returns the spoken answer.
-        """
-        info = dict(datainfo or {})
-        on_mode, on_board = info.get("on_mode"), info.get("on_board")
-        turn_id = str(info.get("turn_id") or uuid4().hex)
-        history_transaction = None
-        history_committed = False
-        begin_history = getattr(self, "begin_history_turn", None)
-        if callable(begin_history):
-            history_transaction = begin_history(message, turn_id=turn_id)
-        rules_snapshot = info.get("rules_snapshot")
-        if rules_snapshot is None:
-            rules_snapshot = snapshot_from_config(self.config)
-        events = self.reply_events(
-            message,
-            turn_id=turn_id,
-            rules_snapshot=rules_snapshot,
-            history_transaction=history_transaction,
-            reply_mode=reply_mode,
-            report_mode=callable(on_mode),
-            report_board=callable(on_board),
-            incremental_board=bool(info.get("incremental_board")),
-            stream_speech=speech is not None,
-            rag_context=rag_context,
-        )
-        review: Optional[SpokenTextReview] = None
-        done: Optional[ReplyDone] = None
-        fenced = False
-        try:
-            try:
-                for event in events:
-                    if isinstance(event, ReplyStarted):
-                        review = review_for(event.review)
-                        if speech is not None:
-                            speech.open(review)
-                    elif isinstance(event, ModelChunk):
-                        if review is not None and review.stopped:
-                            break  # the web bound was reached
-                        if chunk_guard is not None and not chunk_guard(event.llm_sequence):
-                            fenced = True
-                            break
-                    elif isinstance(event, (SpokenDelta, SpeechEnd)):
-                        if speech is not None:
-                            speech.send(event)
-                        if isinstance(event, SpokenDelta) and review is not None and review.stopped:
-                            break  # the web bound was reached; read no further chunk
-                    elif isinstance(event, ReplyModeChosen):
-                        if callable(on_mode):
-                            on_mode(ReplyMode(event.mode))
-                    elif isinstance(event, ReplyDone):
-                        done = event
-                    elif callable(on_board):
-                        on_board(board_payload(event))
-            finally:
-                events.close()
-            text = answer_text(review, done, reviewed=speech is not None)
-            if history_transaction is not None and not defer_history_commit:
-                self.commit_history_turn(
-                    history_transaction,
-                    assistant_text="" if fenced else text,
-                    terminal_reason="cancelled" if fenced else "completed",
-                )
-                history_committed = True
-            return text
-
-        except Exception as e:
-            from nova_llm.context_usage import ContextCapacityError
-            if (
-                history_transaction is not None
-                and not history_committed
-                and not defer_history_commit
-                and not isinstance(e, ContextCapacityError)
-            ):
-                try:
-                    self.commit_history_turn(
-                        history_transaction,
-                        assistant_text="",
-                        terminal_reason="llm_error",
-                    )
-                except Exception:
-                    logger.exception("Failed to commit terminal LLM history transaction")
-            logger.error("LLM response generation failed: %s", type(e).__name__)
-            raise
-        finally:
-            if speech is not None:
-                speech.close()
-
-
-def answer_text(review, done: Optional[ReplyDone], *, reviewed: bool) -> str:
-    """The answer a reply produced: the reviewed speech when any was accepted."""
-    clean = ""
-    if reviewed and review is not None and review.spoken.strip():
-        clean = review.answer
-    elif done is not None:
-        clean = done.spoken
-    return clean or (done.visible if done is not None else "")
-
-
-def board_payload(event) -> dict:
-    """A board event as the console's board message."""
-    if isinstance(event, BoardStart):
-        return {"kind": "begin", "title": event.title, "turn_id": event.turn_id}
-    if isinstance(event, BoardItemShown):
-        return {"kind": "item", "index": event.index, "title": event.title,
-                "body": event.body, "turn_id": event.turn_id}
-    board = {
-        "title": event.title,
-        "summary": event.summary,
-        "items": [
-            {
-                "title": item.title,
-                "content": item.content,
-                "body": item.content,
-                **({"subtitle": item.subtitle} if item.subtitle else {}),
-                **({"badge": item.badge} if item.badge else {}),
-            }
-            for item in event.items
-        ],
-        "turn_id": event.turn_id,
-    }
-    if event.incremental:
-        board["incremental"] = True
-    return board

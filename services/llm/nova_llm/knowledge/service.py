@@ -75,7 +75,6 @@ class KnowledgeService:
         *,
         supervisor: EmbeddingSupervisor | None = None,
     ) -> None:
-        self._explicit_config = config is not None
         self._config = config or KnowledgeConfig.from_environment()
         if supervisor is not None:
             self._supervisor: EmbeddingSupervisor | None = supervisor

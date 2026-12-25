@@ -141,9 +141,6 @@ class BaseAudioStreamHandler:
                 frames.append((frame, frame_type, None))
         return frames
 
-    def get_audio_out(self): 
-        return self.output_queue.get()
-    
     def av_offset_frames(self) -> int:
         """把 av_offset_ms 換算成音訊幀數，並夾在不會讓輸出佇列見底的範圍內。"""
         offset_ms = int(getattr(self.config.audio, "av_offset_ms", 0) or 0)

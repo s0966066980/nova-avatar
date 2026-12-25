@@ -3,15 +3,10 @@
 # Whisper copyright (c) 2022 OpenAI; MIT License.
 # Modified by HongXian0903 for integration with Nova Avatar, 2026.
 
-import os
-import soundfile as sf
 import numpy as np
-import time
-import sys
 from transformers import AutoFeatureExtractor
 from transformers import WhisperModel
 import torch
-sys.path.append("..")
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 weight_dtype = torch.float16 if torch.cuda.is_available() else torch.float32

@@ -24,6 +24,30 @@ from nova_tts import config_section as tts_section
 from nova_core.utils.logging import logger
 
 
+# Settings removed because nothing read them; an older file may still set them.
+_UNUSED_SETTINGS = {
+    "model": ("model_path",),
+    "asr": ("mode", "language"),
+    "vad": ("aggressiveness",),
+    "audio": ("m", "sample_rate"),
+    "video": ("width", "height"),
+    "reply_streaming": ("soft_limit_chars", "hard_limit_chars"),
+}
+
+
+def _drop_unused_settings(config_dict: Dict) -> Dict:
+    """Return the configuration without the settings nothing reads, naming them once in the log."""
+    result, dropped = dict(config_dict), []
+    for section, keys in _UNUSED_SETTINGS.items():
+        values = result.get(section)
+        if isinstance(values, dict):
+            dropped += [f"{section}.{key}" for key in keys if key in values]
+            result[section] = {key: value for key, value in values.items() if key not in keys}
+    if dropped:
+        logger.info(f"設定 {'、'.join(dropped)} 沒有作用且已移除，忽略檔案中的值")
+    return result
+
+
 def _merge_dicts(base: Dict, override: Dict) -> Dict:
     """
     深度合併兩個字典
@@ -75,6 +99,7 @@ def dict_to_config(config_dict: Dict) -> Config:
     Returns:
         Config 物件
     """
+    config_dict = _drop_unused_settings(config_dict)
     app_config = AppConfig(**config_dict.get('app', {}))
     
     # Each processing layer migrates and validates its own sections; the core

@@ -20,7 +20,7 @@ from nova_core.server import conversations
 from nova_core.server.state import state
 from nova_core.server.voice_session import VoiceTurnSession
 from llm_fakes import FakeLlm, ask
-from speech_fakes import spoken_answer
+from speech_fakes import engine_answer, spoken_answer
 
 pytestmark = pytest.mark.conversation
 
@@ -70,8 +70,8 @@ def test_language_switch_preserves_played_history_and_other_sessions(env):
         first._turn_id = 'old'
         first._start_turn_context('old')
         llm.begin_history_turn('question', turn_id='old')
-        first._played_fragments.append('already heard')
-        other_llm.add_to_history('user', 'unaffected')
+        first._fragments.played.append('already heard')
+        other_llm._history.append_message('user', 'unaffected')
         await first.apply_conversation({'locale': 'en-US'})
         assert first.avatar.config.llm.assistant_profile.output_locale == 'en-US'
         assert first.avatar.config.tts.ref_file == 'en-US-JennyNeural'
@@ -124,7 +124,7 @@ def test_limit_change_during_turn_applies_at_idle(env):
     _, create = env
     async def run():
         session, llm = create(1)
-        for i in range(20): llm.add_to_history('user', str(i))
+        for i in range(20): llm._history.append_message('user', str(i))
         session._turn_id = 'active'
         await session.apply_conversation({'history_max_messages': 4})
         assert len(llm.conversation_history) == 20
@@ -246,8 +246,8 @@ def test_clear_selected_session_stops_output_and_preserves_other_history(env):
         first, llm = create(1); other, other_llm = create(2)
         first._capture_requested = False
         first._manual_pause = True
-        llm.add_to_history('user', 'clear this')
-        other_llm.add_to_history('user', 'keep this')
+        llm._history.append_message('user', 'clear this')
+        other_llm._history.append_message('user', 'keep this')
         app = web.Application()
         app.router.add_post('/api/conversations/{sessionid}/clear', conversations.clear_conversation)
         async with TestClient(TestServer(app)) as client:
@@ -325,7 +325,7 @@ def test_llama_server_context_overflow_keeps_history_unchanged():
     import httpx2 as httpx
     from openai import BadRequestError
     llm = OpenAILLM(config=Config(), api_key='test')
-    llm.add_to_history('user', 'retain this')
+    llm._history.append_message('user', 'retain this')
     client = Mock()
     llm._client = client
     # llama.cpp's reply when the templated prompt exceeds the slot's n_ctx.
@@ -345,13 +345,13 @@ def test_english_session_overrides_language_preferences_without_rewriting_histor
     config.llm.assistant_profile.output_locale = 'en-US'
     config.llm.assistant_profile.system_prompt = '請一律使用中文。'
     engine = OpenAILLM(config=config, api_key='test')
-    engine.add_to_history('user', '記住 NOVA42')
+    engine._history.append_message('user', '記住 NOVA42')
     prompts = []
     def stream(*args, **kwargs):
         prompts.append(kwargs['system_prompt'])
         yield '[[MODE:SIMPLE]]\n[[SPEECH]]\nThe code is NOVA42.\n[[END]]'
     monkeypatch.setattr(engine, 'chat_stream', stream)
-    answer = engine.generate_response('What was the code?')
+    answer = engine_answer(engine, 'What was the code?')
     assert answer == 'The code is NOVA42.'
     assert 'Session language: wording only' in prompts[0]
     assert 'role, restrictions, capabilities and editable reply rules remain binding' in prompts[0]
@@ -420,7 +420,7 @@ def test_english_token_spaces_survive_identity_normalization(monkeypatch):
     def stream(*args, **kwargs):
         yield from ['[[MODE:SIMPLE]]\n[[SPEECH]]\n', 'I', ' can', ' help', ' you.', '\n[[END]]']
     monkeypatch.setattr(engine, 'chat_stream', stream)
-    assert engine.generate_response('Hello') == 'I can help you.'
+    assert engine_answer(engine, 'Hello') == 'I can help you.'
 
 
 def test_conversation_defaults_roundtrip(tmp_path, monkeypatch):
@@ -440,7 +440,7 @@ def test_conversation_defaults_roundtrip(tmp_path, monkeypatch):
 def test_played_english_sentences_keep_word_spacing(env):
     _, create = env
     session, _ = create(1)
-    session._played_fragments = ['Hello.', 'How are you?']
+    session._fragments.played = ['Hello.', 'How are you?']
     assert session.played_assistant_text == 'Hello. How are you?'
     session._voice_executor.shutdown(wait=False)
 
@@ -485,7 +485,7 @@ def test_restricted_identity_guard_covers_board_fields(monkeypatch):
         yield '[[MODE:BOARD]]\n[[SPEECH]]\nI am the museum guide.\n[[BOARD_JSON]]\n'
         yield '{"title":"My role","items":[{"title":"My origin","content":"I was created by Another Provider."}]}\n[[END]]'
     monkeypatch.setattr(engine, 'chat_stream', stream)
-    engine.generate_response('Introduce yourself.',
+    engine_answer(engine, 'Introduce yourself.',
         datainfo={'turn_id':'board','on_mode':lambda mode:None,'on_board':boards.append,'incremental_board':True})
     assert boards
     assert 'Another Provider' not in str(boards)
@@ -499,7 +499,7 @@ def test_model_restriction_keeps_third_party_facts_and_configured_role(monkeypat
     engine = OpenAILLM(config=config, api_key='test')
     expected = 'Google DeepMind is an AI research organization. I can guide museum visitors.'
     monkeypatch.setattr(engine, 'chat_stream', lambda *a, **k: iter([expected]))
-    assert engine.generate_response('Explain this organization.') == expected
+    assert engine_answer(engine, 'Explain this organization.') == expected
 
 
 def test_model_guard_retains_permitted_intro_and_public_creator():
@@ -553,7 +553,7 @@ def test_prohibited_model_requests_do_not_call_the_model_or_expose_boards(monkey
     stream = Mock()
     monkeypatch.setattr(engine, 'chat_stream', stream)
     boards = []
-    answer = engine.generate_response(question,
+    answer = engine_answer(engine, question,
         datainfo={'on_mode':lambda mode:None,'on_board':boards.append})
     stream.assert_not_called()
     assert 'Museum guide' in answer and 'cannot share' in answer

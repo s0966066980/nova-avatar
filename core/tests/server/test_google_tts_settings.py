@@ -23,15 +23,14 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from access_helpers import access_client, same_origin
 from llm_fakes import FakeLlm
-from nova_core.config import overrides
 from nova_core.config.schema import Config
 from nova_core.profiles.store import ProfileError, ProfileStore, profile_config
 from nova_core.server import conversations
 from nova_core.server.runtime_settings import (
     SettingsError,
-    apply_tts_settings,
     preview_profile_voice,
     speech_snapshot,
+    validate_role_tts_settings,
 )
 from nova_core.server.state import state
 from nova_core.server.voice_session import VoiceTurnSession
@@ -183,7 +182,7 @@ def test_speech_snapshot_includes_googletts_metadata_and_voices() -> None:
     assert any(v["id"] == "en-US-Standard-C" for v in snap["google_english_voices"])
 
 
-def test_apply_googletts_rejects_missing_credentials() -> None:
+def test_a_role_with_googletts_rejects_missing_credentials() -> None:
     clear_google_voices_cache()
     cfg = Config()
 
@@ -191,11 +190,9 @@ def test_apply_googletts_rejects_missing_credentials() -> None:
         patch.object(google_auth, "credentials_status", return_value=_MISSING_CREDS),
     ):
         with pytest.raises(SettingsError) as exc_info:
-            apply_tts_settings(
+            validate_role_tts_settings(
                 cfg,
-                {"type": "googletts", "voice_zh_tw": "cmn-TW-Standard-A"},
-                session_count=0,
-                tts=in_process_tts(),
+                {"type": "googletts", "ref_file": "cmn-TW-Standard-A"},
             )
 
     assert exc_info.value.status == 400
@@ -204,7 +201,7 @@ def test_apply_googletts_rejects_missing_credentials() -> None:
 
 
 @pytest.mark.parametrize("bad_rate", [0.1, 4.5, "fast", True])
-def test_apply_googletts_rejects_invalid_speaking_rate(bad_rate) -> None:
+def test_a_role_with_googletts_rejects_invalid_speaking_rate(bad_rate) -> None:
     clear_google_voices_cache()
     cfg = Config()
 
@@ -212,17 +209,15 @@ def test_apply_googletts_rejects_invalid_speaking_rate(bad_rate) -> None:
         patch.object(google_auth, "credentials_status", return_value=_READY_CREDS),
     ):
         with pytest.raises(SettingsError) as exc_info:
-            apply_tts_settings(
+            validate_role_tts_settings(
                 cfg,
-                {"type": "googletts", "speaking_rate": bad_rate},
-                session_count=0,
-                tts=in_process_tts(),
+                {"type": "googletts", "ref_file": "cmn-TW-Standard-A", "speaking_rate": bad_rate},
             )
 
     assert exc_info.value.status == 400
 
 
-def test_apply_googletts_rejects_invalid_or_unrecognized_voice() -> None:
+def test_a_role_with_googletts_rejects_invalid_or_unrecognized_voice() -> None:
     clear_google_voices_cache()
     cfg = Config()
 
@@ -231,80 +226,26 @@ def test_apply_googletts_rejects_invalid_or_unrecognized_voice() -> None:
         patch("nova_tts.engines.google.requests.get", side_effect=RuntimeError("offline")),
     ):
         with pytest.raises(SettingsError) as invalid_exc:
-            apply_tts_settings(
+            validate_role_tts_settings(
                 cfg,
-                {"type": "googletts", "voice_zh_tw": "zh-TW-HsiaoChenNeural"},
-                session_count=0,
-                tts=in_process_tts(),
+                {"type": "googletts", "ref_file": "en-US-Standard-C"},
             )
         assert invalid_exc.value.status == 400
 
         with pytest.raises(SettingsError) as unknown_exc:
-            apply_tts_settings(
+            validate_role_tts_settings(
                 cfg,
                 {
                     "type": "googletts",
-                    "voice_zh_tw": "cmn-TW-Experimental-1",
+                    "ref_file": "cmn-TW-Experimental-1",
                     "voice_en_us": "en-US-Standard-C",
                 },
-                session_count=0,
-                tts=in_process_tts(),
             )
         assert unknown_exc.value.status == 400
         assert "無法辨識" in unknown_exc.value.message
 
-
-def test_apply_googletts_previews_and_persists_bilingual_settings(
-    tmp_path: Path,
-) -> None:
-    clear_google_voices_cache()
-    override_path = tmp_path / "runtime_overrides.yaml"
-    cfg = Config()
-    cfg.conversation.locale = "en-US"
-    audio_b64 = _sine_wav_b64()
-    synthesized_requests: list[dict] = []
-
-    def _fake_post(url: str, *, headers=None, json=None, timeout=None):
-        del url, headers, timeout
-        synthesized_requests.append(json)
-        return _FakeResponse(200, {"audioContent": audio_b64})
-
-    with (
-        patch.object(google_auth, "credentials_status", return_value=_READY_CREDS),
-        patch.object(google_auth, "auth_headers", return_value={"Authorization": "Bearer tok-preview"}),
-        patch("nova_tts.engines.google.requests.get", side_effect=RuntimeError("offline")),
-        patch("nova_tts.engines.google.requests.post", side_effect=_fake_post),
-        patch.object(overrides, "RUNTIME_OVERRIDES_FILE", override_path),
-    ):
-        result = apply_tts_settings(
-            cfg,
-            {
-                "type": "googletts",
-                "voice_zh_tw": "cmn-TW-Wavenet-B",
-                "voice_en_us": "en-US-Neural2-C",
-                "speaking_rate": 1.25,
-            },
-            session_count=0,
-            tts=in_process_tts(),
-        )
-
-    assert len(synthesized_requests) == 1
-    preview_voice = synthesized_requests[0]["voice"]["name"]
-    preview_text = synthesized_requests[0]["input"]["text"]
-    assert preview_voice in {"cmn-TW-Wavenet-B", "en-US-Neural2-C"}
-    if preview_voice.startswith("en-US-"):
-        assert preview_text == "Voice configuration complete"
-    else:
-        assert preview_text == "語音設定完成"
-    assert synthesized_requests[0]["audioConfig"]["speakingRate"] == pytest.approx(1.25)
-
-    assert result["preview_audio"].startswith("data:audio/wav;base64,")
-    assert cfg.tts.type == "googletts"
-    assert cfg.tts.ref_file == "en-US-Neural2-C"
-    assert cfg.tts.voice_en_us == "en-US-Neural2-C"
-    assert cfg.tts.speaking_rate == pytest.approx(1.25)
-    assert cfg.conversation.voice_zh_tw == "cmn-TW-Wavenet-B"
-    assert cfg.conversation.voice_en_us == "en-US-Neural2-C"
+        validate_role_tts_settings(cfg, {
+            "type": "googletts", "ref_file": "cmn-TW-Standard-A", "voice_en_us": "en-US-Standard-C"})
 
 
 def test_preview_profile_voice_googletts_enforces_credentials_and_rate() -> None:
