@@ -29,7 +29,7 @@ SPDX-License-Identifier: Apache-2.0
 | `aiohttp`、`aiortc`、`av` | HTTP 伺服器、WebRTC 傳輸與影音編解碼 |
 | `openai` | OpenAI 相容的 LLM 呼叫（經 `nova_llm` 使用） |
 | `onnxruntime`、`silero-vad`（`vad` extra） | 服務端語音端點偵測 |
-| `numpy<2`、`scipy`、`resampy`、`soundfile`、`opencv-python-headless`、`Pillow` | 音訊與影像處理 |
+| `numpy<2`、`scipy`、`soundfile`、`opencv-python-headless`、`Pillow` | 音訊與影像處理 |
 | `pypdfium2==5.14.0` | 附件 PDF 解析 |
 | `PyYAML`、`pydantic`、`regex`、`requests` | 設定與工具 |
 

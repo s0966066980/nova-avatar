@@ -31,7 +31,7 @@ dependencies = [
     "PyYAML",
     "regex>=2024.11.6",
     "requests",
-    "resampy",
+    # Imported by the MuseTalk face detector in avatar/, not by the core.
     "scipy",
     "soundfile==0.12.1",
 ]
