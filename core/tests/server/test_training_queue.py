@@ -159,7 +159,7 @@ def test_settings_saved_for_later_are_applied_once_training_ends(tmp_path, monke
                                 model=None, avatar=None,
                                 roles=SimpleNamespace(apply_pending=lambda: apply("roles"))).items():
             monkeypatch.setattr(state, name, value, raising=False)
-        monkeypatch.setattr(training_api, "_release_gpu_resources", lambda **_kwargs: None)
+        monkeypatch.setattr(training_api, "_release_gpu_memory", lambda: None)
         monkeypatch.setattr(training_api, "apply_pending", lambda: apply("resources"))
         await asyncio.wait_for(training_api.maintain(queue), 10)
         assert applied == [("resources", False, False), ("roles", False, False)]

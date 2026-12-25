@@ -38,6 +38,7 @@ from nova_core.profiles.knowledge_scope import (
     referencing_avatars,
     validate_selection,
 )
+from nova_core.server.routes.settings.shared import _json
 from nova_core.server.state import state
 from nova_core.utils.avatar_ids import is_safe_avatar_id
 
@@ -49,14 +50,6 @@ ALLOWED_EMBEDDING_POOLINGS = frozenset({"cls", "mean", "last"})
 MIN_EMBEDDING_DIM = 64
 MAX_EMBEDDING_DIM = 8192
 _MAX_TEST_DOCUMENTS = 200
-
-
-def _json(data: dict, status: int = 200) -> web.Response:
-    return web.Response(
-        status=status,
-        content_type="application/json",
-        text=json.dumps(data, ensure_ascii=False),
-    )
 
 
 def _avatar_id(value: object) -> str:

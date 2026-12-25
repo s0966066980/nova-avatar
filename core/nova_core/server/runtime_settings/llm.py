@@ -28,7 +28,7 @@ from nova_contracts.common import ServiceError
 from nova_contracts.llm import LlmEngineSettings, LlmService, LocalModelsQuery, LocalServerQuery
 from nova_core.utils.logging import logger
 from nova_core.server.runtime_settings import shared
-from nova_core.server.runtime_settings.shared import SettingsError
+from nova_core.server.runtime_settings.shared import SettingsError, _validate_int_range
 
 
 _RULES_LOCK = threading.RLock()
@@ -220,20 +220,7 @@ def apply_llm_behavior(config, assistant_profile: Any, rules: Any, expected_revi
 
 def validate_board_max_items(value) -> int:
     """驗證單輪看板可顯示的項目數。"""
-    if isinstance(value, bool):
-        raise ValueError("看板項目上限必須是整數")
-    try:
-        normalized = int(value)
-    except (TypeError, ValueError) as exc:
-        raise ValueError("看板項目上限必須是整數") from exc
-    if isinstance(value, float) and not value.is_integer():
-        raise ValueError("看板項目上限必須是整數")
-    if not MIN_BOARD_MAX_ITEMS <= normalized <= MAX_BOARD_MAX_ITEMS:
-        raise ValueError(
-            f"看板項目上限必須介於 {MIN_BOARD_MAX_ITEMS} 到 "
-            f"{MAX_BOARD_MAX_ITEMS} 之間"
-        )
-    return normalized
+    return _validate_int_range(value, field="看板項目上限", minimum=MIN_BOARD_MAX_ITEMS, maximum=MAX_BOARD_MAX_ITEMS)
 
 
 async def fetch_ollama_models(base_url: str, *, api_key: str = "") -> Dict[str, Any]:

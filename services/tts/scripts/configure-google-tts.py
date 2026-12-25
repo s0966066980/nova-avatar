@@ -6,9 +6,9 @@
 from __future__ import annotations
 
 import getpass
-import os
-import tempfile
 from pathlib import Path
+
+from nova_core.utils.files import atomic_write_text
 
 DEFAULT_ENV_PATH = Path(__file__).resolve().parents[3] / "config" / "google_tts.env"
 
@@ -37,23 +37,7 @@ def write_google_tts_env(env_path: Path, *, mode: str, value: str) -> None:
         raise ValueError("config/google_tts.env 不可為符號連結（symlink）。")
     cleaned = _validate_value(mode, value)
     env_var = "NOVA_GOOGLE_TTS_CREDENTIALS" if mode == "credentials" else "NOVA_GOOGLE_TTS_API_KEY"
-    env_path.parent.mkdir(parents=True, exist_ok=True)
-    temporary: str | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=env_path.parent,
-            delete=False,
-        ) as handle:
-            os.fchmod(handle.fileno(), 0o600)
-            handle.write(f"{env_var}={cleaned}\n")
-            temporary = handle.name
-        os.replace(temporary, env_path)
-    except Exception:
-        if temporary:
-            Path(temporary).unlink(missing_ok=True)
-        raise
+    atomic_write_text(env_path, f"{env_var}={cleaned}\n", mode=0o600)
 
 
 def main(env_path: Path = DEFAULT_ENV_PATH) -> int:
