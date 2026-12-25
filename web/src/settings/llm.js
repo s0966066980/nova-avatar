@@ -104,9 +104,9 @@ export const llmDirty = computed(() => {
   return (
     selectedProvider.value !== runtime.llm.provider ||
     selectedLlm.value !== runtime.llm.model ||
-    Number(selectedResponseMaxChars.value) !== Number(runtime.llm.response_max_chars || 120) ||
-    Number(selectedBoardMaxItems.value) !== Number(runtime.llm.board_max_items || 8) ||
-    Number(selectedSemanticWaitSeconds.value) !== Number(runtime.llm.semantic_wait_seconds || 0.5)
+    Number(selectedResponseMaxChars.value) !== Number(runtime.llm.response_max_chars ?? 120) ||
+    Number(selectedBoardMaxItems.value) !== Number(runtime.llm.board_max_items ?? 8) ||
+    Number(selectedSemanticWaitSeconds.value) !== Number(runtime.llm.semantic_wait_seconds ?? 0.5)
   )
 })
 

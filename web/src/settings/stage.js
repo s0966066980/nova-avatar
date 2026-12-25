@@ -128,16 +128,16 @@ export const stageDirty = computed(() => (
   !stageCaptionLengthError.value &&
   !boardSizeError.value &&
   (
-    Number(selectedStageCaptionMaxChars.value) !== Number(runtime.stage.caption_max_chars || 120) ||
+    Number(selectedStageCaptionMaxChars.value) !== Number(runtime.stage.caption_max_chars ?? 120) ||
     Number(selectedCaptionX.value) !== Number(runtime.stage.caption_x ?? 50) ||
     Number(selectedCaptionY.value) !== Number(runtime.stage.caption_y ?? 90) ||
     Number(selectedCaptionWidth.value) !== Number(runtime.stage.caption_width ?? 100) ||
     selectedBoardStyle.value !== (runtime.stage.board_style || 'glass') ||
-    Number(selectedBoardWidth.value) !== Number(runtime.stage.board_width || 252) ||
-    Number(selectedBoardHeight.value) !== Number(runtime.stage.board_height || 300) ||
-    Number(selectedBoardTransparency.value) !== Number(runtime.stage.board_transparency || 28) ||
-    Number(selectedBoardX.value) !== Number(runtime.stage.board_x || 100) ||
-    Number(selectedBoardY.value) !== Number(runtime.stage.board_y || 0) ||
+    Number(selectedBoardWidth.value) !== Number(runtime.stage.board_width ?? 252) ||
+    Number(selectedBoardHeight.value) !== Number(runtime.stage.board_height ?? 300) ||
+    Number(selectedBoardTransparency.value) !== Number(runtime.stage.board_transparency ?? 28) ||
+    Number(selectedBoardX.value) !== Number(runtime.stage.board_x ?? 100) ||
+    Number(selectedBoardY.value) !== Number(runtime.stage.board_y ?? 0) ||
     selectedBoardPreset.value !== (runtime.stage.board_preset || 'tr') ||
     Boolean(selectedBoardPreview.value) !== Boolean(runtime.stage.board_preview) ||
     Number(selectedBoardOpenX.value) !== Number(runtime.stage.board_open_x ?? 50) ||

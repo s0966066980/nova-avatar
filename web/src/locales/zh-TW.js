@@ -371,6 +371,7 @@ export default {
     recordStop: '錄製已儲存，點下載按鈕取得影片',
     recordStopSimple: '錄製已儲存',
     recordStopFailed: '停止錄製失敗',
+    recordInterrupted: '連線已結束，尚未停止的錄製不會保留',
     noRecordFile: '沒有可下載的錄製檔',
     downloading: '開始下載...',
     messageFailed: '訊息送出失敗，請重試',

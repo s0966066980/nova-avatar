@@ -103,6 +103,13 @@ export function useConsoleConnection({
     webrtc.setCaptureEnabled(true)
   }
 
+  // Preventing the touch also suppresses the click that toggles hands-free capture.
+  const handleVoiceButtonTouch = (event) => {
+    if (handsFreeTalk.value) return
+    event.preventDefault()
+    handleVoiceButtonPress()
+  }
+
   const handleVoiceButtonRelease = () => {
     if (!talkHeld) return
     talkHeld = false
@@ -142,6 +149,7 @@ export function useConsoleConnection({
     handleStartConnection,
     handleStopConnection,
     handleVoiceButtonPress,
+    handleVoiceButtonTouch,
     handleVoiceButtonClick
   }
 }

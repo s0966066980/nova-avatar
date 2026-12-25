@@ -24,7 +24,11 @@ const Editor = { default: {
   props: ['modelValue'],
   setup(props, { expose }) {
     expose({ openSection: section => openedSections.push(section) })
-    return () => h('input', { id: 'profile-name', value: props.modelValue.name, onInput: e => { props.modelValue.name = e.target.value } })
+    return () => h('input', { id: 'profile-name', value: props.modelValue.name, onInput: e => {
+      props.modelValue.name = e.target.value
+      // The real editor replaces edited sections this way, leaving nested proxies.
+      props.modelValue.web_search = { ...props.modelValue.web_search, enabled: true }
+    } })
   }
 } }
 const Component = await loadComponent(new URL('../src/components/AvatarProfiles.vue', import.meta.url), { './AvatarProfileEditor.vue': Editor })
@@ -36,6 +40,7 @@ test('切換設定檔保留各自草稿，複製互不影響，只送設定檔�
   const previousFetch = globalThis.fetch
   const makeProfile = (id, name) => ({ id, name, avatar_id: 'shared_visual', engine: 'musetalk',
     llm: { endpoint: 'local', model: 'local-model' },
+    web_search: { enabled: false, allowed_domains: ['example.com'] },
     tts: { type: 'edgetts' }, rag: { enabled: false, dataset_ids: [], document_scope: 'all', document_ids: [] } })
   let library = { version: 2, revision: 1, profiles_revision: 1,
     profiles: [makeProfile('main','接待員'), makeProfile('weather','氣象員')], composition: structuredClone(composition) }

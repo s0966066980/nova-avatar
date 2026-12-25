@@ -273,7 +273,7 @@ See LICENSE and NOTICE.
                     :disabled="!isConnected || !roleInputAllowed"
                     @mousedown="handleVoiceButtonPress"
                     @click="handleVoiceButtonClick"
-                    @touchstart.prevent="handleVoiceButtonPress"
+                    @touchstart="handleVoiceButtonTouch"
                   >
                     <i class="bi bi-mic-fill"></i>
                     <span id="voicePushText">{{ voiceButtonLabel }}</span>
@@ -718,6 +718,7 @@ const {
   handleStartConnection,
   handleStopConnection,
   handleVoiceButtonPress,
+  handleVoiceButtonTouch,
   handleVoiceButtonClick
 } = useConsoleConnection({
   webrtc,

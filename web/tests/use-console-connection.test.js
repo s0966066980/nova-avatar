@@ -109,6 +109,17 @@ test('按住期間視窗失焦、角色轉場或重新連線也會關閉麥克�
   }
 })
 
+test('觸控在免持模式保留 click 切換收音，在按住說話模式直接收音', (t) => {
+  for (const vad of [true, false]) {
+    const { api, captures, connectionStatus } = setup(t, { vad })
+    connectionStatus.value = 'connected'
+    let prevented = false
+    api.handleVoiceButtonTouch({ preventDefault: () => { prevented = true } })
+    assert.equal(prevented, !vad)
+    assert.deepEqual(captures, vad ? [] : [[true]])
+  }
+})
+
 test('按住說話時若數位人正在說話，先打斷再收音', async (t) => {
   const { api, captures, calls, connectionStatus, isRecordingVoice, voiceState, release } = setup(t)
   connectionStatus.value = 'connected'

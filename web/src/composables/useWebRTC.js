@@ -22,7 +22,7 @@ export function useWebRTC(options = {}) {
   let lastStunServer = null
   let startPromise = null
   const boardDisplayReceipts = new Set()
-  const { onNotification, onVoiceEvent, onConnectionState, onSessionId } = options
+  const { onNotification, onVoiceEvent, onConnectionState, onSessionId, onPlaybackState } = options
 
   const notifyConnection = (state) => {
     if (onConnectionState) onConnectionState(state)
@@ -77,6 +77,21 @@ export function useWebRTC(options = {}) {
     return true
   }
 
+  const getCaptureRequested = () => captureRequested
+
+  // Browsers may refuse sound before the visitor touches the page; the console then
+  // offers a button that plays from that click.
+  const resumePlayback = async () => {
+    const video = document.getElementById('video')
+    if (!video?.play) return
+    try {
+      await video.play()
+      if (onPlaybackState) onPlaybackState('playing')
+    } catch (error) {
+      if (error.name === 'NotAllowedError' && onPlaybackState) onPlaybackState('blocked')
+    }
+  }
+
   const setCaptureEnabled = (enabled, { finalize = false } = {}) => {
     captureRequested = Boolean(enabled)
     microphoneStream?.getAudioTracks().forEach((track) => {
@@ -126,6 +141,7 @@ export function useWebRTC(options = {}) {
       if (!remoteStream.getTracks().some((track) => track.id === event.track.id)) {
         remoteStream.addTrack(event.track)
       }
+      resumePlayback()
     }
 
     pc.onconnectionstatechange = () => {
@@ -270,6 +286,7 @@ export function useWebRTC(options = {}) {
     sessionIdValue = 0
     const video = document.getElementById('video')
     if (video) video.srcObject = null
+    if (onPlaybackState) onPlaybackState('idle')
     notifyConnection('closed')
   }
 
@@ -280,7 +297,9 @@ export function useWebRTC(options = {}) {
   return {
     startPlay,
     stopPlay,
+    resumePlayback,
     setCaptureEnabled,
+    getCaptureRequested,
     interruptVoice,
     acknowledgeBoardDisplay,
   }

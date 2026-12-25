@@ -236,3 +236,34 @@ test('手動中斷或手動連線失敗後不再自動重連', async (t) => {
   await settle()
   assert.equal(offers, 2)
 })
+
+test('瀏覽器擋下有聲播放時回報 blocked，點擊後恢復；並回報目前的收音請求', async (t) => {
+  const peers = fakeBrowser(t, async () => (
+    { ok: true, json: async () => ({ sessionid: 7, sdp: 'answer', type: 'answer' }) }
+  ))
+  let allowed = false
+  const video = { play: async () => {
+    if (!allowed) throw Object.assign(new Error('gesture'), { name: 'NotAllowedError' })
+  } }
+  globalThis.document.getElementById = id => id === 'video' ? video : null
+  const states = []
+  const rtc = useWebRTC({ onPlaybackState: state => states.push(state) })
+  await rtc.startPlay()
+  peers[0].ontrack({ track: { id: 'audio' } })
+  await settle()
+  assert.equal(states.at(-1), 'blocked')
+  allowed = true
+  await rtc.resumePlayback()
+  assert.equal(states.at(-1), 'playing')
+  assert.equal(rtc.getCaptureRequested(), false)
+  rtc.setCaptureEnabled(true)
+  assert.equal(rtc.getCaptureRequested(), true)
+  rtc.stopPlay()
+  assert.equal(states.at(-1), 'idle')
+})
+
+test('App 只取用 useWebRTC 有提供的方法', () => {
+  const used = appSource.match(/const \{([^}]*)\} = webrtc\n/)[1].split(',').map(name => name.trim()).filter(Boolean)
+  const offered = useWebRTC()
+  assert.deepEqual(used.filter(name => typeof offered[name] !== 'function'), [])
+})

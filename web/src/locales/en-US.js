@@ -371,6 +371,7 @@ export default {
     recordStop: 'Recording saved, click download button to get the video',
     recordStopSimple: 'Recording saved',
     recordStopFailed: 'Failed to stop recording',
+    recordInterrupted: 'The connection ended; the unfinished recording was discarded',
     noRecordFile: 'No recording file available',
     downloading: 'Starting download...',
     messageFailed: 'Failed to send message, please try again',

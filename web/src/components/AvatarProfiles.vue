@@ -114,7 +114,8 @@ async function saveAndApplyFromParent() {
   try { await saveAndApply() } catch (e) { error.value = e.message; throw e } finally { busy.value = false }
 }
 function cloneProfile() {
-  const p = structuredClone(toRaw(profile.value))
+  // Edited sections hold nested reactive proxies, which structuredClone refuses.
+  const p = JSON.parse(JSON.stringify(profile.value))
   p.id = 'role_' + crypto.randomUUID().replaceAll('-', '').slice(0,12); p.name += ' 副本'
   draft.value.profiles.push(p); selected.value = p.id
 }

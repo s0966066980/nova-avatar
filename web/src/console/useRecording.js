@@ -2,13 +2,20 @@
 // SPDX-License-Identifier: Apache-2.0
 // Derived from Kedreamix/Linly-Talker-Stream (Apache-2.0); split out of web/src/App.vue.
 // Modified by HongXian0903, 2026. See LICENSE and NOTICE.
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { downloadMedia } from '../mediaDownload.js'
 
 // Server-side recording of the current session plus download of the last file.
 export function useRecording({ sessionId, showNotification, t }) {
   const isRecording = ref(false)
   const lastRecordFile = ref(null)  // 最後一次錄製的檔案資訊
+
+  // The server discards an unfinished recording when its session ends.
+  watch(sessionId, () => {
+    if (!isRecording.value) return
+    isRecording.value = false
+    showNotification(t('notifications.recordInterrupted'), 'warning')
+  })
 
   const startRecord = async () => {
     if (!sessionId.value) {
