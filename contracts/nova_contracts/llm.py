@@ -779,6 +779,9 @@ class RetrievalRequest(ContractModel):
     dataset_ids: tuple[str, ...]
     # Empty: every document of the datasets.
     document_ids: tuple[str, ...] = ()
+    # The turn before, so that a follow-up ("what is it used for?") finds its topic. It
+    # never decides whether this question matches.
+    previous_question: str = ""
 
 
 class Retrieval(ContractModel):

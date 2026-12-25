@@ -147,6 +147,32 @@ class KnowledgeTurnTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(llm.calls, 0)
         self.assertFalse([e for e in self.events if e["type"] == "rag_retrieval" and e["turn_id"] == old["turn_id"]])
 
+    async def test_retrieval_gets_the_question_before_until_the_visitor_changes(self):
+        asked = []
+
+        async def retrieve(request: RetrievalRequest):
+            asked.append((request.question, request.previous_question))
+            return Retrieval(status="empty", sources=())
+
+        async def ask(question):
+            await self.session.start_text_turn(question, interrupt=True)
+            await self.session._turn_task
+
+        with answering(self.session, "一般回答"), patch.object(self.session._llm, "retrieve", retrieve):
+            await ask("HBM 是什麼？")
+            await ask("那有哪些公司在做？")
+            # A handoff retrieves once more within the same turn.
+            await self.session._answer_inputs(
+                "那有哪些公司在做？", self.session._asked[0], self.session._generation)
+            self.session.reset_conversation()
+            await ask("它的缺點呢？")
+        self.assertEqual(asked, [
+            ("HBM 是什麼？", ""),
+            ("那有哪些公司在做？", "HBM 是什麼？"),
+            ("那有哪些公司在做？", "HBM 是什麼？"),
+            ("它的缺點呢？", ""),
+        ])
+
     async def test_turn_uses_its_profiles_document_filter(self):
         config = Config()
         config.profile_id = "main"

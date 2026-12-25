@@ -488,6 +488,41 @@ def test_retrieve_filters_by_dataset_and_document_and_single_doc_delete(
         service.close()
 
 
+def test_a_follow_up_finds_its_topic_but_never_turns_a_miss_into_a_match(
+    tmp_path: Path,
+    embedding_server: _MockEmbeddingServer,
+    monkeypatch,
+):
+    # One axis per topic: a passage scores by how much of its topic the question names.
+    axes = ("記憶體", "矽光子", "用途")
+
+    def vector(text: str, dim: int) -> list[float]:
+        values = [float(axis in text) for axis in axes] + [0.0] * (dim - len(axes))
+        values[-1] = 0.0 if any(values) else 1.0
+        length = sum(value * value for value in values) ** 0.5
+        return [value / length for value in values]
+
+    monkeypatch.setitem(globals(), "_deterministic_vector", vector)
+    service = _make_service(tmp_path, embedding_server, threshold=0.4)
+    try:
+        dataset = asyncio.run(service.create_dataset(CreateDatasetRequest(name="晶片")))
+        for name in ("記憶體", "矽光子"):
+            asyncio.run(service.create_text_document(CreateTextDocumentRequest(
+                dataset_id=dataset.id, name=f"{name}.md", content=f"{name}的用途說明")))
+
+        def ask(question: str, previous: str = ""):
+            return asyncio.run(service.retrieve(RetrievalRequest(
+                question=question, dataset_ids=(dataset.id,), previous_question=previous)))
+
+        for topic in ("記憶體", "矽光子"):
+            found = ask("用途呢", f"{topic}是什麼")
+            assert found.sources[0].document_name == f"{topic}.md"
+            assert len({source.document_id for source in found.sources}) == len(found.sources)
+        assert ask("講個笑話", "記憶體是什麼").status == "empty"
+    finally:
+        service.close()
+
+
 def test_model_mismatch_blocks_retrieval_until_reindex(
     tmp_path: Path,
     embedding_server: _MockEmbeddingServer,

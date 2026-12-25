@@ -212,6 +212,9 @@ class VoiceTurnSession:
         self._rules_snapshot = None
         self._assistant_profile_snapshot = None
         self._web_cache = EvidenceCache()
+        # The current turn's (id, question) and the question before it, for follow-ups.
+        self._asked = ("", "")
+        self._previous_question = ""
         self._rag_snapshot = {"enabled": False, "dataset_ids": []}
         self._circuit_breaker = ReplyCircuitBreaker(clock=clock)
         # Set per visitor turn: the open breaker ends the turn with a fixed
@@ -1116,6 +1119,9 @@ class VoiceTurnSession:
 
     async def _answer_inputs(self, text, turn_id, generation) -> Optional[AnswerInputs]:
         """Attachments and bounded retrieval; ``None`` once the turn is stale."""
+        if turn_id != self._asked[0]:  # a handoff retrieves again within one turn
+            self._previous_question = self._asked[1]
+            self._asked = (turn_id, str(text))
         return await run_input_stages(
             StageContext(self, turn_id, generation, retrieval_budget=RETRIEVAL_BUDGET_SECONDS), text)
 
@@ -2133,6 +2139,7 @@ class VoiceTurnSession:
         """Forget this source's visitor content, preserving locale and capture preferences."""
         self._llm.clear_history(SessionRef(session_id=self.sessionid))
         self._web_cache.clear()
+        self._asked, self._previous_question = ("", ""), ""
         self.attachments.clear()
         self._composer_editing = False
         self._composer_has_draft = False

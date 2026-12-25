@@ -30,6 +30,7 @@ async def retrieval_stage(ctx: StageContext, inputs: AnswerInputs) -> Optional[A
             question=str(inputs.text), dataset_ids=tuple(selection["dataset_ids"]),
             document_ids=(tuple(selection["document_ids"])
                           if selection.get("document_scope") == "selected" else ()),
+            previous_question=ctx.previous_question,
         )), ctx.retrieval_budget)).model_dump(mode="json")
     except asyncio.TimeoutError:
         result = {"status": "timeout", "sources": []}

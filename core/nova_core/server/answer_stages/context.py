@@ -80,6 +80,11 @@ class StageContext:
         return self._session._rag_snapshot
 
     @property
+    def previous_question(self) -> str:
+        """What the visitor asked in the turn before this one; empty at the start."""
+        return self._session._previous_question
+
+    @property
     def web_cache(self) -> Any:
         return self._session._web_cache
 
