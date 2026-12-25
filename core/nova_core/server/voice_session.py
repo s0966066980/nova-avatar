@@ -367,7 +367,6 @@ class VoiceTurnSession:
         self._refresh_gate()
 
     def _prepare_sync(self) -> None:
-        self.config.asr.mode = "server"
         self.config.vad.type = "silero"
         self._segmenter = create_segmenter(self.config.vad, self.config)
         self._segmenter.vad.ensure_ready()

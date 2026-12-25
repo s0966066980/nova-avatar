@@ -40,7 +40,6 @@ VAD_ENGINE_META = {
 # 前端可調的 VAD 數值引數與取值範圍
 VAD_RANGES = {
     "threshold": (0.1, 0.95),
-    "aggressiveness": (0, 3),
     "min_speech_ms": (50, 2000),
     "min_silence_ms": (100, 3000),
     "speech_pad_ms": (0, 1000),
@@ -69,25 +68,21 @@ def list_vad_engines() -> list:
 
 
 def vad_snapshot(config) -> Dict[str, Any]:
-    """VAD 當前配置 + 是否真的會生效（瀏覽器識別時服務端拿不到音訊）"""
+    """VAD 當前配置 + 是否真的會生效"""
     vad = getattr(config, "vad", None)
-    asr_mode = "server"
     if vad is None:
-        return {"supported": False, "engines": list_vad_engines(), "asr_mode": asr_mode}
+        return {"supported": False, "engines": list_vad_engines()}
 
     return {
         "supported": True,
         "enabled": bool(vad.enabled),
         "type": vad.type,
         "threshold": float(vad.threshold),
-        "aggressiveness": int(vad.aggressiveness),
         "min_speech_ms": int(vad.min_speech_ms),
         "min_silence_ms": int(vad.min_silence_ms),
         "speech_pad_ms": int(vad.speech_pad_ms),
         "sample_rate": int(vad.sample_rate),
         "engines": list_vad_engines(),
-        "asr_mode": asr_mode,
-        # 只有音訊送到後端（服務端識別）時，服務端 VAD 才有音訊可分析
         "effective": bool(vad.enabled),
     }
 
@@ -130,7 +125,6 @@ def apply_vad_settings(config, params: Dict[str, Any]) -> Dict[str, Any]:
     for name in VAD_RANGES:
         if name in params and params[name] is not None:
             setattr(vad, name, _clamp_number(name, params[name], getattr(vad, name)))
-    config.asr.mode = "server"
 
     # 引擎引數變了就重建單例；順手預熱，避免第一次識別時才報缺依賴
     warmup_error = ""
@@ -156,7 +150,6 @@ def apply_vad_settings(config, params: Dict[str, Any]) -> Dict[str, Any]:
 STT_ENGINE_META = stt_section.ENGINE_META
 STT_MODEL_SIZES = stt_section.MODEL_SIZES
 STT_MODELS_BY_ENGINE = stt_section.MODELS_BY_ENGINE
-STT_LANGUAGES = stt_section.LANGUAGES
 STT_DEVICES = stt_section.DEVICES
 
 
@@ -239,15 +232,12 @@ def stt_snapshot(config) -> Dict[str, Any]:
     return {
         "type": asr.type,
         "model_size": asr.model_size,
-        "language": asr.language,
         "device": asr.device,
-        "mode": "server",
         "engines": _stt_catalog(),
         "model_sizes": list(STT_MODEL_SIZES),
         "models_by_engine": {
             key: list(values) for key, values in STT_MODELS_BY_ENGINE.items()
         },
-        "languages": list(STT_LANGUAGES),
         "devices": list(STT_DEVICES),
     }
 
@@ -291,7 +281,6 @@ def apply_stt_settings(
     _require_no_sessions(session_count)
     engine = str(params.get("type", config.asr.type)).strip().lower()
     model_size = str(params.get("model_size", config.asr.model_size)).strip()
-    language = str(params.get("language", config.asr.language)).strip().lower()
     device = str(params.get("device", config.asr.device)).strip().lower()
     if engine not in STT_ENGINE_META:
         raise SettingsError(f"不支援的 STT 引擎: {engine}")
@@ -303,8 +292,6 @@ def apply_stt_settings(
         )
     if model_size not in STT_MODELS_BY_ENGINE[engine]:
         raise SettingsError(f"不支援的 {STT_ENGINE_META[engine]['label']} 模型: {model_size}")
-    if language not in STT_LANGUAGES:
-        raise SettingsError(f"不支援的識別語言: {language}")
     if device not in STT_DEVICES:
         raise SettingsError(f"不支援的運算裝置: {device}")
 
@@ -313,10 +300,8 @@ def apply_stt_settings(
     except ServiceError as exc:
         raise SettingsError(f"STT 預熱失敗: {exc}", status=500) from exc
 
-    config.asr.mode = "server"
     config.asr.type = engine
     config.asr.model_size = model_size
-    config.asr.language = language
     config.asr.device = device
     shared.persist_runtime_overrides(config)
     return stt_snapshot(config)

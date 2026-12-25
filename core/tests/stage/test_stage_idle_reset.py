@@ -54,7 +54,7 @@ class ScriptedSegmenter:
 class StageIdleResetTests(unittest.IsolatedAsyncioTestCase):
     def make_session(self, *, presenter="stage", seconds=DELAY, segment=None):
         config = SimpleNamespace(
-            asr=SimpleNamespace(type="whisper", model_size="base", language="zh"),
+            asr=SimpleNamespace(type="whisper", model_size="base"),
             vad=SimpleNamespace(),
             reply_streaming=SimpleNamespace(),
             stage=SimpleNamespace(idle_reset_seconds=seconds),

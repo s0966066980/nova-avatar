@@ -68,7 +68,7 @@ class KnowledgeTurnTests(unittest.IsolatedAsyncioTestCase):
         self.avatar = FakeAvatar()
         config = SimpleNamespace(
             model=SimpleNamespace(avatar_id="alpha"),
-            asr=SimpleNamespace(type="whisper", model_size="base", language="zh"),
+            asr=SimpleNamespace(type="whisper", model_size="base"),
             vad=SimpleNamespace(),
             reply_streaming=SimpleNamespace(),
         )

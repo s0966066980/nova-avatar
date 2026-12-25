@@ -312,14 +312,12 @@ class SettingsApiTests(unittest.TestCase):
         self.addCleanup(patcher.stop)
         self.addCleanup(release_vad_engine)
 
-    def test_snapshot_is_always_server_side(self):
+    def test_snapshot_reports_the_enabled_vad(self):
         from nova_core.server.runtime_settings import vad_snapshot
 
-        self.config.asr.mode = "browser"
         snapshot = vad_snapshot(self.config)
         self.assertTrue(snapshot["enabled"])
         self.assertTrue(snapshot["effective"])
-        self.assertEqual(snapshot["asr_mode"], "server")
 
     def test_silero_is_enforced_and_persisted(self):
         from nova_core.server.runtime_settings import SettingsError, apply_vad_settings
@@ -329,7 +327,6 @@ class SettingsApiTests(unittest.TestCase):
         result = apply_vad_settings(self.config, {"type": "silero"})
         self.assertEqual(result["type"], "silero")
         self.assertEqual(self.config.vad.type, "silero")
-        self.assertEqual(self.config.asr.mode, "server")
         self.assertTrue(self.persist.called)
 
     def test_values_are_clamped(self):

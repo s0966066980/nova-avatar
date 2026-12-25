@@ -104,7 +104,6 @@ from nova_core.server.runtime_settings.speech import (  # noqa: F401
     TTS_ENGINE_META,
     STT_MODEL_SIZES,
     STT_MODELS_BY_ENGINE,
-    STT_LANGUAGES,
     STT_DEVICES,
     EDGE_TTS_ZH_TW_VOICES,
     EDGE_TTS_ZH_TW_VOICE_IDS,

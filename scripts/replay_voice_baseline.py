@@ -109,7 +109,7 @@ async def replay_turn(
 ) -> dict:
     clock = FakeClock()
     config = SimpleNamespace(
-        asr=SimpleNamespace(type="fake", model_size="fake", language="fixture"),
+        asr=SimpleNamespace(type="fake", model_size="fake"),
         vad=SimpleNamespace(),
     )
     session = VoiceTurnSession(session_id, config, FakeAvatar(), clock=clock, llm=FakeLlm())

@@ -16,17 +16,15 @@ from nova_core.utils.logging import logger
 @dataclass
 class ASRConfig:
     """ASR 語音識別配置"""
-    mode: str = "server"  # 互動麥克風固定由 WebRTC 傳到伺服器
     type: str = "whisper"  # faster-whisper, the only STT engine
     model_size: str = "base"  # engine-specific model name or Hugging Face/local path
-    language: str = "zh"  # zh | en | auto；目前沒有作用，語音輪次一律自動偵測
     device: str = "auto"  # auto | cpu | cuda
     min_speech_ms: int = 450  # 短促咳嗽、敲擊等不送入 ASR／LLM
     min_audio_rms: float = 0.003  # int16 正規化後的最低音量
     min_confidence: float = 0.35  # 引擎提供信心分數時的最低接受值
 
 
-# The STT engines the console offers, with the model sizes and the language and device
+# The STT engines the console offers, with the model sizes and the device
 # choices of the settings form. A new engine adds an entry here.
 ENGINE_META = {
     "whisper": {
@@ -40,7 +38,6 @@ MODEL_SIZES = ("tiny", "base", "small", "medium", "large-v3", "turbo")
 MODELS_BY_ENGINE = {
     "whisper": MODEL_SIZES,
 }
-LANGUAGES = ("zh", "en", "auto")
 DEVICES = ("auto", "cpu", "cuda")
 
 # STT engines removed from the product; saved settings naming one load as

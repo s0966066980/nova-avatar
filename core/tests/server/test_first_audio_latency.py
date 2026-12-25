@@ -165,7 +165,7 @@ class VoiceSessionPreAnswerStageTests(unittest.IsolatedAsyncioTestCase):
         self.avatar = FakeAvatar()
         config = SimpleNamespace(
             model=SimpleNamespace(avatar_id="alpha"),
-            asr=SimpleNamespace(type="whisper", model_size="base", language="zh"),
+            asr=SimpleNamespace(type="whisper", model_size="base"),
             vad=SimpleNamespace(),
             reply_streaming=SimpleNamespace(),
             profile_rag={"enabled": True, "dataset_ids": ["a" * 32]},
@@ -262,7 +262,7 @@ class VoiceSessionClientOffsetTests(unittest.IsolatedAsyncioTestCase):
         self.clock = FakeClock(100.0)
         config = SimpleNamespace(
             model=SimpleNamespace(avatar_id="alpha"),
-            asr=SimpleNamespace(type="whisper", model_size="base", language="zh"),
+            asr=SimpleNamespace(type="whisper", model_size="base"),
             vad=SimpleNamespace(),
             reply_streaming=SimpleNamespace(),
         )

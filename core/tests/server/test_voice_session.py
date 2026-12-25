@@ -116,7 +116,7 @@ class VoiceTurnSessionTests(unittest.IsolatedAsyncioTestCase):
 
     def make_session(self, segment=None, *, clock=time.monotonic):
         config = SimpleNamespace(
-            asr=SimpleNamespace(type="whisper", model_size="base", language="zh"),
+            asr=SimpleNamespace(type="whisper", model_size="base"),
             vad=SimpleNamespace(),
             reply_streaming=SimpleNamespace(),
         )
@@ -550,7 +550,7 @@ class VoiceTurnSessionTests(unittest.IsolatedAsyncioTestCase):
 class ReplyModeBehaviorTests(unittest.IsolatedAsyncioTestCase):
     def make_session(self):
         config = SimpleNamespace(
-            asr=SimpleNamespace(type="whisper", model_size="base", language="zh"),
+            asr=SimpleNamespace(type="whisper", model_size="base"),
             vad=SimpleNamespace(),
             reply_streaming=SimpleNamespace(),
         )
@@ -828,7 +828,7 @@ class SessionThreadSafetyTests(unittest.IsolatedAsyncioTestCase):
 
     def make_session(self):
         config = SimpleNamespace(
-            asr=SimpleNamespace(type="whisper", model_size="base", language="zh"),
+            asr=SimpleNamespace(type="whisper", model_size="base"),
             vad=SimpleNamespace(enabled=False),
             reply_streaming=SimpleNamespace(),
             stage=SimpleNamespace(idle_greeting_seconds=60),

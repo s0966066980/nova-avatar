@@ -618,7 +618,6 @@ class SpeechSettingsTests(unittest.TestCase):
                 {
                     "type": "whisper",
                     "model_size": "small",
-                    "language": "auto",
                     "device": "cuda",
                 },
                 session_count=0,
@@ -627,7 +626,7 @@ class SpeechSettingsTests(unittest.TestCase):
         stt.apply_engine.assert_called_once_with(
             SttEngineSettings(engine="whisper", model_size="small", device="cuda"))
         self.assertEqual(result["model_size"], "small")
-        self.assertEqual((config.asr.device, config.asr.language), ("cuda", "auto"))
+        self.assertEqual(config.asr.device, "cuda")
         persist.assert_called_once()
 
     def test_stt_engine_the_service_cannot_load_is_not_committed(self):
@@ -663,12 +662,10 @@ class SpeechSettingsTests(unittest.TestCase):
         config = dict_to_config({"asr": {
             "type": "funasr",
             "model_size": "Fun-ASR-Nano-2512",
-            "language": "auto",
             "output_script": "simplified",
         }})
         self.assertEqual(config.asr.type, "whisper")
         self.assertEqual(config.asr.model_size, "small")
-        self.assertEqual(config.asr.language, "auto")
         self.assertFalse(hasattr(config.asr, "output_script"))
 
     def test_removed_qwen_speech_engines_are_rejected(self):

@@ -683,8 +683,6 @@ class LLMHistoryTransactionTests(unittest.TestCase):
 class SemanticFragmenterTests(unittest.TestCase):
     def test_strong_minimum_joins_short_sentences_before_tts(self):
         fragmenter = SemanticFragmenter(
-            soft_limit_chars=72,
-            hard_limit_chars=120,
             strong_min_chars=72,
         )
 
@@ -829,7 +827,7 @@ class SemanticFragmenterTests(unittest.TestCase):
         self.assertEqual(emitted, [])
 
     def test_number_sequences_and_decimal_points_stay_intact(self):
-        fragmenter = SemanticFragmenter(soft_limit_chars=24, hard_limit_chars=32)
+        fragmenter = SemanticFragmenter()
         number = "12345678901234567890123456789012"
 
         fragments = fragmenter.feed(f"版本號碼 {number} 還有後續")

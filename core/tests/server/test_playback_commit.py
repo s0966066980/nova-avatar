@@ -27,7 +27,7 @@ def committing(session):
 class PlaybackCommitTests(unittest.IsolatedAsyncioTestCase):
     def make_session(self):
         config = SimpleNamespace(
-            asr=SimpleNamespace(type="whisper", model_size="base", language="zh"),
+            asr=SimpleNamespace(type="whisper", model_size="base"),
             vad=SimpleNamespace(),
             reply_streaming=SimpleNamespace(),
         )

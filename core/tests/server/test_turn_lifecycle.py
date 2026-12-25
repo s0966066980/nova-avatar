@@ -21,7 +21,7 @@ pytestmark = pytest.mark.conversation
 
 def make_session():
     config = SimpleNamespace(
-        asr=SimpleNamespace(type="whisper", model_size="base", language="zh"),
+        asr=SimpleNamespace(type="whisper", model_size="base"),
         vad=SimpleNamespace(),
         reply_streaming=SimpleNamespace(),
     )

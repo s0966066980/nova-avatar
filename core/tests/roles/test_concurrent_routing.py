@@ -111,7 +111,7 @@ class _Answer:
 def _streaming_config(**extra):
     return SimpleNamespace(
         model=SimpleNamespace(avatar_id="alpha"),
-        asr=SimpleNamespace(type="whisper", model_size="base", language="zh"),
+        asr=SimpleNamespace(type="whisper", model_size="base"),
         vad=SimpleNamespace(),
         reply_streaming=SimpleNamespace(),
         **extra,
