@@ -20,8 +20,6 @@ export function useConsoleConnection({
   avatarSpeaking,
   backendReady,
   modelReady,
-  appSettings,
-  startRecord,
   showNotification,
   t
 }) {
@@ -49,18 +47,10 @@ export function useConsoleConnection({
     handsFreePaused.value = true
 
     try {
-      // 使用設定中的 STUN 配置
       const newSessionId = await openSession()
       if (newSessionId) {
         sessionId.value = newSessionId
         showNotification(t('notifications.connectSuccess'), 'success')
-      }
-
-      if (attempt !== connectionAttempt) return
-      if (appSettings.value.autoRecord) {
-        setTimeout(() => {
-          if (attempt === connectionAttempt && connectionStatus.value === 'connected') startRecord()
-        }, 1000)
       }
     } catch (error) {
       if (attempt !== connectionAttempt || error.name === 'AbortError') return

@@ -7,7 +7,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { loadComponent, mount, all, button, textContent, settle } from './helpers/componentHarness.js'
-import { useRuntimeSettings } from '../src/composables/useRuntimeSettings.js'
 
 const url = name => new URL(`../src/components/${name}`, import.meta.url)
 const stubs = {

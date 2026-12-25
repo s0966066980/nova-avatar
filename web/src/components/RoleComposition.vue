@@ -228,6 +228,7 @@ import {
   reconcile, savePlan, scopesFrom, weatherHolder
 } from '../roles/roleComposition.js'
 import RoleHandoffFields from './RoleHandoffFields.vue'
+import RoleSaveState from './RoleSaveState.vue'
 import RoleTopology from './RoleTopology.vue'
 import RoleTransitions from './RoleTransitions.vue'
 
@@ -235,17 +236,6 @@ const emit = defineEmits(['edit-profile', 'notification'])
 const { roleRequest, roleLibrary, roleCompatibility, applyComposition, libraryRuntime: roleRuntime } = useRoles()
 const { speech } = useRuntimeSettings()
 
-// Save state of one scope, shown in its header.
-const RoleSaveState = { props: ['scope'], setup(props) {
-  return () => {
-    const s = props.scope
-    const [cls, icon, text] = s.status === 'saving' ? ['busy', 'bi bi-arrow-repeat spin', '儲存中…']
-      : s.status === 'error' ? ['err', 'bi bi-exclamation-octagon', '儲存失敗，草稿仍保留']
-      : isDirty(s) ? ['dirty', 'bi bi-exclamation-triangle', '有未儲存的變更']
-      : ['', 'bi bi-check-circle', s.base.revision ? `已儲存${s.savedAt ? ` · ${s.savedAt}` : ` · 第 ${s.base.revision} 版`}` : '']
-    return text ? h('span', { class: ['rc-save-state', cls], role: 'status' }, [h('i', { class: icon, 'aria-hidden': 'true' }), text]) : null
-  }
-} }
 const INLINE_FIELDS = ['announcement', 'enabled', 'profile_id', 'tools.weather.enabled']
 // A failed save of one scope; the other scopes are untouched.
 const RoleScopeError = { props: ['scope', 'name'], emits: ['use-latest', 'overwrite', 'reload'], setup(props, { emit: send }) {
@@ -711,12 +701,6 @@ defineExpose({ dirtyCount: computed(() => dirtyKeys.value.length), select, load 
 .role-compose .rc-section-title{display:flex;align-items:center;gap:var(--s2);font-size:var(--rc-sm);font-weight:700;padding-bottom:var(--s1);border-bottom:1px solid var(--border)}
 .role-compose .rc-section-title i{color:var(--brand)}
 .role-compose .rc-step{font-family:var(--font-mono);font-size:11px;color:var(--text-3);font-weight:500;margin-left:auto}
-.role-compose .rc-compat{display:grid;gap:4px;margin:0;padding:0;list-style:none}
-.role-compose .rc-compat li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--s2);font-size:var(--rc-xs);align-items:start}
-.role-compose .rc-compat li b{font-weight:600;color:var(--text)}
-.role-compose .rc-compat li span{color:var(--text-3);overflow-wrap:anywhere}
-.role-compose .rc-compat li.ok>i{color:var(--ok)}
-.role-compose .rc-compat li.bad>i,.role-compose .rc-compat li.bad span{color:var(--danger)}
 .role-compose .rc-cand{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:var(--s3);align-items:center;padding:var(--s3);border:1px solid var(--border);border-radius:var(--radius-md);background:var(--bg-raised)}
 .role-compose .rc-cand b{display:block}
 .role-compose .rc-cand small{color:var(--text-3);font-size:var(--rc-xs);overflow-wrap:anywhere}
@@ -791,12 +775,11 @@ defineExpose({ dirtyCount: computed(() => dirtyKeys.value.length), select, load 
 .role-compose .rc-dialog-body h3{font-size:var(--rc-lg)}
 .role-compose .rc-dialog-body p{font-size:var(--rc-sm);color:var(--text-2);line-height:1.6}
 .role-compose .rc-dialog-acts{display:flex;justify-content:flex-end;gap:var(--s2);padding:var(--s3) var(--s5);border-top:1px solid var(--border);background:var(--bg-raised)}
-/* 較窄：所選成員改單欄；組合列的說明收起 */
+/* 較窄：所選成員改單欄 */
 @media (max-width:1560px){
   .role-compose .rc-ed-body{grid-template-columns:minmax(0,1fr);align-content:start;overflow-y:auto;overscroll-behavior:contain}
   .role-compose .rc-ed-body .rc-col{overflow:visible;min-height:auto}
   .role-compose .rc-col+.rc-col{border-left:0;border-top:1px solid var(--border)}
-  .role-compose .rc-wide{display:none}
 }
 @media (max-height:820px){
   .role-compose .rc-topo{max-height:10.5rem}

@@ -9,7 +9,6 @@ export const MAX_ENABLED = 5
 export const MAX_MEMBERS = 29
 export const HANDOFF_FIELDS = ['description', 'rules', 'announcement', 'announcement_en']
 export const EFFECTS = { fade: '淡入淡出', slide_left: '向左滑動', slide_right: '向右滑動', zoom: '縮放' }
-export const DEFAULT_TRANSITION = { kind: 'effect', effect: 'fade', duration: 0.6, asset_id: '' }
 
 const clone = value => JSON.parse(JSON.stringify(value))
 const pick = (source, keys) => Object.fromEntries(keys.map(key => [key, source?.[key] ?? '']))

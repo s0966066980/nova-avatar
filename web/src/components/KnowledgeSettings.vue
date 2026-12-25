@@ -134,6 +134,8 @@
 <script setup>
 import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
 import { normalizeKnowledgeSelection, toggleDataset, selectionError, knowledgeScopeLabel } from '../knowledgeScope.js'
+import { knowledgeApi } from '../knowledge/api.js'
+import { formatScore } from '../knowledge/format.js'
 
 const props = defineProps({
   modelValue: { type: Object, required: true },
@@ -156,11 +158,6 @@ const update = changes => emit('update:modelValue', { ...selection.value, ...cha
 const chooseDataset = (id, checked) => emit('update:modelValue', toggleDataset(selection.value, id, checked))
 const chooseDocument = (id, checked) => update({ document_ids: checked ? [...new Set([...selection.value.document_ids, id])] : selection.value.document_ids.filter(x => x !== id) })
 
-function formatScore(score) {
-  if (typeof score !== 'number' || !Number.isFinite(score)) return ''
-  return `相似度 ${score.toFixed(3)}（${(score * 100).toFixed(1)}%）`
-}
-
 function documentStatus(doc) {
   const count = `${doc.chunk_count ?? 0} 個片段`
   if (doc.status === 'ready') return `解析完成 · ${count}`
@@ -174,25 +171,19 @@ function documentStatus(doc) {
   return `解析狀態未知 · ${count}`
 }
 
-async function readJson(response) {
-  const body = await response.json()
-  if (!response.ok || body.code !== 0) throw Error(body.msg || '知識庫請求失敗')
-  return body.data
-}
-
 async function refresh() {
   const current = ++generation
   loading.value = true; loadError.value = ''; statusError.value = ''; ready.value = false
   documentLists.value = {}
   try {
-    const status = await readJson(await fetch('/api/knowledge/status'))
+    const status = await knowledgeApi.getStatus()
     if (current !== generation) return
     configured.value = Boolean(status.configured)
     embeddingModel.value = status.embedding_model || ''
     statusError.value = status.error || ''
     const isReady = Boolean(status.ready)
     if (!configured.value || !isReady) return
-    const data = await readJson(await fetch('/api/knowledge/datasets'))
+    const data = await knowledgeApi.listDatasets()
     if (current !== generation) return
     datasets.value = data.datasets || []; ready.value = true
     await Promise.all(selection.value.dataset_ids.map(id => loadDocuments(id)))
@@ -205,7 +196,7 @@ async function loadDocuments(id, page = 1) {
   const current = generation
   const entry = documentLists.value[id] = { documents: page > 1 ? documentLists.value[id]?.documents || [] : [], loading: true, error: '', page, has_more: false }
   try {
-    const data = await readJson(await fetch(`/api/knowledge/datasets/${encodeURIComponent(id)}/documents?page=${page}`))
+    const data = await knowledgeApi.listDocuments(id, page)
     if (current !== generation) return
     entry.documents = [...entry.documents, ...data.documents]; entry.has_more = data.has_more
   } catch (error) { if (current === generation) entry.error = error.message }
@@ -216,10 +207,7 @@ async function runTest() {
   const current = ++testGeneration
   testing.value = true; testError.value = ''; testResult.value = null
   try {
-    const result = await readJson(await fetch('/api/knowledge/test', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ profile_id: props.profileId, selection: selection.value, question: testQuestion.value.trim() })
-    }))
+    const result = await knowledgeApi.testProfileScope(props.profileId, selection.value, testQuestion.value.trim())
     if (current === testGeneration) testResult.value = result
   } catch (error) { if (current === testGeneration) testError.value = error.message }
   finally { if (current === testGeneration) testing.value = false }
