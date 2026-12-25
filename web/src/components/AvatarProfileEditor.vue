@@ -111,7 +111,7 @@
         <label v-if="usesGoogleVoice">聲線（Google Cloud）
           <select :value="profile.tts.ref_file || ''" @change="chooseVoice($event.target.value)">
             <option value="" disabled>請選擇聲線</option>
-            <option v-for="voice in googleVoiceOptions" :key="voice.id" :value="voice.id" :disabled="Boolean(voice.blocked)">{{ formatGoogleVoiceOptionLabel(voice) }}</option>
+            <option v-for="voice in googleVoiceOptions" :key="voice.id" :value="voice.id">{{ formatGoogleVoiceOptionLabel(voice) }}</option>
           </select>
         </label>
         <label v-else-if="usesEdgeVoice">聲線（台灣華語）
@@ -123,17 +123,11 @@
       </div>
       <p v-if="ttsEngineDescription">{{ ttsEngineDescription }}</p>
       <template v-if="usesGoogleVoice">
-        <div class="profile-quota-summary">
-          <div class="profile-quota-summary-text">
-            <strong>雲端語音額度護欄</strong>
-            <span>{{ googleQuotaSummaryText }}</span>
-          </div>
-          <button type="button" class="profile-quota-btn" :disabled="disabled" @click="$emit('open-google-quota')">
-            <i class="bi bi-shield-check" aria-hidden="true"></i> 前往管理額度護欄
-          </button>
+        <div class="profile-preview">
+          <button type="button" :disabled="disabled || refreshingGoogleVoices" @click="reloadGoogleVoices"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> 重新載入聲線</button>
+          <span v-if="googleVoicesError" role="alert">{{ googleVoicesError }}</span>
         </div>
-        <p v-if="googleCredentialsMissing" class="profile-alert" role="status">{{ googleCredentialsNotice }}</p>
-        <p v-if="googleProfileAlert.visible" class="profile-alert" :role="googleProfileAlert.severity === 'danger' ? 'alert' : 'status'">{{ googleProfileAlert.headline }}<template v-if="googleProfileAlert.details.length">：{{ googleProfileAlert.details.join('；') }}</template></p>
+        <p v-if="googleCredentialsMissing" class="profile-alert" role="status">伺服器端憑證尚未就緒：{{ GOOGLE_CREDENTIALS_HINT }}</p>
       </template>
       <p v-if="voiceProblem" id="profile-voice-problem" class="profile-alert" role="alert">{{ voiceProblem }}</p>
       <div class="profile-preview">
@@ -146,7 +140,7 @@
         <label>英文聲音
           <select v-model="profile.tts.voice_en_us">
             <option value="" disabled>請選擇英文聲音</option>
-            <option v-for="voice in googleEnglishVoiceOptions" :key="voice.id" :value="voice.id" :disabled="Boolean(voice.blocked)">{{ formatGoogleVoiceOptionLabel(voice) }}</option>
+            <option v-for="voice in googleEnglishVoiceOptions" :key="voice.id" :value="voice.id">{{ formatGoogleVoiceOptionLabel(voice) }}</option>
           </select>
         </label>
         <label for="profile-tts-speaking-rate">語速倍率（0.25–4.0）
@@ -169,7 +163,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import KnowledgeSettings from './KnowledgeSettings.vue'
 import CloudModelSettings from './CloudModelSettings.vue'
 import { EDGE_VOICES, GOOGLE_ENGLISH_VOICES, GOOGLE_VOICES, VOICE_SOURCE, switchTtsEngine, ttsVoiceProblem, voiceSourceOf } from '../voiceSelection.js'
-import { annotateGoogleVoicesWithQuota, classifyGoogleVoiceTier, evaluateGoogleQuotaAlert, formatGoogleVoiceOptionLabel, formatRemainingPct, googleCredentialsHint } from '../googleTtsQuota.js'
+import { formatGoogleVoiceOptionLabel, GOOGLE_CREDENTIALS_HINT } from '../googleVoices.js'
 import { useRuntimeSettings } from '../composables/useRuntimeSettings'
 import { STORAGE_KEYS, LEGACY_STORAGE_KEYS, readMigratedStorage } from '../storageKeys.js'
 const profile = defineModel({ type: Object, required: true })
@@ -181,7 +175,7 @@ function updateQuality(change) {
   profile.value.mouth_quality = { ...quality.value, ...change }
 }
 const props = defineProps({ defaultQuality: Object, avatars: { type: Array, default: () => [] }, endpoints: { type: Array, default: () => [] }, initialSection: { type: String, default: 'identity' }, sessionId: { type: Number, default: 0 }, disabled: Boolean })
-defineEmits(['restore-rules', 'open-knowledge-workbench', 'open-google-quota'])
+defineEmits(['restore-rules', 'open-knowledge-workbench'])
 const section = ref(props.initialSection)
 function updateWeb(patch) { profile.value.web_search = { enabled: false, allowed_domains: [], ...profile.value.web_search, ...patch } }
 // Profiles saved before the venue identity existed have no block; treat it as empty.
@@ -204,7 +198,7 @@ const sections = [
 ]
 const ruleFields = [{ key: 'activation', label: '何時使用看板' }, { key: 'speech', label: '口語回覆規則' }, { key: 'board', label: '看板內容規則' }]
 // A voice is an Edge or Google voice name; the server rejects file paths.
-const { speech, previewProfileVoice } = useRuntimeSettings()
+const { speech, previewProfileVoice, refreshingGoogleVoices, refreshGoogleTtsVoices } = useRuntimeSettings()
 const voiceProblem = computed(() => ttsVoiceProblem(profile.value.tts, speech.tts.engines))
 function chooseVoice(id) { profile.value.tts.ref_file = id }
 // Server catalog labels carry each engine's usage restriction (e.g. Edge TTS is development only).
@@ -219,41 +213,21 @@ const edgeVoiceOptions = computed(() => {
     ? [...listed, { id: current, name: current }]
     : listed
 })
-const googleVoiceOptions = computed(() => {
-  const listed = speech.tts.google_voices?.length ? speech.tts.google_voices : GOOGLE_VOICES
-  const annotated = annotateGoogleVoicesWithQuota(listed, speech.tts.google_tts_quota)
-  const current = profile.value.tts.ref_file
-  return current && !annotated.some(voice => voice.id === current)
-    ? annotateGoogleVoicesWithQuota([...annotated, { id: current, name: current, gender: 'neutral' }], speech.tts.google_tts_quota)
-    : annotated
-})
-const googleEnglishVoiceOptions = computed(() => {
-  const listed = speech.tts.google_english_voices?.length ? speech.tts.google_english_voices : GOOGLE_ENGLISH_VOICES
-  const annotated = annotateGoogleVoicesWithQuota(listed, speech.tts.google_tts_quota)
-  const current = profile.value.tts.voice_en_us
-  return current && !annotated.some(voice => voice.id === current)
-    ? annotateGoogleVoicesWithQuota([...annotated, { id: current, name: current, gender: 'neutral' }], speech.tts.google_tts_quota)
-    : annotated
-})
+function withCurrentVoice(listed, current) {
+  return current && !listed.some(voice => voice.id === current)
+    ? [...listed, { id: current, name: current, gender: 'neutral' }]
+    : listed
+}
+const googleVoiceOptions = computed(() => withCurrentVoice(
+  speech.tts.google_voices?.length ? speech.tts.google_voices : GOOGLE_VOICES, profile.value.tts.ref_file))
+const googleEnglishVoiceOptions = computed(() => withCurrentVoice(
+  speech.tts.google_english_voices?.length ? speech.tts.google_english_voices : GOOGLE_ENGLISH_VOICES, profile.value.tts.voice_en_us))
+const googleVoicesError = ref('')
+async function reloadGoogleVoices() {
+  googleVoicesError.value = ''
+  try { await refreshGoogleTtsVoices() } catch (error) { googleVoicesError.value = error.message }
+}
 const googleCredentialsMissing = computed(() => Boolean(speech.tts.google_tts_credentials && !speech.tts.google_tts_credentials.ready))
-const googleCredentialsNotice = computed(() => `伺服器端憑證尚未就緒：${googleCredentialsHint(speech.tts.google_tts_credentials)}`)
-const googleQuotaSummaryText = computed(() => {
-  const credReady = speech.tts.google_tts_credentials?.ready
-  const credText = credReady ? '憑證已就緒' : '憑證尚未就緒'
-  const tier = classifyGoogleVoiceTier(profile.value.tts.ref_file)
-  const tierInfo = speech.tts.google_tts_quota?.tiers?.[tier]
-  if (!tierInfo) return `${credText} · 可至「訪客互動與語音辨識」分頁檢視各階級免費額度`
-  const pct = formatRemainingPct(tierInfo.remaining_pct)
-  return `${credText} · 目前聲線階級（${tier}）剩餘 ${pct}`
-})
-const googleProfileAlert = computed(() => evaluateGoogleQuotaAlert({
-  type: profile.value.tts.type,
-  ref_file: profile.value.tts.ref_file,
-  voice_en_us: profile.value.tts.voice_en_us,
-  google_voices: speech.tts.google_voices,
-  google_english_voices: speech.tts.google_english_voices,
-  google_tts_quota: speech.tts.google_tts_quota,
-}))
 function updateSpeakingRate(raw) {
   const value = Number(raw)
   profile.value.tts.speaking_rate = Number.isFinite(value) ? value : 1.0
@@ -400,6 +374,5 @@ defineExpose({ openSection: value => { section.value = value } })
 .quality-box input.std-range { padding: 0; border: none; height: 42px; accent-color: var(--brand); }
 .profile-sections{display:flex;gap:8px;flex-wrap:wrap;border-bottom:1px solid var(--border-default);padding-bottom:18px}.profile-sections button{display:flex;gap:7px;align-items:center}.profile-sections button[aria-pressed=true]{border-color:var(--brand-light);color:var(--brand-light);background:var(--bg-surface-elevated)}.profile-section{padding-top:24px}.profile-section h3{font-size:18px;margin:0 0 10px}.profile-section h4{font-size:15px;margin:16px 0}.profile-section p{font-size:13px;line-height:1.7;color:var(--text-secondary)}.profile-section label{display:flex;flex-direction:column;gap:8px;margin:16px 0;font-size:13px}.profile-section .profile-check{flex-direction:row;align-items:center}.profile-section .profile-alert{color:var(--warning);font-weight:600}.profile-section .profile-alert[role=alert]{color:var(--danger)}.profile-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 20px}.profile-section input,.profile-section textarea,.profile-section select{width:100%;padding:10px 12px;border:1px solid var(--border-default);border-radius:var(--radius-sm);background:var(--bg-input);color:var(--text-primary);font:inherit;box-sizing:border-box}.profile-section .profile-check input{width:auto}.profile-section textarea{resize:vertical;min-height:90px}.profile-section small{font-size:12px;color:var(--text-secondary)}.profile-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}.profile-editor button{padding:9px 12px;border:1px solid var(--border-default);border-radius:var(--radius-sm);background:var(--bg-surface);color:var(--text-primary);font-size:13px;cursor:pointer}.profile-editor :focus-visible{outline:2px solid var(--focus-ring);outline-offset:3px}.profile-editor summary{font-size:13px;cursor:pointer;padding:12px 0}@media(min-width:1280px) and (min-height:640px){.profile-sections{position:sticky;top:0;z-index:2;margin-top:-12px;padding-top:12px;background:var(--bg-surface)}}
 .profile-preview{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:16px 0;font-size:13px;color:var(--text-secondary)}.profile-preview button{display:flex;gap:7px;align-items:center}.profile-preview button:disabled{opacity:.55;cursor:not-allowed}.profile-section audio{display:block;width:100%;max-width:420px;margin:8px 0 16px}
-.profile-quota-summary{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:12px 0;padding:10px 12px;border:1px solid var(--border-default);border-radius:var(--radius-sm);background:var(--bg-surface-elevated)}.profile-quota-summary-text{display:flex;flex-direction:column;gap:2px;font-size:12.5px;color:var(--text-secondary)}.profile-quota-summary-text strong{color:var(--text-primary);font-size:13px}.profile-quota-btn{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 @media(max-width:700px){.profile-grid{grid-template-columns:1fr}.profile-sections button{flex:1;justify-content:center}}
 </style>

@@ -16,7 +16,6 @@ test('控制台忽略另一端問答與重置，只重播自己對話的已播�
     voiceState: { value: '' }, isRecordingVoice: { value: false }, isThinking: { value: false },
     chatMessages: { value: [] }, assistantStreamState: new Map(), ragByTurn: {},
     captionEpoch: { value: 0 }, stageBoard: { items: [] },
-    activeTtsType: { value: '' }, loadGoogleTtsQuota: async () => {},
     scrollMessagesToEnd() {},
     addMessage(text, type, properties) { context.chatMessages.value.push({ text, type, ...properties }) },
   }

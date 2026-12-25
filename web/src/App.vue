@@ -72,31 +72,6 @@ See LICENSE and NOTICE.
            頁面 A：即時演播控制台 (Studio Console View)
            ────────────────────────────────────────────────────────── -->
       <div class="page-view" :class="{ active: currentMainView === 'console' }" id="viewConsole">
-        <div
-          v-if="googleQuotaAlert.visible"
-          id="googleTtsQuotaBanner"
-          class="google-console-quota-banner"
-          :class="googleQuotaAlert.severity === 'danger' ? 'danger' : 'warning'"
-          role="alert"
-        >
-          <div class="google-console-quota-banner-content">
-            <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
-            <div>
-              <strong>{{ googleQuotaAlert.headline }}</strong>
-              <span v-if="googleQuotaAlert.details.length" class="google-console-quota-banner-details">
-                {{ googleQuotaAlert.details.join(' · ') }}
-              </span>
-            </div>
-          </div>
-          <button
-            type="button"
-            class="sample-btn"
-            @click="switchMainView('settings', 'interaction')"
-          >
-            <i class="bi bi-sliders" aria-hidden="true"></i> 前往額度設定
-          </button>
-        </div>
-
         <div class="studio-layout">
 
           <!-- 左側：對話調度與互動區 (studio-chat-panel) -->
@@ -513,7 +488,6 @@ import { useConsoleConnection } from './console/useConsoleConnection.js'
 import { useConsolePreferences } from './console/useConsolePreferences.js'
 import { renderMarkdown } from './markdown.js'
 import { useBackendHealth } from './console/useBackendHealth.js'
-import { useGoogleQuotaAlert } from './console/useGoogleQuotaAlert.js'
 
 const { t, setLocale, loadLocale } = useI18n()
 const { roleRuntime, roleLibrary, roleRequest, roleEvent } = useRoles()
@@ -534,13 +508,10 @@ const {
   loadVadSettings,
   applyVadSettings,
   runtime,
-  speech,
   loadSpeechSettings,
-  loadGoogleTtsQuota,
   isStageConfiguring,
   selectedBoardPreview
 } = useRuntimeSettings()
-const { activeTtsType, googleQuotaAlert } = useGoogleQuotaAlert({ roleRuntime, roleLibrary, speech, runtime })
 const handsFreeTalk = computed(() => Boolean(vad.enabled))
 
 const sessionId = ref(0)
@@ -711,7 +682,7 @@ const {
 const { handleVoiceEvent, handleVoiceTestStarted, handleVoiceTestFinished } = createVoiceEventHandler({
   composerRef, activeWebSearch, webByTurn, roleEvent, voiceTestPanelRef,
   voiceState, isRecordingVoice, isThinking, chatMessages, assistantStreamState,
-  ragByTurn, captionEpoch, stageBoard, activeTtsType, loadGoogleTtsQuota,
+  ragByTurn, captionEpoch, stageBoard,
   scrollMessagesToEnd, addMessage, getCurrentTime, showNotification, t,
   acknowledgeRenderedBoardItems
 })
@@ -976,51 +947,6 @@ onMounted(async () => {
 .rag-turn-references ol { padding-left: 20px; display: grid; gap: 8px; max-height: 240px; overflow: auto; }
 .rag-turn-references li { overflow-wrap: anywhere; }
 .rag-turn-references p { white-space: pre-wrap; color: var(--text-secondary); margin: 3px 0 0; line-height: 1.45; }
-
-.google-console-quota-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 16px;
-  margin: 10px 16px 0;
-  border-radius: var(--radius-sm);
-  font-size: 13px;
-  flex-shrink: 0;
-  color: var(--text);
-}
-
-.google-console-quota-banner.warning {
-  background: var(--warn-surface);
-  border: 1px solid var(--warn-border);
-}
-
-.google-console-quota-banner.warning i {
-  color: var(--warn);
-}
-
-.google-console-quota-banner.danger {
-  background: var(--danger-surface);
-  border: 1px solid var(--danger-border);
-}
-
-.google-console-quota-banner.danger i {
-  color: var(--danger);
-}
-
-.google-console-quota-banner-content {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.google-console-quota-banner-details {
-  display: block;
-  margin-top: 2px;
-  font-size: 12px;
-  color: var(--text-2);
-}
 
 @keyframes slideIn {
   from {

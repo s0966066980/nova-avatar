@@ -80,13 +80,6 @@ export function useSettingsNavigation({ initialTab, settingsContentRef }) {
     nextTick(() => globalThis.document?.getElementById(`railTab-${nextId}`)?.focus())
   }
 
-  const openGoogleQuotaSettings = () => {
-    selectSettingsTab('interaction')
-    nextTick(() => {
-      globalThis.document?.getElementById?.('googleTtsQuotaCard')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
-    })
-  }
-
   return {
     activeSettingsTab,
     roleSegment,
@@ -100,7 +93,6 @@ export function useSettingsNavigation({ initialTab, settingsContentRef }) {
     selectRoleSegment,
     handleSegmentKeydown,
     selectSettingsTab,
-    handleTabKeydown,
-    openGoogleQuotaSettings
+    handleTabKeydown
   }
 }

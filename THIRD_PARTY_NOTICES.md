@@ -32,7 +32,7 @@ the root Apache-2.0 license.
 | LLM | Ollama | Optional local OpenAI-compatible endpoint; not needed by default | Review the terms of the selected model and endpoint. |
 | LLM | Anthropic Claude, OpenAI GPT, Google Gemini Developer API, NVIDIA hosted NIM, or an operator-configured OpenAI-compatible endpoint | Optional API-key integrations for streamed text generation | Provider terms, model terms and usage charges apply to the operator's account. Nova Avatar bundles no API key or cloud model weights. |
 | TTS | Edge TTS | **Development only** | Still the development default. A non-public Microsoft endpoint with no formal commercial license, and it needs Internet access. Must not be used in a commercial deployment. |
-| TTS | Google Cloud Text-to-Speech (`googletts` engine) | Optional paid cloud engine; needs server-side credentials; local monthly free-tier quota guardrail ([details](#google-cloud-text-to-speech)) | **Paid API**: usage, billing and commercial terms follow the operator's Google Cloud Platform service agreement. |
+| TTS | Google Cloud Text-to-Speech (`googletts` engine) | Optional paid cloud engine; needs server-side credentials ([details](#google-cloud-text-to-speech)) | **Paid API**: usage, billing and commercial terms follow the operator's Google Cloud Platform service agreement. |
 | Avatar | MuseTalk | Supported; the path recommended by the review profile | Code is MIT; models and dependencies carry their own terms. |
 | Avatar | [FeatherTalk](https://github.com/anliyuan/FeatherTalk) | Optional external installation for streaming and offline character training | Upstream repository code is Apache-2.0. Review preprocessing and training weights, audio weights and each character’s sources and models separately. Nova Avatar does not distribute these files. |
 | Scene | Server-side green-screen compositing (`avatar/nova_render/scene/`) | Supported for MuseTalk green-screen avatars | Background images, videos, GIFs and source assets need a separate rights review. |
@@ -322,8 +322,8 @@ classification in its label.
 
 - Usage classification: **Paid API**
 - The optional character training workflow uses synthesized speech as the
-  soundtrack of a lip synchronization training video. The same monthly
-  quota ledger applies to live and offline synthesis.
+  soundtrack of a lip synchronization training video. Live and
+  offline synthesis are billed to the same Google Cloud project.
 - Role: optional cloud TTS engine (`googletts`) calling the documented Google
   Cloud Text-to-Speech REST API (`https://texttospeech.googleapis.com/v1/text:synthesize`
   and `https://texttospeech.googleapis.com/v1/voices`).
@@ -334,13 +334,8 @@ classification in its label.
   (`NOVA_GOOGLE_TTS_API_KEY` / `GOOGLE_TTS_API_KEY`) or Application Default
   Credentials. Credentials are kept strictly on the server and are never
   accepted from or returned to the browser.
-- Local free-tier quota guardrail: tracks monthly synthesized characters per
-  voice tier (`standard`/`wavenet` 4M, `neural2`/`polyglot`/`chirp3-hd`/`studio`
-  1M, `instant-custom` 0) in `data/tts_quota/google_tts_usage.json`, resetting on
-  the 1st of each month in `America/Los_Angeles`, with 80% warning, 95% hard
-  stop, manual tier locking, and explicit current-month overage opt-in. This
-  local ledger is a safety guardrail and does not replace Google Cloud Console
-  quotas or billing alerts.
+- Nova Avatar does not meter or cap usage. Set Google Cloud budgets, quotas and
+  billing alerts in the Google Cloud Console.
 - Usage, billing, and commercial terms are governed by the operator's Google
   Cloud Platform service agreement.
 

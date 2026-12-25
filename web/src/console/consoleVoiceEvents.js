@@ -9,13 +9,12 @@
 import { receiveWebSearch } from '../webSearchState.js'
 import { applyConsoleBoardEvent } from './consoleBoardState.js'
 import { applyTurnCommitted } from './consoleTurnCommit.js'
-import { shouldRefreshGoogleQuotaOnVoiceEvent } from '../googleTtsQuota.js'
 
 export function createVoiceEventHandler(ctx) {
   const {
     composerRef, activeWebSearch, webByTurn, roleEvent, voiceTestPanelRef,
     voiceState, isRecordingVoice, isThinking, chatMessages, assistantStreamState,
-    ragByTurn, captionEpoch, stageBoard, activeTtsType, loadGoogleTtsQuota,
+    ragByTurn, captionEpoch, stageBoard,
     scrollMessagesToEnd, addMessage, getCurrentTime, showNotification, t,
     acknowledgeRenderedBoardItems
   } = ctx
@@ -60,13 +59,9 @@ export function createVoiceEventHandler(ctx) {
     }
     composerRef.value?.receive(event)
     voiceTestPanelRef.value?.handleVoiceEvent(event)
-    if (shouldRefreshGoogleQuotaOnVoiceEvent(event, activeTtsType.value)) {
-      void loadGoogleTtsQuota().catch(() => {})
-    }
     if (event.type === 'conversation_settings_error') {
       const code = event.error_code || event.error || event.reason || ''
       const errorKey = {
-        google_tts_quota_exceeded: 'notifications.googleTtsQuotaExceeded',
         google_credentials_not_ready: 'notifications.googleCredentialsNotReady',
       }[code]
       if (errorKey) {
@@ -88,7 +83,6 @@ export function createVoiceEventHandler(ctx) {
           playback_error_before_commit: 'notifications.playbackErrorBeforeCommit',
           playback_error_after_commit: 'notifications.playbackErrorAfterCommit',
           pipeline_error: 'notifications.pipelineError',
-          google_tts_quota_exceeded: 'notifications.googleTtsQuotaExceeded',
           google_credentials_not_ready: 'notifications.googleCredentialsNotReady',
         }[code]
         showNotification(errorKey ? t(errorKey) : (event.error_message || code), 'error')
@@ -102,13 +96,6 @@ export function createVoiceEventHandler(ctx) {
       }
     } else if (event.type === 'turn_cancelled') {
       if (event.turn_id) delete ragByTurn[event.turn_id]
-      if (
-        event.error_code === 'google_tts_quota_exceeded'
-        || event.error === 'google_tts_quota_exceeded'
-        || event.reason === 'google_tts_quota_exceeded'
-      ) {
-        showNotification(t('notifications.googleTtsQuotaExceeded'), 'error')
-      }
     } else if (event.type === 'user_transcript' && event.text) {
       addMessage(event.text, 'user', { profileId: event.profile_id, voiceTurnId: event.turn_id })
     } else if (event.type === 'assistant_response_start') {

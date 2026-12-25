@@ -66,10 +66,3 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
 def _voice_test_history_in_tmp(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory) -> None:
     """Keep tests from reading, moving or writing the venue's real voice-test history."""
     monkeypatch.setenv("NOVA_AVATAR_VOICE_TEST_HISTORY", str(tmp_path_factory.mktemp("voice-history") / "history.json"))
-
-
-@pytest.fixture(autouse=True)
-def _google_tts_quota_in_tmp(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory) -> None:
-    """Keep tests isolated from the venue's real ``data/tts_quota`` ledger."""
-    quota_data = tmp_path_factory.mktemp("tts-quota-data")
-    monkeypatch.setattr("nova_tts.google_quota.get_data_dir", lambda: quota_data)

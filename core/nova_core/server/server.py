@@ -231,8 +231,6 @@ def create_app(*, frontend_dir: Path | None = None):
     app.router.add_get("/api/speech", routes.get_speech_settings)
     app.router.add_post("/api/speech/stt", routes.set_stt_settings)
     app.router.add_post("/api/speech/preview", routes.preview_voice)
-    app.router.add_get("/api/settings/google_tts_quota", routes.get_google_tts_quota)
-    app.router.add_post("/api/settings/google_tts_quota", routes.set_google_tts_quota)
     app.router.add_post("/api/settings/google_tts_voices/refresh", routes.refresh_google_tts_voices)
     app.router.add_get("/api/stage", routes.get_stage_settings)
     app.router.add_post("/api/stage", routes.set_stage_settings)

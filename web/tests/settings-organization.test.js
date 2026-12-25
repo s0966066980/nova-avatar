@@ -7,10 +7,9 @@ import { loadComponent, mount, all, button, textContent, settle } from './helper
 import { useRuntimeSettings } from '../src/composables/useRuntimeSettings.js'
 
 const saves = []
-const Profiles = { default: { emits: ['open-knowledge-workbench', 'open-google-quota'], setup: (_, { emit }) => () => h('div', [
+const Profiles = { default: { emits: ['open-knowledge-workbench'], setup: (_, { emit }) => () => h('div', [
   '數位人設定檔',
-  h('button', { type: 'button', onClick: () => emit('open-knowledge-workbench') }, '前往知識庫工作台'),
-  h('button', { type: 'button', onClick: () => emit('open-google-quota') }, '前往管理額度護欄')
+  h('button', { type: 'button', onClick: () => emit('open-knowledge-workbench') }, '前往知識庫工作台')
 ]) } }
 // The real status list, loaded the way the panel's own imports are, so the rail rows stay covered.
 const SystemStatus = await loadComponent(new URL('../src/components/settings/SettingsSystemStatus.vue', import.meta.url), {
@@ -50,7 +49,6 @@ const Panel = await loadComponent(new URL('../src/components/SettingsPanel.vue',
   './KnowledgeWorkbench.vue': { default: { props: ['active'], emits: ['status-updated', 'notification'], setup: () => () => h('div', '知識庫工作台元件') } },
   './RoleComposition.vue': { default: { setup: (_, { expose }) => { expose({ dirtyCount: 2 }); return () => h('div', '角色組合與交接編輯器') } } },
   './IdleGreetingSettings.vue': { default: { setup: () => () => h('div', '閒置招呼獨立設定頁') } },
-  './GoogleTtsQuotaCard.vue': { default: { setup: () => () => h('div', '雲端語音額度護欄') } },
   './settings/SettingsStagePreview.vue': { default: StagePreview },
   './settings/SettingsSystemStatus.vue': { default: SystemStatus },
   './settings/SettingsVisitorCard.vue': { default: VisitorCard },
@@ -60,7 +58,6 @@ const Panel = await loadComponent(new URL('../src/components/SettingsPanel.vue',
   './settings/SettingsStageTab.vue': { default: StageTab },
   './settings/SettingsExperienceTab.vue': { default: ExperienceTab },
   './settings/SettingsFooter.vue': { default: Footer },
-  './settings/SettingsVoiceAndQuota.vue': { default: { emits: ['notification'], setup: () => () => [h('div', { id: 'googleTtsQuotaCard' }, '雲端語音額度護欄')] } },
   './settings/SettingsConfirmDialog.vue': { default: { props: ['open', 'title', 'message', 'danger'], emits: ['confirm', 'cancel'], setup: () => () => h('div') } },
   './settings/SettingsRecycleBin.vue': { default: { props: ['title', 'rows', 'labelKey', 'busy', 'purgeable'], emits: ['restore', 'purge'], setup: () => () => h('div') } },
   '../composables/useI18n': { useI18n: () => ({ t: key => key, setLocale() {} }) },
@@ -95,9 +92,6 @@ test('設定導覽直接提供閒置招呼；訪客互動是數位人設定的�
   assert.equal(all(view.root, node => node.type === 'footer')[0].style.display, 'none')
   await all(rail, node => node.props.id === 'railTab-roles')[0].props.onClick()
   await settle()
-  await button(view.root, '前往管理額度護欄').props.onClick()
-  await settle()
-  assert.equal(button(view.root, '訪客互動與語音辨識').props['aria-selected'], true, '數位人設定檔可一鍵切換至 Google Cloud TTS 額度護欄所在分頁')
   await button(view.root, '前往知識庫工作台').props.onClick()
   await settle()
   assert.equal(all(rail, node => node.props.id === 'railTab-knowledge')[0].props['aria-selected'], true, '數位人設定檔可一鍵切換至知識庫與檢索分頁')
@@ -107,7 +101,6 @@ test('設定導覽直接提供閒置招呼；訪客互動是數位人設定的�
   const interaction = all(view.root, node => node.props.id === 'catPanel-interaction')[0]
   assert.match(textContent(interaction), /訪客對話重置/)
   assert.match(textContent(interaction), /收音/)
-  assert.match(textContent(interaction), /雲端語音額度護欄/, '設定頁掛載 Google Cloud TTS 額度護欄')
   await button(view.root, '閒置招呼').props.onClick()
   await settle()
   assert.equal(button(view.root, '閒置招呼').props['aria-selected'], true)

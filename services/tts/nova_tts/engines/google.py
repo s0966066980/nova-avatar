@@ -17,11 +17,10 @@ import requests
 
 from nova_contracts.tts import strip_visual_markup
 from nova_core.utils.logging import logger
-from nova_tts import google_auth, google_quota
+from nova_tts import google_auth
 from nova_tts.base import State
 from nova_tts.engines.prefetching import PrefetchingTTS
-from nova_tts.google_quota import classify_voice_tier
-from nova_tts.voice_catalog import DEFAULT_GOOGLE_VOICE
+from nova_tts.voice_catalog import DEFAULT_GOOGLE_VOICE, classify_google_voice_tier
 
 ENDPOINT = "https://texttospeech.googleapis.com/v1/text:synthesize"
 GOOGLE_TTS_VOICES_URL = "https://texttospeech.googleapis.com/v1/voices"
@@ -201,21 +200,14 @@ def _fetch_remote_voices(timeout_seconds: float = 10.0) -> dict[str, list[dict[s
     return _parse_remote_voices(response.json())
 
 
-def _annotate_voices_with_quota(
-    raw_voices: dict[str, Any],
-    snapshot: dict[str, Any],
-) -> dict[str, list[dict[str, Any]]]:
-    tiers = snapshot.get("tiers") or {}
-    allow_overage = bool(snapshot.get("allow_overage", False))
-    annotated: dict[str, list[dict[str, Any]]] = {"zh-TW": [], "en-US": []}
-
+def _describe_voices(raw_voices: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    described: dict[str, list[dict[str, Any]]] = {"zh-TW": [], "en-US": []}
     for locale in ("zh-TW", "en-US"):
         for entry in raw_voices.get(locale, ()):
             name = str(entry["name"])
             gender = _normalize_gender(entry.get("gender"))
-            tier = classify_voice_tier(name)
-            tier_info = tiers.get(tier) or {}
-            annotated[locale].append(
+            tier = classify_google_voice_tier(name)
+            described[locale].append(
                 {
                     "id": name,
                     "name": name,
@@ -224,18 +216,9 @@ def _annotate_voices_with_quota(
                     "language_code": str(entry.get("language_code") or language_code_from_voice(name)),
                     "gender": gender,
                     "tier": tier,
-                    "free_limit": int(tier_info.get("free_limit", 0)),
-                    "used": int(tier_info.get("used", 0)),
-                    "remaining": int(tier_info.get("remaining", 0)),
-                    "remaining_pct": float(tier_info.get("remaining_pct", 0.0)),
-                    "warning_active": bool(tier_info.get("warning_active", False)),
-                    "hard_stop_active": bool(tier_info.get("hard_stop_active", False)),
-                    "manually_locked": bool(tier_info.get("manually_locked", False)),
-                    "blocked": bool(tier_info.get("blocked", False)),
-                    "allow_overage": allow_overage,
                 }
             )
-    return annotated
+    return described
 
 
 def list_google_voices(
@@ -244,7 +227,7 @@ def list_google_voices(
     ttl_seconds: float = VOICE_CACHE_TTL_SECONDS,
     timeout_seconds: float = 10.0,
 ) -> dict[str, Any]:
-    """Return bilingual Google Cloud TTS voices with tier and live quota guard state."""
+    """Return bilingual Google Cloud TTS voices with their model tier."""
     cred_state = google_auth.credentials_status()
     raw_voices: dict[str, Any] | None = None
     source = "fallback"
@@ -281,11 +264,10 @@ def list_google_voices(
         source = "fallback"
         cached = False
 
-    quota = google_quota.quota_snapshot()
-    annotated = _annotate_voices_with_quota(raw_voices, quota)
+    voices = _describe_voices(raw_voices)
     return {
-        "zh-TW": annotated["zh-TW"],
-        "en-US": annotated["en-US"],
+        "zh-TW": voices["zh-TW"],
+        "en-US": voices["en-US"],
         "source": source,
         "cached": cached,
     }
@@ -338,7 +320,7 @@ def decode_linear16_audio(audio_b64: str, target_sample_rate: int = 16000) -> np
 
 
 class GoogleCloudTTS(PrefetchingTTS):
-    """Speaks with Google Cloud Text-to-Speech via REST v1 and local quota guard."""
+    """Speaks with Google Cloud Text-to-Speech via REST v1."""
 
     LOG_NAME = "googletts"
 
@@ -403,18 +385,7 @@ class GoogleCloudTTS(PrefetchingTTS):
         }
 
         def _before_attempt() -> bool:
-            if self.state != State.RUNNING or (alive is not None and not alive()):
-                return False
-            status = google_quota.check_quota(voice_name, len(cleaned))
-            if status.get("warning_active"):
-                logger.warning(
-                    "Google Cloud TTS quota warning: tier=%s used=%s/%s (remaining=%.1f%%)",
-                    status.get("tier"),
-                    status.get("used"),
-                    status.get("free_limit"),
-                    float(status.get("remaining_pct", 0.0)),
-                )
-            return True
+            return self.state == State.RUNNING and (alive is None or alive())
 
         def _send_synthesis(headers: dict[str, str]):
             try:
@@ -449,9 +420,6 @@ class GoogleCloudTTS(PrefetchingTTS):
             samples = decode_linear16_audio(audio_b64, target_sample_rate=self.sample_rate)
         except Exception as exc:
             raise GoogleTtsUnavailable("Google Cloud TTS 回傳音訊格式無效") from exc
-
-        if samples.size > 0:
-            google_quota.record_usage(voice_name, len(cleaned))
 
         if self.state != State.RUNNING or (alive is not None and not alive()):
             return np.empty(0, dtype=np.float32)

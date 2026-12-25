@@ -107,28 +107,16 @@ const responses = {
     tts: {
       engines: [
         { id: 'edgetts', label: 'Edge TTS（僅開發用）', description: '線上服務，僅供開發測試。', voice_source: 'edge_voice' },
-        { id: 'googletts', label: 'Google Cloud TTS (Paid API)', description: '雲端商用 API，含本機免費額度護欄。', voice_source: 'google_voice' }
+        { id: 'googletts', label: 'Google Cloud TTS (Paid API)', description: '雲端商用 API，用量由 Google Cloud 帳單計費。', voice_source: 'google_voice' }
       ],
       google_voices: [
-        { id: 'cmn-TW-Wavenet-A', name: 'cmn-TW-Wavenet-A', gender: 'female', tier: 'wavenet', remaining_pct: 92.5, blocked: false },
-        { id: 'cmn-TW-Standard-A', name: 'cmn-TW-Standard-A', gender: 'female', tier: 'standard', remaining_pct: 100, blocked: false }
+        { id: 'cmn-TW-Wavenet-A', name: 'cmn-TW-Wavenet-A', gender: 'female', tier: 'wavenet' },
+        { id: 'cmn-TW-Standard-A', name: 'cmn-TW-Standard-A', gender: 'female', tier: 'standard' }
       ],
       google_english_voices: [
-        { id: 'en-US-Neural2-F', name: 'en-US-Neural2-F', gender: 'female', tier: 'neural2', remaining_pct: 100, blocked: false }
+        { id: 'en-US-Neural2-F', name: 'en-US-Neural2-F', gender: 'female', tier: 'neural2' }
       ],
       google_tts_credentials: { ready: true, source: 'file', reason: 'ok' },
-      google_tts_quota: {
-        schema_version: 1,
-        month: '2026-12',
-        timezone: 'America/Los_Angeles',
-        allow_overage: false,
-        next_reset_at: { utc: '2027-01-01T08:00:00+00:00', pacific: '2027-01-01T00:00:00-08:00', taipei: '2027-01-01T16:00:00+08:00' },
-        tiers: {
-          standard: { tier: 'standard', used: 0, free_limit: 4_000_000, remaining: 4_000_000, remaining_pct: 100, hard_stop_limit: 3_800_000, warning_active: false, hard_stop_active: false, manually_locked: false, blocked: false },
-          wavenet: { tier: 'wavenet', used: 300_000, free_limit: 4_000_000, remaining: 3_700_000, remaining_pct: 92.5, hard_stop_limit: 3_800_000, warning_active: false, hard_stop_active: false, manually_locked: false, blocked: false },
-          neural2: { tier: 'neural2', used: 0, free_limit: 1_000_000, remaining: 1_000_000, remaining_pct: 100, hard_stop_limit: 950_000, warning_active: false, hard_stop_active: false, manually_locked: false, blocked: false }
-        }
-      },
       notice: ''
     }
   } },

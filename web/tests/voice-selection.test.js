@@ -162,26 +162,18 @@ test('切到 Google Cloud TTS 會帶入預設雙語 Google 聲線與 speaking_ra
   assert.equal(validEdgeEn.voice_en_us, 'en-US-AriaNeural')
 })
 
-test('設定檔編輯器：Google Cloud TTS 顯示雙語聲線（含階級與額度停用狀態）、語速控制與精簡憑證／額度提示', async t => {
+test('設定檔編輯器：Google Cloud TTS 顯示雙語聲線（含階級）、語速控制、憑證提示與重新載入聲線', async t => {
   const { stub } = runtimeStub()
   stub.speech.tts.engines.push({ id: 'googletts', label: 'Google Cloud TTS (Paid API)', voice_source: 'google_voice' })
   stub.speech.tts.google_voices = [
-    { id: 'cmn-TW-Wavenet-A', name: 'cmn-TW-Wavenet-A', gender: 'female', tier: 'wavenet', remaining_pct: 90, blocked: false },
-    { id: 'cmn-TW-Standard-A', name: 'cmn-TW-Standard-A', gender: 'female', tier: 'standard', remaining_pct: 3.1, blocked: true }
+    { id: 'cmn-TW-Wavenet-A', name: 'cmn-TW-Wavenet-A', gender: 'female', tier: 'wavenet' },
+    { id: 'cmn-TW-Standard-A', name: 'cmn-TW-Standard-A', gender: 'female', tier: 'standard' }
   ]
   stub.speech.tts.google_english_voices = [
-    { id: 'en-US-Neural2-F', name: 'en-US-Neural2-F', gender: 'female', tier: 'neural2', remaining_pct: 15.0, blocked: false },
-    { id: 'en-US-Standard-C', name: 'en-US-Standard-C', gender: 'female', tier: 'standard', remaining_pct: 3.1, blocked: true }
+    { id: 'en-US-Neural2-F', name: 'en-US-Neural2-F', gender: 'female', tier: 'neural2' },
+    { id: 'en-US-Standard-C', name: 'en-US-Standard-C', gender: 'female', tier: 'standard' }
   ]
   stub.speech.tts.google_tts_credentials = { ready: false, source: 'none', reason: 'missing' }
-  stub.speech.tts.google_tts_quota = {
-    allow_overage: false,
-    tiers: {
-      wavenet: { tier: 'wavenet', free_limit: 4_000_000, used: 400_000, remaining_pct: 90, warning_active: false, hard_stop_active: false, manually_locked: false, blocked: false },
-      standard: { tier: 'standard', free_limit: 4_000_000, used: 3_876_000, remaining_pct: 3.1, warning_active: true, hard_stop_active: true, manually_locked: false, blocked: true },
-      neural2: { tier: 'neural2', free_limit: 1_000_000, used: 850_000, remaining_pct: 15.0, warning_active: true, hard_stop_active: false, manually_locked: false, blocked: false }
-    }
-  }
   const Editor = await loadEditor(stub)
   const profile = editorProfile({ type: 'googletts', ref_file: 'cmn-TW-Wavenet-A', voice_en_us: 'en-US-Neural2-F', speaking_rate: 1.0 })
   const view = mount(Editor, { modelValue: profile, initialSection: 'voice' })
@@ -190,19 +182,16 @@ test('設定檔編輯器：Google Cloud TTS 顯示雙語聲線（含階級與額
 
   const text = textContent(view.root)
   assert.match(text, /憑證尚未就緒/)
-  assert.match(text, /免費額度剩餘不足 20%|部分聲線階級已達 5%/)
+  assert.ok(button(view.root, '重新載入聲線'))
 
   const zhSelect = all(all(view.root, n => n.type === 'label' && textContent(n).startsWith('聲線（Google Cloud'))[0], n => n.type === 'select')[0]
   const zhOptions = all(zhSelect, n => n.type === 'option').filter(n => n.props.value)
-  assert.match(textContent(zhOptions[0]), /cmn-TW-Wavenet-A.*wavenet.*90\.0%/)
-  assert.equal(Boolean(zhOptions[0].props.disabled), false)
-  assert.match(textContent(zhOptions[1]), /cmn-TW-Standard-A.*standard.*3\.1%.*已停用/)
-  assert.equal(Boolean(zhOptions[1].props.disabled), true)
+  assert.match(textContent(zhOptions[0]), /cmn-TW-Wavenet-A.*wavenet/)
+  assert.match(textContent(zhOptions[1]), /cmn-TW-Standard-A.*standard/)
 
   const enSelect = all(all(view.root, n => n.type === 'label' && textContent(n).startsWith('英文聲音'))[0], n => n.type === 'select')[0]
   const enOptions = all(enSelect, n => n.type === 'option').filter(n => n.props.value)
-  assert.match(textContent(enOptions[0]), /en-US-Neural2-F.*neural2.*15\.0%/)
-  assert.equal(Boolean(enOptions[1].props.disabled), true)
+  assert.match(textContent(enOptions[0]), /en-US-Neural2-F.*neural2/)
 
   const rateInput = all(view.root, n => n.type === 'input' && n.props.id === 'profile-tts-speaking-rate')[0]
   assert.ok(rateInput, 'Google TTS 應顯示 speaking_rate 語速輸入欄')

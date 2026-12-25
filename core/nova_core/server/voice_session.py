@@ -542,7 +542,7 @@ class VoiceTurnSession:
                 except Exception as exc:
                     err_code = (
                         str(exc)
-                        if str(exc) in {'google_tts_quota_exceeded', 'google_credentials_not_ready'}
+                        if str(exc) == 'google_credentials_not_ready'
                         else 'voice_unavailable'
                     )
                     self._emit('conversation_settings_error', error=err_code, **self._conversation)
@@ -1508,12 +1508,6 @@ class VoiceTurnSession:
             sequence,
             reason,
         )
-        if reason == "google_tts_quota_exceeded":
-            self._fail_playback_turn(
-                reason_prefix="tts_error",
-                error_code="google_tts_quota_exceeded",
-            )
-            return
         self._fail_playback_turn(reason_prefix="tts_error")
 
     def fragment_playback_committed(self, eventpoint: dict) -> bool:
@@ -1614,7 +1608,6 @@ class VoiceTurnSession:
         self,
         *,
         reason_prefix: str = "playback_error",
-        error_code: str | None = None,
     ) -> None:
         turn_id = self._turn_id
         if not turn_id:
@@ -1640,9 +1633,8 @@ class VoiceTurnSession:
         self._discard_failed_media()
         if self._turn_task is not None:
             self._turn_task.cancel()
-        cancel_extra = {"error_code": error_code} if error_code else {}
-        self._emit("turn_cancelled", turn_id=turn_id, reason=reason, **cancel_extra)
-        self._emit("state", state="error", error=(error_code or reason), turn_id=turn_id)
+        self._emit("turn_cancelled", turn_id=turn_id, reason=reason)
+        self._emit("state", state="error", error=reason, turn_id=turn_id)
         self._turn_id = None
         self._turn_task = None
         if self._turn_origin == "greeting":
