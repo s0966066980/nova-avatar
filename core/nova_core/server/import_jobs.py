@@ -67,6 +67,14 @@ def get_job(job_id: str) -> Optional[ImportJob]:
         return _JOBS.get(job_id)
 
 
+def check_face_detector(face_detector: str) -> None:
+    detector = next((item for item in state.avatar_service.list_face_detectors() if item["id"] == face_detector), None)
+    if detector is None:
+        raise SettingsError("不支援的臉部偵測器")
+    if not detector["available"]:
+        raise SettingsError(detector["reason"], status=409)
+
+
 def validate_import_request(
     *,
     engine: str,
@@ -81,11 +89,7 @@ def validate_import_request(
     avatars = state.avatar_service
     if not avatars.can_import(engine):
         raise SettingsError("目前只有 MuseTalk 能從影片製作角色")
-    detector = next((item for item in avatars.list_face_detectors() if item["id"] == face_detector), None)
-    if detector is None:
-        raise SettingsError("不支援的臉部偵測器")
-    if not detector["available"]:
-        raise SettingsError(detector["reason"], status=409)
+    check_face_detector(face_detector)
     if state.training or state.switching:
         raise SettingsError("角色訓練或切換中，請稍後再試", status=409)
     if session_count > 0:

@@ -4,6 +4,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { loadComponent, mount, all, button, settle, textContent, stubGlobals } from './helpers/componentHarness.js'
+import { runtime } from '../src/settings/shared.js'
 
 const panel = await loadComponent(new URL('../src/components/settings/TrainingWorkbench.vue', import.meta.url))
 
@@ -83,4 +84,29 @@ test('分階段修改沿用既有工作設定，在新工作生成修訂內容',
   assert.equal(requests[0].data.action, 'revise')
   assert.equal(requests[0].data.options.script, '新講稿')
   assert.equal(requests[0].data.options.staged, true)
+})
+
+test('可選擇臉部偵測器，未下載的選項停用並說明原因', async t => {
+  runtime.face_detectors = [
+    { id: 's3fd', label: 'S3FD', description: '真人臉（預設）', available: true, reason: '' },
+    { id: 'anime', label: '動漫臉偵測器', description: '動漫風格的臉', available: true, reason: '' }
+  ]
+  t.after(() => { runtime.face_detectors = [] })
+  const { root, requests } = await fixture(t)
+  const submit = async () => {
+    await all(root, n => n.type === 'form')[0].props.onSubmit({ preventDefault() {} })
+    await settle()
+  }
+  await submit()
+  button(root, '建立訓練').props.onClick()
+  const select = all(root, n => n.type === 'select' && /動漫風格的臉/.test(textContent(n)))[0]
+  select.props['onUpdate:modelValue']('anime')
+  await settle()
+  await submit()
+  assert.deepEqual(requests.map(r => r.data.face_detector), ['s3fd', 'anime'])
+  runtime.face_detectors[1].available = false
+  runtime.face_detectors[1].reason = '尚未下載模型'
+  await settle()
+  assert.match(textContent(root), /動漫臉偵測器：尚未下載模型/)
+  assert.equal(all(root, n => n.type === 'option' && textContent(n) === '動漫風格的臉')[0].props.disabled, true)
 })

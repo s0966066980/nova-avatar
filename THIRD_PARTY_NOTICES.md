@@ -158,7 +158,8 @@ in a distribution.
 ## Anime face detector (optional)
 
 - Role: finds the face when an administrator builds a MuseTalk avatar from an
-  anime-style video and chooses this detector; not used at conversation time
+  anime-style video, or trains a FeatherTalk character, and chooses this
+  detector; not used at conversation time
 - Model: `face_detect_v1.4_s/model.onnx` of `deepghs/anime_face_detection`,
   revision `784dc4c0bb692351ddcdbe6131a050b17d3025d5`
 - Source: <https://huggingface.co/deepghs/anime_face_detection>

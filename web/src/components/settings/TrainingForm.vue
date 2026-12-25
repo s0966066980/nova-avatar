@@ -20,6 +20,12 @@ SPDX-License-Identifier: Apache-2.0
           <label>閉嘴影片<input type="file" required accept=".mp4,.mov,.webm" @change="source = $event.target.files[0]"></label>
           <label class="check"><input type="checkbox" v-model="green"> 綠幕素材</label>
         </template>
+        <label v-if="runtime.face_detectors.length" class="wide">臉部偵測器
+          <select v-model="draft.face_detector" required>
+            <option v-for="item in runtime.face_detectors" :key="item.id" :value="item.id" :disabled="!item.available">{{ item.description }}</option>
+          </select>
+          <small v-for="item in runtime.face_detectors.filter(d => !d.available)" :key="item.id">{{ item.label }}：{{ item.reason }}</small>
+        </label>
       </div>
     </fieldset>
     <fieldset :disabled="busy">
@@ -112,7 +118,7 @@ const draft = reactive({
   avatar_id: '', name: 'feathertalk', seconds: 180, script: '', prompt: '',
   endpoint_id: runtime.llm.endpoint, model_id: runtime.llm.model,
   tts: 'googletts', language: 'zh-TW', rate: 1, voice: '',
-  architecture: 'feathertalk', epochs: 60, batch_size: 8, staged: false,
+  architecture: 'feathertalk', epochs: 60, batch_size: 8, staged: false, face_detector: 's3fd',
   ...props.initial
 })
 const mode = ref(draft.script ? 'manual' : draft.prompt ? 'prompt' : 'auto')
