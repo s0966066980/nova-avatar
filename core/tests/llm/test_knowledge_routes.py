@@ -738,6 +738,7 @@ def test_retrieval_stage_timeout_and_failure_log_generic_wording(caplog):
                 "document_scope": "all",
                 "document_ids": [],
             },
+            _previous_question="",
             _is_current=lambda _tid, _gen: True,
             _emit=lambda *a, **kw: None,
             mark_stage_start=lambda _name: None,

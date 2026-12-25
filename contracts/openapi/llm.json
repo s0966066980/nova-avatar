@@ -4154,6 +4154,11 @@
             },
             "title": "Document Ids",
             "type": "array"
+          },
+          "previous_question": {
+            "default": "",
+            "title": "Previous Question",
+            "type": "string"
           }
         },
         "required": [

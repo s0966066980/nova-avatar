@@ -61,14 +61,7 @@ class Retriever:
                     f"知識庫（{names}）使用的嵌入模型與目前設定不符，請先至控制台重建索引"
                 )
 
-            try:
-                embedded = self._embedder.text_embedder(emb).run(text=question)
-            except Exception as exc:
-                raise KnowledgeError(f"嵌入查詢失敗：{type(exc).__name__}") from exc
-            query_embedding = embedded.get("embedding")
-            if not isinstance(query_embedding, list) or len(query_embedding) != emb.dim:
-                raise KnowledgeError("嵌入查詢回傳的向量維度與目前設定不符")
-
+            query_embedding = self._embed(question, emb)
             store = self._index.existing_store(emb.dim)
             if store is None:
                 return Retrieval(status="empty", sources=())
@@ -80,8 +73,19 @@ class Retriever:
                 top_k=MAX_CHUNKS,
                 score_threshold=self._config.threshold_for(emb.model_id),
             )
-            result = retriever.run(query_embedding=query_embedding, filters=filters)
-            documents: list[Document] = list(result.get("documents") or [])
+
+            def search(embedding: list[float]) -> list[Document]:
+                return list(retriever.run(query_embedding=embedding, filters=filters)
+                            .get("documents") or [])
+
+            documents = search(query_embedding)
+            previous = (request.previous_question or "").strip()[:2000]
+            if documents and previous:
+                best = {doc.id: doc for doc in documents}
+                for doc in search(self._embed(f"{previous}\n{question}", emb)):
+                    if doc.id not in best or (doc.score or 0) > (best[doc.id].score or 0):
+                        best[doc.id] = doc
+                documents = sorted(best.values(), key=lambda doc: doc.score or 0, reverse=True)
 
         sources: list[RetrievedChunk] = []
         for doc in documents[:MAX_CHUNKS]:
@@ -100,3 +104,12 @@ class Retriever:
                 )
             )
         return Retrieval(status="matched" if sources else "empty", sources=tuple(sources))
+
+    def _embed(self, text: str, emb: ActiveEmbeddingConfig) -> list[float]:
+        try:
+            embedding = self._embedder.text_embedder(emb).run(text=text).get("embedding")
+        except Exception as exc:
+            raise KnowledgeError(f"嵌入查詢失敗：{type(exc).__name__}") from exc
+        if not isinstance(embedding, list) or len(embedding) != emb.dim:
+            raise KnowledgeError("嵌入查詢回傳的向量維度與目前設定不符")
+        return embedding
