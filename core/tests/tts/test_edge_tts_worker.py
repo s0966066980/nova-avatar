@@ -255,10 +255,6 @@ class EdgeTTSWorkerTests(unittest.TestCase):
     def test_rate_limit_does_not_exceed_the_shared_retry_budget(self):
         from aiohttp import WSServerHandshakeError
 
-        from nova_contracts.tts import PlayableFragment
-        from nova_tts.retry import RetryBudget
-        from nova_core.server.reply_streaming.turn import TurnContext
-
         requests, failures = [], []
 
         class Parent:
@@ -274,20 +270,14 @@ class EdgeTTSWorkerTests(unittest.TestCase):
                 )
                 yield
 
-        turn = TurnContext(turn_id="turn-1", generation=1)
-        fragment = PlayableFragment(
-            envelope=turn.envelope(stage="tts_fragment", sequence=0),
-            text="不得超出等待預算。", estimated_seconds=0.5,
-        )
         tts = self._make_tts(Parent())
         with patch(
             "nova_tts.engines.edge.edge_tts.Communicate",
             side_effect=lambda *_args: RateLimitedCommunicate(),
         ):
-            tts.synthesize_fragment(
-                fragment, chunk_guard=lambda _sequence: True,
-                retry_budget=RetryBudget(max_retries=1, extra_wait_seconds=0.1),
-            )
+            tts.txt_to_audio(("不得超出等待預算。", {
+                "turn_id": "turn-1", "generation": 1, "fragment_sequence": 0,
+            }))
 
         self.assertEqual(requests, [1])
         self.assertEqual(failures, ["tts_exhausted_before_audio"])
@@ -1173,9 +1163,6 @@ class EdgeTTSStreamingTests(unittest.TestCase):
         self.assertEqual(tts.retry_after_playback_commit_count, 0)
 
     def test_timeout_after_playback_commit_does_not_retry(self):
-        from nova_contracts.tts import PlayableFragment
-        from nova_core.server.reply_streaming.turn import TurnContext
-
         calls = []
 
         class Parent:
@@ -1184,6 +1171,9 @@ class EdgeTTSStreamingTests(unittest.TestCase):
 
             def put_audio_frame(self, frame, eventpoint):
                 self.frames.append((frame.copy(), dict(eventpoint)))
+
+            def fragment_playback_committed(self, _eventpoint):
+                return True
 
         payload = self._mp3_fixture()
 
@@ -1196,80 +1186,56 @@ class EdgeTTSStreamingTests(unittest.TestCase):
             calls.append(len(calls) + 1)
             return PartialTimeoutCommunicate()
 
-        turn = TurnContext(turn_id="turn-1", generation=1)
-        fragment = PlayableFragment(
-            envelope=turn.envelope(stage="tts_fragment", sequence=0),
-            text="測試提交後不重試。",
-            estimated_seconds=0.5,
-        )
         parent = Parent()
         tts = self._make_tts(parent)
         with patch("nova_tts.engines.edge.edge_tts.Communicate", side_effect=communicate):
-            tts.synthesize_fragment(
-                fragment,
-                chunk_guard=lambda _sequence: True,
-                fragment_committed=lambda: True,
-            )
+            tts.txt_to_audio(("測試提交後不重試。", {
+                "turn_id": "turn-1", "generation": 1, "fragment_sequence": 0,
+            }))
 
         self.assertEqual(calls, [1])
         self.assertTrue(parent.frames)
         self.assertEqual(tts.retry_after_playback_commit_count, 1)
 
     def test_turn_aware_frames_are_fenced_and_keep_20ms_media_sequences(self):
-        from nova_contracts.tts import PlayableFragment
-        from nova_core.server.reply_streaming.turn import TurnContext
+        from nova_tts.base import State
+        from nova_tts.engines.edge import _EdgePCMEmitter
 
-        class Parent:
-            def __init__(self):
-                self.frames = []
-
-            def put_audio_frame(self, frame, eventpoint):
-                self.frames.append((frame.copy(), dict(eventpoint)))
-
-        payload = self._mp3_fixture()
-
-        class WorkingCommunicate:
-            async def stream(self):
-                yield {"type": "audio", "data": payload}
-
-        turn = TurnContext(turn_id="turn-1", generation=7)
-        fragment = PlayableFragment(
-            envelope=turn.envelope(stage="tts_fragment", sequence=3),
-            text="測試輪次音訊。",
-            estimated_seconds=0.5,
+        frames = []
+        owner = SimpleNamespace(
+            state=State.RUNNING, sample_rate=16000, chunk=320,
+            sink=SimpleNamespace(
+                put_audio_frame=lambda frame, eventpoint: frames.append((frame, eventpoint)),
+            ),
         )
-        parent = Parent()
-        tts = self._make_tts(parent)
-
-        with patch(
-            "nova_tts.engines.edge.edge_tts.Communicate",
-            side_effect=lambda *_args: WorkingCommunicate(),
-        ):
-            tts.synthesize_fragment(
-                fragment,
-                chunk_guard=lambda media_sequence: media_sequence < 2,
-            )
-
-        self.assertEqual(len(parent.frames), 2)
-        self.assertTrue(all(frame.shape == (320,) for frame, _ in parent.frames))
-        self.assertEqual(
-            [event["media_sequence"] for _, event in parent.frames],
-            [0, 1],
+        emitter = _EdgePCMEmitter(
+            owner,
+            "測試輪次音訊。",
+            {"turn_id": "turn-1", "generation": 7, "fragment_sequence": 3},
+            chunk_guard=lambda media_sequence: media_sequence < 2,
         )
+
+        emitter.feed_mp3(self._mp3_fixture())
+        emitter.finish()
+
+        self.assertTrue(emitter.cancelled)
+        self.assertEqual(len(frames), 2)
+        self.assertTrue(all(frame.shape == (320,) for frame, _ in frames))
+        self.assertEqual([event["media_sequence"] for _, event in frames], [0, 1])
         self.assertTrue(
             all(
                 event["turn_id"] == "turn-1"
                 and event["generation"] == 7
                 and event["fragment_sequence"] == 3
-                for _, event in parent.frames
+                for _, event in frames
             )
         )
 
-    def test_fragment_retry_uses_the_shared_one_second_budget(self):
-        from nova_contracts.tts import PlayableFragment
-        from nova_tts.retry import RetryBudget
-        from nova_core.server.reply_streaming.turn import TurnContext
-        from nova_tts.engines.edge import EDGE_INITIAL_STREAM_TIMEOUT_SECONDS
+    def test_fragment_retry_uses_the_shared_turn_budget(self):
+        from nova_tts.engines.edge import (
+            EDGE_INITIAL_STREAM_TIMEOUT_SECONDS,
+            EDGE_TURN_RETRY_WAIT_SECONDS,
+        )
 
         class Parent:
             def put_audio_frame(self, _frame, _eventpoint):
@@ -1288,12 +1254,6 @@ class EdgeTTSStreamingTests(unittest.TestCase):
             awaitable.close()
             raise asyncio.TimeoutError
 
-        turn = TurnContext(turn_id="turn-1", generation=1)
-        fragment = PlayableFragment(
-            envelope=turn.envelope(stage="tts_fragment", sequence=0),
-            text="測試重試預算。",
-            estimated_seconds=0.5,
-        )
         tts = self._make_tts(Parent())
 
         with (
@@ -1303,15 +1263,13 @@ class EdgeTTSStreamingTests(unittest.TestCase):
             ),
             patch("nova_tts.engines.edge.asyncio.wait_for", new=immediate_timeout),
         ):
-            tts.synthesize_fragment(
-                fragment,
-                chunk_guard=lambda _sequence: True,
-                retry_budget=RetryBudget(max_retries=1, extra_wait_seconds=1.0),
-            )
+            tts.txt_to_audio(("測試重試預算。", {
+                "turn_id": "turn-1", "generation": 1, "fragment_sequence": 0,
+            }))
 
         self.assertEqual(
             timeouts,
-            [EDGE_INITIAL_STREAM_TIMEOUT_SECONDS, 1.0],
+            [EDGE_INITIAL_STREAM_TIMEOUT_SECONDS, EDGE_TURN_RETRY_WAIT_SECONDS],
         )
 
     def test_default_retry_allows_a_slow_edge_first_byte(self):

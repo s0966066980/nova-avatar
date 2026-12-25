@@ -28,7 +28,6 @@ from nova_tts import edge_endpoint
 from nova_tts.pcm_emitter import DirectFrameSink, TurnPCMEmitter
 from nova_tts.retry import RetryBudget
 from nova_core.utils.logging import logger
-from nova_contracts.tts import PlayableFragment
 
 
 # A warm Edge connection normally returns audio in under 1.5 seconds, but a
@@ -590,43 +589,6 @@ class EdgeTTS(BaseTTS):
                 time.perf_counter() - started_at,
             )
 
-    def synthesize_fragment(
-        self,
-        fragment: PlayableFragment,
-        *,
-        chunk_guard: Callable[[int], bool],
-        retry_budget: Optional[RetryBudget] = None,
-        fragment_committed: Optional[Callable[[], bool]] = None,
-        discard_uncommitted: Optional[Callable[[], bool]] = None,
-    ) -> None:
-        """Synchronously synthesize one fenced fragment into 20ms PCM frames."""
-        envelope = fragment.envelope
-        textevent = {
-            "turn_id": envelope.turn_id,
-            "generation": envelope.generation,
-            "fragment_sequence": envelope.sequence,
-        }
-        started_at = time.perf_counter()
-        try:
-            self._run_coro(
-                self._stream_with_retry(
-                    self.config.tts.ref_file,
-                    fragment.text,
-                    textevent,
-                    started_at,
-                    chunk_guard=chunk_guard,
-                    retry_budget=retry_budget,
-                    fragment_committed=fragment_committed,
-                    discard_uncommitted=discard_uncommitted,
-                )
-            )
-        except Exception:
-            logger.exception("Edge TTS fragment streaming failed")
-            self.notify_fragment_synthesis_failed(
-                textevent,
-                "tts_exhausted_before_audio",
-            )
-
     def _retry_budget_for(self, textevent: dict) -> Optional[RetryBudget]:
         """Bound recovery across all prefetched fragments of a reply turn."""
         turn_id = textevent.get("turn_id")
@@ -735,7 +697,6 @@ class EdgeTTS(BaseTTS):
         textevent: dict,
         started_at: float,
         *,
-        chunk_guard: Optional[Callable[[int], bool]] = None,
         retry_budget: Optional[RetryBudget] = None,
         fragment_committed: Optional[Callable[[], bool]] = None,
         discard_uncommitted: Optional[Callable[[], bool]] = None,
@@ -767,7 +728,6 @@ class EdgeTTS(BaseTTS):
                 text,
                 textevent,
                 start_event_sent=start_event_sent,
-                chunk_guard=chunk_guard,
                 frame_sink=frame_sink,
             )
 
@@ -809,12 +769,8 @@ class EdgeTTS(BaseTTS):
                         await asyncio.to_thread(emitter.feed_mp3, item["data"])
                         log_first_audio()
                         await frame_sink.wait_for_space()
-                        if emitter.cancelled:
-                            return
                 await asyncio.to_thread(emitter.finish)
                 log_first_audio()
-                if emitter.cancelled:
-                    return
                 self._record_onset_preroll(emitter)
                 if emitter.emitted_samples or self.state != State.RUNNING:
                     return
