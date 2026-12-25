@@ -51,8 +51,6 @@ RAW_JSON_RE = re.compile(_JSON_BOUNDARY + r"(?:\{|\[\s*[{\"])|\{\s*\"", re.IGNOR
 # An opening bracket at the end of a chunk; the next chunk decides what it is.
 RAW_JSON_START_RE = re.compile(_JSON_BOUNDARY + r"\[\s*$", re.IGNORECASE)
 FORMAT_RECOVERY_MESSAGE = "抱歉，剛剛的回覆格式異常，請再說一次。"
-THINK_OPEN = "<think>"
-THINK_CLOSE = "</think>"
 THINK_TAG_PAIRS = (
     ("<think>", "</think>"),
     ("<thought>", "</thought>"),
@@ -73,11 +71,6 @@ class BoardItem:
     subtitle: Optional[str] = None
     badge: Optional[str] = None
 
-    @property
-    def body(self) -> str:
-        """Backward-compatibility alias for body/content."""
-        return self.content
-
 
 @dataclass
 class BoardPayload:
@@ -86,22 +79,6 @@ class BoardPayload:
     title: str
     summary: Optional[str] = None
     items: list[BoardItem] = field(default_factory=list)
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "title": self.title,
-            "summary": self.summary,
-            "items": [
-                {
-                    "title": item.title,
-                    "content": item.content,
-                    "body": item.content,
-                    **({"subtitle": item.subtitle} if item.subtitle else {}),
-                    **({"badge": item.badge} if item.badge else {}),
-                }
-                for item in self.items
-            ],
-        }
 
 
 @dataclass
@@ -260,7 +237,6 @@ class ThinkFilter:
 class ParserState(str, Enum):
     WAIT_SPEECH = "wait_speech"
     IN_SPEECH = "in_speech"
-    WAIT_BOARD = "wait_board"
     IN_BOARD = "in_board"
     DONE = "done"
 
@@ -317,11 +293,6 @@ class ResponseProtocolParser:
     @property
     def speech_text(self) -> str:
         return self._speech_accumulator
-
-    @property
-    def speech_complete(self) -> bool:
-        """A complete channel boundary is safe to play without waiting for JSON."""
-        return self._state in (ParserState.IN_BOARD, ParserState.DONE)
 
     @property
     def board_payload(self) -> Optional[BoardPayload]:

@@ -17,6 +17,7 @@ from nova_core.profiles.routing import route_question
 from nova_core.server.state import state
 from nova_llm.config_section import freeze_endpoints
 from llm_fakes import FakeLlm
+from routing_fakes import routing_client
 from role_fakes import async_test, connect, field, wait_until  # noqa: F401
 
 pytestmark = pytest.mark.conversation
@@ -30,13 +31,9 @@ pytestmark = pytest.mark.conversation
 ])
 def test_routing_does_not_guess_a_county_for_an_ambiguous_district(field, text, confirmed, expected):
     result = dict(target='weather', county='臺北市', town='中正區', kind='forecast')
-    response = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(result)))])
-    class Client:
-        def __init__(self, **_):
-            self.chat = SimpleNamespace(completions=SimpleNamespace(create=lambda **_: response))
-        def close(self): pass
+    client, _ = routing_client(result)
     route = route_question(field.state.config, field.library, 'main', text, [], confirmed,
-                           llm=FakeLlm(routing_client_factory=Client))
+                           llm=FakeLlm(routing_client_factory=client))
     assert route['target'] == expected
 
 
@@ -416,13 +413,9 @@ def test_single_role_apply_blocks_new_input_until_settings_are_bound(field):
 def test_county_weather_question_handoffs_without_inventing_a_district(field, text):
     result = dict(target='weather', county='臺北市', town='', kind='forecast',
                   start_date=datetime.now().date().isoformat(), end_date=datetime.now().date().isoformat())
-    response = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(result)))])
-    class Client:
-        def __init__(self, **_):
-            self.chat = SimpleNamespace(completions=SimpleNamespace(create=lambda **_: response))
-        def close(self): pass
+    client, _ = routing_client(result)
     route = route_question(field.state.config, field.library, 'main', text, [], {},
-                           llm=FakeLlm(routing_client_factory=Client))
+                           llm=FakeLlm(routing_client_factory=client))
     assert route['target'] == 'weather', route
     assert route['county'] == '臺北市'
     assert route.get('town', '') == ''
@@ -451,8 +444,8 @@ async def test_idle_greeting_starts_fresh_interval_after_automatic_main_return(f
         voice.greetings.tick()
         assert voice.greetings.deadline is None
         voice.reset_conversation()
-        assert voice._greeting_returning
-        await wait_until(lambda: voice._role_coordinator.current_id == 'main' and not voice._greeting_returning)
+        assert voice.greeting_playback.returning
+        await wait_until(lambda: voice._role_coordinator.current_id == 'main' and not voice.greeting_playback.returning)
         assert voice.greetings.deadline == 120
         assert not voice.avatar.messages
         now[0] = 120

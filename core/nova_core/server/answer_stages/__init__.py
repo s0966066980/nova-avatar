@@ -9,7 +9,9 @@ it runs the stages listed here. Each stage is one module that works through a
 
 - ``INPUT_STAGES`` run first, before routing has chosen the role, so they can run
   beside routing (ADR 0022). They extend the question and add retrieved passages.
-- ``ANSWER_STAGES`` run after routing, for the role that will answer. A stage may
+- ``ANSWER_STAGES`` run for the role that will answer. While routing decides they run for
+  the current role, and are cancelled if it picks another; a stage awaits
+  ``StageContext.role_confirmed`` before anything that leaves the server. A stage may
   carry on with new inputs or answer with a fixed text (``Speak``).
 
 To add a feature that needs something before the answer, write a stage module and

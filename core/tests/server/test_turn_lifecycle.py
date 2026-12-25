@@ -9,27 +9,13 @@ from unittest.mock import patch
 
 from nova_contracts.llm import Outcome
 from nova_core.server.reply_streaming.circuit_breaker import ReplyCircuitBreaker
-from nova_core.server.voice_session import OUTPUT_STALL_FRAMES, VoiceTurnSession
-from nova_contracts.tts import strip_visual_markup
+from nova_core.server.voice_session import OUTPUT_STALL_FRAMES
 from clock_fakes import FakeClock
-from llm_fakes import FakeLlm, answering
-from session_fakes import FakeAvatar
+from llm_fakes import answering
+from session_fakes import make_session
 import pytest
 
 pytestmark = pytest.mark.conversation
-
-
-def make_session():
-    config = SimpleNamespace(
-        asr=SimpleNamespace(type="whisper", model_size="base", language="zh"),
-        vad=SimpleNamespace(),
-        reply_streaming=SimpleNamespace(),
-    )
-    avatar = FakeAvatar()
-    session = VoiceTurnSession(7, config, avatar, llm=FakeLlm())
-    events = []
-    session.attach_event_sink(lambda raw: events.append(json.loads(raw)))
-    return session, avatar, events
 
 
 class SilentReplyTests(unittest.IsolatedAsyncioTestCase):
@@ -388,7 +374,7 @@ class PerTurnMemoryTests(unittest.IsolatedAsyncioTestCase):
                 )
 
         self.assertLessEqual(len(session._history_finalized_turns), 64)
-        self.assertLessEqual(len(session._metrics_emitted_turns), 64)
+        self.assertLessEqual(len(session.metrics.emitted_turns), 64)
         self.assertLessEqual(len(session._board_display_receipts), 256)
         await session.close()
 

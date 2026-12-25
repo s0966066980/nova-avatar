@@ -3,7 +3,6 @@
 # Modified by HongXian0903, 2026. See LICENSE and NOTICE.
 
 """聊天相關路由"""
-import json
 from aiohttp import web
 
 from nova_contracts.llm import SessionRef
@@ -67,20 +66,12 @@ async def human(request):
         else:
             raise web.HTTPBadRequest(text="不支援的訊息類型")
 
-        return web.Response(
-            content_type="application/json",
-            text=json.dumps(response_payload),
-        )
+        return web.json_response(response_payload)
     except web.HTTPException:
         raise
     except Exception as e:
         logger.exception('exception:')
-        return web.Response(
-            content_type="application/json",
-            text=json.dumps(
-                {"code": -1, "msg": str(e)}
-            ),
-        )
+        return web.json_response({"code": -1, "msg": str(e)})
 
 
 async def interrupt_talk(request):
@@ -100,33 +91,10 @@ async def interrupt_talk(request):
         else:
             state.avatar_streams[sessionid].flush_talk()
         
-        return web.Response(
-            content_type="application/json",
-            text=json.dumps(
-                {"code": 0, "msg": "ok"}
-            ),
-        )
+        return web.json_response({"code": 0, "msg": "ok"})
     except Exception as e:
         logger.exception('exception:')
-        return web.Response(
-            content_type="application/json",
-            text=json.dumps(
-                {"code": -1, "msg": str(e)}
-            ),
-        )
-
-
-async def is_speaking(request):
-    """查詢是否正在說話"""
-    params = await request.json()
-    sessionid = params.get('sessionid', 0)
-    
-    return web.Response(
-        content_type="application/json",
-        text=json.dumps(
-            {"code": 0, "data": state.avatar_streams[sessionid].renderer.is_speaking()}
-        ),
-    )
+        return web.json_response({"code": -1, "msg": str(e)})
 
 
 async def clear_history(request):
@@ -148,17 +116,7 @@ async def clear_history(request):
             if state.llm is not None:
                 state.llm.clear_history(SessionRef(session_id=sessionid))
         
-        return web.Response(
-            content_type="application/json",
-            text=json.dumps(
-                {"code": 0, "msg": "對話歷史已清空"}
-            ),
-        )
+        return web.json_response({"code": 0, "msg": "對話歷史已清空"})
     except Exception as e:
         logger.exception('清空歷史失敗:')
-        return web.Response(
-            content_type="application/json",
-            text=json.dumps(
-                {"code": -1, "msg": str(e)}
-            ),
-        )
+        return web.json_response({"code": -1, "msg": str(e)})

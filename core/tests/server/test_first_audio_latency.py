@@ -17,7 +17,7 @@ import numpy as np
 from nova_core.config.schema import Config
 from clock_fakes import FakeClock
 from llm_fakes import FakeLlm, answering, reply_events
-from session_fakes import FakeAvatar
+from session_fakes import FakeAvatar, FakePlayer
 from nova_core.server.reply_streaming.latency_baseline import (
     CATEGORIES,
     FIXTURES,
@@ -28,7 +28,6 @@ from nova_core.server.reply_streaming.latency_baseline import (
     fixtures_from_json,
     is_active_audio,
     turn_plan,
-    voiced_end_sample,
 )
 from nova_core.server.reply_streaming.metrics import (
     ANSWER_STAGES,
@@ -43,10 +42,6 @@ pytestmark = pytest.mark.conversation
 
 
 class PreAnswerStageMetricsTests(unittest.TestCase):
-    def test_pre_answer_stages_are_fixed_names(self):
-        for stage in ("pre_answer", "routing", "retrieval", "model_info"):
-            self.assertIn(stage, STAGE_NAMES)
-
     def test_a_discarded_answer_forgets_its_stages_and_keeps_the_turns(self):
         clock = FakeClock(100.0)
         metrics = TurnMetrics("turn", clock=clock)
@@ -165,7 +160,7 @@ class VoiceSessionPreAnswerStageTests(unittest.IsolatedAsyncioTestCase):
         self.avatar = FakeAvatar()
         config = SimpleNamespace(
             model=SimpleNamespace(avatar_id="alpha"),
-            asr=SimpleNamespace(type="whisper", model_size="base", language="zh"),
+            asr=SimpleNamespace(type="whisper", model_size="base"),
             vad=SimpleNamespace(),
             reply_streaming=SimpleNamespace(),
             profile_rag={"enabled": True, "dataset_ids": ["a" * 32]},
@@ -237,10 +232,6 @@ class VoiceSessionPreAnswerStageTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ClientOffsetMetricTests(unittest.TestCase):
-    def test_offset_stages_are_fixed_names(self):
-        for stage in ("vad_speech_tail", "vad_processing", "webrtc_audible_onset"):
-            self.assertIn(stage, STAGE_NAMES)
-
     def test_clock_marks_expose_the_session_clock_for_same_host_clients(self):
         clock = FakeClock(100.0)
         metrics = TurnMetrics("turn", clock=clock)
@@ -262,7 +253,7 @@ class VoiceSessionClientOffsetTests(unittest.IsolatedAsyncioTestCase):
         self.clock = FakeClock(100.0)
         config = SimpleNamespace(
             model=SimpleNamespace(avatar_id="alpha"),
-            asr=SimpleNamespace(type="whisper", model_size="base", language="zh"),
+            asr=SimpleNamespace(type="whisper", model_size="base"),
             vad=SimpleNamespace(),
             reply_streaming=SimpleNamespace(),
         )
@@ -356,25 +347,8 @@ class OutboundAudioPeakTests(unittest.IsolatedAsyncioTestCase):
 
         reported = []
 
-        class Player:
-            @staticmethod
-            def _start(_track):
-                return None
-
-            @staticmethod
-            def notify(_eventpoint):
-                return None
-
-            @staticmethod
-            def notify_media_timing(_kind, _seconds, _eventpoint=None):
-                return None
-
-            @staticmethod
-            def _stop(_track):
-                return None
-
-            @staticmethod
-            def notify_audio_activity(active, peak=None):
+        class Player(FakePlayer):
+            def notify_audio_activity(self, active, peak=None):
                 reported.append((active, peak))
 
         frame = AudioFrame(format="s16", layout="mono", samples=320)
@@ -404,8 +378,6 @@ class VideoEnqueueStageTests(unittest.TestCase):
         avatar.config = SimpleNamespace(sessionid=7, video=SimpleNamespace(max_height=0))
         avatar.res_frame_queue = queue.Queue()
         avatar.frame_list_cycle = [np.zeros((32, 32, 3), dtype=np.uint8)]
-        avatar.custom_index = {}
-        avatar.custom_img_cycle = {}
         avatar.speaking = False
         avatar._asset_epoch = 3
         avatar.accepts_media = lambda *_a: True
@@ -502,18 +474,6 @@ class FixtureSetTests(unittest.TestCase):
 
 
 class RecordingSignalTests(unittest.TestCase):
-    def test_voiced_end_ignores_leading_and_trailing_silence(self):
-        rate = 16000
-        tone = (0.3 * 32767 * np.sin(np.arange(int(0.5 * rate)) / 5)).astype(np.int16)
-        samples = np.concatenate((np.zeros(int(0.2 * rate), np.int16), tone,
-                                  np.zeros(int(0.9 * rate), np.int16)))
-        end = voiced_end_sample(samples)
-        self.assertAlmostEqual(end / rate, 0.7, delta=0.021)
-
-    def test_voiced_end_rejects_a_silent_recording(self):
-        with self.assertRaises(ValueError):
-            voiced_end_sample(np.zeros(16000, np.int16))
-
     def test_reply_audio_activity_uses_a_peak_threshold(self):
         self.assertFalse(is_active_audio(np.zeros((1, 1920), np.int16)))
         self.assertFalse(is_active_audio(np.full((1, 1920), 20, np.int16)))

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { normalizeKnowledgeSelection, toggleDataset, selectionError } from '../src/knowledgeScope.js'
-import { loadComponent, mount, all, button, textContent, settle } from './helpers/componentHarness.js'
+import { loadComponent, mount, all, button, textContent, settle, stubGlobals } from './helpers/componentHarness.js'
 
 const dataset = 'ds-venue-guide', documentId = 'doc-reception'
 const Component = await loadComponent(new URL('../src/components/KnowledgeSettings.vue', import.meta.url))
@@ -22,10 +22,9 @@ test('移除知識庫後保持指定文本模式，空選擇不會變成全庫�
 })
 
 test('知識庫元件顯示嵌入模型與文件狀態，測試使用當前角色與草稿，舊測試不能覆蓋新範圍', async t => {
-  const previousFetch = globalThis.fetch
   let resolveTest
   const requests = []
-  globalThis.fetch = async (url, options) => {
+  const restore = stubGlobals({ fetch: async (url, options) => {
     if (url === '/api/knowledge/status') {
       return response({ configured: true, ready: true, embedding_model: 'bge-m3', embedding_dim: 1024, error: '' })
     }
@@ -50,12 +49,12 @@ test('知識庫元件顯示嵌入模型與文件狀態，測試使用當前角�
       return new Promise(resolve => { resolveTest = resolve })
     }
     throw Error(`Unexpected endpoint: ${url}`)
-  }
+  } })
   const view = mount(Component, {
     profileId: 'main', profileName: '接待員',
     modelValue: { enabled: true, dataset_ids: [dataset], document_scope: 'selected', document_ids: [documentId] }
   })
-  t.after(() => { view.unmount(); globalThis.fetch = previousFetch })
+  t.after(() => { view.unmount(); restore() })
   await settle()
   const rendered = textContent(view.root)
   assert.ok(rendered.includes('bge-m3'))
@@ -80,26 +79,24 @@ test('知識庫元件顯示嵌入模型與文件狀態，測試使用當前角�
 })
 
 test('嵌入服務不可用時顯示清楚錯誤並停用測試按鈕', async t => {
-  const previousFetch = globalThis.fetch
-  globalThis.fetch = async url => {
+  const restore = stubGlobals({ fetch: async url => {
     if (url === '/api/knowledge/status') {
       return response({ configured: true, ready: false, embedding_model: 'bge-m3', embedding_dim: 1024, error: '無法連線至嵌入服務 127.0.0.1:11437' })
     }
     throw Error(`Unexpected endpoint: ${url}`)
-  }
+  } })
   const view = mount(Component, {
     profileId: 'main', profileName: '接待員',
     modelValue: { enabled: true, dataset_ids: [dataset], document_scope: 'all', document_ids: [] }
   })
-  t.after(() => { view.unmount(); globalThis.fetch = previousFetch })
+  t.after(() => { view.unmount(); restore() })
   await settle()
   assert.match(textContent(view.root), /無法連線至嵌入服務 127\.0\.0\.1:11437/)
   assert.equal(button(view.root, '測試目前草稿').props.disabled, true)
 })
 
 test('精簡後僅負責數位人知識範圍選取，不提供重複建立、上傳與刪除表單，並可跳轉知識庫工作台', async t => {
-  const previousFetch = globalThis.fetch
-  globalThis.fetch = async url => {
+  const restore = stubGlobals({ fetch: async url => {
     if (url === '/api/knowledge/status') {
       return response({ configured: true, ready: true, embedding_model: 'bge-m3', embedding_dim: 1024, error: '' })
     }
@@ -120,14 +117,14 @@ test('精簡後僅負責數位人知識範圍選取，不提供重複建立、�
       })
     }
     throw Error(`Unexpected endpoint: ${url}`)
-  }
+  } })
   let workbenchOpened = 0
   const view = mount(Component, {
     profileId: 'main', profileName: '接待員',
     modelValue: { enabled: true, dataset_ids: [dataset], document_scope: 'selected', document_ids: [documentId] },
     onOpenWorkbench: () => { workbenchOpened++ }
   })
-  t.after(() => { view.unmount(); globalThis.fetch = previousFetch })
+  t.after(() => { view.unmount(); restore() })
   await settle()
 
   assert.equal(all(view.root, n => n.type === 'input' && n.props.type === 'text').length, 0, '不應保留新增知識庫輸入框')
@@ -142,8 +139,7 @@ test('精簡後僅負責數位人知識範圍選取，不提供重複建立、�
 })
 
 test('知識庫嵌入模型不符時顯示待重建警示並可跳轉至工作台', async t => {
-  const previousFetch = globalThis.fetch
-  globalThis.fetch = async url => {
+  const restore = stubGlobals({ fetch: async url => {
     if (url === '/api/knowledge/status') {
       return response({ configured: true, ready: true, embedding_model: 'bge-m3', embedding_dim: 1024, error: '' })
     }
@@ -160,14 +156,14 @@ test('知識庫嵌入模型不符時顯示待重建警示並可跳轉至工作�
       return response({ dataset_id: dataset, documents: [], total: 0, page: 1, page_size: 50, has_more: false })
     }
     throw Error(`Unexpected endpoint: ${url}`)
-  }
+  } })
   let workbenchOpened = 0
   const view = mount(Component, {
     profileId: 'main', profileName: '接待員',
     modelValue: { enabled: true, dataset_ids: [dataset], document_scope: 'all', document_ids: [] },
     onOpenWorkbench: () => { workbenchOpened++ }
   })
-  t.after(() => { view.unmount(); globalThis.fetch = previousFetch })
+  t.after(() => { view.unmount(); restore() })
   await settle()
 
   assert.match(textContent(view.root), /old-embed-v1/)
@@ -179,8 +175,7 @@ test('知識庫嵌入模型不符時顯示待重建警示並可跳轉至工作�
 })
 
 test('範圍檢索試測顯示命中片段與相似度分數', async t => {
-  const previousFetch = globalThis.fetch
-  globalThis.fetch = async (url, options = {}) => {
+  const restore = stubGlobals({ fetch: async (url, options = {}) => {
     if (url === '/api/knowledge/status') {
       return response({ configured: true, ready: true, embedding_model: 'bge-m3', embedding_dim: 1024, error: '' })
     }
@@ -207,12 +202,12 @@ test('範圍檢索試測顯示命中片段與相似度分數', async t => {
       })
     }
     throw Error(`Unexpected endpoint: ${url}`)
-  }
+  } })
   const view = mount(Component, {
     profileId: 'main', profileName: '接待員',
     modelValue: { enabled: true, dataset_ids: [dataset], document_scope: 'all', document_ids: [] }
   })
-  t.after(() => { view.unmount(); globalThis.fetch = previousFetch })
+  t.after(() => { view.unmount(); restore() })
   await settle()
 
   const input = all(view.root, n => n.type === 'textarea')[0]

@@ -23,7 +23,6 @@ model:
   avatar_id: musetalk_1
   # Low-latency conversation: 8 frames = 320ms at 25fps (was 640ms at 16).
   batch_size: 8
-  model_path: ./models
   # 嘴型貼回：Lanczos + 適度銳化可減輕 256 口型放大後的模糊；可在設定頁調整
   mouth_sharpen: 0.5
   paste_interpolation: lanczos
@@ -63,12 +62,10 @@ tts:
   edge_prefetch: true  # 第一片段出聲後最多預取下一段，降低片段間空窗
   edge_connection_reuse: true  # 保留並重用 Edge 連線，避開每段重新建立連線的停頓
 
-# ASR 配置資訊，可以改對應的模型，建議browser
+# ASR 配置資訊，可以改對應的模型；互動麥克風固定經 WebRTC 送到服務端，中英自動偵測
 asr:
-  mode: server  # 互動麥克風固定經 WebRTC 送到服務端
   type: whisper  # faster-whisper（唯一的 STT 引擎）
   model_size: small
-  language: zh  # /asr 上傳辨識：zh | en | auto（auto 只在中英文間偵測）；語音輪次一律中英自動偵測
   device: auto  # auto | cpu | cuda
   # 輸入品質閘門：無效音訊或低可信轉寫不得觸發新的對話輪次。
   min_speech_ms: 450
@@ -135,7 +132,6 @@ vad:
   sample_rate: 16000
   frame_ms: 0  # Silero 固定 512 點 / 32ms
   threshold: 0.5  # silero 語音機率閾值，噪聲大就調高
-  aggressiveness: 2  # 相容舊配置，不再使用
   device: cpu  # silero 專屬：cpu | cuda | auto
   model_path: ''  # silero 專屬：本地 silero_vad.jit/.onnx，留空自動載入
   use_onnx: false  # silero 專屬：用 onnxruntime 推理
@@ -149,7 +145,6 @@ vad:
 # Audio 配置資訊，不要更改
 audio:
   fps: 50
-  sample_rate: 16000
   # 音影像對齊補償（毫秒）。嘴型由一段 200ms 的 mel 視窗生成，而視窗是從配對的
   # 音訊幀往後取，等效中心在 +100ms，所以嘴型會領先聲音。正值把音訊往前拉，
   # 用來治「聲音比嘴型慢」；覺得補過頭就往下調，0 = 完全不補償。
@@ -157,12 +152,6 @@ audio:
   # 註：實測 100 對「聲音比嘴慢」無改善，已調回 0；該症狀另有原因。
   av_offset_ms: 0
 
-# Video 配置：舞台輸出的畫面尺寸與幀率
+# Video 配置：舞台輸出的幀率
 video:
-  width: 450
-  height: 450
   fps: 25
-
-# CustomVideo配置資訊
-custom_video:
-  config_path: ''

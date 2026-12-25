@@ -79,9 +79,7 @@ ENGLISH_ENGINES = voice_catalog.ENGLISH_TTS_ENGINES
 # The Edge voices a conversation may switch to, for zh-TW and for en-US.
 EDGE_CHINESE_VOICES = voice_catalog.EDGE_TTS_ZH_TW_VOICES
 EDGE_ENGLISH_VOICES = voice_catalog.EDGE_TTS_EN_US_VOICES
-# The Google Cloud TTS voices offered in the profile voice picker.
-GOOGLE_CHINESE_VOICES = voice_catalog.GOOGLE_TTS_ZH_TW_VOICES
-GOOGLE_ENGLISH_VOICES = voice_catalog.GOOGLE_TTS_EN_US_VOICES
+# The Google Cloud TTS voices a profile starts with.
 DEFAULT_GOOGLE_VOICE = voice_catalog.DEFAULT_GOOGLE_VOICE
 DEFAULT_GOOGLE_EN_US_VOICE = voice_catalog.DEFAULT_GOOGLE_EN_US_VOICE
 

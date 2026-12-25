@@ -155,7 +155,6 @@ def persist_runtime_overrides(config) -> None:
             "enabled": bool(vad.enabled),
             "type": vad.type,
             "threshold": float(vad.threshold),
-            "aggressiveness": int(vad.aggressiveness),
             "min_speech_ms": int(vad.min_speech_ms),
             "min_silence_ms": int(vad.min_silence_ms),
             "speech_pad_ms": int(vad.speech_pad_ms),
@@ -164,10 +163,8 @@ def persist_runtime_overrides(config) -> None:
     asr = getattr(config, "asr", None)
     if asr is not None:
         payload["asr"] = {
-            "mode": "server",
             "type": asr.type,
             "model_size": asr.model_size,
-            "language": asr.language,
             "device": asr.device,
         }
     # No tts block: the default voice is the main role profile's (see loader).

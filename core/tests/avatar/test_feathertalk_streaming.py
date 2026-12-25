@@ -107,7 +107,7 @@ def _renderer(monkeypatch, green_screens=None):
     model = SimpleNamespace(api=SimpleNamespace(FramePicker=lambda count: SimpleNamespace(
         next=lambda: 0, count=count)))
     frames = [np.zeros((2, 2, 3), np.uint8)] * 2
-    config = SimpleNamespace(sessionid="s", audio=SimpleNamespace(fps=50), customopt=[],
+    config = SimpleNamespace(sessionid="s", audio=SimpleNamespace(fps=50),
                              model=SimpleNamespace(avatar_id="main"))
     renderer = FeatherTalkRenderer(config, model, FeatherAssets(frames, object()))
     renderer.process_frames = lambda *_args: None

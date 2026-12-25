@@ -12,6 +12,7 @@ import pytest
 from nova_llm.web_search import service
 from nova_core.profiles.knowledge_scope import web_access as settings
 from nova_core.server import web_evidence
+from nova_core.server.answer_stages import AnswerInputs, StageContext, web_search
 from llm_fakes import FakeLlm
 from session_fakes import FakeAvatar, FakeSegmenter
 from nova_core.config.schema import Config
@@ -234,20 +235,25 @@ def test_web_turn_bounds_speech_at_fragment_boundaries():
     asyncio.run(run())
 
 
+async def web_stage(voice, text, question, role_plan=None):
+    """The web search stage alone: the inputs with its evidence."""
+    return await web_search.search(
+        StageContext(voice, 'turn', 0), AnswerInputs(text, None), question, role_plan)
+
+
 def test_disabled_weather_and_no_search_never_call_external_service():
     async def run():
-        from nova_core.server.voice_session import AnswerInputs
         voice, _, _ = session()
         try:
             with patch('nova_llm.web_search.planner.plan', AsyncMock(return_value={'search': False, 'query': '', 'reuse': False})) as planner, patch('nova_llm.web_search.service.search', AsyncMock()) as external:
                 voice.config.profile_web_search['enabled'] = False
-                await voice._web_inputs(AnswerInputs('hello', None), 'hello', 'unused', 0, None)
+                await web_stage(voice, 'hello', 'hello')
                 planner.assert_not_called()
                 voice.config.profile_web_search['enabled'] = True
-                await voice._web_inputs(AnswerInputs('weather', None), 'weather', 'unused', 0, {'weather': {}})
+                await web_stage(voice, 'weather', 'weather', {'weather': {}})
                 planner.assert_not_called()
                 with patch.object(voice, '_is_current', return_value=True):
-                    await voice._web_inputs(AnswerInputs('hello', None), 'hello', 'unused', 0, None)
+                    await web_stage(voice, 'hello', 'hello')
                 external.assert_not_called()
         finally:
             await voice.close()
@@ -256,7 +262,6 @@ def test_disabled_weather_and_no_search_never_call_external_service():
 
 def test_followup_reuses_evidence_but_explicit_refresh_fetches_again_and_reset_clears():
     async def run():
-        from nova_core.server.voice_session import AnswerInputs
         voice, _, _ = session()
         policy = voice.config.profile_web_search
         voice._web_cache.put('role1', policy, deepcopy(RESULT))
@@ -264,10 +269,10 @@ def test_followup_reuses_evidence_but_explicit_refresh_fetches_again_and_reset_c
             with patch.object(voice, '_is_current', return_value=True), patch('nova_llm.web_search.planner.plan', AsyncMock(
                     return_value={'search': True, 'query': '台北活動', 'reuse': True})), patch(
                     'nova_llm.web_search.service.search', AsyncMock(return_value=deepcopy(RESULT))) as external:
-                followup = await voice._web_inputs(AnswerInputs('地點？', None), '活動地點在哪裡？', 'turn', 0, None)
+                followup = await web_stage(voice, '地點？', '活動地點在哪裡？')
                 assert followup.web_result['reused']
                 external.assert_not_called()
-                refresh = await voice._web_inputs(AnswerInputs('最新', None), '請重新查最新活動', 'turn', 0, None)
+                refresh = await web_stage(voice, '最新', '請重新查最新活動')
                 assert not refresh.web_result.get('reused')
                 assert external.call_count == 1
             voice.reset_conversation()
@@ -277,29 +282,95 @@ def test_followup_reuses_evidence_but_explicit_refresh_fetches_again_and_reset_c
     asyncio.run(run())
 
 
-def test_enabled_role_waits_for_routing_before_planning_or_answering():
+def _held_routing(plan):
+    """Roles whose routing decision the test releases; the current role's own plan is KEEP."""
+    from unittest.mock import Mock
+    release = asyncio.Event()
+
+    async def route(*args):
+        await release.wait()
+        return plan
+    roles = Mock(enabled=True, before_generate=route)
+    roles.continues.return_value = False
+    roles.speculative_plan.return_value = KEEP
+    return roles, release
+
+
+KEEP = {'context': 'current role'}
+
+
+async def _until(predicate):
+    async def poll():
+        while not predicate():
+            await asyncio.sleep(.001)
+    await asyncio.wait_for(poll(), 3)
+
+
+@pytest.mark.parametrize('kept', [True, False])
+def test_a_search_planned_beside_routing_leaves_the_server_only_if_the_role_is_kept(kept):
     async def run():
-        voice, _, _ = session()
-        from unittest.mock import Mock
-        began, release = asyncio.Event(), asyncio.Event()
-        async def route(*args):
-            began.set()
-            await release.wait()
-            return {'context': 'chosen role'}
-        roles = Mock(enabled=True)
-        roles.continues.return_value = False
-        roles.before_generate = route
+        voice, avatar, _ = session()
+        roles, release = _held_routing(KEEP if kept else {'fixed': '請問您想先詢問哪個主題？'})
         voice._role_coordinator = roles
+        planner = AsyncMock(return_value={'search': True, 'query': '台北活動', 'reuse': False})
         try:
-            with patch.object(voice, '_is_current', return_value=True), patch.object(voice, '_answer_turn', AsyncMock()) as answer, patch.object(
-                    voice, '_route_concurrently', AsyncMock()) as speculate:
-                task = asyncio.create_task(voice._generate_turn('最新資訊', 'turn', 0, input_source='text'))
-                await began.wait()
-                answer.assert_not_called()
-                speculate.assert_not_called()
+            with patch('nova_llm.web_search.planner.plan', planner), patch(
+                    'nova_llm.web_search.service.search', AsyncMock(return_value=deepcopy(RESULT))) as external:
+                await voice.start_text_turn('台北最新活動')
+                task = voice._turn_task
+                await _until(lambda: planner.call_count == 1)
+                await asyncio.sleep(.02)
+                external.assert_not_called()
+                assert voice._llm.calls == 0
                 release.set()
                 await task
-                assert answer.call_count == 1
+                assert external.call_count == voice._llm.calls == int(kept)
+                if not kept:
+                    assert [text for text, _ in avatar.messages] == ['請問您想先詢問哪個主題？']
+        finally:
+            voice._role_coordinator = None
+            await voice.close()
+    asyncio.run(run())
+
+
+def test_an_answer_that_needs_no_search_is_generated_beside_routing():
+    async def run():
+        voice, _, _ = session()
+        roles, release = _held_routing(KEEP)
+        voice._role_coordinator = roles
+        try:
+            with patch('nova_llm.web_search.planner.plan', AsyncMock(
+                    return_value={'search': False, 'query': '', 'reuse': False, 'venue': False})):
+                await voice.start_text_turn('怎麼樣才能睡得比較好？')
+                task = voice._turn_task
+                await _until(lambda: voice._llm.calls == 1)
+                assert voice._gate.is_held()
+                release.set()
+                await task
+                assert not voice._gate.is_held() and voice._llm.calls == 1
+        finally:
+            voice._role_coordinator = None
+            await voice.close()
+    asyncio.run(run())
+
+
+def test_a_fixed_reply_found_beside_routing_is_spoken_only_once_the_role_is_kept():
+    async def run():
+        voice, avatar, _ = session()
+        roles, release = _held_routing(KEEP)
+        voice._role_coordinator = roles
+        planner = AsyncMock(return_value={'search': False, 'query': '', 'reuse': False, 'venue': True})
+        try:
+            with patch('nova_llm.web_search.planner.plan', planner):
+                await voice.start_text_turn('停車費怎麼算？')
+                task = voice._turn_task
+                await _until(lambda: planner.call_count == 1)
+                await asyncio.sleep(.02)
+                assert avatar.messages == []
+                release.set()
+                await task
+                assert [text for text, _ in avatar.messages] == ['目前沒有這項資料，建議洽詢現場人員。']
+                assert voice._llm.calls == 0
         finally:
             voice._role_coordinator = None
             await voice.close()
@@ -308,12 +379,11 @@ def test_enabled_role_waits_for_routing_before_planning_or_answering():
 
 def test_planning_failure_supplies_unverified_context_instead_of_claiming_success():
     async def run():
-        from nova_core.server.voice_session import AnswerInputs
         voice, _, events = session()
         try:
             with patch.object(voice, '_is_current', return_value=True), patch('nova_llm.web_search.planner.plan', AsyncMock(side_effect=ValueError())), patch(
                     'nova_llm.web_search.service.search', AsyncMock()) as external:
-                value = await voice._web_inputs(AnswerInputs('最新消息', None), '最新消息', 'turn', 0, None)
+                value = await web_stage(voice, '最新消息', '最新消息')
                 assert value.web_result['status'] == 'planning_failed'
                 assert '未能查證' in service.reference_prompt(value.web_result)
                 external.assert_not_called()

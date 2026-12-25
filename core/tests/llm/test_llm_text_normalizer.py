@@ -8,6 +8,7 @@ from nova_llm.text_normalizer import (
     normalize_output_text,
     strip_unsolicited_self_introduction,
 )
+from speech_fakes import engine_answer
 import pytest
 
 pytestmark = pytest.mark.llm
@@ -68,8 +69,8 @@ class TextNormalizerTests(unittest.TestCase):
         config.llm.assistant_profile.enforce_output_locale = True
         boards = []
         llm = FakeLLM(config)
-        spoken = llm.generate_response(
-            "測試", reply_mode=ReplyMode.BOARD,
+        spoken = engine_answer(
+            llm, "測試", reply_mode=ReplyMode.BOARD,
             datainfo={"on_board": boards.append},
         )
         self.assertEqual(spoken, "這個軟體支援視訊。")

@@ -21,9 +21,8 @@ class AvatarTransitionTests(unittest.TestCase):
                                           settling_max_frames=6, micro_crossfade_frames=crossfade,
                                           micro_crossfade_fullframe_max_diff=threshold), source
 
-    def compose(self, controller, frame, index, speech, generation=1, frame_type=None):
+    def compose(self, controller, frame, index, speech, generation=1):
         return controller.compose(frame, index=index, is_speech=speech,
-                                  frame_type=0 if speech else (1 if frame_type is None else frame_type),
                                   eventpoint={"generation": generation})
 
     def test_speech_passes_through_and_enters_speaking(self):
@@ -183,13 +182,6 @@ class AvatarTransitionTests(unittest.TestCase):
         target = source[1].copy()
         output = controller._apply_micro_crossfade(target, 1)
         self.assertEqual(int(output[0, 0].mean()), int(target[0, 0].mean()))
-
-    def test_custom_frame_bypasses_transition(self):
-        controller, source = self.make_controller()
-        self.compose(controller, np.full_like(source[0], 200), 0, True)
-        output = self.compose(controller, source[1], 1, False, frame_type=2)
-        self.assertEqual(controller.state, TransitionState.IDLE)
-        self.assertTrue(np.array_equal(output, source[1]))
 
     def test_reset_clears_all_transition_state(self):
         controller, source = self.make_controller()

@@ -5,20 +5,24 @@
 
 import { reactive } from 'vue'
 
+export const QUALITY_DEFAULTS = {
+  mouth_sharpen: 0.5,
+  paste_interpolation: 'lanczos',
+  musetalk: {
+    bbox_shift: 0,
+    extra_margin: 10,
+    parsing_mode: 'jaw',
+    left_cheek_width: 90,
+    right_cheek_width: 90,
+    upper_boundary_ratio: 0.5,
+    expand: 1.5,
+    mask_blur_ratio: 0.05
+  }
+}
+
 export const runtime = reactive({
   pending_settings: { items: [], error: '' },
-  llm: {
-    model: '',
-    base_url: '',
-    endpoint: '',
-    provider: 'ollama',
-    system_prompt: '',
-    assistant_profile: { assistant_name: '', system_prompt: '', restriction_prompt: '', output_locale: 'zh-TW', enforce_output_locale: true, forbidden_self_names: [] },
-    response_max_chars: 120,
-    board_max_items: 8,
-    semantic_wait_seconds: 0.5,
-    reply_rules: { revision: 1, activation: '', speech: '', board: '' }
-  },
+  llm: { model: '', endpoint: '' },
   stage: {
     background_id: '',
     caption_max_chars: 120,
@@ -46,35 +50,11 @@ export const runtime = reactive({
     type: '',
     avatar_id: ''
   },
-  video: {
-    max_height: 0,
-    height_options: [450, 540, 720, 960, 1280, 1920, 0],
-    source_width: null,
-    source_height: null,
-    output_width: null,
-    output_height: null
-  },
-  avatar_quality: {
-    mouth_sharpen: 0.5,
-    paste_interpolation: 'lanczos',
-    musetalk: {
-      bbox_shift: 0,
-      extra_margin: 10,
-      parsing_mode: 'jaw',
-      left_cheek_width: 90,
-      right_cheek_width: 90,
-      upper_boundary_ratio: 0.5,
-      expand: 1.5,
-      mask_blur_ratio: 0.05
-    }
-  },
+  avatar_quality: QUALITY_DEFAULTS,
   musetalk_weights: { selected: '', items: [], archived: [] },
   face_detectors: [],
-  engines: [],
   characters: [],
   session_count: 0,
-  switching: false,
-  ready: false,
   model_ready: false
 })
 

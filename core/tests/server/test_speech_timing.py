@@ -115,16 +115,16 @@ class WebRTCPacingTests(unittest.IsolatedAsyncioTestCase):
         player.audio.stop()
         player.video.stop()
 
-    async def test_speech_start_discards_only_paired_idle_runway(self):
+    async def assert_speech_start_trims_the_idle_runway(self, *eventpoint):
         from nova_core.server.webrtc_player import HumanPlayer, VIDEO_PTIME
 
         player = HumanPlayer(None)
         audio = player.audio
         video = player.video
         for _ in range(audio.max_buffer_frames):
-            await audio.enqueue(object())
+            await audio.enqueue(object(), *eventpoint)
         for _ in range(video.max_buffer_frames):
-            await video.enqueue(object())
+            await video.enqueue(object(), *eventpoint)
 
         await player.prepare_speech_start()
 
@@ -139,26 +139,14 @@ class WebRTCPacingTests(unittest.IsolatedAsyncioTestCase):
         audio.stop()
         video.stop()
 
+    async def test_speech_start_discards_only_paired_idle_runway(self):
+        await self.assert_speech_start_trims_the_idle_runway()
+
     async def test_speech_start_trims_idle_frames_tagged_with_avatar_epoch(self):
         # Since avatar epochs were added, every idle renderer frame carries
         # {"avatar_epoch": n}.  That marker is not reply metadata, so it must
         # not stop the trim (regression: ~0.2 s idle audio before speech).
-        from nova_core.server.webrtc_player import HumanPlayer
-
-        player = HumanPlayer(None)
-        audio = player.audio
-        video = player.video
-        for _ in range(audio.max_buffer_frames):
-            await audio.enqueue(object(), {"avatar_epoch": 3})
-        for _ in range(video.max_buffer_frames):
-            await video.enqueue(object(), {"avatar_epoch": 3})
-
-        await player.prepare_speech_start()
-
-        self.assertLessEqual(audio.buffered_duration, 0.06)
-        self.assertLessEqual(video.buffered_duration, 0.06)
-        audio.stop()
-        video.stop()
+        await self.assert_speech_start_trims_the_idle_runway({"avatar_epoch": 3})
 
     async def test_speech_start_keeps_queued_reply_audio(self):
         from nova_core.server.webrtc_player import HumanPlayer
@@ -315,50 +303,6 @@ class WebRTCPacingTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreaterEqual(intervals[0], 0.079)
         for interval in intervals[1:]:
             self.assertGreaterEqual(interval, VIDEO_PTIME - 0.001)
-        track.stop()
-
-    async def test_audio_does_not_catch_up_after_sub_threshold_stall(self):
-        from nova_core.server.webrtc_player import AUDIO_PTIME, SAMPLE_RATE, PlayerStreamTrack
-
-        now = [100.0]
-        deliveries = []
-
-        async def fake_sleep(delay):
-            now[0] += delay
-
-        track = PlayerStreamTrack(None, kind="audio")
-        with (
-            patch("nova_core.server.webrtc_player.time.monotonic", side_effect=lambda: now[0]),
-            patch("nova_core.server.webrtc_player.asyncio.sleep", new=fake_sleep),
-            patch("nova_core.server.webrtc_player.logger"),
-        ):
-            pts_list = []
-            first_pts, _ = await track.next_timestamp()
-            pts_list.append(first_pts)
-            deliveries.append(now[0])
-            now[0] += 0.090
-            for _ in range(5):
-                pts, _ = await track.next_timestamp()
-                pts_list.append(pts)
-                deliveries.append(now[0])
-
-        packet_ticks = int(AUDIO_PTIME * SAMPLE_RATE)
-        self.assertEqual(pts_list, [index * packet_ticks for index in range(6)])
-        intervals = [
-            round(deliveries[index] - deliveries[index - 1], 6)
-            for index in range(1, len(deliveries))
-        ]
-        self.assertGreaterEqual(intervals[0], 0.089)
-        for interval in intervals[1:]:
-            self.assertGreater(interval, 0.015)
-            self.assertLess(interval, 0.025)
-        self.assertFalse(
-            any(
-                left < 0.005 and right < 0.005
-                for left, right in zip(intervals, intervals[1:])
-            )
-        )
-        self.assertEqual(track.catch_up_burst_count, 0)
         track.stop()
 
     async def test_audio_recovers_20ms_pacing_after_short_stalls(self):

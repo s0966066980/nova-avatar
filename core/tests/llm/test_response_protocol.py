@@ -1,17 +1,14 @@
-import time
 import unittest
 
 from nova_core.config.schema import Config
 from nova_llm.base import BaseLLM
 from nova_llm.response_protocol import (
-    BoardItem,
-    BoardPayload,
     FORMAT_RECOVERY_MESSAGE,
     ResponseProtocolParser,
     ThinkFilter,
 )
 from nova_llm.router import ReplyMode
-from speech_fakes import spoken_answer
+from speech_fakes import engine_answer, spoken_answer
 import pytest
 
 pytestmark = pytest.mark.conversation
@@ -84,56 +81,6 @@ class ResponseProtocolParserTests(unittest.TestCase):
         self.assertIsNone(board)
         self.assertTrue(parser.structured_payload_suppressed)
 
-    def test_board_mode_full_chunk(self):
-        parser = ResponseProtocolParser(mode=ReplyMode.BOARD)
-        raw = (
-            "[[SPEECH]]\n"
-            "這是一段整體結論與語音摘要。\n"
-            "[[BOARD_JSON]]\n"
-            '{\n  "title": "建議架構",\n  "summary": "三層設計",\n  "items": [\n'
-            '    {"title": "Router", "content": "規則優先"},\n'
-            '    {"title": "LLM", "content": "單一模型"}\n'
-            "  ]\n}\n"
-            "[[END]]"
-        )
-        speech = parser.feed(raw)
-        flush_speech, board = parser.flush()
-        all_speech = "".join(speech + flush_speech).strip()
-        self.assertEqual(all_speech, "這是一段整體結論與語音摘要。")
-        self.assertIsNotNone(board)
-        self.assertEqual(board.title, "建議架構")
-        self.assertEqual(board.summary, "三層設計")
-        self.assertEqual(len(board.items), 2)
-        self.assertEqual(board.items[0].title, "Router")
-        self.assertEqual(board.items[0].content, "規則優先")
-
-    def test_board_mode_split_chunks(self):
-        parser = ResponseProtocolParser(mode=ReplyMode.BOARD)
-        chunks = [
-            "[[SPE",
-            "ECH]]\n",
-            "第一句語音。",
-            "第二句語音。",
-            "\n[[BO",
-            "ARD_JSON]]\n",
-            '{"title": "專案清單", "items": [',
-            '{"title": "項目一", "content": "內容一"},',
-            '{"title": "項目二", "content": "內容二"}',
-            "]}\n",
-            "[[E",
-            "ND]]",
-        ]
-        speech = []
-        for c in chunks:
-            speech.extend(parser.feed(c))
-        flush_speech, board = parser.flush()
-        all_speech = "".join(speech + flush_speech).strip()
-
-        self.assertEqual(all_speech, "第一句語音。第二句語音。")
-        self.assertIsNotNone(board)
-        self.assertEqual(board.title, "專案清單")
-        self.assertEqual(len(board.items), 2)
-
     def test_first_speech_chunk_latency_guarantee(self):
         """Speech chunks must be yielded immediately without waiting for BOARD_JSON."""
         parser = ResponseProtocolParser(mode=ReplyMode.BOARD)
@@ -142,37 +89,6 @@ class ResponseProtocolParserTests(unittest.TestCase):
         self.assertIn("首句即時輸出。", "".join(first_feed))
         # Board JSON has not arrived yet
         self.assertIsNone(parser.board_payload)
-
-    def test_board_markdown_fenced_json(self):
-        parser = ResponseProtocolParser(mode=ReplyMode.BOARD)
-        raw = (
-            "[[SPEECH]]\n摘要回答\n"
-            "[[BOARD_JSON]]\n"
-            "```json\n"
-            '{"title": "Fenced", "items": [{"title": "T", "content": "C"}]}\n'
-            "```\n"
-            "[[END]]"
-        )
-        speech = parser.feed(raw)
-        flush_speech, board = parser.flush()
-        self.assertEqual("".join(speech + flush_speech).strip(), "摘要回答")
-        self.assertIsNotNone(board)
-        self.assertEqual(board.title, "Fenced")
-        self.assertEqual(len(board.items), 1)
-
-    def test_malformed_json_fallback_does_not_crash(self):
-        parser = ResponseProtocolParser(mode=ReplyMode.BOARD)
-        raw = (
-            "[[SPEECH]]\n語音摘要正常生成。\n"
-            "[[BOARD_JSON]]\n"
-            "{malformed json, invalid\n"
-            "[[END]]"
-        )
-        speech = parser.feed(raw)
-        flush_speech, board = parser.flush()
-        self.assertEqual("".join(speech + flush_speech).strip(), "語音摘要正常生成。")
-        # Board parse failed safely, returns None, does not crash
-        self.assertIsNone(board)
 
     def test_max_items_truncation(self):
         parser = ResponseProtocolParser(mode=ReplyMode.BOARD, max_items=3)
@@ -185,46 +101,100 @@ class ResponseProtocolParserTests(unittest.TestCase):
         self.assertIsNotNone(board)
         self.assertEqual(len(board.items), 3)
 
-    def test_model_omits_speech_tag(self):
-        """Tolerate models that start directly with speech text."""
-        parser = ResponseProtocolParser(mode=ReplyMode.BOARD)
-        chunks = [
-            "這是直接說出的語音內容，沒有 SPEECH 標記。\n",
-            "[[BOARD_JSON]]\n",
-            '{"title": "無標記看板", "items": [{"title": "A", "content": "B"}]}\n',
-            "[[END]]",
-        ]
-        speech = []
-        for c in chunks:
-            speech.extend(parser.feed(c))
-        flush_speech, board = parser.flush()
-        all_speech = "".join(speech + flush_speech).strip()
-        self.assertEqual(all_speech, "這是直接說出的語音內容，沒有 SPEECH 標記。")
-        self.assertIsNotNone(board)
-        self.assertEqual(board.title, "無標記看板")
+def parse(chunks, mode=ReplyMode.BOARD):
+    """Feed ``chunks``; returns the parser, the whole speech and the board."""
+    parser = ResponseProtocolParser(mode=mode)
+    speech = [text for chunk in chunks for text in parser.feed(chunk)]
+    tail, board = parser.flush()
+    return parser, "".join(speech + tail).strip(), board
 
-    def test_model_outputs_only_speech(self):
-        """If model outputs only text without board markup, return all as speech."""
-        parser = ResponseProtocolParser(mode=ReplyMode.BOARD)
-        speech = parser.feed("模型只產出了純文字回答，沒有任何看板標記。")
-        flush_speech, board = parser.flush()
-        all_speech = "".join(speech + flush_speech).strip()
-        self.assertEqual(all_speech, "模型只產出了純文字回答，沒有任何看板標記。")
-        self.assertIsNone(board)
+
+@pytest.mark.parametrize(("chunks", "speech", "title", "summary", "items"), [
+    pytest.param(
+        ["[[SPEECH]]\n這是一段整體結論與語音摘要。\n[[BOARD_JSON]]\n"
+         '{\n  "title": "建議架構",\n  "summary": "三層設計",\n  "items": [\n'
+         '    {"title": "Router", "content": "規則優先"},\n'
+         '    {"title": "LLM", "content": "單一模型"}\n'
+         "  ]\n}\n[[END]]"],
+        "這是一段整體結論與語音摘要。", "建議架構", "三層設計", [("Router", "規則優先"), ("LLM", "單一模型")],
+        id="whole answer in one chunk"),
+    pytest.param(
+        ["[[SPE", "ECH]]\n", "第一句語音。", "第二句語音。", "\n[[BO", "ARD_JSON]]\n",
+         '{"title": "專案清單", "items": [', '{"title": "項目一", "content": "內容一"},',
+         '{"title": "項目二", "content": "內容二"}', "]}\n", "[[E", "ND]]"],
+        "第一句語音。第二句語音。", "專案清單", None, [("項目一", "內容一"), ("項目二", "內容二")],
+        id="markers split across chunks"),
+    pytest.param(
+        ["[[SPEECH]]\n摘要回答\n[[BOARD_JSON]]\n```json\n"
+         '{"title": "Fenced", "items": [{"title": "T", "content": "C"}]}\n'
+         "```\n[[END]]"],
+        "摘要回答", "Fenced", None, [("T", "C")],
+        id="JSON in a markdown fence"),
+    pytest.param(
+        ["這是直接說出的語音內容，沒有 SPEECH 標記。\n", "[[BOARD_JSON]]\n",
+         '{"title": "無標記看板", "items": [{"title": "A", "content": "B"}]}\n', "[[END]]"],
+        "這是直接說出的語音內容，沒有 SPEECH 標記。", "無標記看板", None, [("A", "B")],
+        id="model omits the speech marker"),
+    pytest.param(
+        ["[[SPEECH]]\n簡要概述。\n[[BOARD_JSON]]\n"
+         '{"title": "測試修復", "items": [{"title": "項目一", "content": "說明一"}]]}\n'
+         "[[END]]"],
+        "簡要概述。", "測試修復", None, [("項目一", "說明一")],
+        id="doubled closing bracket is repaired"),
+])
+def test_board_answer_is_split_into_speech_and_board(chunks, speech, title, summary, items):
+    _parser, spoken, board = parse(chunks)
+    assert spoken == speech
+    assert board is not None
+    assert (board.title, board.summary) == (title, summary)
+    assert [(item.title, item.content) for item in board.items] == items
+
+
+@pytest.mark.parametrize(("mode", "raw", "speech"), [
+    pytest.param(
+        ReplyMode.BOARD,
+        "[[SPEECH]]\n語音摘要正常生成。\n[[BOARD_JSON]]\n{malformed json, invalid\n[[END]]",
+        "語音摘要正常生成。", id="malformed JSON"),
+    pytest.param(
+        ReplyMode.BOARD,
+        "模型只產出了純文字回答，沒有任何看板標記。",
+        "模型只產出了純文字回答，沒有任何看板標記。", id="speech without any marker"),
+    pytest.param(
+        ReplyMode.AUTO,
+        "<|tool_call_start|>[BOARD(MODE='BOARD', SPEECH='部署步驟如下：', "
+        "BOARD_JSON='{\"title\": \"部署步驟\", \"items\": [{\"title\": \"檢查網路\", \"content\": \"確認連通\"}]}')]<|tool_call_end|>",
+        "", id="tool call syntax"),
+    pytest.param(
+        ReplyMode.BOARD,
+        "[[SPEECH]]\n台灣歷史的整體結論。\n\n"
+        "- 原住民時期：多元文化與傳統部落社會。\n- 清朝統治時期：設府開墾與行政發展。\n",
+        "台灣歷史的整體結論。", id="markdown bullets"),
+])
+def test_answer_without_a_valid_board_only_speaks(mode, raw, speech):
+    _parser, spoken, board = parse([raw], mode)
+    assert spoken == speech
+    assert board is None
+
+
+def test_direct_json_without_board_tag_is_suppressed():
+    parser, speech, board = parse([
+        "[[SPEECH]]\n台灣歷史經歷了多個重要階段。\n\n"
+        '{"title": "台灣歷史", "items": [{"title": "原住民時期", "content": "多元文化。"}]}\n'
+        "[[END]]"])
+    assert speech == "台灣歷史經歷了多個重要階段。"
+    assert board is None
+    assert parser.structured_payload_suppressed
 
 
 class EndToEndProtocolStreamingTests(unittest.TestCase):
-    def test_generate_response_never_falls_back_to_suppressed_raw_json(self):
+    def test_an_answer_never_falls_back_to_suppressed_raw_json(self):
         class RawJsonLLM(BaseLLM):
             def chat_stream(self, message, system_prompt=None, **kwargs):
                 del message, system_prompt, kwargs
                 yield '{"tit'
                 yield 'le":"建議","items":[]}'
 
-        result = RawJsonLLM(Config()).generate_response(
-            "請給我建議",
-            reply_mode=ReplyMode.SIMPLE,
-        )
+        result = engine_answer(RawJsonLLM(Config()), "請給我建議", reply_mode=ReplyMode.SIMPLE)
 
         self.assertEqual(result, FORMAT_RECOVERY_MESSAGE)
         self.assertNotIn('"title"', result)
@@ -307,59 +277,3 @@ class EndToEndProtocolStreamingTests(unittest.TestCase):
         last_board = llm.get_last_board()
         self.assertIsNotNone(last_board)
         self.assertEqual(last_board.title, "建議架構")
-
-    def test_direct_json_without_board_tag_is_suppressed(self):
-        parser = ResponseProtocolParser(mode=ReplyMode.BOARD)
-        raw = (
-            "[[SPEECH]]\n"
-            "台灣歷史經歷了多個重要階段。\n\n"
-            '{"title": "台灣歷史", "items": [{"title": "原住民時期", "content": "多元文化。"}]}\n'
-            "[[END]]"
-        )
-        speech = parser.feed(raw)
-        flush_speech, board = parser.flush()
-        all_speech = "".join(speech + flush_speech).strip()
-        self.assertEqual(all_speech, "台灣歷史經歷了多個重要階段。")
-        self.assertIsNone(board)
-        self.assertTrue(parser.structured_payload_suppressed)
-
-    def test_tool_call_board_format_is_not_a_board_without_explicit_marker(self):
-        parser = ResponseProtocolParser(mode=ReplyMode.AUTO)
-        raw = (
-            "<|tool_call_start|>[BOARD(MODE='BOARD', SPEECH='部署步驟如下：', "
-            "BOARD_JSON='{\"title\": \"部署步驟\", \"items\": [{\"title\": \"檢查網路\", \"content\": \"確認連通\"}]}')]<|tool_call_end|>"
-        )
-        speech = parser.feed(raw)
-        flush_speech, board = parser.flush()
-        all_speech = "".join(speech + flush_speech).strip()
-        self.assertEqual(all_speech, "")
-        self.assertIsNone(board)
-
-    def test_json_double_bracket_repair(self):
-        parser = ResponseProtocolParser(mode=ReplyMode.BOARD)
-        raw = (
-            "[[SPEECH]]\n"
-            "簡要概述。\n"
-            "[[BOARD_JSON]]\n"
-            '{"title": "測試修復", "items": [{"title": "項目一", "content": "說明一"}]]}\n'
-            "[[END]]"
-        )
-        speech = parser.feed(raw)
-        _, board = parser.flush()
-        self.assertIsNotNone(board)
-        self.assertEqual(board.title, "測試修復")
-        self.assertEqual(len(board.items), 1)
-
-    def test_markdown_bullets_are_not_promoted_to_a_board(self):
-        parser = ResponseProtocolParser(mode=ReplyMode.BOARD)
-        raw = (
-            "[[SPEECH]]\n"
-            "台灣歷史的整體結論。\n\n"
-            "- 原住民時期：多元文化與傳統部落社會。\n"
-            "- 清朝統治時期：設府開墾與行政發展。\n"
-        )
-        speech = parser.feed(raw)
-        flush_speech, board = parser.flush()
-        all_speech = "".join(speech + flush_speech).strip()
-        self.assertEqual(all_speech, "台灣歷史的整體結論。")
-        self.assertIsNone(board)

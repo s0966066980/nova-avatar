@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Optional, Dict
 from .schema import (
     Config, AppConfig, ModelConfig, VADConfig, LLMConfig,
-    AudioConfig, VideoConfig, CustomVideoConfig,
+    AudioConfig, VideoConfig,
     MuseTalkQualityConfig, ReplyStreamingConfig, StageConfig,
     BoardConfig, ReplyRulesConfig, AssistantProfileConfig, GreetingConfig, ConversationConfig,
 )
@@ -22,6 +22,29 @@ from nova_render import config_section as avatar_section
 from nova_llm import config_section as llm_section
 from nova_tts import config_section as tts_section
 from nova_core.utils.logging import logger
+
+
+# Settings removed because nothing read them; an older file may still set them. Fields of a
+# processing layer's own section are dropped by that layer's ``migrate_config``.
+_UNUSED_SETTINGS = {
+    "vad": ("aggressiveness",),
+    "audio": ("m", "sample_rate"),
+    "video": ("width", "height"),
+    "reply_streaming": ("soft_limit_chars", "hard_limit_chars"),
+}
+
+
+def _drop_unused_settings(config_dict: Dict) -> Dict:
+    """Return the configuration without the settings nothing reads, naming them once in the log."""
+    result, dropped = dict(config_dict), []
+    for section, keys in _UNUSED_SETTINGS.items():
+        values = result.get(section)
+        if isinstance(values, dict):
+            dropped += [f"{section}.{key}" for key in keys if key in values]
+            result[section] = {key: value for key, value in values.items() if key not in keys}
+    if dropped:
+        logger.info(f"設定 {'、'.join(dropped)} 沒有作用且已移除，忽略檔案中的值")
+    return result
 
 
 def _merge_dicts(base: Dict, override: Dict) -> Dict:
@@ -75,6 +98,7 @@ def dict_to_config(config_dict: Dict) -> Config:
     Returns:
         Config 物件
     """
+    config_dict = _drop_unused_settings(config_dict)
     app_config = AppConfig(**config_dict.get('app', {}))
     
     # Each processing layer migrates and validates its own sections; the core
@@ -109,7 +133,8 @@ def dict_to_config(config_dict: Dict) -> Config:
     llm_section.validate_config(llm_config)
     audio_config = AudioConfig(**config_dict.get('audio', {}))
     video_config = VideoConfig(**config_dict.get('video', {}))
-    custom_video_config = CustomVideoConfig(**config_dict.get('custom_video', {}))
+    if config_dict.get('custom_video') is not None:
+        logger.info("custom_video 設定段落已不再使用：自訂影音片段功能已移除")
     reply_streaming_dict = dict(config_dict.get('reply_streaming') or {})
     # Streaming is the only reply mode; an older file's switch is dropped.
     if reply_streaming_dict.pop('enabled', None) is not None:
@@ -138,7 +163,6 @@ def dict_to_config(config_dict: Dict) -> Config:
         llm=llm_config,
         audio=audio_config,
         video=video_config,
-        custom_video=custom_video_config,
         reply_streaming=reply_streaming_config,
         stage=stage_config,
         greeting=greeting,

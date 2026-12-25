@@ -228,8 +228,6 @@ def test_greeting_preview_reaches_only_the_named_endpoint(greeting_route):
 
 def test_validate_profile_never_returns_a_url():
     config = _config()
-    from nova_core.profiles.store import validate_library  # noqa: F401  (module import check)
-
     profile = {"id": "main", "name": "接待", "engine": "musetalk", "avatar_id": "musetalk_angela",
                "assistant_profile": {}, "llm": {"endpoint": "llamacpp", "model": "m"},
                "tts": {}, "rag": {"enabled": False, "dataset_ids": []},

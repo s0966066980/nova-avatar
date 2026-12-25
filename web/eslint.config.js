@@ -11,10 +11,9 @@ export default [
   js.configs.recommended,
   ...vue.configs['flat/essential'],
   {
-    // Adopt correctness checks first; unused-code cleanup and error-cause
-    // conventions can be migrated independently of this initial gate.
+    // Adopt correctness checks first; error-cause conventions can be migrated
+    // independently of this initial gate.
     rules: {
-      'no-unused-vars': 'off',
       'no-useless-assignment': 'off',
       'preserve-caught-error': 'off',
     },

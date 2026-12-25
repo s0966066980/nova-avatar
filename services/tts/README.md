@@ -22,7 +22,7 @@ SPDX-License-Identifier: Apache-2.0
 | 第三方依賴 | 用途 |
 | --- | --- |
 | `edge-tts` | Edge TTS（**Development only**，非公開端點） |
-| `aiohttp`、`requests`、`av`、`resampy`、`soundfile`、`numpy<2` | 傳輸與音訊處理 |
+| `aiohttp`、`requests`、`av`、`resampy`、`numpy<2` | 傳輸與音訊處理 |
 
 ## 資料夾架構
 

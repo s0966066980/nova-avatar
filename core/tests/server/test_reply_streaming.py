@@ -26,7 +26,7 @@ from nova_llm.engines.openai import OpenAILLM
 from nova_core.server.reply_streaming.fragmenter import SemanticFragmenter, SemanticWaitTimer
 from nova_core.server.reply_streaming.soak import build_soak_report
 from clock_fakes import FakeClock
-from speech_fakes import spoken_answer
+from speech_fakes import engine_answer, spoken_answer
 import pytest
 
 pytestmark = pytest.mark.conversation
@@ -108,16 +108,6 @@ class ReplyStreamingConfigTests(unittest.TestCase):
 
         self.assertTrue(config.reply_streaming.decoupled_audio_clock)
 
-    def test_old_enabled_switch_loads_silently_as_streaming(self):
-        for value in (False, True):
-            with self.subTest(enabled=value):
-                config = dict_to_config(
-                    {"reply_streaming": {"enabled": value, "decoupled_audio_clock": True}}
-                )
-
-                self.assertFalse(hasattr(config.reply_streaming, "enabled"))
-                self.assertTrue(config.reply_streaming.decoupled_audio_clock)
-
     def test_checked_in_configs_carry_no_reply_mode_switch(self):
         config_dir = Path(__file__).resolve().parents[3] / "config"
         for name in ("config.yaml", "config_commercial.yaml", "config_musetalk.yaml"):
@@ -150,7 +140,7 @@ class ReplyStreamingConfigTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / "runtime_overrides.yaml"
             target.write_text(
-                yaml.safe_dump({"reply_streaming": {"enabled": False, "strong_min_chars": 9}}),
+                yaml.safe_dump({"reply_streaming": {"enabled": True, "strong_min_chars": 9}}),
                 encoding="utf-8",
             )
             with patch.object(overrides, "RUNTIME_OVERRIDES_FILE", target), \
@@ -547,24 +537,27 @@ class LLMGenerationFenceTests(unittest.TestCase):
         self.assertEqual([event["text"] for event in avatar.events], ["好。"])
 
 
+def openai_llm(stream):
+    """The OpenAI engine with ``stream`` as its answer."""
+    llm = OpenAILLM(config=Config(), api_key="fixture")
+    llm._client = SimpleNamespace(
+        chat=SimpleNamespace(completions=SimpleNamespace(create=Mock(return_value=stream)))
+    )
+    return llm
+
+
+def text_chunk(text):
+    return SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=text))])
+
+
 class LLMHistoryTransactionTests(unittest.TestCase):
     def test_deferred_voice_history_commits_only_played_text_by_turn_id(self):
-        llm = OpenAILLM(config=Config(), api_key="fixture")
-        completion = [
-            SimpleNamespace(
-                choices=[SimpleNamespace(delta=SimpleNamespace(content="generated reply"))]
-            )
-        ]
-        llm._client = SimpleNamespace(
-            chat=SimpleNamespace(
-                completions=SimpleNamespace(create=Mock(return_value=completion))
-            )
-        )
+        llm = openai_llm([text_chunk("generated reply")])
 
-        response = llm.generate_response(
-            "user fixture",
+        response = engine_answer(
+            llm, "user fixture",
             datainfo={"turn_id": "voice-turn"},
-            defer_history_commit=True,
+            commit=False,
         )
 
         self.assertEqual(response, "generated reply")
@@ -592,16 +585,7 @@ class LLMHistoryTransactionTests(unittest.TestCase):
         )
 
     def test_generator_does_not_commit_unplayed_text(self):
-        llm = OpenAILLM(config=Config(), api_key="fixture")
-        completion = [
-            SimpleNamespace(
-                choices=[SimpleNamespace(delta=SimpleNamespace(content="已產生但尚未播放"))]
-            )
-        ]
-        create = Mock(return_value=completion)
-        llm._client = SimpleNamespace(
-            chat=SimpleNamespace(completions=SimpleNamespace(create=create))
-        )
+        llm = openai_llm([text_chunk("已產生但尚未播放")])
         transaction = llm.begin_history_turn("user fixture", turn_id="turn-1")
 
         generated = "".join(
@@ -627,64 +611,27 @@ class LLMHistoryTransactionTests(unittest.TestCase):
         )
 
     def test_llm_error_commits_user_but_not_partial_generated_text(self):
-        class BrokenCompletion:
-            def __iter__(self):
-                yield SimpleNamespace(
-                    choices=[SimpleNamespace(delta=SimpleNamespace(content="partial"))]
-                )
-                raise RuntimeError("fixture failure")
+        def broken_stream():
+            yield text_chunk("partial")
+            raise RuntimeError("fixture failure")
 
-        llm = OpenAILLM(config=Config(), api_key="fixture")
-        llm._client = SimpleNamespace(
-            chat=SimpleNamespace(
-                completions=SimpleNamespace(create=Mock(return_value=BrokenCompletion()))
-            )
-        )
+        llm = openai_llm(broken_stream())
 
         with self.assertRaisesRegex(RuntimeError, "fixture failure"):
-            llm.generate_response(
-                "user fixture",
-                datainfo={"turn_id": "failed-turn"},
-            )
+            engine_answer(llm, "user fixture", datainfo={"turn_id": "failed-turn"})
+        # The failed turn stays pending for the core, which commits what was played.
+        self.assertTrue(llm.commit_pending_history_turn(
+            "failed-turn", assistant_text="", terminal_reason="llm_error"))
 
         self.assertEqual(
             llm.conversation_history,
             [{"role": "user", "content": "user fixture"}],
         )
 
-    def test_legacy_generate_response_commits_after_stream_completes(self):
-        llm = OpenAILLM(config=Config(), api_key="fixture")
-        completion = [
-            SimpleNamespace(
-                choices=[SimpleNamespace(delta=SimpleNamespace(content="full reply"))]
-            )
-        ]
-        llm._client = SimpleNamespace(
-            chat=SimpleNamespace(
-                completions=SimpleNamespace(create=Mock(return_value=completion))
-            )
-        )
-
-        response = llm.generate_response(
-            "user fixture",
-            datainfo={"turn_id": "legacy-turn"},
-        )
-
-        self.assertEqual(response, "full reply")
-        self.assertEqual(
-            llm.conversation_history,
-            [
-                {"role": "user", "content": "user fixture"},
-                {"role": "assistant", "content": "full reply"},
-            ],
-        )
-
 
 class SemanticFragmenterTests(unittest.TestCase):
     def test_strong_minimum_joins_short_sentences_before_tts(self):
         fragmenter = SemanticFragmenter(
-            soft_limit_chars=72,
-            hard_limit_chars=120,
             strong_min_chars=72,
         )
 
@@ -829,7 +776,7 @@ class SemanticFragmenterTests(unittest.TestCase):
         self.assertEqual(emitted, [])
 
     def test_number_sequences_and_decimal_points_stay_intact(self):
-        fragmenter = SemanticFragmenter(soft_limit_chars=24, hard_limit_chars=32)
+        fragmenter = SemanticFragmenter()
         number = "12345678901234567890123456789012"
 
         fragments = fragmenter.feed(f"版本號碼 {number} 還有後續")

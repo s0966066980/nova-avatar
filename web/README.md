@@ -54,7 +54,7 @@ web/
 │   │   └── settings/        SettingsPanel.vue 的分頁本體、互動卡片、回收桶、確認對話框與頁尾
 │   ├── composables/         useRuntimeSettings、useWebRTC、useI18n，以及設定導覽、資產回收桶、
 │   │                        知識庫狀態、通知、主控台對話等組合函式
-│   ├── settings/            語音、LLM、舞台、數位人各自的設定狀態與請求
+│   ├── settings/            語音、舞台、數位人各自的設定狀態與請求
 │   ├── stage/               舞台的字幕、看板、連線與 kiosk 邏輯
 │   ├── roles/               角色組合與交接的狀態
 │   ├── knowledge/           知識庫工作台的 API 用戶端、格式化與資料、嵌入模型、回饋狀態

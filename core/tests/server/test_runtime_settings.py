@@ -34,8 +34,8 @@ from nova_core.server.runtime_settings import (
     format_bytes,
     ollama_native_url,
     apply_stt_settings,
-    apply_tts_settings,
     speech_snapshot,
+    validate_role_tts_settings,
     stage_snapshot,
 )
 from nova_core.config.schema import Config
@@ -213,12 +213,14 @@ class OverridePersistTests(unittest.TestCase):
 
 
 class DefaultPromptSettingsTests(unittest.TestCase):
-    def test_snapshot_has_no_reply_mode(self):
-        config = Config()
+    def snapshot(self, config):
         with patch(
             "nova_render.catalog.list_avatar_characters", return_value=[]
         ), patch("nova_render.catalog.list_engines", return_value=[]):
-            snapshot = current_snapshot(config, tts=in_process_tts(), avatars=create_avatar_service())
+            return current_snapshot(config, tts=in_process_tts(), avatars=create_avatar_service())
+
+    def test_snapshot_has_no_reply_mode(self):
+        snapshot = self.snapshot(Config())
 
         self.assertNotIn("reply_mode", snapshot["llm"])
 
@@ -244,10 +246,7 @@ class DefaultPromptSettingsTests(unittest.TestCase):
     def test_snapshot_exposes_effective_default_prompt(self):
         config = Config()
         config.llm.system_prompt = ""
-        with patch(
-            "nova_render.catalog.list_avatar_characters", return_value=[]
-        ), patch("nova_render.catalog.list_engines", return_value=[]):
-            snapshot = current_snapshot(config, tts=in_process_tts(), avatars=create_avatar_service())
+        snapshot = self.snapshot(config)
 
         self.assertEqual(snapshot["llm"]["system_prompt"], "You are a helpful assistant.")
 
@@ -275,30 +274,21 @@ class DefaultPromptSettingsTests(unittest.TestCase):
     def test_snapshot_exposes_response_length(self):
         config = Config()
         config.llm.response_max_chars = 240
-        with patch(
-            "nova_render.catalog.list_avatar_characters", return_value=[]
-        ), patch("nova_render.catalog.list_engines", return_value=[]):
-            snapshot = current_snapshot(config, tts=in_process_tts(), avatars=create_avatar_service())
+        snapshot = self.snapshot(config)
 
         self.assertEqual(snapshot["llm"]["response_max_chars"], 240)
 
     def test_snapshot_exposes_board_item_limit(self):
         config = Config()
         config.llm.board.max_items = 6
-        with patch(
-            "nova_render.catalog.list_avatar_characters", return_value=[]
-        ), patch("nova_render.catalog.list_engines", return_value=[]):
-            snapshot = current_snapshot(config, tts=in_process_tts(), avatars=create_avatar_service())
+        snapshot = self.snapshot(config)
 
         self.assertEqual(snapshot["llm"]["board_max_items"], 6)
 
     def test_snapshot_exposes_stage_caption_limit(self):
         config = Config()
         config.stage.caption_max_chars = 240
-        with patch(
-            "nova_render.catalog.list_avatar_characters", return_value=[]
-        ), patch("nova_render.catalog.list_engines", return_value=[]):
-            snapshot = current_snapshot(config, tts=in_process_tts(), avatars=create_avatar_service())
+        snapshot = self.snapshot(config)
 
         self.assertEqual(snapshot["stage"]["caption_max_chars"], 240)
         self.assertEqual(snapshot["stage"]["board_style"], "glass")
@@ -530,14 +520,6 @@ class ApplyAvatarGuardTests(unittest.TestCase):
 
 
 class SpeechSettingsTests(unittest.TestCase):
-    def test_catalog_contains_only_keyless_tts(self):
-        ids = {item["id"] for item in speech_snapshot(Config(), tts=in_process_tts())["tts"]["engines"]}
-        self.assertEqual(
-            ids,
-            {"edgetts", "googletts"},
-        )
-        self.assertTrue(ids.isdisjoint({"azuretts", "cosyvoice_api", "doubao", "tencent"}))
-
     def test_snapshot_lists_all_edge_tts_zh_tw_voices(self):
         voices = speech_snapshot(Config(), tts=in_process_tts())["tts"]["edge_voices"]
         self.assertEqual(
@@ -561,8 +543,10 @@ class SpeechSettingsTests(unittest.TestCase):
 
     def test_stt_engines_describe_their_models(self):
         # The console renders the speech-recognition form from these entries.
-        engines = {item["id"]: item for item in speech_snapshot(Config(), tts=in_process_tts())["stt"]["engines"]}
+        stt = speech_snapshot(Config(), tts=in_process_tts())["stt"]
+        engines = {item["id"]: item for item in stt["engines"]}
         self.assertEqual(set(engines), {"whisper"})
+        self.assertEqual(set(stt["models_by_engine"]), {"whisper"})
         self.assertEqual(engines["whisper"]["models"], ["tiny", "base", "small", "medium", "large-v3", "turbo"])
 
     def test_tts_snapshot_has_no_global_voice(self):
@@ -570,39 +554,16 @@ class SpeechSettingsTests(unittest.TestCase):
         tts = speech_snapshot(Config(), tts=in_process_tts())["tts"]
         self.assertFalse({"type", "ref_file"} & set(tts))
 
-    def test_tts_rejects_removed_provider(self):
-        with self.assertRaises(SettingsError):
-            apply_tts_settings(Config(), {"type": "azuretts"}, session_count=0, tts=in_process_tts())
-
     def test_speech_engine_change_requires_disconnect(self):
         with self.assertRaises(SettingsError) as ctx:
             apply_stt_settings(Config(), {"type": "whisper"}, session_count=1, stt=Mock())
         self.assertEqual(ctx.exception.status, 409)
         self.assertTrue(ctx.exception.extra["need_disconnect"])
 
-    def test_tts_commits_only_after_preview(self):
-        config = Config()
-        with patch("nova_core.server.runtime_settings.speech._engine_available", return_value=True), patch(
-            "nova_core.server.runtime_settings.speech._preview_tts",
-            return_value="data:audio/wav;base64,dGVzdA==",
-        ), patch("nova_core.server.runtime_settings.shared.persist_runtime_overrides") as persist:
-            result = apply_tts_settings(
-                config,
-                {"type": "edgetts", "ref_file": "zh-TW-HsiaoChenNeural"},
-                session_count=0, tts=in_process_tts(),
-            )
-        self.assertEqual(config.tts.type, "edgetts")
-        self.assertIn("preview_audio", result)
-        persist.assert_called_once()
-
     def test_edge_tts_rejects_non_zh_tw_voice(self):
         with patch("nova_core.server.runtime_settings.speech._engine_available", return_value=True):
             with self.assertRaises(SettingsError) as ctx:
-                apply_tts_settings(
-                    Config(),
-                    {"type": "edgetts", "ref_file": "zh-CN-XiaoxiaoNeural"},
-                    session_count=0, tts=in_process_tts(),
-                )
+                validate_role_tts_settings(Config(), {"type": "edgetts", "ref_file": "zh-CN-XiaoxiaoNeural"})
         self.assertIn("台灣華語聲線", ctx.exception.message)
 
     def test_stt_service_loads_the_engine_before_commit(self):
@@ -618,7 +579,6 @@ class SpeechSettingsTests(unittest.TestCase):
                 {
                     "type": "whisper",
                     "model_size": "small",
-                    "language": "auto",
                     "device": "cuda",
                 },
                 session_count=0,
@@ -627,7 +587,7 @@ class SpeechSettingsTests(unittest.TestCase):
         stt.apply_engine.assert_called_once_with(
             SttEngineSettings(engine="whisper", model_size="small", device="cuda"))
         self.assertEqual(result["model_size"], "small")
-        self.assertEqual((config.asr.device, config.asr.language), ("cuda", "auto"))
+        self.assertEqual(config.asr.device, "cuda")
         persist.assert_called_once()
 
     def test_stt_engine_the_service_cannot_load_is_not_committed(self):
@@ -663,34 +623,11 @@ class SpeechSettingsTests(unittest.TestCase):
         config = dict_to_config({"asr": {
             "type": "funasr",
             "model_size": "Fun-ASR-Nano-2512",
-            "language": "auto",
             "output_script": "simplified",
         }})
         self.assertEqual(config.asr.type, "whisper")
         self.assertEqual(config.asr.model_size, "small")
-        self.assertEqual(config.asr.language, "auto")
         self.assertFalse(hasattr(config.asr, "output_script"))
-
-    def test_removed_qwen_speech_engines_are_rejected(self):
-        with self.assertRaises(SettingsError):
-            apply_stt_settings(
-                Config(),
-                {"type": "qwen3-asr", "model_size": "Qwen/Qwen3-ASR-0.6B"},
-                session_count=0,
-                stt=Mock(),
-            )
-        with self.assertRaises(SettingsError):
-            apply_tts_settings(
-                Config(),
-                {"type": "qwen3-tts", "model": "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice"},
-                session_count=0, tts=in_process_tts(),
-            )
-        snapshot = speech_snapshot(Config(), tts=in_process_tts())
-        self.assertNotIn("qwen3-asr", snapshot["stt"]["models_by_engine"])
-        self.assertNotIn(
-            "qwen3-tts",
-            {item["id"] for item in snapshot["tts"]["engines"]},
-        )
 
 
 class AvatarNameTests(unittest.TestCase):

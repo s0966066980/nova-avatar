@@ -167,7 +167,7 @@ NOVA_AVATAR_LIVE_LLM_CONTRACT=1 uv run --no-sync pytest -m gpu   # 維護者在�
 
 核心的輪次、插話、角色交接與舞台閒置測試不依賴 GPU：它們經真正的 adapter 使用各層的 `fake` 引擎（STT
 `asr.type: fake`、LLM `llm.engine: fake`、TTS `tts.type: fake`、數位人 `model.type: fake`），共用的測試輔助放在
-`core/tests/session_fakes.py`（`FakeAvatar`、`fake_stt()`）、`core/tests/llm_fakes.py`、
+`core/tests/session_fakes.py`（`make_session()`、`FakeAvatar`、`fake_stt()`）、`core/tests/llm_fakes.py`、
 `services/tts/tests/tts_fakes.py` 與 `core/tests/clock_fakes.py`。
 
 ### 本機執行

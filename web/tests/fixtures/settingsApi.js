@@ -92,13 +92,13 @@ const responses = {
     llm: { model: 'local-model', endpoint: 'local', provider: 'llamacpp', system_prompt: '', reply_rules: { revision: 1, activation: '', speech: '', board: '' } },
     stage, avatar: { type: 'musetalk', avatar_id: 'avatar_1' }, characters,
     engines: [{ id: 'musetalk' }], ready: true, model_ready: true,
-    vad: { supported: true, enabled: true, threshold: 0.5, min_silence_ms: 500, asr_mode: 'server' }
+    vad: { supported: true, enabled: true, threshold: 0.5, min_silence_ms: 500 }
   } },
   '/api/llm/rules': { code: 0, data: { rules: { activation: '', speech: '', board: '' }, defaults: { activation: 'a', speech: 's', board: 'b' }, limits: {} } },
   '/api/llm/models': { code: 0, data: { endpoints: [{ name: 'local', label: 'llama.cpp', provider: 'llamacpp', base_url: 'http://127.0.0.1:8080/v1', models: ['local-model'] }] } },
   '/api/speech': { code: 0, data: {
     stt: {
-      type: 'whisper', model_size: 'small', language: 'zh', device: 'auto',
+      type: 'whisper', model_size: 'small', device: 'auto',
       engines: [
         { id: 'whisper', label: 'Whisper（中英文）', description: longText('本機 Whisper 辨識。', 2), available: true, models: ['tiny', 'base', 'small', 'medium', 'large-v3'] }
       ],
@@ -120,7 +120,7 @@ const responses = {
       notice: ''
     }
   } },
-  '/api/vad': { code: 0, data: { supported: true, enabled: true, threshold: 0.5, min_silence_ms: 500, asr_mode: 'server' } },
+  '/api/vad': { code: 0, data: { supported: true, enabled: true, threshold: 0.5, min_silence_ms: 500 } },
   '/api/stage': { code: 0, data: stage, greetings: [{ status: 'waiting' }] },
   '/api/profiles': { code: 0, library, compatibility, greeting_profile: library.profiles[0],
     media: [{ id: 'clip_1', name: '雲層轉場（很長的影片名稱測試）.mp4', duration: 0.8 }],
@@ -194,7 +194,7 @@ const responses = {
 
 // Paths the console sends to the backend; everything else is served by Vite.
 export function isBackendPath(pathname) {
-  return /^\/(api|health|human|humanaudio|asr|record|offer|interrupt_talk|is_speaking|set_audiotype|download|clear_history)(\/|$)/.test(pathname)
+  return /^\/(api|health|human|record|offer|interrupt_talk|download|clear_history)(\/|$)/.test(pathname)
 }
 
 // A portrait placeholder for avatar, scene and background previews.

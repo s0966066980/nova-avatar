@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import asyncio
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
 import json
 import time
@@ -55,7 +55,7 @@ from nova_core.server.playback_gate import PlaybackGate
 from nova_core.server.recent_keys import RecentKeys
 from nova_core.server.turn_metrics_recorder import TurnMetricsRecorder
 from nova_core.server.answer_stages import (
-    AnswerInputs, Speak, StageContext, run_answer_stages, run_input_stages, web_search,
+    AnswerInputs, Speak, StageContext, run_answer_stages, run_input_stages,
 )
 from nova_core.server.reply_streaming.circuit_breaker import ReplyCircuitBreaker
 from nova_core.server.reply_streaming.llm_reply import conversation_session, stream_reply
@@ -122,8 +122,10 @@ class HeldAnswer:
     """
 
     inputs: "asyncio.Task[Optional[AnswerInputs]]"
-    answer: "Optional[asyncio.Task[Optional[str]]]" = None
+    answer: "Optional[asyncio.Task[str | Speak | None]]" = None
     worker: "Optional[asyncio.Future]" = None
+    # Set once routing keeps the current role; nothing leaves the server before that.
+    kept: asyncio.Event = field(default_factory=asyncio.Event)
 
 
 class VoiceTurnSession:
@@ -365,7 +367,6 @@ class VoiceTurnSession:
         self._refresh_gate()
 
     def _prepare_sync(self) -> None:
-        self.config.asr.mode = "server"
         self.config.vad.type = "silero"
         self._segmenter = create_segmenter(self.config.vad, self.config)
         self._segmenter.vad.ensure_ready()
@@ -943,10 +944,7 @@ class VoiceTurnSession:
         if roles is None or not roles.enabled:
             await self._answer_turn(text, turn_id, generation, input_source, None)
             return
-        # An enabled role must not search (or publish an unsearched answer) while
-        # routing still has authority to choose a different role.
-        search_enabled = bool(getattr(self.config, 'profile_web_search', {}).get('enabled'))
-        if not roles.continues(self, turn_id) and not search_enabled:
+        if not roles.continues(self, turn_id):
             await self._route_concurrently(roles, text, turn_id, generation, input_source)
             return
         # A handoff continuation already carries its plan; no routing call.
@@ -956,11 +954,12 @@ class VoiceTurnSession:
         await self._follow_role_plan(text, turn_id, generation, input_source, role_plan)
 
     async def _route_concurrently(self, roles, text, turn_id, generation, input_source):
-        """Route while the main answer is generated; play it only if routing keeps it.
+        """Route while the main answer is prepared; play it only if routing keeps it.
 
         The answer starts after retrieval (bounded) with the plan routing
         returns when it keeps the current role, and its audio is held at the
-        TTS boundary. An equal routed plan releases it; any other plan fences
+        TTS boundary. A web search it needs, or a fixed text it ends in, also
+        waits for routing. An equal routed plan releases it; any other plan fences
         it by generation and the turn follows the routed plan (ADR 0022).
         Every path that drops the held answer settles its worker and pending
         history.
@@ -972,7 +971,7 @@ class VoiceTurnSession:
         held = HeldAnswer(inputs=asyncio.create_task(
             self._answer_inputs(text, turn_id, generation)))
         held.answer = asyncio.create_task(self._speculate(
-            held, turn_id, generation, input_source, speculative_plan))
+            held, text, turn_id, generation, input_source, speculative_plan))
         try:
             plan = await routing
         except asyncio.CancelledError:
@@ -994,13 +993,17 @@ class VoiceTurnSession:
             await self._discard_speculation(turn_id, held)
             return
         if plan == speculative_plan:
+            held.kept.set()
             self._gate.release(turn_id, generation)
             try:
                 response = await held.answer
             except asyncio.CancelledError:
                 await self._settle_speculation(turn_id, held)
                 raise
-            if response is not None:
+            if isinstance(response, Speak):
+                if self._is_current(turn_id, generation):
+                    self._speak_fixed(text, response.text, turn_id, generation, input_source)
+            elif response is not None:
                 self._finish_answer(response, turn_id, generation, input_source)
             return
         routed_inputs: Optional[AnswerInputs] = None
@@ -1026,12 +1029,16 @@ class VoiceTurnSession:
             # The caller's generation was fenced with the discarded answer.
             self._handle_turn_error(exc, turn_id, generation)
 
-    async def _speculate(self, held: HeldAnswer, turn_id, generation, input_source, plan):
+    async def _speculate(self, held: HeldAnswer, text, turn_id, generation, input_source, plan):
         inputs = await held.inputs
         if inputs is None:
             return None
+        outcome = await run_answer_stages(
+            StageContext(self, turn_id, generation, role_kept=held.kept), inputs, text, plan)
+        if outcome is None or isinstance(outcome, Speak):
+            return outcome
         return await self._stream_answer(
-            inputs, turn_id, generation, input_source, plan, held=held)
+            outcome, turn_id, generation, input_source, plan, held=held)
 
     async def _settle_speculation(self, turn_id: str, held: HeldAnswer) -> None:
         """Stop a held answer, wait out its LLM worker, drop its pending history.
@@ -1106,11 +1113,6 @@ class VoiceTurnSession:
             outcome, turn_id, generation, input_source, role_plan)
         if response is not None:
             self._finish_answer(response, turn_id, generation, input_source)
-
-    async def _web_inputs(self, inputs, question, turn_id, generation, role_plan):
-        """The web search stage alone: the inputs with its evidence, or ``None`` once stale."""
-        return await web_search.search(
-            StageContext(self, turn_id, generation), inputs, question, role_plan)
 
     async def _answer_inputs(self, text, turn_id, generation) -> Optional[AnswerInputs]:
         """Attachments and bounded retrieval; ``None`` once the turn is stale."""
@@ -1245,10 +1247,6 @@ class VoiceTurnSession:
     def _record_routing_hold(self, seconds: float) -> None:
         if self._metrics is not None:
             self._metrics.record_stage_duration("routing_hold", seconds)
-
-    def _playback_held(self) -> bool:
-        # Compat alias for tests that read the gate through the session.
-        return self._gate.is_held()
 
     def _end_silent_turn(self, turn_id: str) -> None:
         """Finish a turn that will never produce playback audio."""
@@ -1583,31 +1581,6 @@ class VoiceTurnSession:
     def played_assistant_text(self) -> str:
         return self._fragments.played_text
 
-    # Compatibility aliases: tests read and assign these directly.
-    @property
-    def _llm_finished(self) -> bool:
-        return self._fragments.llm_finished
-
-    @_llm_finished.setter
-    def _llm_finished(self, value: bool) -> None:
-        self._fragments.llm_finished = value
-
-    @property
-    def _fragment_lock(self):
-        return self._fragments.lock
-
-    @property
-    def _fragment_texts(self) -> dict[int, str]:
-        return self._fragments.texts
-
-    @property
-    def _played_fragments(self) -> list[str]:
-        return self._fragments.played
-
-    @_played_fragments.setter
-    def _played_fragments(self, value: list[str]) -> None:
-        self._fragments.played = value
-
     def _tts_has_pending_work(self) -> bool:
         tts = getattr(self.avatar, "tts", None)
         has_pending_work = getattr(tts, "has_pending_work", None)
@@ -1884,15 +1857,9 @@ class VoiceTurnSession:
     def mark_stage_end(self, stage: str) -> None:
         self.metrics.mark_stage_end(stage)
 
-    # Aliases kept so call sites and tests can still reach the recorder state
-    # through the session.
     @property
     def _metrics(self) -> Optional[TurnMetrics]:
         return self.metrics.current
-
-    @property
-    def _metrics_emitted_turns(self) -> RecentKeys:
-        return self.metrics.emitted_turns
 
     def _on_llm_chunk(self, text: str, eventpoint: dict) -> None:
         """Forward generated text to the event loop without blocking LLM work."""
@@ -2046,15 +2013,6 @@ class VoiceTurnSession:
 
     def cancel_greeting_trial(self):
         self.greeting_playback.cancel_trial()
-
-    # Read-only aliases for tests that predate GreetingPlayback.
-    @property
-    def _greeting_returning(self) -> bool:
-        return self.greeting_playback.returning
-
-    @property
-    def _greeting_trial_preparation(self):
-        return self.greeting_playback.trial_preparation
 
     def cancel_greeting(self, *, stop_playing=False) -> None:
         if not self.is_greeting or self.greeting_playback.started and not stop_playing:

@@ -1,7 +1,7 @@
 # Copyright (c) 2026 HongXian0903
 # SPDX-License-Identifier: Apache-2.0
 
-"""Helpers shared by the settings routes."""
+"""Helpers shared by the settings and knowledge routes."""
 from __future__ import annotations
 
 import json

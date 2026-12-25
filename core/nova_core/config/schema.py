@@ -72,7 +72,6 @@ class ModelConfig:
     type: str = "musetalk"
     avatar_id: str = "avator_1"
     batch_size: int = 16
-    model_path: str = "./models"
     # 256 口型貼回時的觀感；不需重新製作角色
     mouth_sharpen: float = 0.5
     paste_interpolation: str = "lanczos"  # lanczos | cubic | linear
@@ -89,7 +88,6 @@ class VADConfig:
     sample_rate: int = 16000
     frame_ms: int = 0  # Silero 固定使用 32ms/512 點
     threshold: float = 0.5
-    aggressiveness: int = 2  # 保留用於讀取舊配置，不再暴露為可選引擎
     device: str = "cpu"  # silero 專屬：cpu | cuda | auto
     model_path: str = ""  # silero 專屬：本地 silero_vad.jit/.onnx，留空自動載入
     use_onnx: bool = False  # silero 專屬：用 onnxruntime 推理
@@ -182,10 +180,8 @@ class LLMConfig:
 class AudioConfig:
     """音訊配置"""
     fps: int = 50
-    sample_rate: int = 16000
     # 滑動視窗配置
     l: int = 10  # left length
-    m: int = 8   # middle length
     r: int = 10  # right length
     # 音影像對齊補償（毫秒）。嘴型是用一段 200ms 的 mel 視窗生成的，而該視窗
     # 從配對的音訊幀「開始」往後取，等效中心落在 +100ms，因此嘴型會領先聲音。
@@ -196,8 +192,6 @@ class AudioConfig:
 @dataclass
 class VideoConfig:
     """影片配置"""
-    width: int = 450
-    height: int = 450
     fps: int = 25
     # Zero preserves source size. Apply after mouth/transition geometry and
     # before scene compositing and encoding; never stretch or upscale.
@@ -209,12 +203,6 @@ class VideoConfig:
 
 
 @dataclass
-class CustomVideoConfig:
-    """自定義影片配置"""
-    config_path: str = ""
-
-
-@dataclass
 class ReplyStreamingConfig:
     """回覆語音串流配置"""
     # Phase 10 direct PCM fan-out has not passed the real-device A/V and
@@ -223,8 +211,6 @@ class ReplyStreamingConfig:
     decoupled_audio_clock: bool = False
     inter_fragment_timeout_seconds: float = 5.0
     weak_min_chars: int = 24
-    soft_limit_chars: int = 72
-    hard_limit_chars: int = 120
     # Strong punctuation only emits a fragment after this many content chars.
     # Raising it joins short sentences and reduces separate TTS requests.
     strong_min_chars: int = 1
@@ -298,7 +284,6 @@ class Config:
     llm: LLMConfig = field(default_factory=LLMConfig)
     audio: AudioConfig = field(default_factory=AudioConfig)
     video: VideoConfig = field(default_factory=VideoConfig)
-    custom_video: CustomVideoConfig = field(default_factory=CustomVideoConfig)
     reply_streaming: ReplyStreamingConfig = field(default_factory=ReplyStreamingConfig)
     stage: StageConfig = field(default_factory=StageConfig)
     greeting: GreetingConfig = field(default_factory=GreetingConfig)
@@ -306,5 +291,4 @@ class Config:
     
     # 其他動態配置
     sessionid: int = 0
-    customopt: List = field(default_factory=list)
     

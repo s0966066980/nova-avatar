@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { loadComponent, mount, all, button, textContent, settle } from './helpers/componentHarness.js'
+import { loadComponent, mount, all, button, textContent, settle, stubGlobals } from './helpers/componentHarness.js'
 
 const ok = data => ({ ok: true, status: 200, json: async () => ({ code: 0, data }) })
 const err = (msg, status = 400) => ({ ok: false, status, json: async () => ({ code: -1, msg }) })
@@ -126,9 +126,8 @@ function baseModels(overrides = {}) {
 
 test('頂部引擎狀態橫幅顯示 Haystack + Qdrant、嵌入模型與 KPI，重新檢查可更新並發出 status-updated', async t => {
   const Component = await loadComponent(new URL('../src/components/KnowledgeWorkbench.vue', import.meta.url))
-  const previousFetch = globalThis.fetch
   let statusCalls = 0
-  globalThis.fetch = async url => {
+  const restore = stubGlobals({ fetch: async url => {
     if (url === '/api/knowledge/status') {
       statusCalls++
       return ok(baseStatus({ chunk_count: statusCalls === 1 ? 14 : 20 }))
@@ -137,10 +136,10 @@ test('頂部引擎狀態橫幅顯示 Haystack + Qdrant、嵌入模型與 KPI，�
     if (url.includes('/documents?')) return ok({ dataset_id: 'ds-venue', documents: [], total: 0, page: 1, page_size: 100, has_more: false })
     if (url === '/api/knowledge/models') return ok(baseModels())
     throw Error(`Unexpected endpoint: ${url}`)
-  }
+  } })
   const updates = []
   const view = mount(Component, { onStatusUpdated: s => updates.push(s) })
-  t.after(() => { view.unmount(); globalThis.fetch = previousFetch })
+  t.after(() => { view.unmount(); restore() })
   await settle()
 
   const text = textContent(view.root)
@@ -161,10 +160,9 @@ test('頂部引擎狀態橫幅顯示 Haystack + Qdrant、嵌入模型與 KPI，�
 
 test('知識庫建立（含內聯驗證）、重新命名、刪除 409 提示與單庫重建索引', async t => {
   const Component = await loadComponent(new URL('../src/components/KnowledgeWorkbench.vue', import.meta.url))
-  const previousFetch = globalThis.fetch
   const calls = []
   let datasets = baseDatasets()
-  globalThis.fetch = async (url, options = {}) => {
+  const restore = stubGlobals({ fetch: async (url, options = {}) => {
     const method = options.method || 'GET'
     calls.push({ method, url, body: options.body })
     if (url === '/api/knowledge/status') return ok(baseStatus({ dataset_count: datasets.length }))
@@ -195,9 +193,9 @@ test('知識庫建立（含內聯驗證）、重新命名、刪除 409 提示與
     if (url.includes('/documents?')) return ok({ dataset_id: 'ds-venue', documents: [], total: 0, page: 1, page_size: 100, has_more: false })
     if (url === '/api/knowledge/models') return ok(baseModels())
     throw Error(`Unexpected endpoint: ${method} ${url}`)
-  }
+  } })
   const view = mount(Component, {})
-  t.after(() => { view.unmount(); globalThis.fetch = previousFetch })
+  t.after(() => { view.unmount(); restore() })
   await settle()
 
   // Inline validation on empty submit
@@ -251,13 +249,12 @@ test('知識庫建立（含內聯驗證）、重新命名、刪除 409 提示與
 
 test('文件上傳、新增筆記、線上編輯 .md、覆蓋上傳 .pdf、唯讀片段預覽、刪除與即時檢索試測', async t => {
   const Component = await loadComponent(new URL('../src/components/KnowledgeWorkbench.vue', import.meta.url))
-  const previousFetch = globalThis.fetch
   const calls = []
   let docs = [
     { id: 'doc-md', dataset_id: 'ds-venue', name: '接待規範.md', status: 'ready', chunk_count: 2, size_bytes: 240, error: '' },
     { id: 'doc-pdf', dataset_id: 'ds-venue', name: '樓層地圖.pdf', status: 'ready', chunk_count: 4, size_bytes: 20480, error: '' }
   ]
-  globalThis.fetch = async (url, options = {}) => {
+  const restore = stubGlobals({ fetch: async (url, options = {}) => {
     const method = options.method || 'GET'
     calls.push({ method, url, body: options.body })
     if (url === '/api/knowledge/status') return ok(baseStatus())
@@ -319,9 +316,9 @@ test('文件上傳、新增筆記、線上編輯 .md、覆蓋上傳 .pdf、唯�
     }
     if (url === '/api/knowledge/models') return ok(baseModels())
     throw Error(`Unexpected endpoint: ${method} ${url}`)
-  }
+  } })
   const view = mount(Component, {})
-  t.after(() => { view.unmount(); globalThis.fetch = previousFetch })
+  t.after(() => { view.unmount(); restore() })
   await settle()
 
   // File upload via input
@@ -401,18 +398,15 @@ test('文件上傳、新增筆記、線上編輯 .md、覆蓋上傳 .pdf、唯�
 
 test('嵌入模型分頁：下載進度輪詢與卸載停止、本機自訂模型維度啟用、刪除保護與一鍵全部重建索引', async t => {
   const Component = await loadComponent(new URL('../src/components/KnowledgeWorkbench.vue', import.meta.url))
-  const previousFetch = globalThis.fetch
-  const previousSetInterval = globalThis.setInterval
-  const previousClearInterval = globalThis.clearInterval
 
   const timers = []
   let clearedCount = 0
-  globalThis.setInterval = (fn, ms) => {
+  const setInterval = (fn, ms) => {
     const handle = { fn, ms, cleared: false }
     timers.push(handle)
     return handle
   }
-  globalThis.clearInterval = handle => {
+  const clearInterval = handle => {
     if (handle && !handle.cleared) { handle.cleared = true; clearedCount++ }
   }
 
@@ -421,7 +415,7 @@ test('嵌入模型分頁：下載進度輪詢與卸載停止、本機自訂模�
   let modelPollCount = 0
   const calls = []
 
-  globalThis.fetch = async (url, options = {}) => {
+  const restore = stubGlobals({ setInterval, clearInterval, fetch: async (url, options = {}) => {
     const method = options.method || 'GET'
     calls.push({ method, url, body: options.body })
     if (url === '/api/knowledge/status') return ok(baseStatus())
@@ -478,15 +472,10 @@ test('嵌入模型分頁：下載進度輪詢與卸載停止、本機自訂模�
       return ok({ reindexed_datasets: 1, indexed_documents: 1, failed_documents: 0, chunk_count: 5, datasets })
     }
     throw Error(`Unexpected endpoint: ${method} ${url}`)
-  }
+  } })
 
   const view = mount(Component, {})
-  t.after(() => {
-    view.unmount()
-    globalThis.fetch = previousFetch
-    globalThis.setInterval = previousSetInterval
-    globalThis.clearInterval = previousClearInterval
-  })
+  t.after(() => { view.unmount(); restore() })
   await settle()
 
   // Switch to Tab 2: 嵌入模型與權重
@@ -605,16 +594,15 @@ test('嵌入服務狀態卡區分三種狀態：Owned 執行中、本機未啟�
 
 test('狀態未回報引擎名稱時，橫幅顯示預設的 Haystack + Qdrant', async t => {
   const Component = await loadComponent(new URL('../src/components/KnowledgeWorkbench.vue', import.meta.url))
-  const previousFetch = globalThis.fetch
-  globalThis.fetch = async url => {
+  const restore = stubGlobals({ fetch: async url => {
     if (url === '/api/knowledge/status') return ok(baseStatus({ engine: '' }))
     if (url === '/api/knowledge/datasets') return ok({ status: 'ready', datasets: baseDatasets() })
     if (url.includes('/documents?')) return ok({ dataset_id: 'ds-venue', documents: [], total: 0, page: 1, page_size: 100, has_more: false })
     if (url === '/api/knowledge/models') return ok(baseModels())
     throw Error(`Unexpected endpoint: ${url}`)
-  }
+  } })
   const view = mount(Component, {})
-  t.after(() => { view.unmount(); globalThis.fetch = previousFetch })
+  t.after(() => { view.unmount(); restore() })
   await settle()
 
   assert.match(textContent(view.root), /Haystack \+ Qdrant 本機儲存/)

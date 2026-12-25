@@ -9,22 +9,16 @@ Per-avatar knowledge choices are stored independently for each avatar.
 """
 from __future__ import annotations
 
-from contextlib import contextmanager
-import fcntl
-from pathlib import Path
 import re
-from threading import RLock
-from typing import Any, Iterator
+from typing import Any
 
 import yaml
 
-from nova_core.utils.files import atomic_write_text
 from nova_core.utils.avatar_ids import is_safe_avatar_id
 from nova_core.utils.logging import logger
 from nova_core.utils.paths import get_config_dir
 
 SETTINGS_FILE = get_config_dir() / "knowledge_settings.yaml"
-_LOCK = RLock()
 _KNOWLEDGE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 _MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 MAX_DATASETS = 8
@@ -33,19 +27,6 @@ MAX_DATASETS = 8
 VENUE_NAME_MAX_CHARS = 80
 VENUE_DESCRIPTION_MAX_CHARS = 500
 MAX_OFFICIAL_DOMAINS = 10
-
-
-@contextmanager
-def _settings_file_lock(settings_path: Path) -> Iterator[None]:
-    """Serialize read-modify-write access to knowledge_settings.yaml across writers."""
-    lock_path = settings_path.with_name(f".{settings_path.name}.lock")
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    with lock_path.open("a+b") as lock_handle:
-        fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(lock_handle.fileno(), fcntl.LOCK_UN)
 
 
 def _load() -> dict[str, Any]:
@@ -68,8 +49,7 @@ def avatar_settings(avatar_id: str) -> dict[str, Any]:
     """Return an immutable-by-convention snapshot for one conversation turn."""
     if not is_safe_avatar_id(avatar_id):
         return {"enabled": False, "dataset_ids": []}
-    with _LOCK:
-        data = _load()["avatars"].get(avatar_id, {})
+    data = _load()["avatars"].get(avatar_id, {})
     if not isinstance(data, dict):
         data = {}
     ids = data.get("dataset_ids", [])
@@ -84,39 +64,9 @@ def avatar_settings(avatar_id: str) -> dict[str, Any]:
     }
 
 
-def save_avatar_settings(avatar_id: str, *, enabled: Any, dataset_ids: Any) -> dict[str, Any]:
-    if not is_safe_avatar_id(avatar_id) or len(avatar_id) > 128:
-        raise ValueError("數位人識別碼不正確")
-    if not isinstance(enabled, bool):
-        raise ValueError("啟用狀態必須是布林值")
-    if not isinstance(dataset_ids, list) or len(dataset_ids) > MAX_DATASETS:
-        raise ValueError(f"最多只能選擇 {MAX_DATASETS} 個知識庫")
-    if any(not isinstance(item, str) or not _KNOWLEDGE_ID.fullmatch(item) for item in dataset_ids):
-        raise ValueError("知識庫識別碼不正確")
-    if len(set(dataset_ids)) != len(dataset_ids):
-        raise ValueError("知識庫不可重複選擇")
-    if enabled and not dataset_ids:
-        raise ValueError("啟用檢索前請先選擇知識庫")
-
-    with _LOCK, _settings_file_lock(SETTINGS_FILE):
-        payload = _load()
-        payload["avatars"][avatar_id] = {
-            "enabled": enabled,
-            "dataset_ids": list(dataset_ids),
-        }
-        SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write_text(
-            SETTINGS_FILE,
-            "# Per-avatar knowledge retrieval choices.\n"
-            + yaml.safe_dump(payload, allow_unicode=True, sort_keys=False),
-        )
-    return {"enabled": enabled, "dataset_ids": list(dataset_ids)}
-
-
 def referencing_avatars(dataset_id: str) -> list[str]:
     """Return sorted avatar IDs in knowledge_settings.yaml referencing ``dataset_id``."""
-    with _LOCK:
-        avatars = _load()["avatars"]
+    avatars = _load()["avatars"]
     refs: list[str] = []
     for avatar_id, entry in avatars.items():
         if not isinstance(avatar_id, str) or not isinstance(entry, dict):

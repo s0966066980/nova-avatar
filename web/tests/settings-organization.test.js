@@ -3,7 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { h } from 'vue'
-import { loadComponent, mount, all, button, textContent, settle } from './helpers/componentHarness.js'
+import { loadComponent, mount, all, button, textContent, settle, stubGlobals } from './helpers/componentHarness.js'
 import { useRuntimeSettings } from '../src/composables/useRuntimeSettings.js'
 
 const saves = []
@@ -62,7 +62,7 @@ const Panel = await loadComponent(new URL('../src/components/SettingsPanel.vue',
   './settings/SettingsRecycleBin.vue': { default: { props: ['title', 'rows', 'labelKey', 'busy', 'purgeable'], emits: ['restore', 'purge'], setup: () => () => h('div') } },
   '../composables/useI18n': { useI18n: () => ({ t: key => key, setLocale() {} }) },
   '../composables/useRuntimeSettings': { useRuntimeSettings: () => ({ ...useRuntimeSettings(),
-    loadRuntimeSettings: async () => {}, loadOllamaModels: async () => {},
+    loadRuntimeSettings: async () => {},
     loadBackgrounds: async () => {}, loadArchivedCharacters: async () => {},
     applyStageSettings: async () => { saves.push('stage') },
     applyVisitorSettings: async () => { saves.push('interaction') },
@@ -71,13 +71,14 @@ const Panel = await loadComponent(new URL('../src/components/SettingsPanel.vue',
   }) }
 })
 
+function stubPanelGlobals(fetch = async () => ({ ok: true, json: async () => ({ code: 0, data: {} }) })) {
+  return stubGlobals({ window: { ResizeObserver: null }, localStorage: { getItem: () => null, setItem() {} }, fetch })
+}
+
 test('設定導覽直接提供閒置招呼；訪客互動是數位人設定的第三個分頁，排版頁只含視覺設定', async t => {
-  const oldWindow = globalThis.window, oldStorage = globalThis.localStorage, oldFetch = globalThis.fetch
-  globalThis.window = { ResizeObserver: null }
-  globalThis.localStorage = { getItem: () => null, setItem() {} }
-  globalThis.fetch = async () => ({ ok: true, json: async () => ({ code: 0, data: {} }) })
+  const restore = stubPanelGlobals()
   const view = mount(Panel, { initialTab: 'stage' })
-  t.after(() => { view.unmount(); globalThis.window = oldWindow; globalThis.localStorage = oldStorage; globalThis.fetch = oldFetch })
+  t.after(() => { view.unmount(); restore() })
   await settle()
   assert.ok(button(view.root, '閒置招呼'), '側欄應有可直接找到的閒置招呼入口')
   const rail = all(view.root, node => node.props.class === 'rail-nav-list')[0]
@@ -110,21 +111,15 @@ test('設定導覽直接提供閒置招呼；訪客互動是數位人設定的�
 
 
 test('儲存排版頁只套用本頁，不提交訪客設定且不離開目前頁面', async t => {
-  const previousWindow = globalThis.window, previousFetch = globalThis.fetch
-  const storageDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
-  globalThis.window = { ResizeObserver: null }
-  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => null, setItem() {} } })
-  globalThis.fetch = async () => ({ ok: true, json: async () => ({ code: 0, data: {} }) })
+  const restore = stubPanelGlobals()
   const settings = useRuntimeSettings()
   const old = { captionX: settings.selectedCaptionX.value, reset: settings.selectedVisitorResetSeconds.value, threshold: settings.vadDraft.threshold }
   settings.selectedCaptionX.value = 55
   settings.selectedVisitorResetSeconds.value = 120
   settings.vadDraft.threshold = .8
-  let closed = 0
-  const view = mount(Panel, { initialTab: 'stage', onCloseSettings: () => { closed++ } })
+  const view = mount(Panel, { initialTab: 'stage' })
   t.after(() => {
-    view.unmount(); globalThis.window = previousWindow; globalThis.fetch = previousFetch
-    Object.defineProperty(globalThis, 'localStorage', storageDescriptor)
+    view.unmount(); restore()
     settings.selectedCaptionX.value = old.captionX; settings.selectedVisitorResetSeconds.value = old.reset; settings.vadDraft.threshold = old.threshold
   })
   await settle()
@@ -132,21 +127,16 @@ test('儲存排版頁只套用本頁，不提交訪客設定且不離開目前�
   await button(view.root, '儲存並套用本頁設定').props.onClick()
   await settle()
   assert.deepEqual(saves, ['stage'])
-  assert.equal(closed, 0)
   assert.equal(button(view.root, '舞台與看板排版').props['aria-selected'], true)
   assert.equal(settings.selectedVisitorResetSeconds.value, 120)
 })
 
 test('對話設定分類沿用目前場次、轉送摘要，設定中心不再有返回控制台按鈕', async t => {
-  const previousWindow = globalThis.window, previousFetch = globalThis.fetch, previousStorage = globalThis.localStorage
-  globalThis.window = { ResizeObserver: null }
-  globalThis.localStorage = { getItem: () => null, setItem() {} }
-  globalThis.fetch = async () => ({ ok: true, json: async () => ({ code: 0, data: {} }) })
+  const restore = stubPanelGlobals()
   const summaries = []
-  let returned = 0
   const view = mount(Panel, { initialTab: 'conversation', sessionId: 7,
-    onConversationSummary: value => summaries.push(value), onCloseSettings: () => returned++ })
-  t.after(() => { view.unmount(); globalThis.window = previousWindow; globalThis.fetch = previousFetch; globalThis.localStorage = previousStorage })
+    onConversationSummary: value => summaries.push(value) })
+  t.after(() => { view.unmount(); restore() })
   await settle()
   assert.equal(button(view.root, '對話記憶與語系').props['aria-selected'], true)
   assert.match(textContent(all(view.root, node => node.props.id === 'catPanel-conversation')[0]), /對話記憶設定 #7/)
@@ -154,23 +144,16 @@ test('對話設定分類沿用目前場次、轉送摘要，設定中心不再�
   assert.equal(all(view.root, node => node.props.class === 'settings-fixed-footer')[0].style.display, 'none',
     '記憶與語系沿用自己的套用操作，不顯示其他分類的儲存鈕')
   assert.ok(!button(view.root, '返回控制台'), '回到控制台改用頂列的檢視切換')
-  assert.equal(returned, 0)
 })
 
 test('數位人、AI 與知識設定分成三個分頁，方向鍵切換，組合分頁顯示未儲存數', async t => {
-  const previousWindow = globalThis.window, previousFetch = globalThis.fetch, previousStorage = globalThis.localStorage
   const previousDocument = globalThis.document
-  globalThis.window = { ResizeObserver: null }
-  globalThis.localStorage = { getItem: () => null, setItem() {} }
-  globalThis.fetch = async () => ({ ok: true, json: async () => ({ code: 0, data: {} }) })
+  const restore = stubPanelGlobals()
   // Keyboard focus follows the selected tab.
   const focused = []
   globalThis.document = { activeElement: null, getElementById: id => ({ focus: () => focused.push(id) }) }
   const view = mount(Panel, { initialTab: 'roles' })
-  t.after(() => {
-    view.unmount(); globalThis.window = previousWindow; globalThis.fetch = previousFetch; globalThis.localStorage = previousStorage
-    globalThis.document = previousDocument
-  })
+  t.after(() => { view.unmount(); restore(); globalThis.document = previousDocument })
   await settle()
   const segments = () => all(view.root, node => node.props.class === 'role-segs')[0]
   const tabs = () => all(segments(), node => node.props.role === 'tab')
@@ -198,16 +181,13 @@ test('數位人、AI 與知識設定分成三個分頁，方向鍵切換，組�
 })
 
 test('最小靜音判定時間滑桿編輯 min_silence_ms，可選 192 ms（6 個 32 ms 幀）並顯示目前值', async t => {
-  const previousWindow = globalThis.window, previousFetch = globalThis.fetch, previousStorage = globalThis.localStorage
-  globalThis.window = { ResizeObserver: null }
-  globalThis.localStorage = { getItem: () => null, setItem() {} }
-  globalThis.fetch = async () => ({ ok: true, json: async () => ({ code: 0, data: {} }) })
+  const restore = stubPanelGlobals()
   const settings = useRuntimeSettings()
   const old = settings.vadDraft.min_silence_ms
   settings.vadDraft.min_silence_ms = 192
   const view = mount(Panel, { initialTab: 'interaction' })
   t.after(() => {
-    view.unmount(); globalThis.window = previousWindow; globalThis.fetch = previousFetch; globalThis.localStorage = previousStorage
+    view.unmount(); restore()
     settings.vadDraft.min_silence_ms = old
   })
   await settle()
@@ -229,10 +209,7 @@ test('最小靜音判定時間滑桿編輯 min_silence_ms，可選 192 ms（6 �
 })
 
 test('語音辨識併入訪客互動頁，依後端引擎資料呈現，且不再有全域語音合成設定', async t => {
-  const previousWindow = globalThis.window, previousFetch = globalThis.fetch, previousStorage = globalThis.localStorage
-  globalThis.window = { ResizeObserver: null }
-  globalThis.localStorage = { getItem: () => null, setItem() {} }
-  globalThis.fetch = async () => ({ ok: true, json: async () => ({ code: 0, data: {} }) })
+  const restore = stubPanelGlobals()
   const settings = useRuntimeSettings()
   const old = { stt: { ...settings.speech.stt }, draft: { ...settings.sttDraft } }
   Object.assign(settings.speech.stt, { type: 'whisper', model_size: 'small', engines: [
@@ -242,7 +219,7 @@ test('語音辨識併入訪客互動頁，依後端引擎資料呈現，且不�
   Object.assign(settings.sttDraft, { type: 'whisper', model_size: 'small' })
   const view = mount(Panel, { initialTab: 'interaction' })
   t.after(() => {
-    view.unmount(); globalThis.window = previousWindow; globalThis.fetch = previousFetch; globalThis.localStorage = previousStorage
+    view.unmount(); restore()
     Object.assign(settings.speech.stt, old.stt); Object.assign(settings.sttDraft, old.draft)
   })
   await settle()
@@ -269,21 +246,16 @@ test('語音辨識併入訪客互動頁，依後端引擎資料呈現，且不�
 })
 
 test('角色訓練位於 Avatar模型內，展開才載入佇列並隱藏一般設定儲存鈕', async t => {
-  const previousStorage = globalThis.localStorage
-  globalThis.localStorage = { getItem: () => null, setItem() {} }
-  t.after(() => { globalThis.localStorage = previousStorage })
-  const previousWindow = globalThis.window, previousFetch = globalThis.fetch
-  globalThis.window = { ResizeObserver: null }
   let calls = 0
-  globalThis.fetch = async url => {
+  const restore = stubPanelGlobals(async url => {
     if (url === '/api/training') {
       calls++
       return { ok: true, json: async () => ({ jobs: [], avatars: [] }) }
     }
     return { ok: true, json: async () => ({ code: 0, data: { endpoints: [] } }) }
-  }
+  })
   const view = mount(Panel, { initialTab: 'avatar' })
-  t.after(() => { view.unmount(); globalThis.window = previousWindow; globalThis.fetch = previousFetch })
+  t.after(() => { view.unmount(); restore() })
   await settle()
   assert.equal(calls, 0)
   assert.equal(button(view.root, '人物素材管理').props['aria-pressed'], true)

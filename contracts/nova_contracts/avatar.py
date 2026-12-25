@@ -130,8 +130,6 @@ class AvatarRenderer(Protocol):
 
     def configure_audio_output(self, audio_track: Any, loop: Any) -> None: ...
 
-    def set_custom_state(self, audiotype: int, reinit: bool = True) -> None: ...
-
     # Roles (avatar switching and the transition between two roles).
 
     def bind_profile(self, config: Any, assets: AvatarAssets) -> None:

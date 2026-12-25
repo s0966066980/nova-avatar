@@ -167,7 +167,7 @@ async def test_any_member_returns_to_main_on_request_and_on_visitor_reset(field)
         assert not roles.snapshot()['can_return']
         roles = use_role(voice, 'service')
         voice.reset_conversation()
-        await wait_until(lambda: voice._role_coordinator.current_id == 'main' and not voice._greeting_returning)
+        await wait_until(lambda: voice._role_coordinator.current_id == 'main' and not voice.greeting_playback.returning)
         assert voice.config.profile_id == 'main'
     finally:
         await voice.close()

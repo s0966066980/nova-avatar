@@ -4,18 +4,16 @@
 """Keyword pre-filter in front of the small routing model."""
 from __future__ import annotations
 
-import json
 import tempfile
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import Mock
 
 import pytest
 
 from nova_core.config.schema import Config
 from nova_core.profiles.routing import route_question
 from llm_fakes import FakeLlm
+from routing_fakes import routing_client
 from nova_core.profiles.store import ProfileStore
 from nova_llm.tools.weather import COUNTIES, TAIPEI
 from nova_llm.tools.weather_keywords import PLACES, canonical_county, explicit_counties, keyword_route
@@ -156,19 +154,9 @@ def _route(text, model_decision=None, *, history=(), weather_tool=True):
     library = ProfileStore(Path(tempfile.mkdtemp()) / "profiles.yaml").initialize(config)
     library["composition"]["enabled"] = True
     library["composition"]["members"][0]["tools"]["weather"]["enabled"] = weather_tool
-    raw = json.dumps(model_decision or {"target": "main"}, ensure_ascii=False)
-    create = Mock(return_value=SimpleNamespace(
-        choices=[SimpleNamespace(message=SimpleNamespace(content=raw))]))
-
-    class Client:
-        def __init__(self, **_):
-            self.chat = SimpleNamespace(completions=SimpleNamespace(create=create))
-
-        def close(self):
-            pass
-
+    client, create = routing_client(model_decision or {"target": "main"})
     routed = route_question(config, library, "main", text, list(history), {},
-                            llm=FakeLlm(routing_client_factory=Client))
+                            llm=FakeLlm(routing_client_factory=client))
     return routed, create
 
 

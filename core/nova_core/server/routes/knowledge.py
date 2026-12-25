@@ -36,9 +36,9 @@ from nova_core.profiles.knowledge_scope import (
     knowledge_id,
     model_id as validate_model_id,
     referencing_avatars,
-    save_avatar_settings,
     validate_selection,
 )
+from nova_core.server.routes.settings.shared import _json
 from nova_core.server.state import state
 from nova_core.utils.avatar_ids import is_safe_avatar_id
 
@@ -50,14 +50,6 @@ ALLOWED_EMBEDDING_POOLINGS = frozenset({"cls", "mean", "last"})
 MIN_EMBEDDING_DIM = 64
 MAX_EMBEDDING_DIM = 8192
 _MAX_TEST_DOCUMENTS = 200
-
-
-def _json(data: dict, status: int = 200) -> web.Response:
-    return web.Response(
-        status=status,
-        content_type="application/json",
-        text=json.dumps(data, ensure_ascii=False),
-    )
 
 
 def _avatar_id(value: object) -> str:
@@ -261,43 +253,6 @@ async def _parse_document_update(
 async def knowledge_status(request: web.Request) -> web.Response:
     status = await asyncio.to_thread(state.llm.knowledge_status)
     return _json({"code": 0, "data": status.model_dump()})
-
-
-async def get_knowledge_settings(request: web.Request) -> web.Response:
-    try:
-        avatar_id = _avatar_id(request.query.get("avatar_id"))
-    except ValueError as exc:
-        return _json({"code": -1, "msg": str(exc)}, status=400)
-    status = await asyncio.to_thread(state.llm.knowledge_status)
-    settings = await asyncio.to_thread(avatar_settings, avatar_id)
-    return _json({
-        "code": 0,
-        "data": {
-            "avatar_id": avatar_id,
-            **settings,
-            "configured": status.configured,
-            "ready": status.ready,
-            "embedding_model": status.embedding_model,
-            "embedding_dim": status.embedding_dim,
-        },
-    })
-
-
-async def put_knowledge_settings(request: web.Request) -> web.Response:
-    try:
-        payload = await request.json()
-        if not isinstance(payload, dict):
-            raise ValueError("設定內容必須是物件")
-        avatar_id = _avatar_id(payload.get("avatar_id"))
-        settings = await asyncio.to_thread(
-            save_avatar_settings,
-            avatar_id,
-            enabled=payload.get("enabled"),
-            dataset_ids=payload.get("dataset_ids"),
-        )
-    except (ValueError, json.JSONDecodeError) as exc:
-        return _json({"code": -1, "msg": str(exc)}, status=400)
-    return _json({"code": 0, "data": {"avatar_id": avatar_id, **settings}})
 
 
 async def list_knowledge_datasets(request: web.Request) -> web.Response:

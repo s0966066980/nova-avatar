@@ -17,8 +17,8 @@ from nova_tts.config_section import TTSConfig
 from nova_core.server.runtime_settings import (
     SettingsError,
     TTS_ENGINE_META,
-    apply_tts_settings,
     speech_snapshot,
+    validate_role_tts_settings,
 )
 from nova_tts import voice_catalog
 from nova_tts.factory import create_tts_engine
@@ -67,7 +67,7 @@ def test_removed_engine_settings_fields_are_gone():
 @pytest.mark.parametrize("engine", REMOVED)
 def test_removed_engines_are_rejected_when_applied_or_built(engine):
     with pytest.raises(SettingsError, match="不支援"):
-        apply_tts_settings(Config(), {"type": engine}, session_count=0, tts=in_process_tts())
+        validate_role_tts_settings(Config(), {"type": engine})
     config = SimpleNamespace(audio=SimpleNamespace(fps=50), tts=SimpleNamespace(type=engine))
     with pytest.raises(ValueError):
         create_tts_engine(engine, config, None)
@@ -108,15 +108,6 @@ def test_startup_config_with_a_removed_engine_and_legacy_fields_loads_on_edge_tt
     assert config.tts.ref_file == voice_catalog.DEFAULT_EDGE_VOICE
     assert "breezyvoice" in caplog.text
     assert "breezyvoice" in speech_snapshot(config, tts=in_process_tts())["tts"]["notice"]
-
-
-def test_applying_a_tts_engine_clears_the_fallback_notice(monkeypatch):
-    voice_catalog.migrate_tts_values({"type": "xtts", "ref_file": ""}, where="設定檔")
-    monkeypatch.setattr("nova_core.server.runtime_settings.speech._preview_tts", lambda *a, **k: "data:audio/wav;base64,dA==")
-    monkeypatch.setattr("nova_core.server.runtime_settings.shared.persist_runtime_overrides", lambda config: None)
-    result = apply_tts_settings(Config(), {"type": "edgetts", "ref_file": "zh-TW-HsiaoYuNeural"},
-                                session_count=0, tts=in_process_tts())
-    assert result["notice"] == ""
 
 
 def test_saved_role_with_a_removed_engine_starts_on_edge_tts(tmp_path, monkeypatch):

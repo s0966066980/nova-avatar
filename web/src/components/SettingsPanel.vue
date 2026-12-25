@@ -249,13 +249,9 @@ const props = defineProps({
 const emit = defineEmits([
   'settings-changed',
   'notification',
-  'request-disconnect',
-  'avatar-ready',
-  'close-settings',
   'conversation-summary'
 ])
 
-const showSettings = ref(true)
 const modelPages = [
   { id: 'library', label: '人物素材管理' },
   { id: 'weights', label: 'MuseTalk 權重' },
@@ -267,7 +263,6 @@ function openProfiles() {
   selectSettingsTab('roles')
   selectRoleSegment('profiles')
 }
-const isFullBleed = ref(true)
 const compositionRef = ref(null)
 const compositionDirtyCount = computed(() => compositionRef.value?.dirtyCount || 0)
 const profilesRef = ref(null)
@@ -310,11 +305,8 @@ const {
   stageDirty,
   isStageConfiguring,
   loadRuntimeSettings,
-  loadOllamaModels,
   applyStageSettings,
   applyVisitorSettings,
-  vad,
-  vadDraft,
   vadDirty,
   applyVadSettings,
   sttDirty,
@@ -345,7 +337,6 @@ const handleApplyVisitorSettings = async () => {
 
 const handleApplyVad = async () => {
   try {
-    vadDraft.type = 'silero'
     const data = await applyVadSettings()
     if (data.pending) {
       emit('notification', '收音設定已儲存，待兩端斷線後套用。', 'success')
@@ -426,22 +417,14 @@ const {
 
 const loadRuntimePanel = async () => {
   loadKnowledgeStatus()
-  const [runtimeResult] = await Promise.allSettled([
-    loadRuntimeSettings(),
-    loadOllamaModels()
-  ])
-  if (runtimeResult.status === 'fulfilled') {
-    await loadBackgrounds().catch((error) => console.error('Failed to load backgrounds:', error))
-    await loadArchivedCharacters().catch((error) => console.error('Failed to load archived avatars:', error))
-    vadDraft.type = 'silero'
-    if (vad.type !== 'silero' || (vad.enabled && vad.asr_mode !== 'server')) {
-      await applyVadSettings().catch((error) => {
-        console.error('Failed to normalize VAD settings:', error)
-      })
-    }
-  } else {
-    console.error('Failed to load runtime settings:', runtimeResult.reason)
+  try {
+    await loadRuntimeSettings()
+  } catch (error) {
+    console.error('Failed to load runtime settings:', error)
+    return
   }
+  await loadBackgrounds().catch((error) => console.error('Failed to load backgrounds:', error))
+  await loadArchivedCharacters().catch((error) => console.error('Failed to load archived avatars:', error))
 }
 
 onMounted(loadRuntimePanel)
@@ -449,29 +432,6 @@ onMounted(loadRuntimePanel)
 watch(activeSettingsTab, (tab) => {
   isStageConfiguring.value = (tab === 'stage')
 }, { immediate: true })
-
-const openSettings = (tab = 'roles') => {
-  if (typeof tab === 'string') selectSettingsTab(tab)
-  showSettings.value = true
-}
-
-const closeSettings = () => {
-  emit('close-settings')
-}
-
-const toggleSettings = () => {
-  showSettings.value = !showSettings.value
-}
-
-defineExpose({
-  openSettings,
-  closeSettings,
-  toggleSettings,
-  showSettings,
-  isFullBleed,
-  activeSettingsTab,
-  selectSettingsTab
-})
 </script>
 
 <style scoped>

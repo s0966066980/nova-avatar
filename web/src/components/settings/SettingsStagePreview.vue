@@ -114,7 +114,7 @@ const props = defineProps({
   applyStageSettings: { type: Function, required: true }
 })
 
-const emit = defineEmits(['notification', 'applied'])
+const emit = defineEmits(['notification'])
 
 const {
   runtime,
@@ -268,7 +268,6 @@ const finishStageDirectEdit = async () => {
   try {
     await props.applyStageSettings()
     emit('notification', '舞台位置已套用。', 'success')
-    emit('applied')
   } catch (error) {
     emit('notification', error.message, 'error')
   }

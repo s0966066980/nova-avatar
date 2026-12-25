@@ -64,6 +64,7 @@ AUDIBLE_PEAK = 64
 # Stages a main answer owns. A discarded speculative answer forgets them so the
 # reply that is actually played measures its own.
 ANSWER_STAGES = (
+    "web_search_plan",
     "model_info",
     "llm_first_token",
     "llm_first_speech",

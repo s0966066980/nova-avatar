@@ -6,13 +6,13 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 import json
-from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 
 from nova_core.profiles.routing import candidates, route_question, weather_member
 from llm_fakes import FakeLlm
+from routing_fakes import routing_client
 from nova_core.profiles.store import ProfileError
 from nova_llm.tools.weather import TAIPEI
 from role_fakes import async_test, connect, field  # noqa: F401
@@ -22,19 +22,9 @@ pytestmark = pytest.mark.conversation
 
 
 def _route(library, current, text, decision, *, history=(), confirmed=None, config=None):
-    raw = json.dumps(decision, ensure_ascii=False)
-    create = Mock(return_value=SimpleNamespace(
-        choices=[SimpleNamespace(message=SimpleNamespace(content=raw))]))
-
-    class Client:
-        def __init__(self, **_):
-            self.chat = SimpleNamespace(completions=SimpleNamespace(create=create))
-
-        def close(self):
-            pass
-
+    client, create = routing_client(decision)
     routed = route_question(config or _config(), library, current, text, list(history),
-                            confirmed or {}, llm=FakeLlm(routing_client_factory=Client))
+                            confirmed or {}, llm=FakeLlm(routing_client_factory=client))
     return routed, create
 
 

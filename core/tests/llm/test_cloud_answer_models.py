@@ -5,6 +5,7 @@
 
 import asyncio
 import json
+import os
 import stat
 from types import SimpleNamespace
 
@@ -21,7 +22,7 @@ from nova_core.server.runtime_settings import fetch_llm_catalog
 from nova_core.server.state import state
 from nova_llm import cloud
 from nova_llm.adapter import InProcessLlmService, managed_endpoint, update_cloud_endpoint
-from nova_llm.cloud_settings import cloud_settings
+from nova_llm.cloud_settings import CloudSettingsError, cloud_settings
 from nova_llm.config_section import apply_endpoint, llm_session, reply_rules
 from nova_llm.endpoints import LLMEndpoint
 
@@ -36,6 +37,54 @@ def credential_file(monkeypatch, tmp_path):
     for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "NVIDIA_API_KEY"):
         monkeypatch.delenv(key, raising=False)
     return path
+
+
+def test_credentials_replace_a_file_only_as_owner_only(credential_file, monkeypatch):
+    real_replace, modes = os.replace, []
+
+    def replace(source, target):
+        modes.append(stat.S_IMODE(os.stat(source).st_mode))
+        real_replace(source, target)
+
+    endpoint = managed_endpoint(Config().llm, "anthropic-claude")
+    monkeypatch.setattr(os, "replace", replace)
+    umask = os.umask(0)
+    try:
+        cloud_settings.update(endpoint, api_key="金鑰")
+    finally:
+        os.umask(umask)
+    assert modes == [0o600]
+    assert "金鑰" in credential_file.read_text(encoding="utf-8")
+    assert stat.S_IMODE(credential_file.stat().st_mode) == 0o600
+
+
+def test_credentials_are_not_written_through_a_symlink(credential_file, tmp_path):
+    endpoint = managed_endpoint(Config().llm, "anthropic-claude")
+    cloud_settings.update(endpoint, api_key="old-fixture-key")
+    elsewhere = tmp_path / "elsewhere.env"
+    credential_file.rename(elsewhere)
+    credential_file.symlink_to(elsewhere)
+    before = elsewhere.read_bytes()
+    with pytest.raises(CloudSettingsError, match="符號連結"):
+        cloud_settings.update(endpoint, api_key="new-fixture-key")
+    assert credential_file.is_symlink() and elsewhere.read_bytes() == before
+    assert cloud_settings.get(endpoint)["api_key"] == "old-fixture-key"
+
+
+def test_a_failed_credential_write_keeps_the_old_file(credential_file, monkeypatch, tmp_path):
+    endpoint = managed_endpoint(Config().llm, "anthropic-claude")
+    cloud_settings.update(endpoint, api_key="old-fixture-key")
+    before = credential_file.read_bytes()
+
+    def boom(*_args):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(os, "replace", boom)
+    with pytest.raises(CloudSettingsError, match="無法儲存回答模型金鑰設定"):
+        cloud_settings.update(endpoint, api_key="new-fixture-key")
+    assert credential_file.read_bytes() == before
+    assert [item.name for item in tmp_path.iterdir()] == [credential_file.name]
+    assert cloud_settings.get(endpoint)["api_key"] == "old-fixture-key"
 
 
 def test_a_slow_provider_is_reported_as_a_cloud_error(monkeypatch):

@@ -6,12 +6,16 @@
 from __future__ import annotations
 
 from io import BytesIO
+import json
+from types import SimpleNamespace
 
 from PIL import Image
 
 from nova_contracts.stt import SttEngineSettings
 from nova_contracts.tts import strip_visual_markup
+from nova_core.server.voice_session import VoiceTurnSession
 from nova_stt.adapter import InProcessSttService
+from llm_fakes import FakeLlm
 
 
 class FakeAvatar:
@@ -92,6 +96,45 @@ class FakeSegmenter:
 def fake_stt(text: str = "你好"):
     """The real in-process STT service on the layer's ``fake`` engine: always hears ``text``."""
     return InProcessSttService(SttEngineSettings(engine="fake", model_size=text, device="cpu"))
+
+
+def make_session(segment=None, *, stage=None, **options):
+    """A voice session on fakes only: returns it, its avatar and the events it sends.
+
+    ``segment`` is the utterance its microphone delivers, ``stage`` the
+    configuration's stage section; ``options`` go to ``VoiceTurnSession``.
+    """
+    config = SimpleNamespace(
+        asr=SimpleNamespace(type="whisper", model_size="base"),
+        vad=SimpleNamespace(), reply_streaming=SimpleNamespace(),
+        **({} if stage is None else {"stage": stage}),
+    )
+    avatar = FakeAvatar()
+    session = VoiceTurnSession(7, config, avatar, llm=FakeLlm(), **options)
+    session._segmenter = FakeSegmenter(segment)
+    session._stt = fake_stt()
+    events = []
+    session.attach_event_sink(lambda raw: events.append(json.loads(raw)))
+    return session, avatar, events
+
+
+class FakePlayer:
+    """What a ``PlayerStreamTrack`` reports to; a test overrides the report it listens for."""
+
+    def _start(self, _track):
+        pass
+
+    def _stop(self, _track):
+        pass
+
+    def notify(self, _eventpoint):
+        pass
+
+    def notify_media_timing(self, _kind, _seconds, _eventpoint=None):
+        pass
+
+    def notify_audio_activity(self, _active, _peak=None):
+        pass
 
 
 def picture():

@@ -247,6 +247,8 @@ install_avatar() {
     if [ "$DEFAULT_AVATAR" = "musetalk" ]; then
         echo -e "${YELLOW}📦 安裝 MuseTalk 依賴...${NC}"
         setup_cuda_home
+        # setuptools 69.5.1 needs wheel for the builds without isolation (chumpy, mmcv).
+        uv pip install wheel==0.48.0
         uv pip install chumpy==0.70 --no-build-isolation
         uv pip install ninja==1.13.0
         uv pip install -e "$AVATAR_PATH"

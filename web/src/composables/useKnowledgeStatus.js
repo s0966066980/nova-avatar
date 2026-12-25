@@ -6,6 +6,7 @@
 // The knowledge-base status shown in the settings system status list: fetched once
 // from the server and updated whenever the knowledge workbench reports a newer one.
 import { ref } from 'vue'
+import { knowledgeApi } from '../knowledge/api.js'
 
 export function useKnowledgeStatus() {
   const knowledgeStatus = ref({ loading: true })
@@ -18,15 +19,9 @@ export function useKnowledgeStatus() {
 
   const loadKnowledgeStatus = async () => {
     try {
-      const response = await fetch('/api/knowledge/status')
-      const body = await response.json()
-      if (response.ok && body?.code === 0 && body.data) {
-        knowledgeStatus.value = { ...body.data, loading: false }
-      } else {
-        knowledgeStatus.value = { configured: true, ready: false, error: body?.msg || '', loading: false }
-      }
-    } catch {
-      knowledgeStatus.value = { configured: true, ready: false, error: '無法讀取狀態', loading: false }
+      knowledgeStatus.value = { ...await knowledgeApi.getStatus(), loading: false }
+    } catch (error) {
+      knowledgeStatus.value = { configured: true, ready: false, error: error.message, loading: false }
     }
   }
 

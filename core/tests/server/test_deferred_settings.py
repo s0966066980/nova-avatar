@@ -105,3 +105,37 @@ def test_queue_write_failure_keeps_settings_retryable(pending, monkeypatch, mode
         restored = deferred_settings.PendingSettings(deferred_settings._store().path)
         assert not restored.values
     asyncio.run(run())
+
+
+@pytest.mark.parametrize('handler, label, payload, removed', [
+    ('set_vad_settings', '收音設定',
+     {'enabled': False, 'type': 'silero', 'aggressiveness': 2, 'asr_mode': 'browser'},
+     {'aggressiveness', 'asr_mode'}),
+    ('set_stt_settings', '語音辨識',
+     {'type': 'whisper', 'model_size': 'small', 'language': 'zh', 'mode': 'server', 'device': 'cpu'},
+     {'language', 'languages', 'mode'}),
+])
+def test_removed_fields_from_an_old_page_are_ignored(tmp_path, monkeypatch, handler, label, payload, removed):
+    monkeypatch.setattr(state, 'config', Config())
+    monkeypatch.setattr(state, 'config_path', str(tmp_path / 'config.yaml'))
+    monkeypatch.setattr(state, 'avatar_streams', {})
+    monkeypatch.setattr(state, 'switching', False)
+    monkeypatch.setattr(state, 'settings_applying', False)
+    monkeypatch.setattr(state, 'stt', Mock(), raising=False)
+    monkeypatch.setattr(deferred_settings, '_stores', {})
+    monkeypatch.setattr('nova_core.server.runtime_settings.speech._engine_available', lambda meta: True)
+    monkeypatch.setattr('nova_core.server.runtime_settings.speech._engine_unavailable_reason', lambda meta: '')
+    persist = Mock()
+    monkeypatch.setattr('nova_core.server.runtime_settings.shared.persist_runtime_overrides', persist)
+
+    async def run():
+        send = getattr(settings, handler)
+        response = await send(SimpleNamespace(json=AsyncMock(return_value=payload)))
+        assert response.status == 200
+        assert not removed & set(json.loads(response.text)['data'])
+        # The same request, saved while a stage was connected before the upgrade.
+        deferred_settings._store().save({label: payload})
+        await deferred_settings.apply_pending()
+        assert deferred_settings.snapshot() == {'items': [], 'error': ''}
+        assert persist.call_count == 2
+    asyncio.run(run())

@@ -4,7 +4,6 @@
 """SIGTERM stops the backend in bounded time, running the shutdown hooks first."""
 from __future__ import annotations
 
-import os
 import signal
 import socket
 import subprocess

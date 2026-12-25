@@ -8,14 +8,13 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-import yaml
 
 from nova_contracts.llm import GreetingReceipt, HistoryLimit, MemoryQuery
 from nova_llm.history import TransactionalHistory
 from nova_core.profiles.store import profile_config
 from nova_core.server import conversations
 from nova_core.server.state import state
-from llm_fakes import FakeLlm
+from llm_fakes import FakeLlm, remember
 from role_fakes import answers, async_test, connect, field, wait_until  # noqa: F401
 from session_fakes import picture  # noqa: F401
 
@@ -24,7 +23,7 @@ pytestmark = pytest.mark.conversation
 
 def engine(text='earlier question'):
     history = TransactionalHistory(max_turns=10)
-    history.append_message('user', text)
+    remember(history, text)
     return SimpleNamespace(
         _history=history, context_usage=None, conversation_history=history.snapshot(),
         get_last_board=lambda: None, clear_history=history.clear,
@@ -90,7 +89,7 @@ async def test_idle_deadlines_clear_display_then_reset_and_return_from_each_role
         assert voice.attachments.snapshot()['files']
         assert roles.current_id == profile_id
         await wait_until(lambda: any(e['type'] == 'conversation_reset' for e in events))
-        await wait_until(lambda: roles.current_id == 'main' and not voice._greeting_returning)
+        await wait_until(lambda: roles.current_id == 'main' and not voice.greeting_playback.returning)
         assert not main._history.snapshot() and not weather._history.snapshot()
         assert not voice.attachments.snapshot()['files']
         assert not voice._composer_has_draft
@@ -138,7 +137,7 @@ async def test_idle_deadlines_resume_after_weather_handoff_and_answer_playback(f
         await wait_until(lambda: any(e['type'] == 'answer_clear' for e in events))
         assert voice.attachments.snapshot()['files']
         await wait_until(lambda: any(e['type'] == 'conversation_reset' for e in events))
-        await wait_until(lambda: roles.current_id == 'main' and not voice._greeting_returning)
+        await wait_until(lambda: roles.current_id == 'main' and not voice.greeting_playback.returning)
         assert not voice.attachments.snapshot()['files']
     finally:
         await voice.close()
@@ -259,7 +258,7 @@ def test_history_limits_apply_to_all_roles_without_combining_their_context(monke
     main, specialist, other = engine(), engine(), engine()
     for entry in (main, specialist):
         for i in range(5):
-            entry._history.append_message('user', str(i))
+            remember(entry._history, str(i))
     llm = FakeLlm()
     llm.engines.update({(8, 'main'): main, (8, 'weather'): specialist, (9, 'main'): other})
     llm.set_history_limit(HistoryLimit(session_id=8, limit=3))

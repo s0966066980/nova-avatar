@@ -31,8 +31,6 @@ dependencies = [
     "PyYAML",
     "regex>=2024.11.6",
     "requests",
-    "resampy",
-    "scipy",
     "soundfile==0.12.1",
 ]
 

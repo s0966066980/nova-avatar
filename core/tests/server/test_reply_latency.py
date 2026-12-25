@@ -139,21 +139,6 @@ def test_edge_prewarm_retries_rate_limit_within_one_deadline():
     assert 0.2 <= sleep.await_args.args[0] <= 0.4
 
 
-def test_edge_prewarm_swaps_hosts_once_for_each_rejected_attempt():
-    import aiohttp
-    from unittest.mock import AsyncMock
-    from nova_tts.engines.edge import prewarm_edge_tts
-
-    rejected = aiohttp.WSServerHandshakeError(MagicMock(), (), status=403)
-    with (
-        patch('nova_tts.engines.edge._prewarm_edge_tts', AsyncMock(side_effect=rejected)),
-        patch('nova_tts.engines.edge.asyncio.sleep', AsyncMock()),
-        patch('nova_tts.engines.edge.edge_endpoint.note_failure') as swap,
-    ):
-        assert not prewarm_edge_tts('zh-TW-HsiaoChenNeural', timeout_seconds=1)
-    assert swap.call_count == 2
-
-
 def test_process_prewarm_switch_is_explicit_and_does_not_change_saved_config(monkeypatch):
     from nova_core.config.loader import load_config
     with patch('nova_core.config.overrides.load_runtime_overrides', return_value={}) as load:

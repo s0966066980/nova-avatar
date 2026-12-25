@@ -40,3 +40,15 @@ def _mp3_fixture() -> bytes:
 def _handshake_error(status: int) -> aiohttp.WSServerHandshakeError:
     info = SimpleNamespace(real_url="wss://example.invalid/")
     return aiohttp.WSServerHandshakeError(info, (), status=status, message="rejected")
+
+
+def make_edge_tts(case, parent):
+    """An Edge engine speaking into ``parent``; its worker stops when the test ``case`` ends."""
+    from nova_tts.engines.edge import EdgeTTS
+
+    tts = EdgeTTS(SimpleNamespace(
+        audio=SimpleNamespace(fps=50),
+        tts=SimpleNamespace(ref_file="zh-TW-YunJheNeural"),
+    ), parent)
+    case.addCleanup(tts.close_worker)
+    return tts

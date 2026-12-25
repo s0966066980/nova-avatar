@@ -3,16 +3,10 @@
 # Whisper copyright (c) 2022 OpenAI; MIT License.
 # Modified by HongXian0903 for integration with Nova Avatar, 2026.
 
-import os
-from .whisper import load_model
-import soundfile as sf
 import numpy as np
-import time
-import sys
 from transformers import AutoFeatureExtractor
 from transformers import WhisperModel
 import torch
-sys.path.append("..")
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 weight_dtype = torch.float16 if torch.cuda.is_available() else torch.float32
@@ -20,8 +14,6 @@ class Audio2Feature():
     def __init__(self, 
                  whisper_model_type="tiny",
                  model_path="./models/whisper"):
-        # self.whisper_model_type = whisper_model_type
-        # self.model = load_model(model_path) #
         self.feature_extractor = AutoFeatureExtractor.from_pretrained(model_path)
         self.whisper = WhisperModel.from_pretrained(model_path)
         self.whisper = self.whisper.to(device=device, dtype=weight_dtype).eval()
@@ -122,36 +114,3 @@ class Audio2Feature():
         whisper_feature = torch.stack(whisper_feature, dim=2)
         #print(f"stacked whisper_feature shape:{whisper_feature.shape}")
         return whisper_feature.squeeze(0).cpu().numpy()
-
-    # def audio2feat(self,audio_path):
-    #     # get the sample rate of the audio
-    #     result = self.model.transcribe(audio_path)
-    #     embed_list = []
-    #     for emb in result['segments']:
-    #         encoder_embeddings = emb['encoder_embeddings']
-    #         encoder_embeddings = encoder_embeddings.transpose(0,2,1,3)
-    #         encoder_embeddings = encoder_embeddings.squeeze(0)
-    #         start_idx = int(emb['start'])
-    #         end_idx = int(emb['end'])
-    #         emb_end_idx = int((end_idx - start_idx)/2)
-    #         embed_list.append(encoder_embeddings[:emb_end_idx])
-    #     concatenated_array = np.concatenate(embed_list, axis=0)
-    #     return concatenated_array
-
-if __name__ == "__main__":
-    audio_processor = Audio2Feature(model_path="../../models/whisper/whisper_tiny.pt")
-    audio_path = "./test.mp3"
-    array = audio_processor.audio2feat(audio_path)
-    print(array.shape)
-    fps = 25
-    whisper_idx_multiplier = 50./fps 
-
-    i = 0
-    print(f"video in {fps} FPS, audio idx in 50FPS")
-    while 1:
-        start_idx = int(i * whisper_idx_multiplier)
-        selected_feature,selected_idx = audio_processor.get_sliced_feature(feature_array= array,vid_idx = i,audio_feat_length=[2,2],fps=fps)
-        print(f"video idx {i},\t audio idx {selected_idx},\t shape {selected_feature.shape}")
-        i += 1
-        if start_idx>len(array):
-            break

@@ -170,12 +170,6 @@ class TransactionalHistory:
             )
             return True
 
-    def append_message(self, role: str, content: str) -> None:
-        with self._lock:
-            self._messages.append({"role": role, "content": content})
-            self._knowledge.append(None)
-            self._trim()
-
     def snapshot(self) -> list[dict[str, str]]:
         with self._lock:
             return [dict(item) for item in self._messages]

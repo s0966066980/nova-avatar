@@ -11,24 +11,7 @@ from queue import Queue
 from threading import Event
 import torch.multiprocessing as mp
 
-from nova_render.base import BaseAvatar
-
-
-def _drain_queue(target) -> None:
-    mutex = getattr(target, "mutex", None)
-    storage = getattr(target, "queue", None)
-    if mutex is not None and storage is not None:
-        with mutex:
-            storage.clear()
-            not_full = getattr(target, "not_full", None)
-            if not_full is not None:
-                not_full.notify_all()
-        return
-    while True:
-        try:
-            target.get_nowait()
-        except queue.Empty:
-            return
+from nova_render.base import BaseAvatar, drain_media_queue
 
 
 class BaseAudioStreamHandler:
@@ -63,9 +46,9 @@ class BaseAudioStreamHandler:
         #self.warm_up()
 
     def flush_talk(self):
-        _drain_queue(self.queue)
-        _drain_queue(self.output_queue)
-        _drain_queue(self.feat_queue)
+        drain_media_queue(self.queue)
+        drain_media_queue(self.output_queue)
+        drain_media_queue(self.feat_queue)
         self.frames.clear()
 
     def put_audio_frame(self, audio_chunk, datainfo: dict):
@@ -115,11 +98,6 @@ class BaseAudioStreamHandler:
         return frame, type, eventpoint 
 
     def _idle_audio_frame(self):
-        if self.parent and getattr(self.parent, "curr_state", 0) > 1:
-            return (
-                self.parent.get_audio_stream(self.parent.curr_state),
-                self.parent.curr_state,
-            )
         return np.zeros(self.chunk, dtype=np.float32), 1
 
     def get_audio_frames(self, count: int):
@@ -146,9 +124,6 @@ class BaseAudioStreamHandler:
                 frames.append((frame, frame_type, None))
         return frames
 
-    def get_audio_out(self): 
-        return self.output_queue.get()
-    
     def av_offset_frames(self) -> int:
         """把 av_offset_ms 換算成音訊幀數，並夾在不會讓輸出佇列見底的範圍內。"""
         offset_ms = int(getattr(self.config.audio, "av_offset_ms", 0) or 0)

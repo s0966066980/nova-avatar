@@ -11,6 +11,7 @@ timing and the check that the turn is still current), so a stage never reaches i
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Literal, Optional
 
@@ -48,11 +49,13 @@ class StageContext:
     """One turn's view of the session for the stages that prepare its answer."""
 
     def __init__(self, session: "VoiceTurnSession", turn_id: str, generation: int, *,
-                 retrieval_budget: float = 0.3) -> None:
+                 retrieval_budget: float = 0.3,
+                 role_kept: Optional[asyncio.Event] = None) -> None:
         self._session = session
         self.turn_id = turn_id
         self.generation = generation
         self.retrieval_budget = retrieval_budget
+        self._role_kept = role_kept
 
     @property
     def llm(self) -> Any:
@@ -84,6 +87,15 @@ class StageContext:
     def locale(self) -> str:
         return self._session._conversation["locale"]
 
+    async def role_confirmed(self) -> None:
+        """Wait until routing settles that this role answers (ADR 0022).
+
+        A stage may run beside routing, so it awaits this before anything that leaves the
+        server, such as a web search. If routing picks another plan the stage is cancelled.
+        """
+        if self._role_kept is not None:
+            await self._role_kept.wait()
+
     def is_current(self) -> bool:
         return self._session._is_current(self.turn_id, self.generation)
 
@@ -101,7 +113,8 @@ class StageContext:
 # so far and returns them extended, or ``None`` once the turn is no longer current.
 InputStage = Callable[[StageContext, AnswerInputs], Awaitable[Optional[AnswerInputs]]]
 
-# A stage of the second phase (after routing chose the role) additionally receives the
+# A stage of the second phase (for the role that will answer; beside routing it runs for the
+# current role, see ``StageContext.role_confirmed``) additionally receives the
 # visitor's own question and the role plan. It returns the inputs to carry on with,
 # ``Speak`` to answer with a fixed text, or ``None`` once the turn is no longer current.
 AnswerStage = Callable[

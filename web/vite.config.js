@@ -66,7 +66,7 @@ export default defineConfig(({ command }) => ({
     }),
     proxy: {
       // 與後端 aiohttp 路由對齊；漏掉任一路徑會讓前端打到 Vite 自己並 404
-      '^/(health|human|humanaudio|asr|record|offer|interrupt_talk|is_speaking|set_audiotype|download|clear_history|api)(/|$)': {
+      '^/(health|human|record|offer|interrupt_talk|download|clear_history|api)(/|$)': {
         target: backendTarget,
         // Keep the browser's Host so the backend's Origin check sees one origin.
         changeOrigin: false,
@@ -81,13 +81,10 @@ export default defineConfig(({ command }) => ({
       input: { console: path.resolve(__dirname, "index.html"), stage: path.resolve(__dirname, "stage.html") },
       output: {
         // Split third-party JS out of the console entry so it stays under the
-        // 500 kB warning. Match by path: main.js imports Bootstrap's bundle
-        // file, not the package entry, so a package-name list leaves it out.
-        // CSS is left alone to keep the stylesheet cascade order unchanged.
+        // 500 kB warning. CSS is left alone to keep the stylesheet cascade order unchanged.
         manualChunks(id) {
           if (!id.includes('/node_modules/') || !/\.[cm]?js$/.test(id)) return
           if (/\/node_modules\/(@vue|vue)\//.test(id)) return 'vendor'
-          if (id.includes('/node_modules/bootstrap/')) return 'bootstrap'
           if (/\/node_modules\/(dompurify|marked)\//.test(id)) return 'markdown'
         }
       }

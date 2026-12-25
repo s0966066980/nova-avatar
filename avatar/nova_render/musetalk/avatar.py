@@ -578,7 +578,6 @@ class MuseTalkAvatar(BaseAvatar):
         #     self.audio_stream.warm_up()
 
         self.audio_stream.quit_event = quit_event
-        self.init_customindex()
         
         #self.render_event.set() #start infer process render
         infer_quit_event = Event()

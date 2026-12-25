@@ -133,7 +133,6 @@ def test_render_stops_workers_when_its_loop_fails(monkeypatch, module_name, cls_
     avatar = getattr(module, cls_name).__new__(getattr(module, cls_name))
     avatar.batch_size = 2
     avatar.max_tts_audio_wait_seconds = .2
-    avatar.init_customindex = lambda: None
     avatar.process_frames = process_frames
     avatar.configure_pending_audio(lambda: False)
 
@@ -171,8 +170,6 @@ def test_process_frames_failure_ends_speaking_state():
         avatar.config = SimpleNamespace(sessionid=7, video=SimpleNamespace(max_height=0))
         avatar.res_frame_queue = queue.Queue()
         avatar.frame_list_cycle = [np.zeros((32, 32, 3), dtype=np.uint8)]
-        avatar.custom_index = {}
-        avatar.custom_img_cycle = {}
         avatar.speaking = False
         avatar.accepts_media = lambda *_a: True
         avatar.mark_stage_end = lambda *_a: None

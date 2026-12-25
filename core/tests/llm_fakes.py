@@ -152,3 +152,8 @@ def ask(llm, avatar, text, *, published=None, speech=None, commit=True):
         llm.commit_turn(TurnCommit(session_id=session_id, turn_id=turn_id, assistant_text=answer,
                                    terminal_reason="completed"))
     return answer
+
+
+def remember(history, text: str) -> None:
+    """Add an earlier turn of which only the visitor's words were kept."""
+    history.commit(history.begin(text, turn_id="earlier"), assistant_text="", terminal_reason="completed")

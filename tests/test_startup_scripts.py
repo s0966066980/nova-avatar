@@ -291,6 +291,7 @@ def test_start_all_builds_the_frontend_and_serves_it_from_the_backend(launcher):
     output = result.stdout
     assert "控制台 Local: \x1b[0mhttp://localhost:8010" in output
     assert "數字人舞台 Local: \x1b[0mhttp://localhost:8010/stage.html" in output
+    assert "控制台 Network: " in output
     assert ":3000" not in output
     # The stage is meant for the venue host, so no LAN address is advertised.
     assert "舞台 Network" not in output

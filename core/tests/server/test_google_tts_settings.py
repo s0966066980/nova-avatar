@@ -6,81 +6,41 @@
 from __future__ import annotations
 
 import asyncio
-import base64
 from copy import deepcopy
-import io
 import json
 from pathlib import Path
 import threading
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
-import wave
 
-import numpy as np
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
 from access_helpers import access_client, same_origin
 from llm_fakes import FakeLlm
-from nova_core.config import overrides
 from nova_core.config.schema import Config
 from nova_core.profiles.store import ProfileError, ProfileStore, profile_config
 from nova_core.server import conversations
 from nova_core.server.runtime_settings import (
     SettingsError,
-    apply_tts_settings,
     preview_profile_voice,
     speech_snapshot,
+    validate_role_tts_settings,
 )
 from nova_core.server.state import state
 from nova_core.server.voice_session import VoiceTurnSession
 from nova_tts import google_auth
 from nova_tts.engines.google import clear_google_voices_cache
-from tts_fakes import in_process_tts
+from tts_fakes import (
+    MISSING_CREDS, READY_CREDS, FakeResponse, google_credentials, in_process_tts, tone_wav_b64,
+)
 
 pytestmark = pytest.mark.runtime
 
 
-def _sine_wav_b64(duration_s: float = 0.2, sample_rate: int = 16000) -> str:
-    n_samples = int(duration_s * sample_rate)
-    t = np.linspace(0.0, duration_s, n_samples, endpoint=False, dtype=np.float32)
-    pcm_i16 = np.clip(0.3 * np.sin(2.0 * np.pi * 440.0 * t) * 32767.0, -32768, 32767).astype("<i2")
-    buf = io.BytesIO()
-    with wave.open(buf, "wb") as wf:
-        wf.setnchannels(1)
-        wf.setsampwidth(2)
-        wf.setframerate(sample_rate)
-        wf.writeframes(pcm_i16.tobytes())
-    return base64.b64encode(buf.getvalue()).decode("ascii")
-
-
-class _FakeResponse:
-    def __init__(self, status_code: int, payload: dict) -> None:
-        self.status_code = status_code
-        self._payload = payload
-
-    def json(self) -> dict:
-        return self._payload
-
-
-_READY_CREDS = {
-    "configured": True,
-    "ready": True,
-    "source": "file",
-    "reason": "Google Cloud TTS server credentials are ready.",
-    "error": None,
-    "message": "Google Cloud TTS server credentials are ready.",
-}
-
-_MISSING_CREDS = {
-    "configured": False,
-    "ready": False,
-    "source": "none",
-    "reason": "Google Cloud TTS server credentials are not configured.",
-    "error": None,
-    "message": "Google Cloud TTS server credentials are not configured.",
-}
+def _offline(*_args, **_kwargs):
+    raise RuntimeError("offline")
 
 
 def _init_profile_store(tmp_path: Path, monkeypatch) -> tuple[ProfileStore, Config, dict]:
@@ -166,9 +126,7 @@ def test_speech_snapshot_includes_googletts_metadata_and_voices() -> None:
     clear_google_voices_cache()
     cfg = Config()
 
-    with (
-        patch.object(google_auth, "credentials_status", return_value=_MISSING_CREDS),
-    ):
+    with google_credentials(MISSING_CREDS):
         snap = speech_snapshot(cfg, tts=in_process_tts())["tts"]
 
     engines = {item["id"]: item for item in snap["engines"]}
@@ -176,26 +134,22 @@ def test_speech_snapshot_includes_googletts_metadata_and_voices() -> None:
     assert engines["googletts"]["available"] is False
     assert engines["googletts"]["credentials_ready"] is False
 
-    assert snap["google_tts_credentials"] == _MISSING_CREDS
+    assert snap["google_tts_credentials"] == MISSING_CREDS
     assert snap["google_credentials_ready"] is False
     assert "config/google_tts.env" in snap["google_credentials_hint"]
     assert any(v["id"] == "cmn-TW-Standard-A" and v["tier"] == "standard" for v in snap["google_voices"])
     assert any(v["id"] == "en-US-Standard-C" for v in snap["google_english_voices"])
 
 
-def test_apply_googletts_rejects_missing_credentials() -> None:
+def test_a_role_with_googletts_rejects_missing_credentials() -> None:
     clear_google_voices_cache()
     cfg = Config()
 
-    with (
-        patch.object(google_auth, "credentials_status", return_value=_MISSING_CREDS),
-    ):
+    with google_credentials(MISSING_CREDS):
         with pytest.raises(SettingsError) as exc_info:
-            apply_tts_settings(
+            validate_role_tts_settings(
                 cfg,
-                {"type": "googletts", "voice_zh_tw": "cmn-TW-Standard-A"},
-                session_count=0,
-                tts=in_process_tts(),
+                {"type": "googletts", "ref_file": "cmn-TW-Standard-A"},
             )
 
     assert exc_info.value.status == 400
@@ -204,123 +158,63 @@ def test_apply_googletts_rejects_missing_credentials() -> None:
 
 
 @pytest.mark.parametrize("bad_rate", [0.1, 4.5, "fast", True])
-def test_apply_googletts_rejects_invalid_speaking_rate(bad_rate) -> None:
+def test_a_role_with_googletts_rejects_invalid_speaking_rate(bad_rate) -> None:
     clear_google_voices_cache()
     cfg = Config()
 
-    with (
-        patch.object(google_auth, "credentials_status", return_value=_READY_CREDS),
-    ):
+    with google_credentials(READY_CREDS):
         with pytest.raises(SettingsError) as exc_info:
-            apply_tts_settings(
+            validate_role_tts_settings(
                 cfg,
-                {"type": "googletts", "speaking_rate": bad_rate},
-                session_count=0,
-                tts=in_process_tts(),
+                {"type": "googletts", "ref_file": "cmn-TW-Standard-A", "speaking_rate": bad_rate},
             )
 
     assert exc_info.value.status == 400
 
 
-def test_apply_googletts_rejects_invalid_or_unrecognized_voice() -> None:
+def test_a_role_with_googletts_rejects_invalid_or_unrecognized_voice() -> None:
     clear_google_voices_cache()
     cfg = Config()
 
     with (
-        patch.object(google_auth, "credentials_status", return_value=_READY_CREDS),
-        patch("nova_tts.engines.google.requests.get", side_effect=RuntimeError("offline")),
+        google_credentials(READY_CREDS),
+        patch("nova_tts.engines.google.requests.get", side_effect=_offline),
     ):
         with pytest.raises(SettingsError) as invalid_exc:
-            apply_tts_settings(
+            validate_role_tts_settings(
                 cfg,
-                {"type": "googletts", "voice_zh_tw": "zh-TW-HsiaoChenNeural"},
-                session_count=0,
-                tts=in_process_tts(),
+                {"type": "googletts", "ref_file": "en-US-Standard-C"},
             )
         assert invalid_exc.value.status == 400
 
         with pytest.raises(SettingsError) as unknown_exc:
-            apply_tts_settings(
+            validate_role_tts_settings(
                 cfg,
                 {
                     "type": "googletts",
-                    "voice_zh_tw": "cmn-TW-Experimental-1",
+                    "ref_file": "cmn-TW-Experimental-1",
                     "voice_en_us": "en-US-Standard-C",
                 },
-                session_count=0,
-                tts=in_process_tts(),
             )
         assert unknown_exc.value.status == 400
         assert "無法辨識" in unknown_exc.value.message
 
-
-def test_apply_googletts_previews_and_persists_bilingual_settings(
-    tmp_path: Path,
-) -> None:
-    clear_google_voices_cache()
-    override_path = tmp_path / "runtime_overrides.yaml"
-    cfg = Config()
-    cfg.conversation.locale = "en-US"
-    audio_b64 = _sine_wav_b64()
-    synthesized_requests: list[dict] = []
-
-    def _fake_post(url: str, *, headers=None, json=None, timeout=None):
-        del url, headers, timeout
-        synthesized_requests.append(json)
-        return _FakeResponse(200, {"audioContent": audio_b64})
-
-    with (
-        patch.object(google_auth, "credentials_status", return_value=_READY_CREDS),
-        patch.object(google_auth, "auth_headers", return_value={"Authorization": "Bearer tok-preview"}),
-        patch("nova_tts.engines.google.requests.get", side_effect=RuntimeError("offline")),
-        patch("nova_tts.engines.google.requests.post", side_effect=_fake_post),
-        patch.object(overrides, "RUNTIME_OVERRIDES_FILE", override_path),
-    ):
-        result = apply_tts_settings(
-            cfg,
-            {
-                "type": "googletts",
-                "voice_zh_tw": "cmn-TW-Wavenet-B",
-                "voice_en_us": "en-US-Neural2-C",
-                "speaking_rate": 1.25,
-            },
-            session_count=0,
-            tts=in_process_tts(),
-        )
-
-    assert len(synthesized_requests) == 1
-    preview_voice = synthesized_requests[0]["voice"]["name"]
-    preview_text = synthesized_requests[0]["input"]["text"]
-    assert preview_voice in {"cmn-TW-Wavenet-B", "en-US-Neural2-C"}
-    if preview_voice.startswith("en-US-"):
-        assert preview_text == "Voice configuration complete"
-    else:
-        assert preview_text == "語音設定完成"
-    assert synthesized_requests[0]["audioConfig"]["speakingRate"] == pytest.approx(1.25)
-
-    assert result["preview_audio"].startswith("data:audio/wav;base64,")
-    assert cfg.tts.type == "googletts"
-    assert cfg.tts.ref_file == "en-US-Neural2-C"
-    assert cfg.tts.voice_en_us == "en-US-Neural2-C"
-    assert cfg.tts.speaking_rate == pytest.approx(1.25)
-    assert cfg.conversation.voice_zh_tw == "cmn-TW-Wavenet-B"
-    assert cfg.conversation.voice_en_us == "en-US-Neural2-C"
+        validate_role_tts_settings(cfg, {
+            "type": "googletts", "ref_file": "cmn-TW-Standard-A", "voice_en_us": "en-US-Standard-C"})
 
 
 def test_preview_profile_voice_googletts_enforces_credentials_and_rate() -> None:
     clear_google_voices_cache()
     cfg = Config()
-    audio_b64 = _sine_wav_b64()
+    audio_b64 = tone_wav_b64()
     synthesized_requests: list[dict] = []
 
     def _fake_post(url: str, *, headers=None, json=None, timeout=None):
         del url, headers, timeout
         synthesized_requests.append(json)
-        return _FakeResponse(200, {"audioContent": audio_b64})
+        return FakeResponse(200, {"audioContent": audio_b64})
 
-    with (
-        patch.object(google_auth, "credentials_status", return_value=_MISSING_CREDS),
-    ):
+    with google_credentials(MISSING_CREDS):
         with pytest.raises(SettingsError) as cred_exc:
             preview_profile_voice(
                 cfg,
@@ -331,9 +225,9 @@ def test_preview_profile_voice_googletts_enforces_credentials_and_rate() -> None
         assert cred_exc.value.extra.get("reason") == "google_credentials_not_ready"
 
     with (
-        patch.object(google_auth, "credentials_status", return_value=_READY_CREDS),
+        google_credentials(READY_CREDS),
         patch.object(google_auth, "auth_headers", return_value={"Authorization": "Bearer tok-preview"}),
-        patch("nova_tts.engines.google.requests.get", side_effect=RuntimeError("offline")),
+        patch("nova_tts.engines.google.requests.get", side_effect=_offline),
         patch("nova_tts.engines.google.requests.post", side_effect=_fake_post),
     ):
         with pytest.raises(SettingsError) as rate_exc:
@@ -362,7 +256,7 @@ def test_google_voices_refresh_endpoint(monkeypatch) -> None:
     monkeypatch.setattr(state, "voice_sessions", {}, raising=False)
     monkeypatch.setattr(state, "session_roles", {}, raising=False)
     monkeypatch.setattr(state, "session_clients", {}, raising=False)
-    monkeypatch.setattr(google_auth, "credentials_status", lambda **_kw: _READY_CREDS)
+    monkeypatch.setattr(google_auth, "credentials_status", lambda **_kw: READY_CREDS)
     monkeypatch.setattr(google_auth, "auth_headers", lambda **_kw: {"Authorization": "Bearer tok-voices"})
 
     api_payload = {
@@ -381,7 +275,7 @@ def test_google_voices_refresh_endpoint(monkeypatch) -> None:
     }
     monkeypatch.setattr(
         "nova_tts.engines.google.requests.get",
-        lambda *_a, **_k: _FakeResponse(200, api_payload),
+        lambda *_a, **_k: FakeResponse(200, api_payload),
     )
 
     async def run() -> None:
@@ -418,12 +312,9 @@ def test_googletts_list_conversations_and_session_switch_enforces_credentials(
 
     monkeypatch.setattr(state, "config", cfg)
     monkeypatch.setattr(state, "voice_sessions", {})
-    monkeypatch.setattr(
-        "nova_tts.engines.google.requests.get",
-        lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("offline")),
-    )
+    monkeypatch.setattr("nova_tts.engines.google.requests.get", _offline)
 
-    cred_state = {"value": _READY_CREDS}
+    cred_state = {"value": READY_CREDS}
     monkeypatch.setattr(google_auth, "credentials_status", lambda **_kw: cred_state["value"])
 
     async def run() -> None:
@@ -445,7 +336,7 @@ def test_googletts_list_conversations_and_session_switch_enforces_credentials(
         events: list[dict] = []
         session.attach_event_sink(lambda raw: events.append(json.loads(raw)))
 
-        cred_state["value"] = _MISSING_CREDS
+        cred_state["value"] = MISSING_CREDS
         with pytest.raises(RuntimeError, match="google_credentials_not_ready"):
             await session.apply_conversation({"locale": "en-US"})
         assert session._conversation["locale"] == "zh-TW"
@@ -455,7 +346,7 @@ def test_googletts_list_conversations_and_session_switch_enforces_credentials(
             for ev in events
         )
 
-        cred_state["value"] = _READY_CREDS
+        cred_state["value"] = READY_CREDS
         await session.apply_conversation({"locale": "en-US", "voice_en_us": "en-US-Neural2-D"})
         assert session._conversation["locale"] == "en-US"
         assert session.avatar.config.tts.ref_file == "en-US-Neural2-D"
@@ -471,7 +362,7 @@ def test_http_preview_voice_googletts_returns_400_with_reason(
 ) -> None:
     clear_google_voices_cache()
     cfg = Config()
-    audio_b64 = _sine_wav_b64()
+    audio_b64 = tone_wav_b64()
 
     monkeypatch.setattr(state, "config", cfg)
     monkeypatch.setattr(state, "tts", in_process_tts())
@@ -479,13 +370,13 @@ def test_http_preview_voice_googletts_returns_400_with_reason(
     monkeypatch.setattr(state, "voice_sessions", {}, raising=False)
     monkeypatch.setattr(state, "session_roles", {}, raising=False)
     monkeypatch.setattr(state, "session_clients", {}, raising=False)
-    monkeypatch.setattr("nova_tts.engines.google.requests.get", lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("offline")))
+    monkeypatch.setattr("nova_tts.engines.google.requests.get", _offline)
     monkeypatch.setattr(
         "nova_tts.engines.google.requests.post",
-        lambda *_a, **_k: _FakeResponse(200, {"audioContent": audio_b64}),
+        lambda *_a, **_k: FakeResponse(200, {"audioContent": audio_b64}),
     )
     monkeypatch.setattr(google_auth, "auth_headers", lambda **_kw: {"Authorization": "Bearer tok-preview"})
-    cred_state = {"value": _MISSING_CREDS}
+    cred_state = {"value": MISSING_CREDS}
     monkeypatch.setattr(google_auth, "credentials_status", lambda **_kw: cred_state["value"])
 
     async def run() -> None:
@@ -500,7 +391,7 @@ def test_http_preview_voice_googletts_returns_400_with_reason(
             assert missing_resp.status == 400
             assert (await missing_resp.json())["reason"] == "google_credentials_not_ready"
 
-            cred_state["value"] = _READY_CREDS
+            cred_state["value"] = READY_CREDS
             ok_resp = await client.post(
                 "/api/speech/preview",
                 headers=headers,
@@ -524,7 +415,7 @@ def test_apply_conversation_runs_validate_off_event_loop(
     cfg.conversation.voice_en_us = "en-US-Neural2-C"
     cfg.stage.idle_reset_seconds = 0
 
-    monkeypatch.setattr(google_auth, "credentials_status", lambda **_kw: _READY_CREDS)
+    monkeypatch.setattr(google_auth, "credentials_status", lambda **_kw: READY_CREDS)
     monkeypatch.setattr(google_auth, "auth_headers", lambda **_kw: {"Authorization": "Bearer tok"})
 
     loop_thread_id: int | None = None
@@ -532,7 +423,7 @@ def test_apply_conversation_runs_validate_off_event_loop(
 
     def _blocking_get(*_args, **_kwargs):
         observed_threads.append(threading.get_ident())
-        return _FakeResponse(
+        return FakeResponse(
             200,
             {
                 "voices": [
@@ -566,12 +457,9 @@ def test_role_coordinator_reapply_googletts_validates_and_syncs_without_preview(
     from nova_core.profiles.coordinator import RoleCoordinator
 
     clear_google_voices_cache()
-    cred_state = {"value": _READY_CREDS}
+    cred_state = {"value": READY_CREDS}
     monkeypatch.setattr(google_auth, "credentials_status", lambda **_kw: cred_state["value"])
-    monkeypatch.setattr(
-        "nova_tts.engines.google.requests.get",
-        lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("offline")),
-    )
+    monkeypatch.setattr("nova_tts.engines.google.requests.get", _offline)
     monkeypatch.setattr(
         "nova_tts.engines.google.requests.post",
         lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("re-apply must not run network preview")),
@@ -648,7 +536,7 @@ def test_role_coordinator_reapply_googletts_validates_and_syncs_without_preview(
         missing_target["profiles"][0]["tts"]["ref_file"] = "cmn-TW-Wavenet-A"
         missing_target["revision"] += 1
         # Missing credentials must also be rejected when re-applying googletts
-        cred_state["value"] = _MISSING_CREDS
+        cred_state["value"] = MISSING_CREDS
         with pytest.raises(ProfileError) as cred_exc:
             await coordinator.apply(missing_target)
         assert cred_exc.value.status == 400

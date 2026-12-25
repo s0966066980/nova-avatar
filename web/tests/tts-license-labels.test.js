@@ -11,21 +11,28 @@ const Editor = await loadComponent(new URL('../src/components/AvatarProfileEdito
   '../composables/useRuntimeSettings': { useRuntimeSettings }
 })
 
-test('角色聲音引擎選單顯示伺服器目錄的授權限制標示', async t => {
+const ENGINES = [
+  { id: 'edgetts', label: 'Edge TTS (Development only)', description: '開發用：非公開端點，無正式商用授權' },
+  { id: 'googletts', label: 'Google Cloud TTS (Commercial)', description: '雲端商用 API（Apache-2.0 範例說明）' }
+]
+
+async function voiceSettings(t) {
   const { speech } = useRuntimeSettings()
   const previous = speech.tts.engines
-  speech.tts.engines = [
-    { id: 'edgetts', label: 'Edge TTS (Development only)' },
-    { id: 'googletts', label: 'Google Cloud TTS (Commercial)' }
-  ]
+  speech.tts.engines = ENGINES
   const profile = { id: 'main', name: '接待員', avatar_id: '', engine: 'musetalk',
     llm: { endpoint: '', model: '' }, assistant_profile: { system_prompt: '', forbidden_self_names: [] }, reply_rules: {},
     tools: { weather: false },
-    tts: { type: 'edgetts', ref_file: '' },
+    tts: { type: 'edgetts', ref_file: 'zh-TW-HsiaoChenNeural' },
     rag: { enabled: false, dataset_ids: [], document_scope: 'all', document_ids: [] } }
   const view = mount(Editor.default ?? Editor, { modelValue: profile, initialSection: 'voice' })
   t.after(() => { view.unmount(); speech.tts.engines = previous })
   await settle()
+  return view
+}
+
+test('角色聲音引擎選單顯示伺服器目錄的授權限制標示', async t => {
+  const view = await voiceSettings(t)
   const options = all(view.root, node => node.type === 'option').map(textContent)
   assert.ok(options.includes('Edge TTS (Development only)'))
   assert.ok(options.includes('Google Cloud TTS (Commercial)'))
@@ -33,20 +40,7 @@ test('角色聲音引擎選單顯示伺服器目錄的授權限制標示', async
 })
 
 test('角色聲音引擎選單只列出伺服器目錄中的引擎', async t => {
-  const { speech } = useRuntimeSettings()
-  const previous = speech.tts.engines
-  speech.tts.engines = [
-    { id: 'edgetts', label: 'Edge TTS (Development only)' },
-    { id: 'googletts', label: 'Google Cloud TTS (Commercial)' }
-  ]
-  const profile = { id: 'main', name: '接待員', avatar_id: '', engine: 'musetalk',
-    llm: { endpoint: '', model: '' }, assistant_profile: { system_prompt: '', forbidden_self_names: [] }, reply_rules: {},
-    tools: { weather: false },
-    tts: { type: 'edgetts', ref_file: 'zh-TW-HsiaoChenNeural' },
-    rag: { enabled: false, dataset_ids: [], document_scope: 'all', document_ids: [] } }
-  const view = mount(Editor.default ?? Editor, { modelValue: profile, initialSection: 'voice' })
-  t.after(() => { view.unmount(); speech.tts.engines = previous })
-  await settle()
+  const view = await voiceSettings(t)
   const engineSelect = all(view.root, node => node.type === 'select')
     .find(select => all(select, node => node.type === 'option').some(option => option.props.value === 'edgetts'))
   const options = all(engineSelect, node => node.type === 'option').map(option => [option.props.value, textContent(option)])
@@ -54,20 +48,7 @@ test('角色聲音引擎選單只列出伺服器目錄中的引擎', async t => 
 })
 
 test('選用 Edge TTS 的角色會顯示伺服器目錄的開發用限制說明', async t => {
-  const { speech } = useRuntimeSettings()
-  const previous = speech.tts.engines
-  speech.tts.engines = [
-    { id: 'edgetts', label: 'Edge TTS (Development only)', description: '開發用：非公開端點，無正式商用授權' },
-    { id: 'googletts', label: 'Google Cloud TTS (Commercial)', description: '雲端商用 API（Apache-2.0 範例說明）' }
-  ]
-  const profile = { id: 'main', name: '接待員', avatar_id: '', engine: 'musetalk',
-    llm: { endpoint: '', model: '' }, assistant_profile: { system_prompt: '', forbidden_self_names: [] }, reply_rules: {},
-    tools: { weather: false },
-    tts: { type: 'edgetts', ref_file: 'zh-TW-HsiaoChenNeural' },
-    rag: { enabled: false, dataset_ids: [], document_scope: 'all', document_ids: [] } }
-  const view = mount(Editor.default ?? Editor, { modelValue: profile, initialSection: 'voice' })
-  t.after(() => { view.unmount(); speech.tts.engines = previous })
-  await settle()
+  const view = await voiceSettings(t)
   assert.match(textContent(view.root), /開發用：非公開端點，無正式商用授權/)
   assert.doesNotMatch(textContent(view.root), /Apache-2\.0/)
 })
