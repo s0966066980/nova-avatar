@@ -89,6 +89,17 @@ test('按住說話在非免持模式開關收音，免持模式則忽略按壓',
   assert.deepEqual(hands.captures, [])
 })
 
+test('按住說話時若數位人正在說話，先打斷再收音', async (t) => {
+  const { api, captures, calls, connectionStatus, isRecordingVoice, voiceState } = setup(t)
+  connectionStatus.value = 'connected'
+  voiceState.value = 'avatar_speaking'
+  api.handleVoiceButtonPress()
+  assert.equal(calls.interrupt, 1)
+  assert.equal(isRecordingVoice.value, true)
+  api.handleVoiceButtonRelease()
+  assert.deepEqual(captures, [[false, { finalize: true }]])
+})
+
 test('免持模式點擊切換收音，數位人說話時改為打斷', async (t) => {
   const { api, captures, calls, connectionStatus, voiceState } = setup(t, { vad: true })
   connectionStatus.value = 'connected'

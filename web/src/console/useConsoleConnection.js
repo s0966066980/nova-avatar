@@ -86,8 +86,12 @@ export function useConsoleConnection({
     if (!roleInputAllowed.value) return
     if (handsFreeTalk.value || !isConnected.value) return
     handsFreePaused.value = false
-    voiceState.value = 'listening'
     isRecordingVoice.value = true
+    if (avatarSpeaking.value) {
+      webrtc.interruptVoice()
+      return
+    }
+    voiceState.value = 'listening'
     webrtc.setCaptureEnabled(true)
   }
 

@@ -168,6 +168,9 @@ class VoiceTurnSession:
         self._turn_id: Optional[str] = None
         self._generation = 0
         self._capture_requested = True
+        # The console's talk button is down. With VAD off only it opens the gate;
+        # the stage has no such button.
+        self._talk_held = False
         self._gate_open = False
         self._manual_pause = False
         self._closed = False
@@ -327,12 +330,16 @@ class VoiceTurnSession:
         self.config = self.avatar.config
         self.apply_console_answer_model(self.config)
 
+    def _hands_free(self) -> bool:
+        """Whether VAD decides when a visitor has finished; otherwise the talk button does."""
+        return bool(getattr(self.config.vad, "enabled", True))
+
     async def prepare(self) -> None:
         """Prewarm Silero and STT before the session may announce listening."""
         # Record the owning loop before any turn exists: idle greetings and
         # other worker-thread callbacks must marshal back onto it.
         self._event_loop = asyncio.get_running_loop()
-        if not bool(getattr(self.config.vad, "enabled", True)):
+        if not self._hands_free() and self._presenter == "stage":
             self._preparing = False
             self._close_gate()
             self._emit("state", state="paused")
@@ -436,6 +443,7 @@ class VoiceTurnSession:
                 and self._finalize_task is None
             )
             self._capture_requested = enabled
+            self._talk_held = enabled and self._presenter == "console"
             self._manual_pause = bool(message.get("manual_pause", not enabled))
             if finalize:
                 # Preserve the current segment until flush runs in the same
@@ -760,6 +768,7 @@ class VoiceTurnSession:
         if self._segmenter_reset_pending:
             self._segmenter.reset()
             self._segmenter_reset_pending = False
+        self._segmenter.ends_on_silence = self._hands_free()
         was_speaking = self._segmenter.is_speaking
         segments = list(self._segmenter.process(pcm))
         return was_speaking, self._segmenter.is_speaking, segments
@@ -2187,7 +2196,7 @@ class VoiceTurnSession:
             not self._closed
             and not self._settings_switching
             and (self._role_coordinator is None or self._role_coordinator.input_allowed(self))
-            and bool(getattr(self.config.vad, "enabled", True))
+            and (self._hands_free() or self._talk_held)
             and not self._preparing
             and not self._prepare_error
             and self._event_sink is not None

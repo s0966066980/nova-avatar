@@ -166,6 +166,16 @@ class SegmenterTests(unittest.TestCase):
         self.assertEqual(len(flushed), 1)
         self.assertFalse(segmenter.is_speaking)
 
+    def test_a_held_talk_button_keeps_pauses_inside_one_segment(self):
+        segmenter = self._segmenter()
+        segmenter.ends_on_silence = False
+        speech = np.concatenate([tone(400), silence(1500), tone(400), silence(1500)])
+        self.assertEqual(list(segmenter.process(speech)), [])
+        segments = list(segmenter.flush())
+        self.assertEqual(len(segments), 1)
+        self.assertGreaterEqual(segments[0].duration_ms, 2300)
+        self.assertLess(segments[0].duration_ms, 3000)
+
     def test_streaming_chunks_match_single_shot(self):
         audio = np.concatenate([silence(400), tone(700), silence(700), tone(500), silence(600)])
         one_shot = detect_speech_segments(EnergyVAD(sample_rate=SR, frame_ms=20), audio,
