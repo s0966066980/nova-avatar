@@ -84,6 +84,17 @@ def test_question_without_both_weather_and_one_county_is_left_to_the_model(text)
     "中正區明天會下雨嗎",
     "Will it rain in Da'an District, Taipei tomorrow?",
     "下週三臺北會下雨嗎",                  # a date the table does not resolve
+    "臺北市下週末天氣如何",                # not this weekend
+    "臺北市下周末會下雨嗎",
+    "臺北市上週末天氣如何",
+    "臺北市大大後天會下雨嗎",
+    "臺北市明後天會下雨嗎",
+    "臺北市下個月天氣如何",
+    "臺北市明年天氣如何",
+    "臺北市去年天氣如何",
+    "Taipei weather next weekend",
+    "Taipei weather last weekend",
+    "Taipei weather next month",
     "Will it rain in Taipei next Monday?",
     "Taipei weather on 11/3",
     "明天臺北天氣如何？也介紹一下你們的服務",  # mixed topics need a clarification
@@ -91,6 +102,11 @@ def test_question_without_both_weather_and_one_county_is_left_to_the_model(text)
 ])
 def test_ambiguous_place_district_date_or_mixed_topic_is_left_to_the_model(text):
     assert keyword_route(text, FRIDAY) is None
+
+
+@pytest.mark.parametrize("text", ["臺北市這週末天氣如何", "臺北市本週末天氣如何", "臺北市週末天氣如何"])
+def test_this_weekend_still_resolves(text):
+    assert keyword_route(text, FRIDAY)["start_date"] == "2026-10-31"
 
 
 def test_a_confirmed_district_is_kept_for_the_same_county_only():

@@ -78,6 +78,11 @@ _UNRESOLVED_DATE = re.compile(
     r"|昨天|前天|[一二三四五六七八九十]+[月號日]"
     r"|\b(?:next|week|weeks|days|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday"
     r"|january|february|march|april|june|july|august|september|october|november|december)\b")
+# Checked before the date table takes its phrase out of these: 下週末 is not
+# this weekend, and 明後天 is more than one day.
+_SHIFTED_DATE = re.compile(
+    r"[上下]個?[週周]末|大大後天|明後|今明|[上下]個?月|[這本]個?月|月[初中底]|[今明去前後]年|年[初底]"
+    r"|\b(?:last|month|months|year|years)\b")
 _DISTRICT = re.compile(r"[一-鿿][區鄉鎮市]|\b(?:district|township|village)\b")
 SECOND_TOPIC = ("順便", "另外", "以及", "還有", "介紹", "服務",
                 "also", "by the way", "as well as", "service", "services")
@@ -167,6 +172,8 @@ def keyword_route(text: str, today: date, *, confirmed: Optional[Mapping] = None
     if not any(pattern.search(lowered) for pattern in _WEATHER):
         return None
     if any(pattern.search(rest) for pattern in _TOPICS) or _DISTRICT.search(rest):
+        return None
+    if _SHIFTED_DATE.search(rest):
         return None
     dates, rest = _take(rest, _DATES)
     current = any(pattern.search(rest) for pattern in _CURRENT)
