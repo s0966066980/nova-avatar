@@ -35,6 +35,7 @@ class ServerState:
         self.reply_prewarm_ready = True
         self.model_ready = False
         self.switching = False
+        self.settings_applying = False
     
     def add_session(
         self,

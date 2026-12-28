@@ -135,6 +135,12 @@ async def offer(request):
                 if pc is not None:
                     state.remove_peer_connection(pc)
                 state.remove_session(sessionid)
+                if not state.avatar_streams:
+                    from src.server.deferred_settings import apply_pending
+                    try:
+                        asyncio.get_running_loop().create_task(apply_pending())
+                    except RuntimeError:
+                        pass
 
     try:
         # A cancelled HTTP request must still wait for avatar construction to
