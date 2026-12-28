@@ -55,6 +55,7 @@ from src.server.runtime_settings import (
     apply_reply_rules,
     reply_rules_snapshot,
 )
+from src.server.settings.avatar import MUSETALK_WEIGHTS_PENDING_LABEL
 from src.server.state import state
 from src.server.request_origin import has_local_display, is_loopback_request
 from src.config.locale import LOCALE_SPECS, SUPPORTED_LOCALES
@@ -476,7 +477,7 @@ async def set_avatar(request):
         return _json({"code": -1, "msg": str(exc)}, status=500)
 
 
-@defer_when_connected("MuseTalk 權重", musetalk_weights_snapshot)
+@defer_when_connected(MUSETALK_WEIGHTS_PENDING_LABEL, musetalk_weights_snapshot)
 async def set_musetalk_weights(request):
     if not state.config:
         return _json({"code": -1, "msg": "服務尚未就緒"}, status=503)
@@ -557,7 +558,7 @@ async def remove_musetalk_weights(request):
             delete_musetalk_weights,
             state.config,
             request.match_info.get("weights_id", ""),
-            pending_id=pending_payload("MuseTalk 權重").get("weights", ""),
+            pending_id=pending_payload(MUSETALK_WEIGHTS_PENDING_LABEL).get("weights", ""),
         )
         return _json({"code": 0, "msg": "ok", "data": data})
     except SettingsError as exc:

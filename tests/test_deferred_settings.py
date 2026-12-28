@@ -389,3 +389,17 @@ def test_app_startup_applies_pending_settings(deferred_env):
     asyncio.run(run())
     assert applied == [{"model": "queued-model"}]
     assert ds.snapshot() == {"items": [], "error": ""}
+
+
+def test_offer_rejects_with_409_while_settings_applying(deferred_env, monkeypatch):
+    monkeypatch.setattr(state, "settings_applying", True, raising=False)
+    monkeypatch.setattr(state, "model_ready", True, raising=False)
+    monkeypatch.setattr(state, "model", object(), raising=False)
+    monkeypatch.setattr(state, "avatar", object(), raising=False)
+    monkeypatch.setattr(state, "reply_prewarm_ready", True, raising=False)
+
+    resp = asyncio.run(
+        webrtc.offer(_FakeRequest({"client_role": "console", "sdp": "offer", "type": "offer"}))
+    )
+    assert resp.status == 409
+    assert json.loads(resp.text)["code"] == -1

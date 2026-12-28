@@ -219,8 +219,15 @@ def test_switch_weights_deferred_when_connected_and_applies_on_apply_pending(wei
                 assert b_pending["pending"] is True
                 assert b_pending["pending_settings"]["items"] == ["MuseTalk 權重"]
                 assert b_pending["data"]["active"] == ""
+                assert b_pending["data"]["pending"] == "anime_v1"
                 assert weights_env.config.model.musetalk.weights == ""
                 prep.assert_not_called()
+
+                # Reloading settings and weights endpoints exposes the queued weight id.
+                b_settings_reloaded = await (await client.get("/api/settings")).json()
+                b_weights_reloaded = await (await client.get("/api/avatar/musetalk/weights")).json()
+                assert b_settings_reloaded["data"]["avatar"]["musetalk_weights"]["pending"] == "anime_v1"
+                assert b_weights_reloaded["data"]["pending"] == "anime_v1"
 
                 # Deleting the pending weight must be blocked with 409.
                 r_del = await client.delete("/api/avatar/musetalk/weights/anime_v1")

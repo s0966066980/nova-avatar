@@ -22,7 +22,7 @@ from src.server.voice_session import VoiceTurnSession
 
 
 async def close_sessions():
-    """Close active WebRTC sessions across both presenters."""
+    """Close all active WebRTC sessions (console and stage)."""
     await asyncio.gather(*(cleanup() for cleanup in list(state.session_cleanups.values())))
     # Include peers created by older clients / integrations.
     await asyncio.gather(*(pc.close() for pc in list(state.pcs)))
@@ -66,7 +66,7 @@ async def offer(request):
     """Reserve one slot per presenter; unwind every failed negotiation."""
     if not getattr(state, "reply_prewarm_ready", True):
         return web.json_response({"code": -1, "msg": "正在準備對話，請稍後再連線"}, status=503)
-    if state.switching:
+    if state.switching or state.settings_applying:
         return web.json_response({"code": -1, "msg": "正在製作或切換數位人，請稍候"}, status=409)
     if not state.model_ready or state.model is None or state.avatar is None:
         return web.json_response({"code": -1, "msg": "請先在設定中選擇並套用數字人引擎與角色"}, status=409)
@@ -88,7 +88,7 @@ async def offer(request):
                 cleanup = state.session_cleanups.get(existing)
                 if cleanup:
                     await cleanup()
-    if state.switching:
+    if state.switching or state.settings_applying:
         return web.json_response({"code": -1, "msg": "正在製作或切換數位人，請稍候"}, status=409)
     max_sessions = max(1, int(getattr(state.config.app, "max_session", 1)))
     takeover = bool(params.get("takeover", False))
