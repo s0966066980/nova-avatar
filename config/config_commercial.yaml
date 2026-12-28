@@ -1,9 +1,10 @@
 # Copyright (c) 2026 HongXian0903
 # SPDX-License-Identifier: Apache-2.0
 #
-# Phase A Commercial Review Profile (Jetson AGX Orin / Pre-recorded baseline).
+# Commercial Review Profile (Jetson AGX Orin / Realtime MuseTalk baseline).
 # This selects the recommended runtime baseline (Gemma-4-E2B + whisper-small +
-# prerecorded presentation) and excludes non-commercial, revenue-capped, and
+# realtime MuseTalk with original official weights, excluding the optional
+# anime face detector) and excludes non-commercial, revenue-capped, and
 # unaudited models. It does NOT grant rights to models, voices, weights,
 # datasets, or external services. Review docs/commercial-release-checklist.md,
 # docs/models.md, docs/software-stack.md, and THIRD_PARTY_NOTICES.md before
@@ -20,16 +21,14 @@ app:
     host: 0.0.0.0
 
 model:
-  # Keep type: musetalk as the supported avatar runtime path while defaulting
-  # Phase A delivery to prerecorded presentation (idle + talking video loops).
+  # Realtime MuseTalk baseline using the original official weights (no custom
+  # weights and excluding the optional anime face detector).
   # BLOCKING FOR EXTERNAL COMMERCIAL SALE: replace the placeholder avatar_id
-  # and re-record owned-rights idle/talking video assets with signed portrait
+  # and re-record owned-rights source video assets with signed portrait
   # and voice releases before customer delivery (do not ship dev user_upload
   # assets). Non-commercial and unaudited avatar engines are excluded.
   type: musetalk
   avatar_id: musetalk_avatar1
-  presentation_modes:
-    musetalk_avatar1: prerecorded
   batch_size: 8
   model_path: ./models
   mouth_sharpen: 0.5

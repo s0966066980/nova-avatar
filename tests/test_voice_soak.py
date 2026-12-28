@@ -1,7 +1,7 @@
 # Copyright (c) 2026 HongXian0903
 # SPDX-License-Identifier: Apache-2.0
 
-"""Deterministic tests for the 50-turn prerecorded soak harness and recovery probes."""
+"""Deterministic tests for the 50-turn realtime soak harness and recovery probes."""
 
 from __future__ import annotations
 
@@ -48,19 +48,19 @@ def _sample_turn(index: int, *, first_audio: float = 0.9) -> dict:
 
 
 class VoiceSoakProfileAndGatingTests(unittest.TestCase):
-    def test_cli_accepts_prerecorded_profile_and_configurable_thresholds(self):
+    def test_cli_accepts_realtime_profile_and_configurable_thresholds(self):
         args = parse_args(
             [
                 "--presentation",
-                "prerecorded",
+                "realtime",
                 "--profile",
-                "jetson-orin-prerecorded",
+                "jetson-orin-realtime",
                 "--max-first-audio-p50",
                 "1.8",
                 "--max-first-audio-p95",
                 "3.2",
                 "--output",
-                "logs/orin-prerecorded-soak.json",
+                "logs/orin-realtime-soak.json",
             ]
         )
 
@@ -72,15 +72,15 @@ class VoiceSoakProfileAndGatingTests(unittest.TestCase):
             },
         )
 
-        self.assertEqual(args.presentation, "prerecorded")
-        self.assertEqual(args.profile, "jetson-orin-prerecorded")
+        self.assertEqual(args.presentation, "realtime")
+        self.assertEqual(args.profile, "jetson-orin-realtime")
         self.assertEqual(args.max_first_audio_p50, 1.8)
         self.assertEqual(args.max_first_audio_p95, 3.2)
-        self.assertEqual(str(args.output), "logs/orin-prerecorded-soak.json")
-        self.assertEqual(env["presentation"], "prerecorded")
-        self.assertEqual(env["profile"], "jetson-orin-prerecorded")
+        self.assertEqual(str(args.output), "logs/orin-realtime-soak.json")
+        self.assertEqual(env["presentation"], "realtime")
+        self.assertEqual(env["profile"], "jetson-orin-realtime")
         self.assertIn("Orin", env["gpu"])
-        self.assertEqual(env["avatar"], "Prerecorded")
+        self.assertEqual(env["avatar"], "musetalk")
         self.assertEqual(env["avatar_id"], "musetalk_1")
         self.assertEqual(env["vad"], "silero")
 
@@ -91,7 +91,7 @@ class VoiceSoakProfileAndGatingTests(unittest.TestCase):
             turns,
             scenario_counts={"short": 45, "interrupt": 5},
             stale_events=0,
-            environment={"presentation": "prerecorded", "profile": "jetson-orin-prerecorded"},
+            environment={"presentation": "realtime", "profile": "jetson-orin-realtime"},
             max_first_audio_p50=1.8,
             max_first_audio_p95=3.2,
         )
@@ -99,7 +99,7 @@ class VoiceSoakProfileAndGatingTests(unittest.TestCase):
             turns,
             scenario_counts={"short": 45, "interrupt": 5},
             stale_events=0,
-            environment={"presentation": "prerecorded", "profile": "jetson-orin-prerecorded"},
+            environment={"presentation": "realtime", "profile": "jetson-orin-realtime"},
             max_first_audio_p50=1.2,
             max_first_audio_p95=2.5,
         )
@@ -176,7 +176,7 @@ class BargeInAndStaleOutputTests(unittest.IsolatedAsyncioTestCase):
             [_sample_turn(i) for i in range(50)],
             scenario_counts={"short": 45, "interrupt": 5},
             stale_events=broker.stale_events,
-            environment={"presentation": "prerecorded"},
+            environment={"presentation": "realtime"},
         )
         self.assertFalse(report["checks"]["stale_output"])
         self.assertFalse(report["slo_pass"])
@@ -308,9 +308,9 @@ class ReconnectAndEndToEndSoakTests(unittest.IsolatedAsyncioTestCase):
                 "--turns",
                 "50",
                 "--presentation",
-                "prerecorded",
+                "realtime",
                 "--profile",
-                "jetson-orin-prerecorded",
+                "jetson-orin-realtime",
                 "--rapid-every",
                 "12",
                 "--reject-every",
@@ -328,15 +328,15 @@ class ReconnectAndEndToEndSoakTests(unittest.IsolatedAsyncioTestCase):
             patch("scripts.ops.run_voice_soak.SoakPeer", FakeSoakPeer),
             patch("scripts.ops.run_voice_soak.synthesize_fixture", side_effect=fake_synth),
             patch("scripts.ops.run_voice_soak.fetch_health", side_effect=fake_health),
-            patch("scripts.ops.run_voice_soak.fetch_presentation_mode", return_value="prerecorded"),
+            patch("scripts.ops.run_voice_soak.fetch_presentation_mode", return_value="realtime"),
         ):
             report = await run_soak(args)
 
         self.assertTrue(report["slo_pass"])
         self.assertEqual(report["turns"], 50)
         self.assertEqual(report["stale_output_events"], 0)
-        self.assertEqual(report["environment"]["presentation"], "prerecorded")
-        self.assertEqual(report["environment"]["server_presentation"], "prerecorded")
+        self.assertEqual(report["environment"]["presentation"], "realtime")
+        self.assertEqual(report["environment"]["server_presentation"], "realtime")
         self.assertIn("rapid_consecutive", report["scenario_counts"])
         self.assertIn("interrupt", report["scenario_counts"])
         self.assertIn("llm_interrupt", report["scenario_counts"])
@@ -354,7 +354,7 @@ class ReconnectAndEndToEndSoakTests(unittest.IsolatedAsyncioTestCase):
             [_sample_turn(i) for i in range(50)],
             scenario_counts={"short": 50},
             stale_events=0,
-            environment={"presentation": "prerecorded"},
+            environment={"presentation": "realtime"},
             recovery_results=[
                 {"type": "speech_gate_rejection", "passed": False, "reason": "unexpected_user_transcript"},
                 {"type": "reconnect", "passed": True},
@@ -365,75 +365,20 @@ class ReconnectAndEndToEndSoakTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(report["slo_pass"])
         self.assertEqual(report["recovery"]["failed_probes"], 1)
 
-    async def test_presentation_mismatch_aborts_unless_overridden(self):
-        class UnusedPeer:
-            def __init__(self, *_a, **_k):
-                raise AssertionError("SoakPeer should not connect on presentation mismatch")
-
-        async def fake_synth(_text: str, _voice: str) -> np.ndarray:
-            return np.ones(320, dtype=np.int16)
-
-        async def fake_health(_base_url: str, _http) -> dict:
-            return {"ready": True, "avatar": {"type": "musetalk", "avatar_id": "musetalk_1"}}
-
-        strict_args = parse_args(["--turns", "1", "--presentation", "prerecorded"])
-        with (
-            patch("scripts.ops.run_voice_soak.SoakPeer", UnusedPeer),
-            patch("scripts.ops.run_voice_soak.synthesize_fixture", side_effect=fake_synth),
-            patch("scripts.ops.run_voice_soak.fetch_health", side_effect=fake_health),
-            patch("scripts.ops.run_voice_soak.fetch_presentation_mode", return_value="realtime"),
-        ):
-            with self.assertRaises(RuntimeError):
-                await run_soak(strict_args)
-
-        class MinimalPeer:
-            def __init__(self, _base_url: str, _http) -> None:
-                self.events = EventBroker()
-
-            async def connect(self) -> None:
-                return None
-
-            async def run_turn(self, _samples, _scenario: str) -> dict:
-                return _sample_turn(0)
-
-            async def close(self) -> None:
-                return None
-
-        override_args = parse_args(
-            ["--turns", "1", "--presentation", "prerecorded", "--allow-presentation-mismatch"]
-        )
-        with (
-            patch("scripts.ops.run_voice_soak.SoakPeer", MinimalPeer),
-            patch("scripts.ops.run_voice_soak.synthesize_fixture", side_effect=fake_synth),
-            patch("scripts.ops.run_voice_soak.fetch_health", side_effect=fake_health),
-            patch("scripts.ops.run_voice_soak.fetch_presentation_mode", return_value="realtime"),
-        ):
-            report = await run_soak(override_args)
-        self.assertEqual(report["environment"]["presentation"], "prerecorded")
-        self.assertEqual(report["environment"]["server_presentation"], "realtime")
-
-    async def test_fetch_presentation_mode_queries_presentation_and_settings_endpoints(self):
+    async def test_fetch_presentation_mode_queries_settings_endpoint(self):
         from aiohttp import web
         from aiohttp.test_utils import TestClient, TestServer
 
-        async def handle_pres(_request):
-            return web.json_response({"code": 0, "data": {"mode": "prerecorded"}})
-
         async def handle_settings(_request):
-            return web.json_response({"code": 0, "data": {"avatar": {"presentation": "musetalk"}}})
+            return web.json_response({"code": 0, "data": {"avatar": {"type": "musetalk"}}})
 
         app = web.Application()
-        app.router.add_get("/api/presentation/alpha", handle_pres)
         app.router.add_get("/api/settings", handle_settings)
         async with TestClient(TestServer(app)) as client:
             base_url = str(client.make_url("")).rstrip("/")
-            mode_from_pres = await fetch_presentation_mode(
-                base_url, client.session, health={"avatar": {"avatar_id": "alpha"}}
-            )
             mode_from_settings = await fetch_presentation_mode(
                 base_url, client.session, health={}
             )
-        self.assertEqual(mode_from_pres, "prerecorded")
         self.assertEqual(mode_from_settings, "realtime")
 
 
@@ -458,7 +403,7 @@ class MemoryTrendAndLeakGuardTests(unittest.TestCase):
             [_sample_turn(i) for i in range(50)],
             scenario_counts={"short": 50},
             stale_events=0,
-            environment={"presentation": "prerecorded"},
+            environment={"presentation": "realtime"},
             memory_samples_mb=stable_samples,
             max_rss_growth_mb=256.0,
         )
@@ -466,7 +411,7 @@ class MemoryTrendAndLeakGuardTests(unittest.TestCase):
             [_sample_turn(i) for i in range(50)],
             scenario_counts={"short": 50},
             stale_events=0,
-            environment={"presentation": "prerecorded"},
+            environment={"presentation": "realtime"},
             memory_samples_mb=leaking_samples,
             max_rss_growth_mb=256.0,
         )
@@ -485,7 +430,7 @@ class MemoryTrendAndLeakGuardTests(unittest.TestCase):
             [_sample_turn(i, first_audio=1.0) for i in range(50)],
             scenario_counts={"short": 50},
             stale_events=0,
-            environment={"presentation": "prerecorded", "profile": "jetson-orin-prerecorded"},
+            environment={"presentation": "realtime", "profile": "jetson-orin-realtime"},
             memory_samples_mb=[1600.0, 1604.0, 1602.0],
         )
 

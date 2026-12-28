@@ -33,7 +33,8 @@ class IntegrationCheckTests(unittest.TestCase):
             cfg = integration_check.load_config(str(profile))
             self.assertEqual(cfg.model.type, "musetalk")
             self.assertNotEqual(cfg.model.type, "wav2lip")
-            self.assertEqual(cfg.model.presentation_modes.get(cfg.model.avatar_id), "prerecorded")
+            self.assertFalse(getattr(cfg.model.musetalk, "weights", ""))
+            self.assertFalse(hasattr(cfg.model, "presentation_modes"))
             self.assertEqual(cfg.asr.type, "whisper")
             self.assertEqual(cfg.asr.model_size, "small")
             self.assertEqual(cfg.llm.provider, "llamacpp")
@@ -61,21 +62,21 @@ class IntegrationCheckTests(unittest.TestCase):
         self.assertNotIn("funasr", integration_check.RUNTIME_MODULES)
         self.assertEqual(integration_check.RUNTIME_MODULES["musetalk"], ("einops", "ffmpeg"))
 
-    def test_check_commercial_profile_rejects_drifted_model_or_presentation(self):
+    def test_check_commercial_profile_rejects_drifted_model_or_weights(self):
         fake_cfg = SimpleNamespace(
             model=SimpleNamespace(
                 type="musetalk",
                 avatar_id="musetalk_avatar1",
-                presentation_modes={},
+                musetalk=SimpleNamespace(weights="custom_anime"),
             ),
             asr=SimpleNamespace(type="whisper", model_size="small"),
             llm=SimpleNamespace(provider="llamacpp", model="gemma-4-E2B_q4_0-it"),
         )
         with mock.patch.object(integration_check, "load_config", return_value=fake_cfg):
-            with self.assertRaisesRegex(RuntimeError, "prerecorded"):
+            with self.assertRaisesRegex(RuntimeError, "weights|權重"):
                 integration_check.check_commercial_profile()
 
-        fake_cfg.model.presentation_modes = {"musetalk_avatar1": "prerecorded"}
+        fake_cfg.model.musetalk = SimpleNamespace(weights="")
         fake_cfg.llm.model = "qwen3.5:4b"
         with mock.patch.object(integration_check, "load_config", return_value=fake_cfg):
             with self.assertRaisesRegex(RuntimeError, "gemma-4-E2B_q4_0-it"):

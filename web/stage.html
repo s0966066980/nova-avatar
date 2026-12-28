@@ -548,7 +548,6 @@ import {
 import { StageCaptionView } from '/src/stageCaptionView.js';
 import { shouldFadeStageReply } from '/src/stageReplyLifecycle.js';
 import { configureReplyPlayout } from '/src/replyPlayout.js';
-import { mountPresentation, presentationPlayer, exportSceneRecording } from '/src/prerecordedPlayer.js';
 import { downloadMedia } from '/src/mediaDownload.js';
 import { newClientId, releaseSession, avatarIsReady } from '/src/sessionTransport.js';
 const stageClientId = newClientId('stage');
@@ -1373,7 +1372,6 @@ import {
         const msg = JSON.parse(e.data);
         if(!Number.isFinite(msg.seq) || msg.seq <= lastSeq) return;
         lastSeq = msg.seq;
-        if(msg.type === 'presentation_changing') { showVeil('切換呈現方式', '正在準備數位人，完成後會自動重新連線。', {btn:''}); scheduleStageReconnect(); return; }
         if(msg.type === 'session_displaced') {
           teardown({release:false});
           showVeil('舞台已由其他裝置接管', '此舞台連線已中斷。如需在此裝置繼續使用，請重新接管舞台。', {
@@ -1381,7 +1379,6 @@ import {
           });
           return;
         }
-        presentationPlayer(video)?.receive(msg);
         onVoiceEvent(msg);
       }catch(_){ /* 壞掉的事件直接丟掉 */ }
     };
@@ -1453,8 +1450,6 @@ import {
       hasConnected=true;
       await peer.setRemoteDescription(new RTCSessionDescription({sdp:data.sdp, type:data.type}));
       checkCurrent();
-      await mountPresentation(video, data.presentation, (message) => showSaid(message), peer);
-      checkCurrent();
     }catch(err){
       if(attempt !== stageGeneration) return;
       teardown();
@@ -1470,7 +1465,6 @@ import {
     if(sessionId && release) stageRelease = releaseSession(sessionId, stageClientId);
     sessionId = 0;
     composerState.connected=false;
-    presentationPlayer(video)?.dispose();
     live = false; speaking = false; holding = false; interruptedPress = false; lastSeq = 0;
     languageSwitching=false; languageSelect.disabled=false; languageStatus.textContent='';
     clearReply();

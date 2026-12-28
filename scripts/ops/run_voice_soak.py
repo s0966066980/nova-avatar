@@ -48,21 +48,13 @@ FIXTURE_REQUESTS = (
 )
 
 PROFILE_PRESETS: dict[str, dict[str, str]] = {
-    "jetson-orin-prerecorded": {
-        "presentation": "prerecorded",
+    "jetson-orin-realtime": {
+        "presentation": "realtime",
         "gpu": "NVIDIA Jetson AGX Orin 64GB",
         "llm": "llama.cpp (Gemma-4-E2B)",
         "asr": "faster-whisper small",
         "tts": "Edge TTS",
-        "avatar": "Prerecorded",
-    },
-    "orin-prerecorded": {
-        "presentation": "prerecorded",
-        "gpu": "NVIDIA Jetson AGX Orin 64GB",
-        "llm": "llama.cpp (Gemma-4-E2B)",
-        "asr": "faster-whisper small",
-        "tts": "Edge TTS",
-        "avatar": "Prerecorded",
+        "avatar": "MuseTalk",
     },
     "rtx4090-realtime": {
         "presentation": "realtime",
@@ -84,7 +76,7 @@ def resolve_environment(args, health: Mapping | None = None) -> dict[str, str]:
         or preset.get("presentation")
         or "realtime"
     )
-    default_avatar = "Prerecorded" if presentation == "prerecorded" else "MuseTalk"
+    default_avatar = "MuseTalk"
     env: dict[str, str] = {
         "presentation": presentation,
         "gpu": getattr(args, "gpu", None) or preset.get("gpu") or "NVIDIA GeForce RTX 4090",
@@ -101,7 +93,7 @@ def resolve_environment(args, health: Mapping | None = None) -> dict[str, str]:
         if isinstance(avatar_info, Mapping):
             if avatar_info.get("avatar_id"):
                 env["avatar_id"] = str(avatar_info["avatar_id"])
-            if avatar_info.get("type") and not getattr(args, "avatar", None) and presentation != "prerecorded":
+            if avatar_info.get("type") and not getattr(args, "avatar", None):
                 env["avatar"] = str(avatar_info["type"])
         vad_info = health.get("vad")
         if isinstance(vad_info, Mapping) and vad_info.get("type"):
@@ -436,8 +428,6 @@ def normalize_presentation_mode(value: str | None) -> str | None:
     if not value:
         return None
     text = str(value).strip().lower()
-    if text == "prerecorded":
-        return "prerecorded"
     if text in {"realtime", "musetalk"}:
         return "realtime"
     return None
@@ -448,35 +438,22 @@ async def fetch_presentation_mode(
     http: aiohttp.ClientSession,
     health: Mapping | None = None,
 ) -> str | None:
-    """Query active server presentation mode via /api/presentation/{avatar_id} or /api/settings."""
+    """Query active server avatar engine mode via /api/settings."""
     base = base_url.rstrip("/")
-    avatar_id = None
-    if isinstance(health, Mapping):
-        avatar_info = health.get("avatar")
-        if isinstance(avatar_info, Mapping) and avatar_info.get("avatar_id"):
-            avatar_id = str(avatar_info["avatar_id"])
-    endpoints: list[str] = []
-    if avatar_id:
-        endpoints.append(f"{base}/api/presentation/{avatar_id}")
-    endpoints.append(f"{base}/api/settings")
-    for url in endpoints:
-        try:
-            async with http.get(url, timeout=aiohttp.ClientTimeout(total=5.0)) as response:
-                if response.status != 200:
-                    continue
-                payload = await response.json()
-        except Exception:
-            continue
-        if not isinstance(payload, Mapping):
-            continue
-        data = payload.get("data") if isinstance(payload.get("data"), Mapping) else payload
-        mode = data.get("mode")
-        if not mode and isinstance(data.get("avatar"), Mapping):
-            mode = data["avatar"].get("presentation")
-        normalized = normalize_presentation_mode(mode)
-        if normalized is not None:
-            return normalized
-    return None
+    url = f"{base}/api/settings"
+    try:
+        async with http.get(url, timeout=aiohttp.ClientTimeout(total=5.0)) as response:
+            if response.status != 200:
+                return None
+            payload = await response.json()
+    except Exception:
+        return None
+    if not isinstance(payload, Mapping):
+        return None
+    data = payload.get("data") if isinstance(payload.get("data"), Mapping) else payload
+    avatar = data.get("avatar") if isinstance(data.get("avatar"), Mapping) else None
+    mode = avatar.get("type") if avatar else None
+    return normalize_presentation_mode(mode)
 
 
 def verify_presentation_mode(
@@ -639,7 +616,7 @@ def parse_args(argv: Sequence[str] | None = None):
     parser.add_argument("--fixture-voice", default="zh-TW-HsiaoChenNeural")
     parser.add_argument(
         "--presentation",
-        choices=("prerecorded", "realtime"),
+        choices=("realtime",),
         default=None,
     )
     parser.add_argument("--allow-presentation-mismatch", action="store_true")

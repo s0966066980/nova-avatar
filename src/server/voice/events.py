@@ -115,9 +115,6 @@ def emit(session, event_type: str, *, turn_id: Optional[str] = None, **payload) 
         "turn_id": turn_id if turn_id is not None else session._turn_id,
         **payload,
     }
-    if hasattr(session, "_presentation_media_ms"):
-        event.setdefault("media_ms", session._presentation_media_ms)
-        event.setdefault("generation", session._generation)
     try:
         session._event_sink(json.dumps(event, ensure_ascii=False))
     except Exception as exc:
@@ -266,19 +263,6 @@ def dispatch_board_event(session, payload: dict) -> None:
         )
     elif kind == "end":
         session._emit("board_end", turn_id=turn_id, board_id=board_id)
-
-
-def on_output_audio_clock(session, active, media_seconds, eventpoint) -> None:
-    """Track prerecorded presentation activity edges against the audio PCM clock."""
-    from src.avatars.presentation import mode
-
-    if mode(session.config) != "prerecorded":
-        return
-    session._presentation_media_ms = round(media_seconds * 1000)
-    previous = getattr(session, "_presentation_active", False)
-    session._presentation_active = bool(active)
-    if bool(active) != previous:
-        session._emit("presentation_activity", active=bool(active))
 
 
 def is_conversation_idle(session) -> bool:

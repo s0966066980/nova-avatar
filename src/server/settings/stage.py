@@ -6,7 +6,6 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
-from src.avatars.presentation import mode as presentation_mode
 from src.config.overrides import (
     MAX_STAGE_RECOMMENDED_PROMPTS,
     MAX_STAGE_RECOMMENDED_PROMPT_CHARS,
@@ -206,9 +205,8 @@ def apply_stage_background(config, background_id: str) -> Dict[str, Any]:
         raise SettingsError("當前配置不支援舞台背景", status=400)
     selected = str(background_id or "").strip()
     previous = str(getattr(stage, "background_id", "") or "")
-    scene_options = {"preview_only": True} if presentation_mode(config) == "prerecorded" else {}
     try:
-        result = scene_service.select(selected, **scene_options)
+        result = scene_service.select(selected)
     except SceneError as exc:
         raise SettingsError(str(exc), status=400) from exc
     stage.background_id = selected
@@ -216,6 +214,6 @@ def apply_stage_background(config, background_id: str) -> Dict[str, Any]:
         persist_overrides(config)
     except Exception:
         stage.background_id = previous
-        scene_service.select(previous, **scene_options)
+        scene_service.select(previous)
         raise
     return result

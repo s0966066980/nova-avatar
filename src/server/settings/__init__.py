@@ -8,7 +8,6 @@ from typing import Any, Dict
 
 from src.avatars.catalog import list_avatar_characters, list_engines
 from src.avatars.mouth_quality import quality_from_model
-from src.avatars.presentation import mode as presentation_mode
 from src.server.settings.avatar import (
     apply_avatar,
     apply_mouth_quality,
@@ -67,7 +66,6 @@ def current_snapshot(config) -> Dict[str, Any]:
         "avatar": {
             "type": model_cfg.type,
             "avatar_id": model_cfg.avatar_id,
-            "presentation": presentation_mode(config),
         },
         "avatar_quality": quality_from_model(model_cfg),
         "video": video_output_snapshot(config),

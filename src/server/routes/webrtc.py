@@ -21,11 +21,8 @@ from src.server.utils import randN
 from src.server.voice_session import VoiceTurnSession
 
 
-async def close_sessions(*, presentation_change=False):
-    """Close both presenters before an explicitly requested mode switch."""
-    for session in list(state.voice_sessions.values()):
-        if presentation_change:
-            session._emit("presentation_changing")
+async def close_sessions():
+    """Close active WebRTC sessions across both presenters."""
     await asyncio.gather(*(cleanup() for cleanup in list(state.session_cleanups.values())))
     # Include peers created by older clients / integrations.
     await asyncio.gather(*(pc.close() for pc in list(state.pcs)))
@@ -67,12 +64,11 @@ async def release_session(request):
 
 async def offer(request):
     """Reserve one slot per presenter; unwind every failed negotiation."""
-    from src.avatars.presentation import mode, snapshot
     if not getattr(state, "reply_prewarm_ready", True):
         return web.json_response({"code": -1, "msg": "正在準備對話，請稍後再連線"}, status=503)
     if state.switching:
         return web.json_response({"code": -1, "msg": "正在製作或切換數位人，請稍候"}, status=409)
-    if not state.model_ready or (state.model is None and mode(state.config) != "prerecorded") or state.avatar is None:
+    if not state.model_ready or state.model is None or state.avatar is None:
         return web.json_response({"code": -1, "msg": "請先在設定中選擇並套用數字人引擎與角色"}, status=409)
     params = await request.json()
     from src.server.conversations import defaults, validate, configure_avatar, check_language_support
@@ -216,7 +212,6 @@ async def offer(request):
         player = HumanPlayer(avatar_stream,
             on_audio_activity=voice_session.on_output_audio,
             on_audio_frame=voice_session.on_output_audio_frame,
-            on_audio_clock=voice_session.on_output_audio_clock,
             on_media_timing=voice_session.observe_media_timing,
             on_audio_pacing=voice_session.observe_audio_pacing,
             media_guard=voice_session.accepts_media,
@@ -233,8 +228,7 @@ async def offer(request):
         answer = await pc.createAnswer()
         await pc.setLocalDescription(answer)
         return web.json_response({"sdp": pc.localDescription.sdp, "type": pc.localDescription.type,
-            "sessionid": sessionid,
-            "presentation": snapshot(state.config) if mode(state.config) == "prerecorded" else {"mode": "musetalk"}})
+            "sessionid": sessionid})
     except BaseException:
         await cleanup()
         raise

@@ -11,7 +11,6 @@ import { JSDOM } from 'jsdom'
 import { renderSafeMarkdown } from '../src/sanitizeHtml.js'
 import { normalizeStageLocale, stageText, stageItemCount, stageExportProgress } from '../src/stageLocale.js'
 import { configureReplyPlayout } from '../src/replyPlayout.js'
-import { mountPresentation, presentationPlayer, exportSceneRecording } from '../src/prerecordedPlayer.js'
 
 function withDom(fn) {
   const dom = new JSDOM('<!doctype html><html><body></body></html>')
@@ -144,9 +143,6 @@ function stageJsdomHarness() {
     avatarIsReady: async () => true,
     downloadMedia: async () => {},
     configureReplyPlayout,
-    mountPresentation,
-    presentationPlayer,
-    exportSceneRecording,
     document: doc,
     window: Object.assign(dom.window, { ResizeObserver: null }),
     navigator: {

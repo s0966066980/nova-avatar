@@ -7,7 +7,6 @@ import vm from 'node:vm'
 import test from 'node:test'
 import { normalizeStageLocale, stageText, stageItemCount, stageExportProgress } from '../src/stageLocale.js'
 import { configureReplyPlayout } from '../src/replyPlayout.js'
-import { mountPresentation, presentationPlayer, exportSceneRecording } from '../src/prerecordedPlayer.js'
 
 const html = readFileSync(new URL('../stage.html', import.meta.url), 'utf8')
 const script = html.match(/<script type="module">([\s\S]*?)<\/script>/)?.[1]
@@ -74,7 +73,6 @@ function stageHarness() {
     avatarIsReady: async () => true,
     downloadMedia: async () => {},
     configureReplyPlayout,
-    mountPresentation, presentationPlayer, exportSceneRecording,
     document: {
       getElementById: (id) => id === 'scene-record-controls' ? elements.get(id) || null : element(id),
       createElement: (tag) => makeNode('', tag),

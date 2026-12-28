@@ -147,7 +147,8 @@ class BrandingComplianceTests(unittest.TestCase):
         )
 
         self.assertIn("type: musetalk", profile)
-        self.assertIn("prerecorded", profile)
+        self.assertNotIn("prerecorded", profile)
+        self.assertNotIn("presentation_modes", profile)
         self.assertIn("gemma-4-E2B_q4_0-it", profile)
         self.assertIn("Wav2Lip", stack)
         self.assertIn("Research / Non-commercial", stack)
