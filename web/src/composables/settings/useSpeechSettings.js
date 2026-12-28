@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { computed, reactive, ref, watch } from 'vue'
-import { parseJson } from './settingsApi.js'
+import { parseDeferredJson, parseJson } from './settingsApi.js'
 
 const SILERO_ENGINE = {
   id: 'silero',
@@ -760,11 +760,15 @@ async function applySttSettings() {
   applyingStt.value = true
   speechError.value = ''
   try {
-    const data = await parseJson(await fetch('/api/speech/stt', {
+    const result = await parseDeferredJson(await fetch('/api/speech/stt', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(sttDraft)
     }))
+    const data = result.data || {}
+    if (result.pending) {
+      return { ...data, pending: true, msg: result.msg }
+    }
     applySpeechSnapshot({ stt: data })
     return data
   } catch (error) {
@@ -871,7 +875,7 @@ async function applyVadSettings() {
   applyingVad.value = true
   vadError.value = ''
   try {
-    const data = await parseJson(await fetch('/api/vad', {
+    const result = await parseDeferredJson(await fetch('/api/vad', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -883,6 +887,10 @@ async function applyVadSettings() {
         asr_mode: vadDraft.enabled ? 'server' : 'browser'
       })
     }))
+    const data = result.data || {}
+    if (result.pending) {
+      return { ...data, pending: true, msg: result.msg }
+    }
     applyVadSnapshot(data)
     if (data.warmup_error) {
       vadError.value = data.warmup_error

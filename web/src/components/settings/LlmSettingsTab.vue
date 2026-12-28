@@ -464,7 +464,15 @@ const handleRefreshLlmModels = async () => {
 
 const handleApplyLlm = async () => {
   try {
-    await applyLlmModel()
+    const data = await applyLlmModel()
+    if (data?.pending) {
+      emit('notification', {
+        type: 'info',
+        title: '模型變更已排程',
+        message: data.msg || '設定已儲存，待控制台與舞台皆斷線後套用'
+      })
+      return
+    }
     emit('notification', { type: 'success', title: 'AI 模型已套用', message: `目前使用：${runtime.llm.model}` })
   } catch (error) {
     emit('notification', { type: 'error', title: '無法套用 LLM', message: error.message })

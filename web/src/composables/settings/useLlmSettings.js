@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { computed, reactive, ref } from 'vue'
-import { parseJson, runtime } from './settingsApi.js'
+import { parseDeferredJson, parseJson, runtime } from './settingsApi.js'
 
 const ollama = reactive({
   models: [],
@@ -357,11 +357,15 @@ async function applyLlmModel(
       payload.cloud_preset = selectedCloudPreset.value
       payload.base_url = selectedCloudBaseUrl.value
     }
-    const data = await parseJson(await fetch('/api/llm/model', {
+    const result = await parseDeferredJson(await fetch('/api/llm/model', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     }))
+    const data = result.data || {}
+    if (result.pending) {
+      return { ...data, pending: true, msg: result.msg }
+    }
     runtime.llm.model = data.model
     runtime.llm.provider = data.provider || provider
     runtime.llm.base_url = data.base_url || runtime.llm.base_url

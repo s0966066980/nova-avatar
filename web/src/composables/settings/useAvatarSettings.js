@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { computed, reactive, ref } from 'vue'
-import { parseJson, reloadRuntimeSettings, runtime } from './settingsApi.js'
+import { parseDeferredJson, parseJson, pendingSettings, reloadRuntimeSettings, runtime } from './settingsApi.js'
 
 const QUALITY_DEFAULTS = {
   mouth_sharpen: 0.5,
@@ -32,6 +32,10 @@ const archivedCharacters = reactive({ items: [] })
 const applyingAvatar = ref(false)
 const selectedEngine = ref('')
 const selectedAvatarId = ref('')
+const faceDetectors = computed(() => (
+  Array.isArray(runtime.avatar?.face_detectors) ? runtime.avatar.face_detectors : []
+))
+const selectedFaceDetector = ref('s3fd')
 
 const filteredCharacters = computed(() => {
   if (!selectedEngine.value) return runtime.characters
@@ -87,8 +91,48 @@ const importing = ref(false)
 const importJob = ref(null)
 const importError = ref('')
 
+const musetalkWeights = reactive({
+  active: '',
+  items: [],
+  archived: []
+})
+const selectedWeightsId = ref('')
+const pendingWeightsId = ref('')
+const applyingWeights = ref(false)
+const uploadingWeights = ref(false)
+const weightsError = ref('')
+const weightsDirty = computed(() => (
+  musetalkWeights.items.some((item) => item.id === selectedWeightsId.value) &&
+  selectedWeightsId.value !== musetalkWeights.active
+))
+
+function assignMusetalkWeights(raw, { preserveSelection = false } = {}) {
+  const value = raw && typeof raw === 'object' ? raw : {}
+  const active = typeof value.active === 'string' ? value.active : ''
+  const items = Array.isArray(value.items) ? value.items : []
+  const archived = Array.isArray(value.archived) ? value.archived : []
+  musetalkWeights.active = active
+  musetalkWeights.items = items
+  musetalkWeights.archived = archived
+  runtime.avatar.musetalk_weights = { active, items, archived }
+  if (!pendingSettings.items.includes('MuseTalk 權重')) {
+    pendingWeightsId.value = ''
+  }
+  if (preserveSelection && items.some((item) => item.id === selectedWeightsId.value)) {
+    return
+  }
+  selectedWeightsId.value = active
+}
+
 export function applyAvatarSnapshot(data) {
-  runtime.avatar = data.avatar
+  const incomingAvatar = data.avatar || {}
+  runtime.avatar = {
+    type: incomingAvatar.type || '',
+    avatar_id: incomingAvatar.avatar_id || '',
+    face_detectors: Array.isArray(incomingAvatar.face_detectors) ? incomingAvatar.face_detectors : [],
+    musetalk_weights: incomingAvatar.musetalk_weights || { active: '', items: [], archived: [] }
+  }
+  assignMusetalkWeights(runtime.avatar.musetalk_weights)
   Object.assign(runtime.video, data.video || {})
   selectedOutputHeight.value = runtime.video.max_height
   runtime.avatar_quality = mergeQuality(data.avatar_quality)
@@ -99,8 +143,15 @@ export function applyAvatarSnapshot(data) {
   runtime.switching = Boolean(data.switching)
   runtime.ready = Boolean(data.ready)
   runtime.model_ready = Boolean(data.model_ready)
-  selectedEngine.value = data.avatar?.type || ''
-  selectedAvatarId.value = data.avatar?.avatar_id || ''
+  selectedEngine.value = runtime.avatar.type
+  selectedAvatarId.value = runtime.avatar.avatar_id
+  if (
+    !selectedFaceDetector.value ||
+    (runtime.avatar.face_detectors.length > 0 &&
+      !runtime.avatar.face_detectors.some((item) => item.id === selectedFaceDetector.value && item.available !== false))
+  ) {
+    selectedFaceDetector.value = 's3fd'
+  }
 }
 
 async function applyVideoSettings() {
@@ -143,7 +194,14 @@ async function applyMouthQuality() {
   }
 }
 
-async function importCharacter({ file, engine, avatarId, overwrite = false, greenScreen = true }) {
+async function importCharacter({
+  file,
+  engine,
+  avatarId,
+  overwrite = false,
+  greenScreen = true,
+  faceDetector = 's3fd'
+}) {
   if (!file) {
     throw new Error('請選擇影片檔案')
   }
@@ -152,12 +210,13 @@ async function importCharacter({ file, engine, avatarId, overwrite = false, gree
   importJob.value = { status: 'queued', progress: 0, message: '正在上傳影片' }
   try {
     const form = new FormData()
-    form.append('video', file)
     form.append('type', engine)
+    form.append('face_detector', faceDetector || 's3fd')
     form.append('green_screen', engine === 'musetalk' && greenScreen ? 'true' : 'false')
     if (avatarId) form.append('avatar_id', avatarId)
     if (overwrite) form.append('overwrite', 'true')
     form.append('quality', JSON.stringify(mergeQuality(qualityDraft)))
+    form.append('video', file)
 
     const started = await parseJson(await fetch('/api/avatars/import', {
       method: 'POST',
@@ -221,11 +280,15 @@ async function pollImportJob(jobId) {
 async function applyAvatar(engine = selectedEngine.value, avatarId = selectedAvatarId.value) {
   applyingAvatar.value = true
   try {
-    const data = await parseJson(await fetch('/api/avatar', {
+    const result = await parseDeferredJson(await fetch('/api/avatar', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ type: engine, avatar_id: avatarId })
     }))
+    const data = result.data || {}
+    if (result.pending) {
+      return { ...data, pending: true, msg: result.msg }
+    }
     runtime.avatar.type = data.type
     runtime.avatar.avatar_id = data.avatar_id
     runtime.model_ready = true
@@ -234,6 +297,111 @@ async function applyAvatar(engine = selectedEngine.value, avatarId = selectedAva
     return data
   } finally {
     applyingAvatar.value = false
+  }
+}
+
+async function applyMusetalkWeights(weightsId = selectedWeightsId.value) {
+  applyingWeights.value = true
+  weightsError.value = ''
+  try {
+    const result = await parseDeferredJson(await fetch('/api/avatar/musetalk/weights', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ weights: weightsId })
+    }))
+    if (result.data) {
+      assignMusetalkWeights(result.data, { preserveSelection: result.pending })
+    }
+    if (result.pending) {
+      pendingWeightsId.value = weightsId
+      return { ...(result.data || {}), pending: true, msg: result.msg }
+    }
+    pendingWeightsId.value = ''
+    return result.data
+  } catch (error) {
+    weightsError.value = error.message
+    throw error
+  } finally {
+    applyingWeights.value = false
+  }
+}
+
+async function uploadMusetalkWeights({ name, description = '', config, unet }) {
+  uploadingWeights.value = true
+  weightsError.value = ''
+  try {
+    const form = new FormData()
+    form.append('name', String(name || '').trim())
+    form.append('description', String(description || '').trim())
+    form.append('config', config)
+    form.append('unet', unet)
+    const data = await parseJson(await fetch('/api/avatar/musetalk/weights/upload', {
+      method: 'POST',
+      body: form
+    }))
+    assignMusetalkWeights(data, { preserveSelection: true })
+    return data
+  } catch (error) {
+    weightsError.value = error.message
+    throw error
+  } finally {
+    uploadingWeights.value = false
+  }
+}
+
+async function deleteMusetalkWeights(weightsId) {
+  weightsError.value = ''
+  try {
+    const data = await parseJson(await fetch(`/api/avatar/musetalk/weights/${encodeURIComponent(weightsId)}`, {
+      method: 'DELETE'
+    }))
+    assignMusetalkWeights(data, { preserveSelection: selectedWeightsId.value !== weightsId })
+    if (pendingWeightsId.value === weightsId) {
+      pendingWeightsId.value = ''
+    }
+    return data
+  } catch (error) {
+    weightsError.value = error.message
+    throw error
+  }
+}
+
+async function loadArchivedMusetalkWeights() {
+  const data = await parseJson(await fetch('/api/avatar/musetalk/weights/deleted'))
+  musetalkWeights.archived = Array.isArray(data?.items) ? data.items : []
+  runtime.avatar.musetalk_weights = {
+    active: musetalkWeights.active,
+    items: musetalkWeights.items,
+    archived: musetalkWeights.archived
+  }
+  return data
+}
+
+async function restoreMusetalkWeights(archiveName) {
+  weightsError.value = ''
+  try {
+    const data = await parseJson(await fetch(`/api/avatar/musetalk/weights/deleted/${encodeURIComponent(archiveName)}/restore`, {
+      method: 'POST'
+    }))
+    assignMusetalkWeights(data, { preserveSelection: true })
+    return data
+  } catch (error) {
+    weightsError.value = error.message
+    throw error
+  }
+}
+
+async function purgeMusetalkWeights(archiveName) {
+  weightsError.value = ''
+  try {
+    const data = await parseJson(await fetch(`/api/avatar/musetalk/weights/deleted/${encodeURIComponent(archiveName)}`, {
+      method: 'DELETE'
+    }))
+    assignMusetalkWeights(data, { preserveSelection: true })
+    return data
+  } catch (error) {
+    weightsError.value = error.message
+    throw error
   }
 }
 
@@ -266,6 +434,8 @@ export function useAvatarSettings() {
     permanentlyDeleteCharacter,
     selectedEngine,
     selectedAvatarId,
+    faceDetectors,
+    selectedFaceDetector,
     filteredCharacters,
     avatarDirty,
     selectedEngineInfo,
@@ -287,6 +457,19 @@ export function useAvatarSettings() {
     importJob,
     importError,
     selectEngine,
-    selectCharacter
+    selectCharacter,
+    musetalkWeights,
+    selectedWeightsId,
+    pendingWeightsId,
+    applyingWeights,
+    uploadingWeights,
+    weightsError,
+    weightsDirty,
+    applyMusetalkWeights,
+    uploadMusetalkWeights,
+    deleteMusetalkWeights,
+    loadArchivedMusetalkWeights,
+    restoreMusetalkWeights,
+    purgeMusetalkWeights
   }
 }

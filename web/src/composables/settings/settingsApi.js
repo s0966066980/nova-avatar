@@ -52,7 +52,9 @@ export const runtime = reactive({
   },
   avatar: {
     type: '',
-    avatar_id: ''
+    avatar_id: '',
+    face_detectors: [],
+    musetalk_weights: { active: '', items: [], archived: [] }
   },
   video: {
     max_height: 0,
@@ -86,6 +88,13 @@ export const runtime = reactive({
 
 export const loadingSettings = ref(false)
 export const settingsError = ref('')
+export const pendingSettings = reactive({ items: [], error: '' })
+
+export function applyPendingSettings(raw) {
+  const value = raw && typeof raw === 'object' ? raw : {}
+  pendingSettings.items = Array.isArray(value.items) ? [...value.items] : []
+  pendingSettings.error = typeof value.error === 'string' ? value.error : ''
+}
 
 let runtimeLoader = null
 
@@ -100,26 +109,40 @@ export async function reloadRuntimeSettings(options) {
   return null
 }
 
-export async function parseJson(response) {
-  let data = {}
+export async function parseDeferredJson(response) {
+  let payload = {}
   try {
-    data = await response.json()
+    payload = await response.json()
   } catch (error) {
     if (response.status === 404) {
       throw new Error('後端尚未更新設定介面，請重啟後端與前端服務')
     }
     throw error
   }
-  if (!response.ok || data.code !== 0) {
-    const message = data.msg || (
+  if (!response.ok || payload.code !== 0) {
+    const message = payload.msg || (
       response.status === 404
         ? '後端尚未更新設定介面，請重啟後端與前端服務'
         : `HTTP ${response.status}`
     )
     const error = new Error(message)
     error.status = response.status
-    error.payload = data
+    error.payload = payload
     throw error
   }
-  return data.data
+  const pending = response.status === 202 || Boolean(payload.pending)
+  if (payload.pending_settings) {
+    applyPendingSettings(payload.pending_settings)
+  }
+  return {
+    data: payload.data,
+    pending,
+    msg: payload.msg || '',
+    pending_settings: payload.pending_settings || null
+  }
+}
+
+export async function parseJson(response) {
+  const result = await parseDeferredJson(response)
+  return result.data
 }
