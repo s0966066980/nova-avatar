@@ -4,8 +4,11 @@ SPDX-License-Identifier: Apache-2.0
 -->
 
 ---
-status: accepted
+status: retired
 ---
+
+> [!NOTE]
+> **2026-12-28 已停用（retired）**：預錄呈現與離線五秒說話素材製作已自專案移除，改由即時 MuseTalk（搭配 FP16 TensorRT UNet 與 FP16 TensorRT TAESD）作為唯一呈現路徑，並保留可切換 **MuseTalk 權重**與選用**臉部偵測器**。詳見 [ADR-0026](0026-musetalk-trt-taesd-and-on-demand-vae.md) 與 [ADR-0027](0027-musetalk-weights-trt-cache-and-anime-face-detector.md)。
 
 # 將預錄呈現與說話素材製作分離
 
