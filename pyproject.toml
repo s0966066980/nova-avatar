@@ -299,7 +299,6 @@ protected_modules = [
     "nova_tts.factory",
     "nova_tts.google_auth",
     "nova_tts.pcm_emitter",
-    "nova_tts.retry",
     "nova_tts.voice_catalog",
 ]
 allowed_importers = ["nova_tts"]

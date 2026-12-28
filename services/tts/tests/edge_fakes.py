@@ -12,11 +12,12 @@ import aiohttp
 import numpy as np
 
 
-def _mp3_fixture() -> bytes:
+def _mp3_fixture(seconds: float = 1.2) -> bytes:
+    """A tone; the default outlasts the engine's start buffer, even cut to three quarters."""
     import av
 
     sample_rate = 24000
-    tone_samples = int(sample_rate * 0.12)
+    tone_samples = int(sample_rate * seconds)
     tone = (
         np.sin(2 * np.pi * 440 * np.arange(tone_samples) / sample_rate) * 8000
     ).astype(np.int16)

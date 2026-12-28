@@ -10,7 +10,7 @@ SPDX-License-Identifier: Apache-2.0
 ## 職責
 
 - 把核心切好的可播回覆片段合成為 PCM，經 `SpeechChannel` 串流給核心；核心再把 PCM 交給數位人渲染，本層不持有渲染器。
-- Edge 的重試與熔斷（`retry`、`edge_endpoint`）、預取與播放柵欄（`engines/prefetching`）。
+- Edge 的重試與端點切換（`engines/edge`、`edge_endpoint`）、預取與播放柵欄（`engines/prefetching`）。
 - 聲音資產：引擎與 Edge、Google Cloud 聲線清單（`voice_catalog`）。
 
 ## 安裝
@@ -32,7 +32,7 @@ services/tts/
 │   ├── adapter.py、config_section.py   核心使用的入口與設定段落
 │   ├── engines/       edge、google、fake，以及預取與播放柵欄
 │   ├── voice_catalog.py   引擎與 Edge 聲線清單、已存設定的遷移
-│   └── retry.py、edge_*.py   Edge 重試與連線
+│   └── edge_*.py      Edge 端點與連線
 ├── scripts/           Google Cloud TTS 憑證設定
 ├── tests/             不需要核心的測試
 └── pyproject.toml

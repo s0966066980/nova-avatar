@@ -62,6 +62,16 @@ def audio(*, started=None, until=None):
     return stream
 
 
+def breaks_after(seconds):
+    """The connection drops once it has sent ``seconds`` of speech."""
+    payload = _mp3_fixture(seconds)
+
+    async def stream():
+        yield {"type": "audio", "data": payload}
+        raise asyncio.TimeoutError
+    return stream
+
+
 def rate_limited(retry_after):
     async def stream():
         raise WSServerHandshakeError(
@@ -295,7 +305,7 @@ class EdgeTTSWorkerTests(unittest.TestCase):
             return await wait_for_rate_limit(max_wait_seconds)
 
         worker = Thread(target=tts.txt_to_audio, args=(("取消等待。", FIRST_FRAGMENT),))
-        # One second fits the real two-second shared retry budget, so this
+        # One second fits the real two-second retry wait of a turn, so this
         # exercises cancellation during cooldown, not exhaustion.
         with edge_connections(rate_limited("1")) as edge, patch.object(
                 tts, '_wait_for_rate_limit', side_effect=observe_wait):
@@ -312,7 +322,7 @@ class EdgeTTSWorkerTests(unittest.TestCase):
         self.assertEqual(edge.call_count, 1)
         self.assertEqual(parent.failures, [])
 
-    def test_rate_limit_does_not_exceed_the_shared_retry_budget(self):
+    def test_rate_limit_does_not_exceed_the_retry_wait(self):
         parent = Parent()
         tts = make_edge_tts(self, parent)
         with edge_connections(rate_limited("5")) as edge:
@@ -321,7 +331,7 @@ class EdgeTTSWorkerTests(unittest.TestCase):
         self.assertEqual(edge.call_count, 1)
         self.assertEqual(parent.failures, [(FIRST_FRAGMENT, "tts_exhausted_before_audio")])
 
-    def test_prefetched_first_reply_does_not_wait_past_its_retry_budget(self):
+    def test_prefetched_first_reply_does_not_wait_past_its_retry_wait(self):
         parent = Parent()
         tts = make_edge_tts(self, parent)
         job = None
@@ -336,21 +346,31 @@ class EdgeTTSWorkerTests(unittest.TestCase):
         finally:
             tts._cancel_job(job)
 
-    def test_prefetch_limits_requests_and_eventually_emits_all_fragments_in_order(self):
-        from nova_tts.engines.edge import EDGE_MAX_PREFETCH_JOBS
-
+    def test_only_one_prefetch_talks_to_edge_and_all_fragments_play_in_order(self):
         release = Event()
         started = [Event() for _ in range(6)]
         parent = Parent()
         tts = make_edge_tts(self, parent)
         queue_fragments(tts, *"012345")
         with edge_connections(*(audio(started=event, until=release) for event in started)), processing(tts):
-            for index in range(EDGE_MAX_PREFETCH_JOBS + 1):
-                self.assertTrue(started[index].wait(timeout=1))
-            self.assertFalse(started[EDGE_MAX_PREFETCH_JOBS + 1].wait(timeout=0.1))
+            self.assertTrue(started[0].wait(timeout=1))
+            self.assertTrue(started[1].wait(timeout=1))
+            self.assertFalse(started[2].wait(timeout=0.2))
             release.set()
             self.assertTrue(eventually(lambda: set(parent.sequences) == set(range(6)), 2))
             self.assertEqual(parent.sequences, sorted(parent.sequences))
+
+    def test_each_rate_limited_prefetch_has_its_own_retry(self):
+        # Two 429s in one reply used to share one retry, which ended the reply.
+        parent = Parent()
+        tts = make_edge_tts(self, parent)
+        queue_fragments(tts, "第一段。", "第二段。", "第三段。")
+        with edge_connections(audio(), rate_limited("0"), audio(), rate_limited("0"), audio()), patch(
+                "nova_tts.engines.edge.EDGE_RATE_LIMIT_BACKOFF_SECONDS", 0.001), processing(tts):
+            self.assertTrue(eventually(lambda: 2 in parent.sequences, 3))
+        self.assertEqual(parent.failures, [])
+        self.assertEqual(set(parent.sequences), {0, 1, 2})
+        self.assertEqual(parent.sequences, sorted(parent.sequences))
 
     def test_persistent_worker_reuses_the_same_event_loop(self):
         tts = make_edge_tts(self, Parent())
@@ -363,7 +383,7 @@ class EdgeTTSWorkerTests(unittest.TestCase):
         self.assertIs(tts.worker_loop, loop)
         self.assertTrue(loop.is_running())
 
-    def test_all_queued_fragments_begin_synthesis_before_first_finishes(self):
+    def test_all_queued_fragments_are_synthesized_before_first_finishes(self):
         first_hold, second_started, third_started = Event(), Event(), Event()
         parent = Parent()
         tts = make_edge_tts(self, parent)
@@ -658,6 +678,60 @@ class EdgeTTSStreamingTests(unittest.TestCase):
                 remote_release.set()
                 worker.join(timeout=1)
 
+    def test_a_short_first_packet_waits_for_more_speech(self):
+        # Playing it at once left a silence inside the sentence when Edge was slow.
+        more, end = Event(), Event()
+
+        async def slow():
+            yield {"type": "audio", "data": _mp3_fixture(0.4)}
+            while not more.is_set():
+                await asyncio.sleep(0.01)
+            yield {"type": "audio", "data": _mp3_fixture()}
+            while not end.is_set():
+                await asyncio.sleep(0.01)
+
+        parent = Parent()
+        tts = make_edge_tts(self, parent)
+        worker = Thread(target=tts.txt_to_audio, args=(("測試慢速續包。", {}),))
+        with edge_connections(slow):
+            worker.start()
+            try:
+                self.assertFalse(parent.first_pcm.wait(timeout=0.2))
+                more.set()
+                self.assertTrue(parent.first_pcm.wait(timeout=1))
+            finally:
+                more.set()
+                end.set()
+                worker.join(timeout=1)
+
+    def test_speech_shorter_than_the_start_buffer_plays_when_the_stream_ends(self):
+        async def short():
+            yield {"type": "audio", "data": _mp3_fixture(0.2)}
+
+        parent = Parent()
+        tts = make_edge_tts(self, parent)
+        with edge_connections(short):
+            tts.txt_to_audio(("好。", FIRST_FRAGMENT))
+        self.assertEqual([event.get("status") for event in parent.frames if event.get("status")], ["start", "end"])
+
+    def test_a_break_inside_the_start_buffer_restarts_the_fragment(self):
+        parent = Parent()
+        tts = make_edge_tts(self, parent)
+        with edge_connections(breaks_after(0.4), audio()) as edge:
+            tts.txt_to_audio(("測試重新合成。", FIRST_FRAGMENT))
+        self.assertEqual(edge.call_count, 2)
+        self.assertEqual(parent.failures, [])
+        self.assertEqual([event["media_sequence"] for event in parent.frames], list(range(len(parent.frames))))
+
+    def test_the_last_attempt_plays_the_speech_it_holds(self):
+        parent = Parent()
+        tts = make_edge_tts(self, parent)
+        with edge_connections(breaks_after(0.4)) as edge:
+            tts.txt_to_audio(("測試最後一次。", FIRST_FRAGMENT))
+        self.assertEqual(edge.call_count, 2)
+        self.assertTrue(parent.frames)
+        self.assertEqual(parent.failures, [])
+
     def test_timeout_before_first_audio_retries_without_stale_data(self):
         parent = Parent()
         tts = make_edge_tts(self, parent)
@@ -749,7 +823,7 @@ class EdgeTTSStreamingTests(unittest.TestCase):
         self.assertEqual(parent.frames, [], "timed out attempts must not emit audio")
         return timeouts
 
-    def test_fragment_retry_uses_the_shared_turn_budget(self):
+    def test_fragment_retry_uses_the_turn_wait(self):
         from nova_tts.engines.edge import (
             EDGE_INITIAL_STREAM_TIMEOUT_SECONDS,
             EDGE_TURN_RETRY_WAIT_SECONDS,
