@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from nova_llm.handoff import HandoffContext, RoleCandidate, RoutingError, route
-from routing_fakes import routing_client
+from routing_fakes import RoutingStream, routing_client
 
 pytestmark = pytest.mark.conversation
 
@@ -83,3 +83,42 @@ def test_an_unusable_decision_is_a_routing_error_of_the_llm_layer():
 
     with pytest.raises(RoutingError):
         route(_config(), "你好", [MAIN, SERVICE], HandoffContext(current_role="main"), client_factory=factory)
+
+
+def _route_stream(decision, current, members, **options):
+    stream = RoutingStream(json.dumps(decision, ensure_ascii=False))
+    client = SimpleNamespace(close=lambda: None, chat=SimpleNamespace(
+        completions=SimpleNamespace(create=lambda **_: stream)))
+    routed = route(_config(), "這件事可以幫我嗎？", members, HandoffContext(current_role=current),
+                   client_factory=lambda **_: client, **options)
+    return routed, stream
+
+
+def test_the_decision_stops_as_soon_as_the_current_role_keeps_the_turn():
+    routed, stream = _route_stream(
+        {"target": "main", "clarification": "", "context": "用不到的長前文" * 20}, "main", [MAIN, SERVICE])
+
+    assert (routed["target"], routed["context"], routed["decided_by"]) == ("main", "", "model")
+    assert stream.read < len(stream.chunks) and stream.closed
+
+
+@pytest.mark.parametrize("target", ["service", "clarify"])
+def test_a_handoff_or_a_clarification_is_read_to_the_end(target):
+    routed, stream = _route_stream(
+        {"target": target, "clarification": "先問哪個？", "context": "訂單"}, "main", [MAIN, SERVICE])
+
+    assert routed["target"] == (None if target == "clarify" else target)
+    assert (routed["clarification"], routed["context"]) == ("先問哪個？", "訂單")
+    assert stream.read == len(stream.chunks) and stream.closed
+
+
+def test_the_weather_role_keeps_its_place_when_it_stays():
+    decision = {"target": "weather", "clarification": "", "county": "臺北市", "town": "中正區",
+                "kind": "forecast", "start_date": "", "end_date": "", "context": ""}
+    factory, create = routing_client(decision)
+
+    routed = route(_config(), "那出門要注意什麼？", [MAIN, WEATHER],
+                   HandoffContext(current_role="weather"), client_factory=factory)
+
+    assert (routed["target"], routed["county"]) == ("weather", "臺北市")
+    assert create.call_args.kwargs["stream"] is False

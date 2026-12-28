@@ -138,6 +138,29 @@ def _decision_text(raw: str) -> str:
     return fenced.group(1) if fenced else text
 
 
+# The llama.cpp grammar writes target first (``route_schema``).
+_TARGET = re.compile(r'\s*\{\s*"target"\s*:\s*"([^"]*)"')
+
+
+def _streamed_decision(completion, current_id: str) -> str:
+    """The decision text, cut short once the current role keeps the turn.
+
+    The other fields only matter for a handoff, and generating them competes
+    with the answer already being written on the same GPU.
+    """
+    raw = ""
+    try:
+        for chunk in completion:
+            for choice in chunk.choices:
+                raw += choice.delta.content or ""
+            target = _TARGET.match(raw)
+            if target and target[1] == current_id:
+                return json.dumps({"target": current_id})
+        return raw
+    finally:
+        completion.close()
+
+
 class RoutingClients:
     """One reusable client per endpoint, safe to share across worker threads.
 
@@ -207,6 +230,9 @@ def route(config, question: str, members: list[RoleCandidate], context: HandoffC
         prompt += '\n另在最後加上 reason：一句話（60 字內）說明選擇這位角色或先釐清的原因。'
     extra = dict(config.llm.extra_body or {})
     response_format = {"type": "json_object"}
+    # The weather holder needs its place and date fields even when it stays.
+    stream = (config.llm.provider == "llamacpp" and not explain
+              and (holder is None or current_id != holder.id))
     if config.llm.provider == "llamacpp":
         for key in ("reasoning_effort", "think", "keep_alive", "options"):
             extra.pop(key, None)
@@ -226,9 +252,10 @@ def route(config, question: str, members: list[RoleCandidate], context: HandoffC
         try:
             client = (clients or owned).get(config.llm.api_key or "nova-avatar-local", config.llm.base_url)
             response = client.chat.completions.create(
-                model=config.llm.model, stream=False, max_tokens=384, temperature=0,
+                model=config.llm.model, stream=stream, max_tokens=384, temperature=0,
                 response_format=response_format, extra_body=extra or None, messages=messages)
-            raw = response.choices[0].message.content or ""
+            raw = (_streamed_decision(response, current_id) if stream
+                   else response.choices[0].message.content or "")
         finally:
             if owned is not None:
                 owned.close()

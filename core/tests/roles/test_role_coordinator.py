@@ -17,7 +17,7 @@ from nova_core.profiles.routing import route_question
 from nova_core.server.state import state
 from nova_llm.config_section import freeze_endpoints
 from llm_fakes import FakeLlm
-from routing_fakes import routing_client
+from routing_fakes import routing_client, routing_reply
 from role_fakes import async_test, connect, field, wait_until  # noqa: F401
 
 pytestmark = pytest.mark.conversation
@@ -40,12 +40,12 @@ def test_routing_does_not_guess_a_county_for_an_ambiguous_district(field, text, 
 def test_routing_reuses_one_client_across_concurrent_turns_until_shutdown(field):
     from concurrent.futures import ThreadPoolExecutor
     result = dict(target='main')
-    response = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(result)))])
     built = []
     class Client:
         def __init__(self, **options):
             self.options, self.closed = options, False
-            self.chat = SimpleNamespace(completions=SimpleNamespace(create=lambda **_: response))
+            self.chat = SimpleNamespace(completions=SimpleNamespace(
+                create=lambda **request: routing_reply(json.dumps(result), **request)))
             built.append(self)
         def close(self): self.closed = True
     field.state.llm = FakeLlm(routing_client_factory=Client)

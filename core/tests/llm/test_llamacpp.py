@@ -382,6 +382,21 @@ class FullGpuStartupTests(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("--mmproj") + 1], str(projector))
         self.assertEqual(self._ngl(cmd), ALL_GPU_LAYERS)
 
+    def test_only_a_measured_model_gives_each_slot_its_own_cache(self):
+        root = Path(self.tmp.name)
+        gemma = _write_gguf(root / "gemma-4-E2B_q4_0-it.gguf", 35, 3 * 1024**3)
+        with patch.object(self.llamacpp, "cuda_free_mb", return_value=20000):
+            self.llamacpp.ensure_server(str(gemma), port=18080, ctx=8192)
+            split = self.launched[-1]
+            self.running = False
+            self.llamacpp.ensure_server(str(self.model), port=18080, ctx=8192)
+            shared = self.launched[-1]
+        # The configured context stays what one conversation gets.
+        self.assertEqual((split[split.index("-c") + 1], split[split.index("-np") + 1]), ("32768", "4"))
+        self.assertIn("--swa-full", split)
+        self.assertEqual(shared[shared.index("-c") + 1], "8192")
+        self.assertFalse({"-np", "--swa-full"} & set(shared))
+
     def test_a_model_descriptor_attaches_its_own_vision_projector(self):
         root = Path(self.tmp.name)
         model = _write_gguf(root / "other-vision-model-Q4.gguf", 35, 3 * 1024**3)
