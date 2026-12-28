@@ -32,6 +32,7 @@ AREA_BY_FILE = {
     "test_edge_tts_worker.py": "speech",
     "test_editable_llm_rules.py": "llm",
     "test_embedding_supervisor.py": "llm",
+    "test_face_detectors.py": "avatar",
     "test_file_utils.py": "runtime",
     "test_first_fragment_exception.py": "conversation",
     "test_first_sentence_rule.py": "llm",

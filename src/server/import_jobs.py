@@ -13,6 +13,7 @@ from typing import Any, Dict, Optional
 
 from src.avatars.builder import BuildError, build_character, suggest_avatar_id, uploads_dir
 from src.avatars.catalog import IMPORTABLE_ENGINES, is_safe_avatar_id
+from src.avatars.face_detectors import S3FD, list_face_detectors
 from src.server.runtime_settings import SettingsError
 from src.utils.logging import logger
 
@@ -66,10 +67,16 @@ def start_import_job(
     session_count: int = 0,
     quality: Optional[Dict[str, Any]] = None,
     green_screen: bool = False,
+    face_detector: str = S3FD,
 ) -> ImportJob:
     engine = (engine or "").strip().lower()
     if engine not in IMPORTABLE_ENGINES:
         raise SettingsError("目前僅支援使用 MuseTalk 從影片製作角色")
+    detector = next((item for item in list_face_detectors() if item["id"] == face_detector), None)
+    if detector is None:
+        raise SettingsError("不支援的臉部偵測器", status=400)
+    if not detector["available"]:
+        raise SettingsError(detector["reason"], status=400)
     if session_count > 0:
         raise SettingsError(
             "製作角色會佔用 GPU，請先斷開當前連線",
@@ -89,7 +96,7 @@ def start_import_job(
     _JOBS[job.id] = job
     thread = threading.Thread(
         target=_run_job,
-        args=(job, video_path, overwrite, quality, green_screen),
+        args=(job, video_path, overwrite, quality, green_screen, face_detector),
         daemon=True,
         name=f"avatar-import-{job.id}",
     )
@@ -103,6 +110,7 @@ def _run_job(
     overwrite: bool,
     quality: Optional[Dict[str, Any]] = None,
     green_screen: bool = False,
+    face_detector: str = S3FD,
 ) -> None:
     if not _WORKER_LOCK.acquire(blocking=False):
         job.status = "failed"
@@ -126,6 +134,7 @@ def _run_job(
             progress=progress,
             quality=quality,
             green_screen=green_screen,
+            face_detector=face_detector,
         )
         job.status = "done"
         job.progress = 100
