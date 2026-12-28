@@ -14,6 +14,7 @@ SPDX-License-Identifier: Apache-2.0
 | [architecture.md](architecture.md) | 系統架構、資料流、對話輪次與原始碼對照 |
 | [models.md](models.md) | 使用的模型、本機可切換的模型與各自的授權依據 |
 | [jetson-orin.md](jetson-orin.md) | Orin 的本機建置參考、CUDA 驗證、移植修正與驗證結果 |
+| [setup-and-tensorrt-guide.md](setup-and-tensorrt-guide.md) | 全專案完整安裝步驟、選用動漫支援、各模組依賴與 TensorRT 建置教學 |
 | [https-device-trust.md](https-device-trust.md) | 跨裝置多 SAN HTTPS 憑證產生與 Windows／macOS／iOS／Android 信任匯入 |
 | [api-setup-guide.md](api-setup-guide.md) | 各項 API（Google Cloud TTS、BigQuery 帳單同步、CWA 氣象、LLM／嵌入、管理者密碼）申請與匯入教學 |
 | [../CONTEXT.md](../CONTEXT.md) | 專案詞彙表，文件與程式碼使用的共通語言 |

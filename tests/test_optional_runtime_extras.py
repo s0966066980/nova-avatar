@@ -18,14 +18,14 @@ def test_musetalk_has_reproducible_root_extra_and_funasr_is_removed():
 
 
 class AvatarEnvironmentTests(unittest.TestCase):
-    def test_pkg_resources_is_available_for_openmmlab(self):
-        """mmengine/mmpose still import pkg_resources while building MuseTalk roles."""
+    def test_pkg_resources_is_available_for_mmengine(self):
+        """mmengine still imports pkg_resources in the MuseTalk environment."""
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore", DeprecationWarning)
                 import pkg_resources  # noqa: F401
         except ModuleNotFoundError:
             self.fail(
-                "MuseTalk role creation requires pkg_resources via mmengine/mmpose; "
+                "MuseTalk environment requires pkg_resources via mmengine; "
                 "install a setuptools version older than 82"
             )

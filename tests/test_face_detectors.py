@@ -104,11 +104,10 @@ def test_preprocessing_anime_uses_zero_margins_skips_pose_runtime_and_smooths(tm
             return [np.array([100, 30 if index == 20 else 50, 200, 180, 0.99])]
 
     def unused():
-        raise AssertionError("S3FD and mmpose must not be used for anime face detection")
+        raise AssertionError("S3FD must not be used for anime face detection")
 
     monkeypatch.setattr(face_detectors, "AnimeFaceDetector", Detector)
     monkeypatch.setattr(preprocessing, "_face_detector", unused)
-    monkeypatch.setattr(preprocessing, "_pose_runtime", unused)
 
     coordinates, frames, _, _ = preprocessing._process_frames(paths, 5, face_detector="anime")
     assert len(frames) == 40

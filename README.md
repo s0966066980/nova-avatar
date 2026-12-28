@@ -39,7 +39,7 @@ nova-avatar/
 └── CONTEXT.md        專案共通領域詞彙表
 ```
 
-進階文件：[文件總覽](docs/README.md) · [系統架構](docs/architecture.md) · [Jetson 建置與驗證](docs/jetson-orin.md) · [模型與授權](docs/models.md) · [知識庫](docs/knowledge.md) · [API 設定](docs/api-setup-guide.md) · [領域詞彙](CONTEXT.md)
+進階文件：[文件總覽](docs/README.md) · [完整安裝與 TensorRT 建置指南](docs/setup-and-tensorrt-guide.md) · [系統架構](docs/architecture.md) · [Jetson 建置與驗證](docs/jetson-orin.md) · [模型與授權](docs/models.md) · [知識庫](docs/knowledge.md) · [API 設定](docs/api-setup-guide.md) · [領域詞彙](CONTEXT.md)
 
 ### 核心引擎組合
 
@@ -193,6 +193,7 @@ Nova Avatar 自行撰寫的程式碼採 [Apache-2.0](LICENSE) 授權。MuseTalk 
 
 ## 最近更新紀錄
 
+- **2026-12-28**：為 `anime-ta2-all-last` 建置專屬 FP16 TensorRT UNet 引擎（`1102.3 MB`，`batch=8` `6.79 ms/幀` / `1.86×` 加速），徹底移除閒置的 DWPose（`models/musetalk/dwpose/`、`src/avatars/musetalk/utils/dwpose/`、下載項與文件殘留），並新增 [完整安裝與 TensorRT 建置指南](docs/setup-and-tensorrt-guide.md)。
 - **2026-12-28**：自 `fork/main` 定點移植可切換 **MuseTalk 權重**（含上傳、回收桶與每組權重專屬 `.local/jetson/weights/<id>/musetalk-unet-fp16.engine` 快取，保留 TRT TAESD 回退鏈）、選用 **動漫臉偵測器**（`--anime-face` 固定 revision／SHA-256 隔離，授權待確認）與五類資源端點 **延遲套用**（`config/pending_settings.json`）；同步完整移除預錄呈現（`ADR-0016` 退休、新增 [ADR-0027](docs/adr/0027-musetalk-weights-trt-cache-and-anime-face-detector.md)）並將商業審查基線切換為即時 MuseTalk 官方原始權重。
 - **2026-12-23**：移除控制台 NVIDIA MagpieTTS 常駐綠色資訊提示卡（保留環境未就緒警告），並完整移除 **Chatterbox**（含 `.venv-neural-tts` 與 Orin 權重／TensorRT 快取約 `18.4 GB`）、零消費者的自訂參考聲線（`voice_store.py`、`/api/settings/tts/voices*`）及空的語系覆寫 UI 區塊，同步更新 [ADR-0025](docs/adr/0025-neural-tts-magpie.md)、`CONTEXT.md` 與 `THIRD_PARTY_NOTICES.md`。
 - **2026-12-22**：最佳化 MuseTalk 推論與記憶體生命週期（[ADR-0026](docs/adr/0026-musetalk-trt-taesd-and-on-demand-vae.md)）：運行期啟用加速引擎時不再常駐閒置 PyTorch UNet／SD-VAE（PyTorch CUDA 配置由 `1881.4 MB` 降至 `76.3 MB`、啟動峰值 RSS 省 `3.27 GB`），角色匯入改採 Encoder-only SD-VAE 並於 `latents.pt` 完成後立即卸載；新增 `tiny_vae_engine_path` 與 **FP16 TensorRT TAESD**（含 GPU 端 `uint8 BGR` 後處理），Orin 實測端到端達 `12.96 ms/幀`（`77.1 FPS`、`PSNR 57.42 dB`、`SSIM 0.99913`）。

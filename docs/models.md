@@ -50,7 +50,7 @@ SPDX-License-Identifier: Apache-2.0
   PyTorch UNet 與 SD-VAE（見 [ADR-0026](adr/0026-musetalk-trt-taesd-and-on-demand-vae.md)）。
   角色製作／匯入才按需載入 Encoder-only SD-VAE（`models/sd-vae/`）產生 `latents.pt`，
   編碼完成後立即卸載並釋放 GPU 記憶體；另外仍使用 `models/musetalk/` 下的
-  Whisper 音訊特徵提取器、`dwpose`、`s3fd` 與 `models/face-parse-bisent/` 人臉解析權重。
+  Whisper 音訊特徵提取器、`s3fd` 與 `models/face-parse-bisent/` 人臉解析權重。
   這些權重的授權同樣未在 THIRD_PARTY_NOTICES 逐項列載，列為未稽核。
 - TAESD 是近似解碼，牙齒與唇部細節會略柔化。啟動期失敗依序回退
   （TAESD TRT → PyTorch TAESD → SD-VAE；UNet TRT → PyTorch UNet），

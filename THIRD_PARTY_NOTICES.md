@@ -32,7 +32,7 @@ Applicable source files retain their LiveTalking attribution.
 
 The MuseTalk code license permits commercial use, but bundled models and
 dependencies (`musetalkV15/unet.pth`, derived TensorRT engines, custom weights
-under `models/musetalk/weights/`, `models/sd-vae/`, `dwpose`, `s3fd`,
+under `models/musetalk/weights/`, `models/sd-vae/`, `s3fd`,
 `models/face-parse-bisent/`) retain their own licenses and are **not audited**
 in this repository. Verify every model, weight, and recorded avatar
 portrait/voice release before commercial distribution.

@@ -95,7 +95,6 @@ is_valid_binary() {
 if (( ! CHECK_ONLY )); then
   mkdir -p \
     "$MUSETALK_ROOT_DIR/musetalkV15" \
-    "$MUSETALK_ROOT_DIR/dwpose" \
     "$MUSETALK_ROOT_DIR/whisper" \
     "$S3FD_DIR" \
     "$MODEL_DIR/sd-vae" \
@@ -114,7 +113,6 @@ jobs = [
     ("TMElyralab/MuseTalk", musetalk_dir, ["musetalkV15/*"]),
     ("stabilityai/sd-vae-ft-mse", model_dir / "sd-vae", None),
     ("openai/whisper-tiny", musetalk_dir / "whisper", ["config.json", "pytorch_model.bin", "preprocessor_config.json"]),
-    ("yzd-v/DWPose", musetalk_dir / "dwpose", ["dw-ll_ucoco_384.pth"]),
     ("ManyOtherFunctions/face-parse-bisent", model_dir / "face-parse-bisent", ["79999_iter.pth", "resnet18-5c106cde.pth"]),
 ]
 
@@ -145,7 +143,6 @@ fi
 required_binaries=(
   "$MUSETALK_ROOT_DIR/musetalkV15/unet.pth"
   "$MUSETALK_ROOT_DIR/whisper/pytorch_model.bin"
-  "$MUSETALK_ROOT_DIR/dwpose/dw-ll_ucoco_384.pth"
   "$MODEL_DIR/face-parse-bisent/79999_iter.pth"
   "$MODEL_DIR/face-parse-bisent/resnet18-5c106cde.pth"
   "$S3FD_TARGET"

@@ -38,8 +38,8 @@ R39.2.1、CUDA Toolkit 13.2 和 cuDNN 9。它不是 JetPack 6 的安裝流程；
   `pyproject.toml` 固定使用此本地 wheel，避免 `uv run` 或 `uv sync`
   把它換回 CPU 版本。
 - ARM64 推論省略 TensorFlow、TensorBoard 和 openmim；MuseTalk 的 UNet、
-  VAE、Whisper 特徵提取仍用 CUDA。此路徑沿用已存在的 bundled SFD 裁切
-  fallback，不編譯 mmcv／mmpose；既有角色快取不需要重新產生。
+  VAE、Whisper 特徵提取仍用 CUDA。角色匯入直接採 S3FD（預設）或選用動漫臉偵測器，
+  已移除閒置的 DWPose／mmpose 路徑；既有角色快取不需要重新產生。
 - Orin 的 `nvidia-smi` 無法回報可用顯存。llama.cpp 的 GPU 層數規劃改以
   `torch.cuda.mem_get_info()` 作為 fallback，並支援 CUDA 13 函式庫與
   user-local 執行檔 symlink。

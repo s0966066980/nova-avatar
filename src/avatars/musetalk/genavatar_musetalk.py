@@ -143,16 +143,6 @@ def create_musetalk_human(file, avatar_id, vae):
     torch.save(input_latent_list_cycle, os.path.join(latents_out_path))
 
 
-# initialize the mmpose model
-# device = "cuda" if torch.cuda.is_available() else ("mps" if (hasattr(torch.backends, "mps") and torch.backends.mps.is_available()) else "cpu")
-# fa = FaceAlignment(1, flip_input=False, device=device)
-# config_file = os.path.join(current_dir, 'utils/dwpose/rtmpose-l_8xb32-270e_coco-ubody-wholebody-384x288.py')
-# checkpoint_file = os.path.abspath(os.path.join(current_dir, '../models/dwpose/dw-ll_ucoco_384.pth'))
-# model = init_model(config_file, checkpoint_file, device=device)
-# vae = AutoencoderKL.from_pretrained(os.path.abspath(os.path.join(current_dir, '../models/sd-vae-ft-mse')))
-# vae.to(device)
-# fp = FaceParsing(os.path.abspath(os.path.join(current_dir, '../models/face-parse-bisent/resnet18-5c106cde.pth')),
-#                  os.path.abspath(os.path.join(current_dir, '../models/face-parse-bisent/79999_iter.pth')))
 if __name__ == '__main__':
     # 影片檔案地址
     parser = argparse.ArgumentParser()
