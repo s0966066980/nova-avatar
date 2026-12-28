@@ -20,7 +20,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from nova_core.utils.logging import logger
 from nova_core.utils.paths import get_project_root
-from nova_llm.model_profile import projector_for
+from nova_llm.model_profile import SPLIT_CACHE_MODELS, projector_for
 
 _server_proc: Optional[subprocess.Popen] = None
 # One launch at a time: a second caller waits for a loading server and reuses it.
@@ -32,6 +32,8 @@ _loaded_model: str = ""
 _gpu_offload: Optional[Dict[str, Any]] = None
 # VRAM kept free beyond the weights for KV cache and compute buffers.
 GPU_RESERVE_MB = 2048
+# llama.cpp's own automatic slot count, made explicit to give each its own cache.
+CACHE_SLOTS = 4
 # ``-ngl`` value that offloads every layer; llama.cpp clamps it to the model.
 # An external server started with ``-ngl all`` reads as this value too.
 ALL_GPU_LAYERS = 99
@@ -531,6 +533,7 @@ def ensure_server(
 
     env = build_server_env(binary)
     cpu_threads = threads if threads and threads > 0 else (os.cpu_count() or 8)
+    slot_ctx = max(512, int(ctx or 2048))
     base_cmd = [
         str(binary),
         "-m",
@@ -540,7 +543,7 @@ def ensure_server(
         "--port",
         str(int(port)),
         "-c",
-        str(max(512, int(ctx or 2048))),
+        str(slot_ctx),
         "-t",
         str(cpu_threads),
         "-b",
@@ -558,6 +561,11 @@ def ensure_server(
         "--reasoning-budget",
         "0",
     ]
+    if gguf.name in SPLIT_CACHE_MODELS:
+        # Routing, the search decision and the answers run side by side; a shared
+        # cache makes them evict each other. ``-c`` is the total over all slots.
+        base_cmd[base_cmd.index("-c") + 1] = str(slot_ctx * CACHE_SLOTS)
+        base_cmd.extend(["-np", str(CACHE_SLOTS), "--swa-full"])
     # A projector is attached only where model_profile declares the pairing (built in
     # for the tested Gemma 4 E2B, or a descriptor beside the model). Never attach an
     # arbitrary GGUF from the model directory to another language model.

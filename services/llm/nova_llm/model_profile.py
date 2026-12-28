@@ -29,6 +29,9 @@ SIDECAR_SUFFIX = ".model.json"
 KNOWN_KEYS = frozenset({"mmproj"})
 # The pairing tested for the default model; used only when no descriptor exists.
 BUILTIN_PROJECTORS = {"gemma-4-E2B_q4_0-it.gguf": "gemma-4-E2B-it-mmproj.gguf"}
+# Models measured to answer sooner when every slot keeps its own prompt cache. It
+# multiplies the KV cache by the slot count, so an unmeasured model could run out of VRAM.
+SPLIT_CACHE_MODELS = frozenset({"gemma-4-E2B_q4_0-it.gguf"})
 
 
 def sidecar_path(gguf: Path) -> Path:
