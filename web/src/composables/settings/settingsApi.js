@@ -146,3 +146,11 @@ export async function parseJson(response) {
   const result = await parseDeferredJson(response)
   return result.data
 }
+
+export function pendingNotification(title, data) {
+  return {
+    type: 'info',
+    title,
+    message: data?.msg || '設定已儲存，待控制台與舞台皆斷線後套用'
+  }
+}

@@ -235,6 +235,7 @@
 
 <script setup>
 import { computed, ref } from 'vue'
+import { pendingNotification } from '../../composables/settings/settingsApi.js'
 import { useRuntimeSettings } from '../../composables/useRuntimeSettings'
 
 defineProps({
@@ -309,11 +310,7 @@ const handleApplyWeights = async () => {
   try {
     const result = await applyMusetalkWeights(selectedWeightsId.value)
     if (result?.pending) {
-      emit('notification', {
-        type: 'info',
-        title: '權重變更已排程',
-        message: result.msg || '設定已儲存，待控制台與舞台皆斷線後套用'
-      })
+      emit('notification', pendingNotification('權重變更已排程', result))
       return
     }
     emit('notification', {

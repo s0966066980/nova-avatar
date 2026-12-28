@@ -340,6 +340,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { useI18n } from '../../composables/useI18n'
+import { pendingNotification } from '../../composables/settings/settingsApi.js'
 import { useRuntimeSettings } from '../../composables/useRuntimeSettings'
 
 const props = defineProps({
@@ -460,11 +461,7 @@ const applyAvatarChange = async () => {
   try {
     const data = await applyAvatar()
     if (data?.pending) {
-      emit('notification', {
-        type: 'info',
-        title: '數位人變更已排程',
-        message: data.msg || '設定已儲存，待控制台與舞台皆斷線後套用'
-      })
+      emit('notification', pendingNotification('數位人變更已排程', data))
       return
     }
     emit('avatar-ready', data)

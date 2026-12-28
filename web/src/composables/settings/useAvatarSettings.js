@@ -109,14 +109,17 @@ const weightsDirty = computed(() => (
 function assignMusetalkWeights(raw, { preserveSelection = false } = {}) {
   const value = raw && typeof raw === 'object' ? raw : {}
   const active = typeof value.active === 'string' ? value.active : ''
+  const pending = typeof value.pending === 'string' ? value.pending : ''
   const items = Array.isArray(value.items) ? value.items : []
   const archived = Array.isArray(value.archived) ? value.archived : []
   musetalkWeights.active = active
   musetalkWeights.items = items
   musetalkWeights.archived = archived
-  runtime.avatar.musetalk_weights = { active, items, archived }
+  runtime.avatar.musetalk_weights = { active, pending, items, archived }
   if (!pendingSettings.items.includes('MuseTalk 權重')) {
     pendingWeightsId.value = ''
+  } else if (typeof value.pending === 'string') {
+    pendingWeightsId.value = pending
   }
   if (preserveSelection && items.some((item) => item.id === selectedWeightsId.value)) {
     return

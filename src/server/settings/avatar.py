@@ -38,6 +38,8 @@ register_dep("avatars_root", avatars_root)
 register_dep("list_avatar_characters", list_avatar_characters)
 register_dep("list_engines", list_engines)
 
+MUSETALK_WEIGHTS_PENDING_LABEL = "MuseTalk 權重"
+
 
 def video_output_snapshot(config) -> Dict[str, Any]:
     """Describe the next connection's output using the source image dimensions."""
@@ -133,10 +135,15 @@ def apply_avatar(config, engine: str, avatar_id: str, *, session_count: int) -> 
         lock.release()
 
 
-def musetalk_weights_snapshot(config) -> Dict[str, Any]:
-    """Return active, available, and archived MuseTalk UNet weights."""
+def musetalk_weights_snapshot(config, *, pending_id: str | None = None) -> Dict[str, Any]:
+    """Return active, pending, available, and archived MuseTalk UNet weights."""
+    if pending_id is None:
+        from src.server.deferred_settings import pending_payload
+
+        pending_id = str(pending_payload(MUSETALK_WEIGHTS_PENDING_LABEL).get("weights", "") or "")
     return {
         "active": str(getattr(getattr(config.model, "musetalk", None), "weights", "") or ""),
+        "pending": pending_id,
         "items": list_weights(),
         "archived": list_archived_weights(),
     }
@@ -235,6 +242,11 @@ def _reload_avatar(
     old_settings = deepcopy(config.model)
     scene_changed = False
 
+    def rollback() -> None:
+        config.model = old_settings
+        if scene_changed:
+            scene_service.select(getattr(config.stage, "background_id", ""))
+
     state.switching = True
     try:
         if load_model:
@@ -267,14 +279,10 @@ def _reload_avatar(
             "type_changed": type_changed,
         }
     except SettingsError:
-        config.model = old_settings
-        if scene_changed:
-            scene_service.select(getattr(config.stage, "background_id", ""))
+        rollback()
         raise
     except Exception as exc:
-        config.model = old_settings
-        if scene_changed:
-            scene_service.select(getattr(config.stage, "background_id", ""))
+        rollback()
         logger.exception("切換數字人失敗")
         raise SettingsError(f"切換數字人失敗: {exc}", status=500) from exc
     finally:

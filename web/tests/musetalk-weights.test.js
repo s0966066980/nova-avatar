@@ -240,3 +240,62 @@ test('權重回收桶支援復原與永久刪除（透過確認對話框）', as
   await settle()
   assert.deepEqual(sent[1], ['DELETE', '/api/avatar/musetalk/weights/deleted/anime_v1-deadbeef1234'])
 })
+
+test('重新載入設定後會從 musetalk_weights.pending 還原待套用徽章與刪除鎖定', async (t) => {
+  applyPendingSettings({ items: ['MuseTalk 權重'], error: '' })
+  applyAvatarSnapshot({
+    avatar: {
+      type: 'musetalk',
+      avatar_id: 'default_avatar',
+      face_detectors: [],
+      musetalk_weights: {
+        active: '',
+        pending: 'studio_v2',
+        items: sampleItems,
+        archived: []
+      }
+    },
+    video: { max_height: 0, height_options: [720, 0] },
+    avatar_quality: {},
+    engines: [{ id: 'musetalk', available: true }],
+    characters: []
+  })
+
+  const { pendingWeightsId } = useRuntimeSettings()
+  const view = mount(MusetalkWeightsPanel, {
+    active: true,
+    onNotification: () => {},
+    onRequestConfirm: () => {}
+  })
+  t.after(() => {
+    view.unmount()
+    resetState({ active: '', items: [], archived: [] })
+  })
+  await settle()
+
+  assert.equal(pendingWeightsId.value, 'studio_v2')
+  assert.match(textContent(view.root), /待套用/)
+
+  const deleteButtons = all(view.root, (node) => (
+    node.type === 'button' && String(node.props?.['aria-label'] || '').startsWith('刪除權重 ')
+  ))
+  // original "", custom "anime_v1" (enabled), pending "studio_v2" (disabled)
+  assert.deepEqual(deleteButtons.map((btn) => Boolean(btn.props.disabled)), [true, false, true])
+
+  // Clearing pending settings resets pendingWeightsId
+  applyPendingSettings({ items: [], error: '' })
+  applyAvatarSnapshot({
+    avatar: {
+      type: 'musetalk',
+      avatar_id: 'default_avatar',
+      face_detectors: [],
+      musetalk_weights: { active: 'studio_v2', pending: '', items: sampleItems, archived: [] }
+    },
+    video: { max_height: 0, height_options: [720, 0] },
+    avatar_quality: {},
+    engines: [{ id: 'musetalk', available: true }],
+    characters: []
+  })
+  await settle()
+  assert.equal(pendingWeightsId.value, '')
+})

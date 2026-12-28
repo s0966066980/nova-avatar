@@ -345,6 +345,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useI18n } from '../../composables/useI18n'
+import { pendingNotification } from '../../composables/settings/settingsApi.js'
 import { useRuntimeSettings } from '../../composables/useRuntimeSettings'
 import SpeechPathField from '../SpeechPathField.vue'
 import { speechPathPickerState } from '../../remoteAccess.js'
@@ -482,15 +483,11 @@ const handleApplyVad = async () => {
   try {
     const data = await applyVadSettings()
     if (data?.pending) {
-      emit('notification', {
-        type: 'info',
-        title: '收音設定已排程',
-        message: data.msg || '設定已儲存，待控制台與舞台皆斷線後套用'
-      })
+      emit('notification', pendingNotification('收音設定已排程', data))
     } else if (data.warmup_error) {
       emit('notification', { type: 'warning', title: 'VAD 設定已儲存，但預熱失敗', message: data.warmup_error })
     } else {
-      emit('notification', { type: 'success', title: 'VAD 設定已套用', message: data.enabled ? '已切換為全雙工 Silero VAD 偵測' : '已關閉自動偵測' })
+      emit('notification', { type: 'success', title: 'VAD 設定已套用', message: data.enabled ? '已切換為免按對話端點偵測' : '已關閉自動偵測' })
     }
   } catch (error) {
     emit('notification', { type: 'error', title: '無法套用 VAD 設定', message: error.message })
@@ -502,11 +499,7 @@ const applySpeechChange = async (kind) => {
     if (kind === 'stt') {
       const data = await applySttSettings()
       if (data?.pending) {
-        emit('notification', {
-          type: 'info',
-          title: '語音辨識變更已排程',
-          message: data.msg || '設定已儲存，待控制台與舞台皆斷線後套用'
-        })
+        emit('notification', pendingNotification('語音辨識變更已排程', data))
         return
       }
       emit('notification', { type: 'success', title: '語音辨識已切換', message: `使用 ${sttDraft.type} (${sttDraft.model_size})` })

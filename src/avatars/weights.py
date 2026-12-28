@@ -136,7 +136,8 @@ def purge_weights(archive_name: str) -> None:
     """Permanently erase one recycle-bin entry and its cached TensorRT directory."""
     source, weights_id = _archived(archive_name)
     shutil.rmtree(source)
-    shutil.rmtree(weights_trt_dir(weights_id), ignore_errors=True)
+    if not (weights_root() / weights_id).exists():
+        shutil.rmtree(weights_trt_dir(weights_id), ignore_errors=True)
 
 
 def weights_files(weights_id: str) -> tuple[Path, Path]:
@@ -189,7 +190,7 @@ def list_weights() -> list[dict[str, Any]]:
     items = [{**ORIGINAL, "trt_engine_ready": has_trt_engine("")}]
     root = weights_root()
     for folder in sorted(root.iterdir()) if root.is_dir() else []:
-        if not folder.is_dir() or not is_safe_avatar_id(folder.name):
+        if not folder.is_dir() or folder.is_symlink() or not is_safe_avatar_id(folder.name):
             continue
         try:
             weights_files(folder.name)

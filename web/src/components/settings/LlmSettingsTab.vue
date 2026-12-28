@@ -359,6 +359,7 @@
 <script setup>
 import { ref } from 'vue'
 import { useI18n } from '../../composables/useI18n'
+import { pendingNotification } from '../../composables/settings/settingsApi.js'
 import { useRuntimeSettings } from '../../composables/useRuntimeSettings'
 import { STORAGE_KEYS } from '../../storageKeys.js'
 
@@ -466,11 +467,7 @@ const handleApplyLlm = async () => {
   try {
     const data = await applyLlmModel()
     if (data?.pending) {
-      emit('notification', {
-        type: 'info',
-        title: '模型變更已排程',
-        message: data.msg || '設定已儲存，待控制台與舞台皆斷線後套用'
-      })
+      emit('notification', pendingNotification('模型變更已排程', data))
       return
     }
     emit('notification', { type: 'success', title: 'AI 模型已套用', message: `目前使用：${runtime.llm.model}` })

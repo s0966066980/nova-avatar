@@ -211,6 +211,41 @@ def test_delete_restore_and_purge_cleans_trt_cache(weights_env):
     assert not trt_dir.exists()
 
 
+def test_purge_archived_weights_preserves_trt_cache_when_live_weight_exists(weights_env):
+    weights, models_dir, _ = weights_env
+    _make_weight_set(models_dir, "anime")
+    trt_dir = weights.weights_trt_dir("anime")
+    trt_dir.mkdir(parents=True)
+    engine = weights.weights_trt_engine_path("anime")
+    engine.write_bytes(b"live-trt-engine")
+
+    weights.delete_weights("anime")
+    [entry] = weights.list_archived_weights()
+
+    # Re-upload a new live set with the same ID before purging the older archive.
+    _make_weight_set(models_dir, "anime")
+    weights.purge_weights(entry["archive_name"])
+
+    assert not weights.list_archived_weights()
+    assert trt_dir.is_dir()
+    assert engine.read_bytes() == b"live-trt-engine"
+
+
+def test_list_weights_skips_symlinks(weights_env, tmp_path: Path):
+    weights, models_dir, _ = weights_env
+    external = tmp_path / "external_weight"
+    external.mkdir()
+    (external / "unet.pth").write_bytes(b"weights")
+    (external / "musetalk.json").write_text(json.dumps(weights.INTERFACE), encoding="utf-8")
+
+    root = weights.weights_root()
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "linked").symlink_to(external, target_is_directory=True)
+    _make_weight_set(models_dir, "real")
+
+    assert [item["id"] for item in weights.list_weights()] == ["", "real"]
+
+
 def test_overrides_persists_musetalk_weights_without_breaking_mouth_quality(tmp_path: Path, monkeypatch):
     from src.avatars.mouth_quality import normalize_quality
     from src.config import overrides
