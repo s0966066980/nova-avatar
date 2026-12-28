@@ -35,6 +35,7 @@ export function stageHarness({
   microphoneDenied = false,
   respond = null,
   getUserMedia = null,
+  soundBlocked = () => false,
   showSurround = () => {},
 } = {}) {
   const elements = new Map()
@@ -56,7 +57,11 @@ export function stageHarness({
         dispatch(type) { handlers.get(type)?.({ preventDefault() {} }) },
         setAttribute() {},
         paused: true, muted: false, volume: 1,
-        async play() { this.paused = false; this.dispatch('playing') },
+        async play() {
+          if (soundBlocked()) throw Object.assign(new Error('play() refused'), { name: 'NotAllowedError' })
+          this.paused = false
+          this.dispatch('playing')
+        },
       })
     }
     return elements.get(id)

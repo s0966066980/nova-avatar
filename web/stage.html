@@ -419,6 +419,9 @@ See LICENSE and NOTICE.
     </section>
     <button class="board-reopen" id="boardReopen" type="button" hidden aria-pressed="false"><span class="board-reopen-icon" id="boardReopenIcon" aria-hidden="true">▣</span> <span id="boardReopenLabel">展開看板</span></button>
 
+    <button class="btn" id="soundBtn" type="button" hidden
+      style="position:absolute;top:64px;left:50%;transform:translateX(-50%);z-index:5;min-height:44px;white-space:nowrap;background:rgba(12,16,26,.86)">點一下開啟聲音</button>
+
     <button class="btn" id="roleReturn" type="button" hidden
       style="position:absolute;top:16px;left:16px;z-index:10;min-height:44px;max-width:calc(100% - 32px)">返回主數位人</button>
 
@@ -513,6 +516,7 @@ import {
     if($('boardLabel')) $('boardLabel').textContent=t('回答看板');
     veilAlt.textContent=t('開啟控制台');
     roleReturn.textContent=t('返回主數位人');
+    soundBtn.textContent=t('點一下開啟聲音');
     setMode(); refreshAffordance(); renderBoardItems(); applyBoardLayout();
   }
   function finishLanguageSwitch(locale, failed=false){
@@ -530,7 +534,7 @@ import {
   let speaking=false;        // 數字人正在說話
   let roleState={enabled:false};
   let captureWanted=false;
-  const roleReturn=$('roleReturn');
+  const roleReturn=$('roleReturn'), soundBtn=$('soundBtn');
   roleReturn.addEventListener('click',()=>send({type:'role_return'}));
   const kiosk = isKioskMode(window.location.search);
   let reconnectTimer=null, reconnectAttempt=0;
@@ -754,10 +758,18 @@ import {
     return true;
   }
   function reportStageReady(){
+    if(!video.paused) soundBtn.hidden=true;
     send({type:'stage_ready', audible:live && !video.paused && !video.muted && video.volume > 0,
       microphone:Boolean(micStream?.getAudioTracks().some(t => t.readyState === 'live' && !t.muted)),
       interaction:!autoPaused});
   }
+  // 瀏覽器可能拒絕未經點擊的有聲播放；露出按鈕，讓訪客點一下開始播放。
+  async function resumePlayback(){
+    try{ await video.play(); }
+    catch(error){ if(error?.name === 'NotAllowedError') soundBtn.hidden=false; }
+    reportStageReady();
+  }
+  soundBtn.addEventListener('click', resumePlayback);
   for(const event of ['playing','pause','volumechange','emptied']) video.addEventListener(event, reportStageReady);
   function setCapture(enabled, finalize=false){
     captureWanted=Boolean(enabled);
@@ -1054,6 +1066,8 @@ import {
       sessionId = data.sessionid; composerState.sessionId=sessionId;
       if(data.conversation) finishLanguageSwitch(data.conversation.locale);
       await peer.setRemoteDescription(new RTCSessionDescription({sdp:data.sdp, type:data.type}));
+      // 重連會換掉 srcObject，每次都要重新要求播放。不等待：影像到達前 play() 不會完成。
+      if(!stale()) resumePlayback();
     }catch(err){
       if(stale()) return;
       if(err?.name === 'TimeoutError'){ connectTimedOut(attempt); return; }
@@ -1079,6 +1093,7 @@ import {
     micStream?.getTracks().forEach(t => t.stop());
     micStream = null;
     video.srcObject = null;
+    soundBtn.hidden = true;
     setVisual('idle');
     refreshAffordance();
   }
@@ -1160,7 +1175,6 @@ import {
     await syncVadMode();
     await syncStageSettings();
     await connect();
-    try{ await video.play(); reportStageReady(); }catch{ reportStageReady(); }
   }
   veilBtn.onclick = () => startSession();
   entryLanguages.querySelectorAll('[data-locale]').forEach(button=>{button.onclick=()=>startSession(button.dataset.locale);});

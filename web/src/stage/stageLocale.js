@@ -17,7 +17,7 @@ const english = {
   'voice_unavailable': 'The selected voice is unavailable. Previous settings were kept. Please try again.',
   '選擇語言即可進入，瀏覽器會詢問麥克風權限。': 'Choose your language to enter. Your browser will ask for microphone access.',
   '準備中': 'Preparing', '收音': 'Microphone', '回答看板': 'Answer board',
-  '啟用麥克風': 'Enable microphone',
+  '啟用麥克風': 'Enable microphone', '點一下開啟聲音': 'Tap to turn on sound',
   '角色轉場中，請稍候': 'Switching avatars. Please wait.', '返回主數位人': 'Return to the main avatar',
   '關閉看板': 'Close board', '展開看板': 'Show board', '收合看板': 'Hide board',
   '連線中': 'Connecting', '自動收音': 'Hands-free', '自動收音・已暫停': 'Hands-free · paused',

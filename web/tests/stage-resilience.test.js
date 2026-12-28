@@ -135,8 +135,36 @@ test('kiosk 連線失敗後通道關閉不會額外拉長退避時間', async ()
   assert.equal(stage.pending(kioskReconnectDelayMs(1)).length, 0)
 })
 
+test('瀏覽器拒絕有聲播放時露出按鈕，點一下開始播放後收起', async () => {
+  let blocked = true
+  const stage = stageHarness({ soundBlocked: () => blocked })
+  await stage.connect()
+  await flush()
+  assert.equal(stage.element('soundBtn').hidden, false)
+  blocked = false
+  stage.element('soundBtn').dispatch('click')
+  await flush()
+  assert.equal(stage.element('soundBtn').hidden, true)
+  assert.equal(stage.sent.filter(message => message.type === 'stage_ready').at(-1).audible, true)
+})
+
+test('自動重連後再次要求播放；被拒絕時同樣露出按鈕', async () => {
+  let blocked = false
+  const stage = stageHarness({ soundBlocked: () => blocked })
+  await stage.connect()
+  await flush()
+  assert.equal(stage.element('soundBtn').hidden, true)
+  stage.channel.onclose()
+  blocked = true
+  stage.element('video').paused = true
+  await stage.elapse(RETRY_MS)
+  await flush()
+  assert.equal(offerCount(stage), 2)
+  assert.equal(stage.element('soundBtn').hidden, false)
+})
+
 test('逾時提示有英文介面文字', () => {
-  for (const text of ['連線逾時', '連線時間過長，正在自動重新連線。']) {
+  for (const text of ['點一下開啟聲音', '連線逾時', '連線時間過長，正在自動重新連線。']) {
     assert.notEqual(stageText(text, 'en-US'), text)
   }
 })
