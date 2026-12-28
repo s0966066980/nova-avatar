@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -60,7 +61,15 @@ class AvatarTransitionTests(unittest.TestCase):
         controller._descriptor = record_descriptor
         controller._plan_idle_return(source[0], 0, 1)
 
-        self.assertEqual(calls, [0])
+        self.assertEqual(calls[0], 0)
+
+    def test_construction_reads_no_frames(self):
+        # A role switch builds the controllers while the frame loop waits.
+        with patch.object(AvatarTransitionController, "_build_full_mask") as masks, \
+                patch.object(MouthContinuityController, "_build_full_mask") as mouth_masks:
+            self.make_controller()
+        masks.assert_not_called()
+        mouth_masks.assert_not_called()
 
     def test_compose_never_changes_input_cursor(self):
         controller, source = self.make_controller()

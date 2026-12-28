@@ -71,7 +71,10 @@ class Audio2Feature():
         input_feature = self.feature_extractor(
             wav_data,
             return_tensors="pt",
-            sampling_rate=16000
+            sampling_rate=16000,
+            # On the CPU this costs 4-8 ms per batch and depends on torch's
+            # process-wide thread count, which importing silero_vad changes.
+            device=device.type,
         ).input_features
         input_feature = input_feature.to(device).to(weight_dtype)
         whisper_feature = self.whisper.encoder(input_feature, output_hidden_states=True).hidden_states

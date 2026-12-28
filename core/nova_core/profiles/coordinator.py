@@ -130,8 +130,8 @@ class ConversationRoles:
         profile = self.profiles[profile_id]
         config = profile_config(self.base_config, profile)
         config.conversation_snapshot = True
-        # Building per-avatar continuity controllers touches many frames. Keep
-        # RTP pacing on the event loop while the asset lock fences the renderer.
+        # Binding waits for the asset lock, which the renderer holds while it
+        # composes a frame. Keep RTP pacing on the event loop meanwhile.
         await _bind_avatar(voice.avatar, config, self.assets[profile["avatar_id"]])
         self._finish_binding(voice, profile_id)
 

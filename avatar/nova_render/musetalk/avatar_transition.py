@@ -51,7 +51,9 @@ class AvatarTransitionController:
         self.micro_crossfade_fullframe_max_diff = float(micro_crossfade_fullframe_max_diff)
         self.opening_frames = max(1, int(opening_frames))
         self._full_masks = BoundedFrameMasks(len(self._source_frames), self._build_full_mask)
-        self._source_pose_descriptors = tuple(self._descriptor(f, i) for i, f in enumerate(self._source_frames))
+        # Built on first use: a role switch constructs this controller while the
+        # frame loop waits, and each reply ending reads only a few descriptors.
+        self._source_pose_descriptors = BoundedFrameMasks(len(self._source_frames), self._source_descriptor)
         self._lock = RLock()
         self.reset()
 
@@ -190,6 +192,9 @@ class AvatarTransitionController:
             return 0, 0, width, height
         fw, fh = x1 - x0, y1 - y0
         return max(0, int(x0 - fw * .6)), max(0, int(y0 - fh * .25)), min(width, int(x1 + fw * .6)), min(height, int(y1 + fh * 1.2))
+
+    def _source_descriptor(self, index):
+        return self._descriptor(self._source_frames[index], index)
 
     def _descriptor(self, frame, index):
         image = np.asarray(frame)
