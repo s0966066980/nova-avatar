@@ -153,8 +153,6 @@ def create_app():
         client_max_size=1024**2*513,
         middlewares=[_gzip_middleware],
     )
-    from src.server.routes.presentation import register as register_presentation
-    register_presentation(app)
     from src.server.routes.attachments import register as register_attachments
     register_attachments(app)
 

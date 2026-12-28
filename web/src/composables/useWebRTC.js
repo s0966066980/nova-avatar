@@ -3,7 +3,6 @@
 
 import { newClientId, releaseSession, avatarIsReady } from '../sessionTransport.js'
 import { configureReplyPlayout } from '../replyPlayout.js'
-import { mountPresentation, presentationPlayer } from '../prerecordedPlayer.js'
 
 // One peer connection carries avatar A/V, the microphone uplink and voice events.
 export function useWebRTC(options = {}) {
@@ -198,8 +197,6 @@ export function useWebRTC(options = {}) {
         const message = JSON.parse(event.data)
         if (!Number.isFinite(message.seq) || message.seq <= lastEventSequence) return
         lastEventSequence = message.seq
-        if (message.type === 'presentation_changing') { scheduleReconnect(); return }
-        presentationPlayer(document.getElementById('video'))?.receive(message)
         if (onVoiceEvent) onVoiceEvent(message)
       } catch (error) {
         console.warn('Ignored invalid voice event', error)
@@ -268,8 +265,6 @@ export function useWebRTC(options = {}) {
         type: data.type
       }))
       checkCurrent()
-      if (video) await mountPresentation(video, data.presentation, (message) => { if(isCurrent()) onNotification?.(message, 'error') }, peer)
-      checkCurrent()
       return sessionIdValue
     } catch (error) {
       if (isCurrent()) {
@@ -295,7 +290,6 @@ export function useWebRTC(options = {}) {
   function disposeConnection(manual = true) {
     generation += 1
     if (sessionIdValue) releasePromise = releaseSession(sessionIdValue, clientId)
-    presentationPlayer(document.getElementById('video'))?.dispose()
     if (manual) {
       startPromise = null
       shouldReconnect = false

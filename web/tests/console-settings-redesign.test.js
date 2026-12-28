@@ -5,21 +5,10 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
-const prerecordedPanel = readFileSync(new URL('../src/components/PrerecordedAvatarPanel.vue', import.meta.url), 'utf8')
 const settingsPanel = readFileSync(new URL('../src/components/SettingsPanel.vue', import.meta.url), 'utf8')
 const avatarTab = readFileSync(new URL('../src/components/settings/AvatarSettingsTab.vue', import.meta.url), 'utf8')
 const systemPrefsTab = readFileSync(new URL('../src/components/settings/SystemPrefsTab.vue', import.meta.url), 'utf8')
 const app = readFileSync(new URL('../src/App.vue', import.meta.url), 'utf8')
-
-test('PrerecordedAvatarPanel 支援切換即時嘴型與預錄呈現，並保留素材管理與背景預覽', () => {
-  assert.match(prerecordedPanel, /<legend>這位數位人的呈現方式<\/legend>/)
-  assert.match(prerecordedPanel, /value="musetalk"/)
-  assert.match(prerecordedPanel, /value="prerecorded"/)
-  assert.match(prerecordedPanel, /套用呈現方式/)
-  assert.match(prerecordedPanel, /v-for="slot in \['idle', 'talking'\]"/)
-  assert.match(prerecordedPanel, /預覽待機與背景/)
-  assert.match(prerecordedPanel, /預覽說話與背景/)
-})
 
 test('SettingsPanel 重構為五大重點分類與頂部水平子分頁，並於系統偏好提供還原介面偏好', () => {
   for (const pillar of [
@@ -40,7 +29,8 @@ test('SettingsPanel 重構為五大重點分類與頂部水平子分頁，並於
   assert.match(systemPrefsTab, /還原控制台介面偏好/)
   assert.match(systemPrefsTab, /emit\('request-reset'\)/)
 
-  assert.match(avatarTab, /v-if="subTab === 'prerecorded'"/)
+  assert.doesNotMatch(avatarTab, /prerecorded/i)
+  assert.doesNotMatch(settingsPanel, /id: 'prerecorded'/)
   assert.match(avatarTab, /selectEngine\('musetalk'\)/)
 })
 

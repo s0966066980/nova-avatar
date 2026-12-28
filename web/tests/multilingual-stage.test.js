@@ -226,9 +226,6 @@ function stageMultilingualHarness() {
     avatarIsReady: async () => true,
     downloadMedia: async () => {},
     configureReplyPlayout: () => () => {},
-    mountPresentation: () => {},
-    presentationPlayer: () => ({ dispose() {}, receive() {} }),
-    exportSceneRecording: async () => ({}),
     document: {
       getElementById: (id) => id === 'scene-record-controls' ? null : element(id),
       createElement: (tag) => makeNode('', tag),

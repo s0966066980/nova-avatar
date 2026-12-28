@@ -200,11 +200,11 @@ def check_commercial_profile() -> None:
 
     if cfg.model.type != "musetalk":
         _fail("commercial review profile 必須選用 musetalk")
-    presentation_mode = cfg.model.presentation_modes.get(cfg.model.avatar_id)
-    if presentation_mode != "prerecorded":
+    custom_weights = getattr(cfg.model.musetalk, "weights", "")
+    if custom_weights:
         _fail(
-            "commercial review profile Phase A 基線必須將 "
-            f"{cfg.model.avatar_id!r} 設為 prerecorded 呈現（目前為 {presentation_mode!r}）"
+            "commercial review profile 必須使用原始官方 MuseTalk 權重 "
+            f"(weights 需為空，目前為 {custom_weights!r})"
         )
     if cfg.asr.type != "whisper" or cfg.asr.model_size != "small":
         _fail(
@@ -218,7 +218,7 @@ def check_commercial_profile() -> None:
         )
     print(
         f"{OK} 商業審查設定檔基線正常 "
-        f"({cfg.model.type}:{presentation_mode} / {cfg.asr.type}:{cfg.asr.model_size} / {cfg.llm.provider}:{cfg.llm.model})"
+        f"({cfg.model.type}:realtime / {cfg.asr.type}:{cfg.asr.model_size} / {cfg.llm.provider}:{cfg.llm.model})"
     )
 
 

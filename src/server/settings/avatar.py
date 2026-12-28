@@ -1,7 +1,7 @@
 # Copyright (c) 2026 HongXian0903
 # SPDX-License-Identifier: Apache-2.0
 
-"""Avatar character catalog, presentation mode, video output, and MuseTalk quality settings."""
+"""Avatar character catalog, video output, and MuseTalk quality settings."""
 from __future__ import annotations
 
 import gc
@@ -18,7 +18,6 @@ from src.avatars.catalog import (
     list_engines,
 )
 from src.avatars.mouth_quality import QualityError, apply_quality_to_model, quality_from_model
-from src.avatars.presentation import mode as presentation_mode
 from src.avatars.video_output import output_dimensions
 from src.server.settings.common import (
     _SWITCH_LOCK,
@@ -91,7 +90,7 @@ def apply_avatar(config, engine: str, avatar_id: str, *, session_count: int) -> 
     characters = resolve_dep("list_avatar_characters", list_avatar_characters)()
     engines = {item["id"]: item for item in resolve_dep("list_engines", list_engines)(characters)}
     engine_info = engines[engine]
-    if not engine_info["available"] and presentation_mode(config, avatar_id) != "prerecorded":
+    if not engine_info["available"]:
         raise SettingsError(engine_info["message"] or f"{engine} 當前不可用")
 
     match = next((item for item in characters if item["id"] == avatar_id), None)
@@ -151,10 +150,8 @@ def _reload_avatar(config, engine: str, avatar_id: str) -> Dict[str, Any]:
     type_changed = (
         config.model.type != engine
         or state.model is None
-        or presentation_mode(pending) == "prerecorded"
     )
     old_settings = deepcopy(config.model)
-    old_preview_only = scene_service._preview_only
     scene_changed = False
 
     state.switching = True
@@ -164,8 +161,7 @@ def _reload_avatar(config, engine: str, avatar_id: str) -> Dict[str, Any]:
         else:
             new_model, new_avatar = state.model, load_avatar_data(pending)
 
-        scene_options = {"preview_only": True} if presentation_mode(pending) == "prerecorded" else {}
-        scene_service.select(getattr(pending.stage, "background_id", ""), **scene_options)
+        scene_service.select(getattr(pending.stage, "background_id", ""))
         scene_changed = True
         apply_engine_paths(config, engine, avatar_id)
         config.model.type = engine
@@ -174,9 +170,7 @@ def _reload_avatar(config, engine: str, avatar_id: str) -> Dict[str, Any]:
 
         old_model, old_avatar = state.model, state.avatar
         state.model, state.avatar = new_model, new_avatar
-        state.model_ready = new_avatar is not None and (
-            presentation_mode(pending) == "prerecorded" or new_model is not None
-        )
+        state.model_ready = new_avatar is not None and new_model is not None
 
         if type_changed and old_model is not new_model:
             del old_model, old_avatar
@@ -192,12 +186,12 @@ def _reload_avatar(config, engine: str, avatar_id: str) -> Dict[str, Any]:
     except SettingsError:
         config.model = old_settings
         if scene_changed:
-            scene_service.select(getattr(config.stage, "background_id", ""), preview_only=old_preview_only)
+            scene_service.select(getattr(config.stage, "background_id", ""))
         raise
     except Exception as exc:
         config.model = old_settings
         if scene_changed:
-            scene_service.select(getattr(config.stage, "background_id", ""), preview_only=old_preview_only)
+            scene_service.select(getattr(config.stage, "background_id", ""))
         logger.exception("切換數字人失敗")
         raise SettingsError(f"切換數字人失敗: {exc}", status=500) from exc
     finally:

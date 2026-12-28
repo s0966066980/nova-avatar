@@ -96,15 +96,13 @@
           aria-labelledby="railTab-avatar-stage"
         >
           <AvatarSettingsTab
-            v-show="activeSubTabs['avatar-stage'] === 'character' || activeSubTabs['avatar-stage'] === 'prerecorded'"
-            :active="activeSettingsTab === 'avatar-stage' && (activeSubTabs['avatar-stage'] === 'character' || activeSubTabs['avatar-stage'] === 'prerecorded')"
-            :sub-tab="activeSubTabs['avatar-stage'] === 'prerecorded' ? 'prerecorded' : 'character'"
+            v-show="activeSubTabs['avatar-stage'] === 'character'"
+            :active="activeSettingsTab === 'avatar-stage' && activeSubTabs['avatar-stage'] === 'character'"
             :is-connected="isConnected"
             @notification="forwardNotification"
             @avatar-ready="emit('avatar-ready', $event)"
             @request-disconnect="emit('request-disconnect')"
             @request-confirm="openConfirm"
-            @open-prerecorded="selectSubTab('avatar-stage', 'prerecorded')"
           />
 
           <StageSettingsTab
@@ -326,7 +324,6 @@ const LEGACY_TAB_MAP = {
   rules: ['ai-greeting', 'rules'],
   greeting: ['ai-greeting', 'greeting'],
   avatar: ['avatar-stage', 'character'],
-  prerecorded: ['avatar-stage', 'prerecorded'],
   background: ['avatar-stage', 'background'],
   stage: ['avatar-stage', 'board'],
   voice: ['voice', 'vad'],
@@ -387,7 +384,6 @@ const settingsTabs = computed(() => [
     dirty: Boolean(avatarDirty.value || videoDirty.value || qualityDirty.value || stageDirty.value),
     subTabs: [
       { id: 'character', label: '角色與引擎', icon: 'bi bi-cpu', dirty: Boolean(avatarDirty.value || videoDirty.value || qualityDirty.value) },
-      { id: 'prerecorded', label: '預錄素材', icon: 'bi bi-film', dirty: false },
       { id: 'background', label: '演播場景背景', icon: 'bi bi-image', dirty: false },
       { id: 'board', label: '看板與字幕排版', icon: 'bi bi-layout-wtf', dirty: Boolean(stageDirty.value) }
     ]

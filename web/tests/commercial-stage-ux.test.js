@@ -7,7 +7,6 @@ import vm from 'node:vm'
 import test from 'node:test'
 import { normalizeStageLocale, stageText, stageItemCount, stageErrorGuidance, stageExportProgress } from '../src/stageLocale.js'
 import { configureReplyPlayout } from '../src/replyPlayout.js'
-import { mountPresentation, presentationPlayer, exportSceneRecording } from '../src/prerecordedPlayer.js'
 
 const app = readFileSync(new URL('../src/App.vue', import.meta.url), 'utf8')
 const settingsPanel = readFileSync(
@@ -103,7 +102,6 @@ function stageUxHarness({
     avatarIsReady: async () => true,
     downloadMedia: async () => {},
     configureReplyPlayout,
-    mountPresentation, presentationPlayer, exportSceneRecording,
     document: {
       getElementById: (id) => id === 'scene-record-controls' ? elements.get(id) || null : element(id),
       createElement: (tag) => makeNode('', tag),

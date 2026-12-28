@@ -8,17 +8,8 @@
     role="tabpanel"
     aria-labelledby="railTab-avatar"
   >
-    <PrerecordedAvatarPanel
-      v-if="subTab === 'prerecorded'"
-      style="grid-column: 1 / -1;"
-      :avatar-id="selectedAvatarId"
-      :engine="selectedEngine"
-      :is-current="selectedAvatarId === runtime.avatar.avatar_id"
-      @applied="loadRuntimeSettings"
-      @loaded="onPresentationLoaded"
-    />
     <!-- 左欄：演算法引擎與貼回畫質參數 -->
-    <section v-show="subTab === 'character'" class="setting-card">
+    <section class="setting-card">
       <div class="card-title-row">
         <div>
           <div class="card-title-text"><i class="bi bi-layers-fill"></i> MuseTalk 即時嘴型與畫質設定</div>
@@ -170,7 +161,7 @@
     </section>
 
     <!-- 右欄：滿板大縮圖角色相簿與匯入 -->
-    <section v-show="subTab === 'character'" class="setting-card">
+    <section class="setting-card">
       <div class="card-title-row">
         <div>
           <div class="card-title-text"><i class="bi bi-person-bounding-box"></i> 現有數位人角色庫</div>
@@ -319,15 +310,13 @@
 import { computed, ref } from 'vue'
 import { useI18n } from '../../composables/useI18n'
 import { useRuntimeSettings } from '../../composables/useRuntimeSettings'
-import PrerecordedAvatarPanel from '../PrerecordedAvatarPanel.vue'
 
 const props = defineProps({
   active: { type: Boolean, default: false },
-  isConnected: { type: Boolean, default: false },
-  subTab: { type: String, default: 'character' }
+  isConnected: { type: Boolean, default: false }
 })
 
-const emit = defineEmits(['notification', 'avatar-ready', 'request-disconnect', 'request-confirm', 'open-prerecorded'])
+const emit = defineEmits(['notification', 'avatar-ready', 'request-disconnect', 'request-confirm'])
 
 const { t } = useI18n()
 const {
@@ -363,9 +352,6 @@ const {
   selectEngine,
   selectCharacter
 } = useRuntimeSettings()
-
-const selectedPresentation = ref('musetalk')
-const onPresentationLoaded = (value) => { selectedPresentation.value = value.mode }
 
 const importFile = ref(null)
 const importAvatarId = ref('')

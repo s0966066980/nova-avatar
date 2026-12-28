@@ -13,7 +13,9 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(
 
 import json
 import argparse
+import shutil
 import time
+from pathlib import Path
 from threading import Thread
 import torch.multiprocessing as mp
 
@@ -298,6 +300,31 @@ def _start_llamacpp_server_boot(config) -> tuple[Thread, dict] | None:
     return worker, outcome
 
 
+def cleanup_legacy_prerecorded_dirs(root: Path | None = None) -> int:
+    """Remove leftover real data/avatars/*/prerecorded/ directories on startup."""
+    if root is None:
+        from src.avatars.catalog import avatars_root
+
+        root = avatars_root()
+    root_path = Path(root)
+    if not root_path.exists() or not root_path.is_dir():
+        return 0
+    removed = 0
+    for child in sorted(root_path.iterdir()):
+        if child.name == ".deleted" or child.is_symlink() or not child.is_dir():
+            continue
+        legacy_dir = child / "prerecorded"
+        if legacy_dir.is_symlink() or not legacy_dir.is_dir():
+            continue
+        try:
+            shutil.rmtree(legacy_dir)
+            removed += 1
+            logger.info("已清理舊版預錄素材目錄: %s", legacy_dir)
+        except OSError as exc:
+            logger.warning("清理舊版預錄素材目錄失敗 (%s): %s", legacy_dir, exc)
+    return removed
+
+
 def main():
     """主啟動函式"""
     # 設定 multiprocessing 啟動方式
@@ -319,15 +346,12 @@ def main():
     # 載入配置
     state.config_path = args.config
     state.config = load_config(config_file=args.config)
-    from src.server.presentation_jobs import recover_pending
-    recover_pending()
+    cleanup_legacy_prerecorded_dirs()
     logger.info(f"已載入配置: {state.config}")
     from src.scene.service import SceneError, scene_service
-    from src.avatars.presentation import mode
 
     try:
-        scene_options = {"preview_only": True} if mode(state.config) == "prerecorded" else {}
-        scene_service.select(getattr(state.config.stage, "background_id", ""), **scene_options)
+        scene_service.select(getattr(state.config.stage, "background_id", ""))
     except SceneError as exc:
         logger.warning("未能載入已選舞台背景：%s", exc)
         state.config.stage.background_id = ""
@@ -356,10 +380,6 @@ def main():
     engine = state.config.model.type
     avatar_id = state.config.model.avatar_id
     bootable, reason = avatar_bootable(engine, avatar_id)
-    from src.avatars.presentation import mode, snapshot
-    if mode(state.config) == "prerecorded":
-        presentation = snapshot(state.config)
-        bootable, reason = presentation["ready"], presentation["reason"]
     if bootable:
         logger.info(f"正在載入數字人: {engine} / {avatar_id}")
         try:

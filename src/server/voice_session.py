@@ -773,9 +773,6 @@ class VoiceTurnSession:
     def _on_mode_event(self, turn_id: str, mode) -> None:
         events.on_mode_event(self, turn_id, mode)
 
-    def on_output_audio_clock(self, active, media_seconds, eventpoint) -> None:
-        events.on_output_audio_clock(self, active, media_seconds, eventpoint)
-
     def _emit(
         self, event_type: str, *, turn_id: Optional[str] = None, **payload
     ) -> None:

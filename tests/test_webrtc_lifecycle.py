@@ -119,14 +119,13 @@ def test_cancelled_offer_waits_for_worker_then_releases_reservation(rtc, monkeyp
     asyncio.run(run())
 
 
-def test_switch_cleanup_notifies_and_closes_both_presenters(rtc):
+def test_close_sessions_closes_both_presenters(rtc):
     async def run():
         await webrtc.offer(rtc.request('console', client_id='console-tab'))
         await webrtc.offer(rtc.request('stage', client_id='stage-tab'))
-        await webrtc.close_sessions(presentation_change=True)
+        await webrtc.close_sessions()
         assert not state.avatar_streams and not state.pcs
         for voice in rtc.voices:
-            voice._emit.assert_called_once_with('presentation_changing')
             voice.close.assert_awaited_once()
     asyncio.run(run())
 

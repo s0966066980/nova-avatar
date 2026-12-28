@@ -91,8 +91,9 @@ def dict_to_config(config_dict: Dict) -> Config:
         k: v
         for k, v in model_dict.items()
         # ernerf / talkinggaussian / wav2lip: sections of avatar engines removed
-        # in 2026; saved settings may still carry them.
-        if k not in ['ernerf', 'talkinggaussian', 'wav2lip', 'musetalk']
+        # in 2026; presentation_modes: legacy prerecorded presentation field
+        # removed in 2026. Saved settings may still carry them.
+        if k not in ['ernerf', 'talkinggaussian', 'wav2lip', 'musetalk', 'presentation_modes']
     }
     model_config = ModelConfig(
         **model_dict_for_init,

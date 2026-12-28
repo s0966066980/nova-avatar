@@ -171,47 +171,42 @@ class StageIdleResetTests(unittest.IsolatedAsyncioTestCase):
 
         clear.assert_not_called()
 
-    async def test_normal_playback_and_tail_guard_finish_before_reset_in_jetson_modes(self):
-        for presentation in ("musetalk", "prerecorded"):
-            for turn_kind in ("streaming", "read_aloud"):
-                with self.subTest(presentation=presentation, turn_kind=turn_kind):
-                    session, events = self.make_session()
-                    session.config.model = SimpleNamespace(
-                        avatar_id="avatar", presentation_modes={"avatar": presentation},
-                    )
+    async def test_normal_playback_and_tail_guard_finish_before_reset_in_realtime_mode(self):
+        for turn_kind in ("streaming", "read_aloud"):
+            with self.subTest(turn_kind=turn_kind):
+                session, events = self.make_session()
+                session.config.model = SimpleNamespace(avatar_id="avatar")
 
-                    def reply(_text, avatar, **kwargs):
-                        if kwargs["stream_to_avatar"]:
-                            avatar.put_msg_txt(REPLY, kwargs["datainfo"])
-                        return REPLY
+                def reply(_text, avatar, **kwargs):
+                    if kwargs["stream_to_avatar"]:
+                        avatar.put_msg_txt(REPLY, kwargs["datainfo"])
+                    return REPLY
 
-                    with patch("src.server.voice_session.clear_session_history") as clear:
-                        if turn_kind == "read_aloud":
-                            await session.start_read_aloud_turn(REPLY)
-                        else:
-                            with patch("src.server.voice_session.llm_response", side_effect=reply):
-                                await session.start_text_turn("上一位訪客的問題")
-                                await session._turn_task
-                        eventpoint = session.avatar.messages[0][1]
-                        session.on_output_audio(True)
-                        session.on_output_audio_frame(eventpoint, True)
-                        session.on_output_audio_frame({**eventpoint, "fragment_end": True}, True)
-                        session.on_output_audio_clock(True, 1.0, eventpoint)
-                        await self.settle()
-                        clear.assert_not_called()
-                        for _ in range(3):
-                            session.on_output_audio(False)
-                        session.on_output_audio_clock(False, 1.1, eventpoint)
-                        await asyncio.sleep(DELAY)
-                        clear.assert_not_called()
-                        await session._tail_task
-                        clear.assert_not_called()
-                        await self.settle()
-                        clear.assert_called_once_with(7)
+                with patch("src.server.voice_session.clear_session_history") as clear:
+                    if turn_kind == "read_aloud":
+                        await session.start_read_aloud_turn(REPLY)
+                    else:
+                        with patch("src.server.voice_session.llm_response", side_effect=reply):
+                            await session.start_text_turn("上一位訪客的問題")
+                            await session._turn_task
+                    eventpoint = session.avatar.messages[0][1]
+                    session.on_output_audio(True)
+                    session.on_output_audio_frame(eventpoint, True)
+                    session.on_output_audio_frame({**eventpoint, "fragment_end": True}, True)
+                    await self.settle()
+                    clear.assert_not_called()
+                    for _ in range(3):
+                        session.on_output_audio(False)
+                    await asyncio.sleep(DELAY)
+                    clear.assert_not_called()
+                    await session._tail_task
+                    clear.assert_not_called()
+                    await self.settle()
+                    clear.assert_called_once_with(7)
 
-                    self.assertEqual(events[-1]["type"], "conversation_reset")
-                    self.assertTrue(session._gate_open)
-                    await session.close()
+                self.assertEqual(events[-1]["type"], "conversation_reset")
+                self.assertTrue(session._gate_open)
+                await session.close()
 
     async def test_reset_clears_real_history_and_board_only_for_the_stage_session(self):
         session, _events = self.make_session()

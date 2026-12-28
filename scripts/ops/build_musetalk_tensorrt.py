@@ -183,7 +183,6 @@ def build_calibration_samples(
     audio_proc = Audio2Feature(model_path=str(DEFAULT_WHISPER_DIR))
 
     candidate_media = [
-        avatar_dir / "prerecorded" / "talking.mp4",
         REPO_ROOT / "result.mp4",
         avatar_dir / "source.mp4",
     ]

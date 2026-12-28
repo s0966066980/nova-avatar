@@ -415,10 +415,10 @@ See LICENSE and NOTICE.
                 <button
                   class="btn-stage-sub"
                   @click="isRecording ? handleStopRecord() : handleStartRecord()"
-                  :disabled="!isConnected || recordExportProgress !== null"
+                  :disabled="!isConnected"
                 >
                   <i class="bi bi-record-circle" :style="{ color: isRecording ? 'var(--danger)' : '' }"></i>
-                  {{ recordExportProgress !== null ? `正在匯出 ${recordExportProgress}%` : isRecording ? '停止錄影' : '開始錄影' }}
+                  {{ isRecording ? '停止錄影' : '開始錄影' }}
                 </button>
 
                 <button
@@ -498,7 +498,6 @@ import { useWebRTC } from './composables/useWebRTC'
 import { useI18n } from './composables/useI18n'
 import { useRuntimeSettings } from './composables/useRuntimeSettings'
 import { avatarScenePreviewUrl } from './scenePreview.js'
-import { presentationPlayer, exportSceneRecording } from './prerecordedPlayer.js'
 import { downloadMedia } from './mediaDownload.js'
 import { applyTurnCommitted } from './consoleTurnCommit.js'
 import { applyConsoleBoardEvent, createConsoleBoardState } from './consoleBoardState.js'
@@ -574,7 +573,6 @@ const renderMarkdown = (text) => {
 const sessionId = ref(0)
 const connectionStatus = ref('disconnected')
 const isRecording = ref(false)
-const recordExportProgress = ref(null)
 const activeMode = ref('chat')
 const chatInput = ref('')
 const composerRef = ref(null)
@@ -685,9 +683,7 @@ const currentAvatarLabel = computed(() => {
 })
 
 const currentPresentationLabel = computed(() => {
-  const mode = runtime.avatar?.presentation
-  if (mode === 'prerecorded') return '預錄呈現'
-  if (mode === 'musetalk' || runtime.avatar?.type === 'musetalk') return '即時嘴型'
+  if (runtime.avatar?.type === 'musetalk') return '即時嘴型'
   return runtime.avatar?.type || '待命'
 })
 
@@ -1295,28 +1291,6 @@ const handleStopConnection = () => {
 }
 
 const handleStartRecord = async () => {
-  const player = presentationPlayer(document.getElementById('video'))
-  if (player) {
-    try {
-      player.startRecording(async (blob) => {
-        isRecording.value = false
-        recordExportProgress.value = 0
-        showNotification('正在保存並匯出 MP4…', 'info')
-        try {
-          const result = await exportSceneRecording(blob, (job) => { recordExportProgress.value = job.progress })
-          lastRecordFile.value = { filename: result.filename }
-          showNotification('MP4 已完成，可以下載錄影', 'success')
-        } catch (error) {
-          const url = URL.createObjectURL(blob)
-          lastRecordFile.value = { filename: `scene-original.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`, url }
-          showNotification(`匯出失敗，已保留原始錄影：${error.message}`, 'error')
-        } finally { recordExportProgress.value = null }
-      })
-      isRecording.value = true
-      showNotification('開始錄影，請保持這個頁面在前景', 'success')
-    } catch (error) { showNotification(error.message, 'error') }
-    return
-  }
   if (!sessionId.value) {
     console.error('無法錄製：sessionId 為空')
     showNotification(t('notifications.connectFirst'), 'warning')
@@ -1355,8 +1329,6 @@ const handleStartRecord = async () => {
 }
 
 const handleStopRecord = async () => {
-  const player = presentationPlayer(document.getElementById('video'))
-  if (player) { player.stopRecording(); return }
   if (!sessionId.value) {
     console.error('無法停止錄製：sessionId 為空')
     return
