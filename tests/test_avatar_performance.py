@@ -248,6 +248,7 @@ def test_musetalk_roi_blending_matches_pil_and_scene_compose_hint():
     avatar.frame_list_cycle = [image]
     avatar.coord_list_cycle = [face_box]
     avatar.mask_coords_list_cycle = [crop_box]
+    avatar.mask_list_cycle = [mask]
     avatar._avatar_transition = SimpleNamespace(state=TransitionState.IDLE)
 
     key_idle, bbox_idle = avatar.scene_compose_hint(0, False)
@@ -256,7 +257,93 @@ def test_musetalk_roi_blending_matches_pil_and_scene_compose_hint():
 
     key_speech, bbox_speech = avatar.scene_compose_hint(0, True)
     assert key_speech == (id(avatar.frame_list_cycle), 0)
-    assert bbox_speech == (20, 38, 90, 108)
+    # Tight mouth mask bbox (crop_box + mask[18:52, 16:54] + 2px margin, clamped to face_box ∩ crop_box)
+    assert bbox_speech == (34, 54, 76, 92)
 
     avatar._avatar_transition.state = TransitionState.CROSSFADING
     assert avatar.scene_compose_hint(0, True) == (None, None)
+
+
+def test_myutil_get_image_blending_does_not_mutate_and_matches_pil_roi():
+    from PIL import Image
+    from src.avatars.musetalk.myutil import get_image_blending
+
+    rng = np.random.default_rng(11)
+    image = rng.integers(0, 256, (160, 120, 3), dtype=np.uint8)
+    snapshot = image.copy()
+    face_box = (30, 50, 78, 98)
+    crop_box = (10, 28, 98, 116)
+    face = rng.integers(0, 256, (48, 48, 3), dtype=np.uint8)
+    mask = np.zeros((88, 88, 3), dtype=np.uint8)
+    mask[30:60, 28:60] = 180
+    mask[34:56, 32:56] = 255
+
+    body = Image.fromarray(image[:, :, ::-1])
+    face_pil = Image.fromarray(face[:, :, ::-1])
+    face_large = body.crop(crop_box)
+    face_large.paste(
+        face_pil,
+        (face_box[0] - crop_box[0], face_box[1] - crop_box[1], face_box[2] - crop_box[0], face_box[3] - crop_box[1]),
+    )
+    body.paste(face_large, crop_box[:2], Image.fromarray(mask).convert("L"))
+    expected = np.array(body)[:, :, ::-1]
+
+    actual = get_image_blending(image, face, face_box, mask, crop_box)
+    np.testing.assert_array_equal(image, snapshot)
+    assert actual is not image
+    assert int(np.max(np.abs(actual.astype(np.int16) - expected.astype(np.int16)))) <= 1
+
+
+def test_process_frames_skips_video_when_audio_queue_is_starving_and_caps_skips():
+    async def run():
+        quit_event = Event()
+        avatar = BaseAvatar.__new__(BaseAvatar)
+        avatar.config = SimpleNamespace(sessionid=9, video=SimpleNamespace(max_height=0))
+        avatar.res_frame_queue = queue.Queue()
+        avatar.frame_list_cycle = [np.zeros((32, 32, 3), dtype=np.uint8)]
+        avatar.custom_index = {}
+        avatar.custom_img_cycle = {}
+        avatar.record_video_data = lambda _frame: None
+        avatar.record_audio_data = lambda _frame: None
+        avatar._media_guard = None
+        avatar._on_stage_end = None
+        skipped = []
+        avatar.record_stale_drop = lambda stage, reason: skipped.append((stage, reason))
+        paste_calls = []
+
+        def fake_paste(res_frame, idx):
+            paste_calls.append(idx)
+            return np.zeros((32, 32, 3), dtype=np.uint8)
+
+        avatar.paste_back_frame = fake_paste
+        # Queue 5 speech batches: batch 0 starts speech (never skipped),
+        # batches 1..3 skip while starving, batch 4 must render (cap = 3 consecutive skips).
+        for i in range(5):
+            ev = {"turn_id": "t1", "generation": 0, "status": "start" if i == 0 else "middle"}
+            avatar.res_frame_queue.put((np.zeros((16, 16, 3), np.uint8), 0, [(np.ones(320, np.float32) * 0.1, 0, ev)] * 2))
+
+        class Track:
+            def __init__(self, kind):
+                self.kind, self.items = kind, []
+                self._queue = queue.Queue()
+
+            async def enqueue(self, frame, eventpoint=None):
+                self.items.append(frame)
+                if self.kind == "video" and len(self.items) == 2:
+                    quit_event.set()
+                return True
+
+        audio, video = Track("audio"), Track("video")
+        await asyncio.wait_for(
+            asyncio.to_thread(
+                avatar.process_frames, quit_event,
+                asyncio.get_running_loop(), audio, video,
+            ),
+            2,
+        )
+        assert len(audio.items) == 10
+        assert len(paste_calls) == 2
+        assert len(video.items) == 2
+        assert skipped == [("musetalk_result_consume", "audio_clock_video_skip")] * 3
+
+    asyncio.run(run())

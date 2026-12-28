@@ -193,6 +193,7 @@ Nova Avatar 自行撰寫的程式碼採 [Apache-2.0](LICENSE) 授權。MuseTalk 
 
 ## 最近更新紀錄
 
+- **2026-12-28**：修復大頭／動漫角色綠幕合成造成語音卡頓問題：`scene_compose_hint()` 改回傳快取的 `face_box ∩ mask_box` 內實際 `mask > 0` 緊緻外框、`myutil.get_image_blending()` 修正原地覆寫待機影格並限縮 ROI 混合、`_apply_changed_roi()` 複用快取 matte 不再重跑 `distanceTransform`，並於 `process_frames()` 加入音訊優先跳幀護欄（`1080×1920` 動漫角色 `process_frames` CPU 由 `41.50 ms` 降至 `10.76 ms`）。
 - **2026-12-28**：為 `anime-ta2-all-last` 建置專屬 FP16 TensorRT UNet 引擎（`1102.3 MB`，`batch=8` `6.79 ms/幀` / `1.86×` 加速），徹底移除閒置的 DWPose（`models/musetalk/dwpose/`、`src/avatars/musetalk/utils/dwpose/`、下載項與文件殘留），並新增 [完整安裝與 TensorRT 建置指南](docs/setup-and-tensorrt-guide.md)。
 - **2026-12-28**：自 `fork/main` 定點移植可切換 **MuseTalk 權重**（含上傳、回收桶與每組權重專屬 `.local/jetson/weights/<id>/musetalk-unet-fp16.engine` 快取，保留 TRT TAESD 回退鏈）、選用 **動漫臉偵測器**（`--anime-face` 固定 revision／SHA-256 隔離，授權待確認）與五類資源端點 **延遲套用**（`config/pending_settings.json`）；同步完整移除預錄呈現（`ADR-0016` 退休、新增 [ADR-0027](docs/adr/0027-musetalk-weights-trt-cache-and-anime-face-detector.md)）並將商業審查基線切換為即時 MuseTalk 官方原始權重。
 - **2026-12-23**：移除控制台 NVIDIA MagpieTTS 常駐綠色資訊提示卡（保留環境未就緒警告），並完整移除 **Chatterbox**（含 `.venv-neural-tts` 與 Orin 權重／TensorRT 快取約 `18.4 GB`）、零消費者的自訂參考聲線（`voice_store.py`、`/api/settings/tts/voices*`）及空的語系覆寫 UI 區塊，同步更新 [ADR-0025](docs/adr/0025-neural-tts-magpie.md)、`CONTEXT.md` 與 `THIRD_PARTY_NOTICES.md`。

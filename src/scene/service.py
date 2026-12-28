@@ -554,8 +554,24 @@ class SceneService:
             return
         if np.all(matte.opaque_mask[y1:y2, x1:x2] == 255):
             out[y1:y2, x1:x2] = frame[y1:y2, x1:x2]
-        else:
-            out[y1:y2, x1:x2] = chroma_composite(frame[y1:y2, x1:x2], background[y1:y2, x1:x2])
+            return
+        # Reuse the cached matte even when a speaking ROI touches green-screen
+        # pixels so speech frames never re-run distanceTransform/GaussianBlur.
+        cv2.copyTo(frame[y1:y2, x1:x2], matte.opaque_mask[y1:y2, x1:x2], out[y1:y2, x1:x2])
+        if matte.blend_indices.size:
+            ys = matte.blend_indices // width
+            xs = matte.blend_indices % width
+            sel = (xs >= x1) & (xs < x2) & (ys >= y1) & (ys < y2)
+            if np.any(sel):
+                roi_idx = matte.blend_indices[sel]
+                inv_alpha = matte.blend_inv_alpha[sel]
+                alpha = 1.0 - inv_alpha
+                fg_px = frame.reshape(-1, 3)[roi_idx].astype(np.float32)
+                clean_green = np.minimum(fg_px[:, 1], np.maximum(fg_px[:, 0], fg_px[:, 2]))
+                fg_px[:, 1] = fg_px[:, 1] * alpha[:, 0] + clean_green * inv_alpha[:, 0]
+                bg_px = background.reshape(-1, 3)[roi_idx].astype(np.float32)
+                blended = fg_px * alpha + bg_px * inv_alpha
+                out.reshape(-1, 3)[roi_idx] = np.clip(np.rint(blended), 0, 255).astype(np.uint8)
 
     def compose(
         self,

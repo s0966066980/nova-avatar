@@ -272,3 +272,34 @@ def test_cached_chroma_compose_matches_uncached_for_idle_speaking_and_switch(tmp
         assert np.array_equal(switched, service.chroma_composite(fg_idle, bg2))
     finally:
         scene.close()
+
+
+def test_apply_changed_roi_reuses_cached_matte_without_distance_transform(tmp_path, monkeypatch):
+    monkeypatch.setattr(service, "backgrounds_root", lambda: tmp_path / "backgrounds")
+    bg_path = tmp_path / "bg.png"
+    bg = np.full((64, 64, 3), (200, 40, 20), np.uint8)
+    assert cv2.imwrite(str(bg_path), bg)
+    item = service.add_background(bg_path, "bg.png")
+
+    fg_idle = np.full((64, 64, 3), (52, 185, 53), np.uint8)
+    fg_idle[16:48, 16:48] = (40, 40, 200)
+    fg_speech = fg_idle.copy()
+    fg_speech[24:40, 24:40] = (90, 90, 240)
+
+    scene = service.SceneService()
+    try:
+        scene.select(item["id"], fade_seconds=0)
+        _ = scene.compose(fg_idle, green_screen=True, cache_key=("asset", 0), changed_bbox=())
+
+        def forbid_distance_transform(*_args, **_kwargs):
+            raise AssertionError("distanceTransform must not run when reusing cached matte ROI")
+
+        monkeypatch.setattr(service.cv2, "distanceTransform", forbid_distance_transform)
+        # ROI deliberately spans both green-screen background, edge fringe, and opaque mouth.
+        out = scene.compose(
+            fg_speech, green_screen=True, cache_key=("asset", 0), changed_bbox=(0, 0, 44, 44)
+        )
+        assert np.max(np.abs(out[0, 0].astype(int) - (200, 40, 20))) < 2
+        assert np.array_equal(out[30, 30], (90, 90, 240))
+    finally:
+        scene.close()

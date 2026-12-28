@@ -633,6 +633,67 @@ class MuseTalkAvatar(BaseAvatar):
         recon = self.vae.decode_latents(pred_latents)
       
 
+    def _changed_bbox_for_frame(self, frame_idx: int) -> tuple[int, int, int, int] | tuple[()]:
+        cache = getattr(self, "_speech_changed_bboxes", None)
+        if cache is None:
+            cache = {}
+            self._speech_changed_bboxes = cache
+        cached = cache.get(frame_idx)
+        if cached is not None:
+            return cached
+
+        frame = self.frame_list_cycle[frame_idx]
+        img_h, img_w = frame.shape[:2]
+        x1, y1, x2, y2 = (int(v) for v in self.coord_list_cycle[frame_idx])
+        mx1, my1, mx2, my2 = (int(v) for v in self.mask_coords_list_cycle[frame_idx])
+
+        # Only pixels inside face_box ∩ mask_box are modified by paste_back_frame;
+        # taking the union leaked the expanded mask box into green-screen background.
+        ix1 = max(0, x1, mx1)
+        iy1 = max(0, y1, my1)
+        ix2 = min(img_w, x2, mx2)
+        iy2 = min(img_h, y2, my2)
+        if ix2 <= ix1 or iy2 <= iy1:
+            result: tuple[int, int, int, int] | tuple[()] = ()
+            cache[frame_idx] = result
+            return result
+
+        masks = getattr(self, "mask_list_cycle", None)
+        if masks is not None and frame_idx < len(masks):
+            mask = masks[frame_idx]
+            if mask is not None and mask.size > 0:
+                mask_h, mask_w = mask.shape[:2]
+                ox1 = max(ix1, mx1)
+                oy1 = max(iy1, my1)
+                ox2 = min(ix2, mx1 + mask_w)
+                oy2 = min(iy2, my1 + mask_h)
+                if ox2 <= ox1 or oy2 <= oy1:
+                    result = ()
+                    cache[frame_idx] = result
+                    return result
+                roi = mask[oy1 - my1 : oy2 - my1, ox1 - mx1 : ox2 - mx1]
+                if roi.ndim == 3:
+                    roi = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+                nz = cv2.findNonZero(roi)
+                if nz is None:
+                    result = ()
+                    cache[frame_idx] = result
+                    return result
+                rx, ry, rw, rh = cv2.boundingRect(nz)
+                pad = 2
+                result = (
+                    max(ix1, ox1 + rx - pad),
+                    max(iy1, oy1 + ry - pad),
+                    min(ix2, ox1 + rx + rw + pad),
+                    min(iy2, oy1 + ry + rh + pad),
+                )
+                cache[frame_idx] = result
+                return result
+
+        result = (ix1, iy1, ix2, iy2)
+        cache[frame_idx] = result
+        return result
+
     def scene_compose_hint(self, idx: int, is_speech: bool):
         frames = getattr(self, "frame_list_cycle", None)
         if not frames:
@@ -647,9 +708,7 @@ class MuseTalkAvatar(BaseAvatar):
         is_active = bool(is_speech) or (state_val in {"speaking", "settling", "phase_matching"})
         if not is_active:
             return cache_key, ()
-        x1, y1, x2, y2 = self.coord_list_cycle[frame_idx]
-        mx1, my1, mx2, my2 = self.mask_coords_list_cycle[frame_idx]
-        return cache_key, (int(min(x1, mx1)), int(min(y1, my1)), int(max(x2, mx2)), int(max(y2, my2)))
+        return cache_key, self._changed_bbox_for_frame(frame_idx)
 
     def paste_back_frame(self,pred_frame,idx:int):
         bbox = self.coord_list_cycle[idx]

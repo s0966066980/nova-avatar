@@ -481,6 +481,8 @@ class BaseAvatar:
 
     def process_frames(self,quit_event,loop=None,audio_track=None,video_track=None):
         logger.info(f'[幀處理] process_frames 執行緒啟動, sessionid={self.config.sessionid}')
+        consecutive_video_skips = 0
+        last_skip_log_at = 0.0
         while not quit_event.is_set():
             try:
                 res_frame,idx,audio_frames = self.res_frame_queue.get(block=True, timeout=1)
@@ -539,6 +541,8 @@ class BaseAvatar:
                     prepare_speech_start(), loop, quit_event
                 ):
                     break
+            audio_q = getattr(audio_track, "_queue", None)
+            audio_starving = audio_q is not None and audio_q.qsize() <= 1
             if not self.direct_audio_enabled:
                 audio_enqueue_failed = False
                 for audio_frame in audio_frames:
@@ -559,9 +563,31 @@ class BaseAvatar:
                         self.mark_stage_end("webrtc_audio_enqueue")
                 if audio_enqueue_failed:
                     break
-            
+
+            is_speech = not (audio_frames[0][1] != 0 and audio_frames[1][1] != 0)
+            if (
+                not self.direct_audio_enabled
+                and is_speech
+                and not speech_starts
+                and audio_starving
+                and self.res_frame_queue.qsize() > 0
+                and consecutive_video_skips < 3
+            ):
+                consecutive_video_skips += 1
+                self.record_stale_drop("musetalk_result_consume", "audio_clock_video_skip")
+                now = time.monotonic()
+                if now - last_skip_log_at >= 5.0:
+                    last_skip_log_at = now
+                    logger.warning(
+                        "[AVSync] audio queue starving; skipping video synthesis to protect audio clock (backlog=%d, skips=%d)",
+                        self.res_frame_queue.qsize(),
+                        consecutive_video_skips,
+                    )
+                continue
+            consecutive_video_skips = 0
+
             custom_frame = False
-            if audio_frames[0][1]!=0 and audio_frames[1][1]!=0:  # 靜音時使用靜態幀或自定義影片
+            if not is_speech:  # 靜音時使用靜態幀或自定義影片
                 self.speaking = False
                 audiotype = audio_frames[0][1]
                 if self.custom_index.get(audiotype) is not None: #有自定義影片

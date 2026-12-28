@@ -4,30 +4,47 @@
 # Modified by HongXian0903 for integration with Nova Avatar, 2026.
 # See third_party/licenses/MuseTalk-LICENSE.txt.
 
-import numpy as np
 import cv2
-import copy
+import numpy as np
 
-def get_image_blending(image,face,face_box,mask_array,crop_box):
-    body = image
-    x, y, x1, y1 = face_box
-    x_s, y_s, x_e, y_e = crop_box
-    face_large = copy.deepcopy(body[y_s:y_e, x_s:x_e])
-    face_large[y-y_s:y1-y_s, x-x_s:x1-x_s]=face
 
-    mask_image = cv2.cvtColor(mask_array,cv2.COLOR_BGR2GRAY)
-    mask_image = (mask_image/255).astype(np.float32)
+def get_image_blending(image, face, face_box, mask_array, crop_box):
+    """Blend generated mouth pixels onto a copy of ``image`` within the active ROI."""
+    out = image.copy()
+    x, y, x1, y1 = (int(v) for v in face_box)
+    x_s, y_s, x_e, y_e = (int(v) for v in crop_box)
+    img_h, img_w = out.shape[:2]
+    face_h, face_w = face.shape[:2]
+    mask_h, mask_w = mask_array.shape[:2]
 
-    # mask_not = cv2.bitwise_not(mask_array)
-    # prospect_tmp = cv2.bitwise_and(face_large, face_large, mask=mask_array)
-    # background_img = body[y_s:y_e, x_s:x_e]
-    # background_img = cv2.bitwise_and(background_img, background_img, mask=mask_not)
-    # body[y_s:y_e, x_s:x_e] = prospect_tmp + background_img
+    ix1 = max(0, x, x_s)
+    iy1 = max(0, y, y_s)
+    ix2 = min(img_w, x + face_w, x_s + mask_w, x1, x_e)
+    iy2 = min(img_h, y + face_h, y_s + mask_h, y1, y_e)
+    if ix2 <= ix1 or iy2 <= iy1:
+        return out
 
-    #print(mask_image.shape)
-    #print(cv2.minMaxLoc(mask_image))
+    mask_roi = mask_array[iy1 - y_s : iy2 - y_s, ix1 - x_s : ix2 - x_s]
+    if mask_roi.ndim == 3:
+        mask_roi = cv2.cvtColor(mask_roi, cv2.COLOR_BGR2GRAY)
 
-    body[y_s:y_e, x_s:x_e] = cv2.blendLinear(face_large,body[y_s:y_e, x_s:x_e],mask_image,1-mask_image)
+    # Tighten further to the active mouth mask (>0) so unchanged face/cheek
+    # pixels inside face_box ∩ crop_box skip float conversion and blending.
+    nonzero = cv2.findNonZero(mask_roi)
+    if nonzero is None:
+        return out
+    rx, ry, rw, rh = cv2.boundingRect(nonzero)
+    bx1, by1 = ix1 + rx, iy1 + ry
+    bx2, by2 = bx1 + rw, by1 + rh
 
-    #body.paste(face_large, crop_box[:2], mask_image)
-    return body
+    face_roi = face[by1 - y : by2 - y, bx1 - x : bx2 - x]
+    body_roi = out[by1:by2, bx1:bx2]
+    active_mask = mask_roi[ry : ry + rh, rx : rx + rw]
+
+    alpha = active_mask.astype(np.float32)[..., None] * (1.0 / 255.0)
+    blended = (
+        face_roi.astype(np.float32) * alpha
+        + body_roi.astype(np.float32) * (1.0 - alpha)
+    )
+    out[by1:by2, bx1:bx2] = np.clip(np.rint(blended), 0, 255).astype(np.uint8)
+    return out
