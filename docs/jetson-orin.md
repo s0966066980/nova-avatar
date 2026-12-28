@@ -106,7 +106,7 @@ Edge 服務回應時間與網路可用性仍會影響首音，瀏覽器播放權
 舞台會話的對話歷史、已顯示看板項目、字幕與使用者字句，保留 WebRTC
 連線和目前的收音設定。開始新的發話或對話輪次會取消倒數，輪次結束後
 重新計時。控制台會話保留自己的歷史。此功能共用伺服器輪次管理，適用於
-MuseTalk 即時呈現、預錄呈現和朗讀模式，不增加模型推論。
+MuseTalk 即時呈現和朗讀模式，不增加模型推論。
 
 在控制台「舞台設定」的「訪客對話重置時間」調整 3–300 秒並套用；設定
 會儲存至 `config/runtime_overrides.yaml`，後續閒置倒數使用新值。Jetson
@@ -159,17 +159,16 @@ FunASR 與 Silero 推論。faster-whisper 首次執行會下載 base 模型；
 `torch.cuda.is_available()` 判斷模型可用性。新增不同模型或 CUDA 算子時，
 也需執行實際推論確認其支援。
 
-### Orin 50 輪預錄呈現連續語音 Soak 與異常恢復驗證
+### Orin 50 輪即時 MuseTalk 連續語音 Soak 與異常恢復驗證
 
-Phase A 商用交付基線採用**預錄呈現**（`Gemma-4-E2B` + `faster-whisper small` + `Silero VAD`）。本倉已完成 soak 測試腳本與離線回歸驗證；實際 50 輪 Jetson Orin 真機實測數據於部署後在 Ticket `08` 現場驗收期間產出並記錄（不預設或偽造實測數據）。於 Orin 實機啟動 `:8010` 單一入口服務並確認 `/health` 回傳 `ready: true` 後，執行 50 輪連續語音與異常恢復 soak：
+商用交付基線採用**即時 MuseTalk**（原始權重 `weights: ""`、不使用動漫臉偵測器，搭配 `Gemma-4-E2B` + `faster-whisper small` + `Silero VAD`）。於 Orin 實機啟動 `:8010` 單一入口服務並確認 `/health` 回傳 `ready: true` 後，執行 50 輪連續語音與異常恢復 soak：
 
 ```bash
 SERVER_PID=$(pgrep -f "src/app.py" | head -n1)
 uv run python scripts/ops/run_voice_soak.py \
   --base-url https://localhost:8010 \
   --turns 50 \
-  --presentation prerecorded \
-  --profile jetson-orin-prerecorded \
+  --presentation realtime \
   --interrupt-every 10 \
   --llm-interrupt-every 15 \
   --rapid-every 12 \
@@ -179,19 +178,19 @@ uv run python scripts/ops/run_voice_soak.py \
   --max-first-audio-p95 2.5 \
   --max-rss-growth-mb 256 \
   ${SERVER_PID:+--server-pid "$SERVER_PID"} \
-  --output logs/jetson-prerecorded-soak.json
+  --output logs/jetson-realtime-soak.json
 ```
 
 測試情境涵蓋一般多輪問答（`short` / `long` / `weak_punctuation` / `no_punctuation`）、**插話**打斷（`interrupt` / `llm_interrupt`）、快速連續提問（`rapid_consecutive`）、低音量與空字串**語音輸入品質閘門**拒收驗證（`low_volume` / `empty_asr`，於 `speech_rejected` 或閘門釋放後直接恢復 `listening` 而不卡死），以及定期 WebRTC 斷線重連恢復（`reconnect`）。
 
-**驗收標準（輸出報告 `logs/jetson-prerecorded-soak.json` 須達成 `slo_pass: true`）：**
+**驗收標準（輸出報告 `logs/jetson-realtime-soak.json` 須達成 `slo_pass: true`）：**
 
 - **完整輪次與零殘留**：`turns >= 50`（`checks.at_least_50_turns: true`）且 `stale_output_events == 0`（`checks.stale_output: true`）。
 - **感知首音與插話延遲**：`first_audio_seconds.p50 <= 1.2` s、`first_audio_seconds.p95 <= 2.5` s、`interrupt_stop_seconds.p95 <= 0.2` s、`listening_resume_seconds.p95 <= 0.5` s。
 - **影音同步與排隊上限**：`av_offset_seconds.p95 <= 0.08` s、`media_debt_seconds.maximum <= 2.0` s。
 - **異常與斷線恢復**：`recovery.failed_probes == 0`（`checks.recovery_passed: true`），所有拒收與重連皆自動回到 `listening`。
 - **記憶體洩漏防護**：`memory_trend.delta_mb <= 256.0` MB（`checks.memory_leak_guard: true`），並持續記錄 `slope_mb_per_sample`。
-- **各階段耗時與去內容化報告**：`metrics.stage_seconds` 完整記錄 `vad_endpoint`、`asr`、`llm_first_token`、`tts_first_pcm`、`webrtc_audio_commit` 等階段 P50/P95，`environment.presentation` 為 `"prerecorded"`，且報告不含任何逐字稿或音訊資料。
+- **各階段耗時與去內容化報告**：`metrics.stage_seconds` 完整記錄 `vad_endpoint`、`asr`、`llm_first_token`、`tts_first_pcm`、`webrtc_audio_commit` 等階段 P50/P95，`environment.presentation` 為 `"realtime"`，且報告不含任何逐字稿或音訊資料。
 
 **離線自動回歸檢查（CI／開發機可執行）：**
 

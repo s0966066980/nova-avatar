@@ -23,6 +23,7 @@ from src.avatars.catalog import (
     is_safe_avatar_id,
     list_avatar_characters,
 )
+from src.avatars.face_detectors import S3FD, list_face_detectors
 from src.avatars.mouth_quality import QualityError, normalize_quality
 from src.utils.logging import logger
 from src.utils.paths import get_data_dir, get_models_dir
@@ -115,6 +116,7 @@ def build_character(
     progress: ProgressCb = None,
     quality: Optional[dict] = None,
     green_screen: bool = False,
+    face_detector: str = S3FD,
 ) -> dict:
     engine = (engine or "").strip().lower()
     avatar_id = (avatar_id or "").strip()
@@ -124,6 +126,11 @@ def build_character(
         raise BuildError("角色名稱只能使用字母、數字、下劃線和短橫線")
     if not video_path.is_file():
         raise BuildError("找不到上傳的影片")
+    detector = next((item for item in list_face_detectors() if item["id"] == face_detector), None)
+    if detector is None:
+        raise BuildError("不支援的臉部偵測器")
+    if not detector["available"]:
+        raise BuildError(detector["reason"])
 
     root = avatars_root()
     dest = root / avatar_id
@@ -155,6 +162,7 @@ def build_character(
         except QualityError as exc:
             raise BuildError(str(exc)) from exc
         options["green_screen"] = bool(green_screen)
+        options["face_detector"] = face_detector
 
         _build_musetalk(work_dir, avatar_id, source_name, report, options)
 
@@ -209,6 +217,7 @@ def _build_musetalk(
         "source_project": "Nova Avatar",
         "source_type": "user_upload",
         "green_screen": bool(options.get("green_screen", False)),
+        "face_detector": options.get("face_detector", S3FD),
         **musetalk,
         "mouth_sharpen": options["mouth_sharpen"],
         "paste_interpolation": options["paste_interpolation"],
@@ -218,7 +227,11 @@ def _build_musetalk(
     )
 
     report(30, "正在檢測人臉與關鍵點")
-    coord_list, frame_list = get_landmark_and_bbox(img_paths, musetalk["bbox_shift"])
+    coord_list, frame_list = get_landmark_and_bbox(
+        img_paths,
+        musetalk["bbox_shift"],
+        info["face_detector"],
+    )
     runtime_vae = _active_runtime_sd_vae()
     vae = _musetalk_vae()
     owns_vae = vae is not runtime_vae
