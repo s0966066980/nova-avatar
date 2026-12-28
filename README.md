@@ -30,7 +30,7 @@ nova-avatar/
 ├── web/              控制台（/）與數位人舞台（/stage.html）前端（Vue 3 + Vite）
 ├── config/           預設設定、Phase A 商用基線與本機金鑰範本（實際 .env 與 overrides 不入 Git）
 ├── scripts/          依生命週期分組的腳本（dev/、ops/、workers/）
-│   ├── ops/          維運與基準腳本（setup-magpie-tts.sh、setup-melotts.sh、check-integration.py 等）
+│   ├── ops/          維運與基準腳本（download_musetalk_weights.sh、build_musetalk_tensorrt.py、setup-magpie-tts.sh、setup-melotts.sh、check-integration.py 等）
 │   └── workers/      隔離環境子行程（magpietts_worker.py、melotts_worker.py、yolo_proximity_worker.py）
 ├── docs/             系統文件、ADR 決策紀錄與合規稽核清單
 ├── tests/            跨層整合、授權與依賴契約測試
@@ -45,7 +45,7 @@ nova-avatar/
 
 | 層級 | 預設引擎 | 可選項目 | 備註 |
 | --- | --- | --- | --- |
-| 數位人呈現 | `prerecorded`（預錄呈現，Phase A 基線） | MuseTalk v1.5（FP16 TensorRT UNet + FP16 TensorRT TAESD，按需載入／卸載 SD-VAE） | MuseTalk 採 MIT 授權；`weights_only=True` 安全載入與 JSON 座標 |
+| 數位人呈現 | 即時 MuseTalk v1.5（官方原始權重 `weights: ""`，商業審查基線） | 可切換自訂 `MuseTalk 權重`（`models/musetalk/weights/<id>/` + `.local/jetson/weights/<id>/musetalk-unet-fp16.engine`）、選用動漫臉偵測器（`--anime-face`，授權待確認） | FP16 TensorRT UNet + FP16 TensorRT TAESD，按需載入／卸載 SD-VAE；MuseTalk 採 MIT 授權（[ADR-0026](docs/adr/0026-musetalk-trt-taesd-and-on-demand-vae.md)、[ADR-0027](docs/adr/0027-musetalk-weights-trt-cache-and-anime-face-detector.md)） |
 | 端點偵測（VAD） | Silero VAD（服務端串流） | — | 預設靜音 300 ms 判定發話結束；支援免按對話、按住說話與插話打斷 |
 | 語音辨識（STT） | `faster-whisper` `small`（CUDA） | 其他 Whisper 大小 | 支援繁中／English／日本語／한국어與舞台目標語言同步 |
 | 回答模型（LLM） | `Owned llama-server`（CUDA，預設 `Gemma-4-E2B` + `mmproj`） | Ollama、opt-in 雲端 OpenAI 相容端點 | 雲端 API 採 `config/llm.env` 憑證隔離（[ADR-0023](docs/adr/0023-allow-credentialed-cloud-llm-via-openai-api.md)） |
@@ -65,10 +65,11 @@ nova-avatar/
         ├─▶（並行）Haystack + Qdrant 本機知識庫檢索（2.0 秒預算；可開啟嚴格依據拒答）
         └─▶（並行）本輪對話附件準備（PDF / 圖片）
               └─▶ 回答模型純串流生成（口語 / 看板協定 + 首句精簡規則 + 計時語意等待）
-                    └─▶ TTS 合成 PCM ──▶ 數位人預錄 / MuseTalk 渲染（音訊主時鐘）──▶ WebRTC 輸出
+                    └─▶ TTS 合成 PCM ──▶ 即時 MuseTalk 渲染（音訊主時鐘）──▶ WebRTC 輸出
 ```
 
 - **輪次隔離與已播提交**：取消或插話即於輸出邊界丟棄未播放片段，僅將實際送出音訊的內容寫入對話記憶；串流斷路器開啟時直接播報固定降級提示。
+- **延遲套用資源設定（Deferred Settings）**：連線期間變更 `MuseTalk 權重`、數位人角色、對話模型、收音設定或語音辨識時，會先寫入 `config/pending_settings.json`（HTTP `202`）並於所有 WebRTC 連線斷開或服務啟動時自動套用。
 - **語系語音覆寫**：後端 `LocaleRoutingTTS` 支援在設定檔以四語系主引擎混搭覆寫特定舞台語系（`config.tts.locale_overrides`），執行期失敗不靜默降級。
 - **跨裝置單一活躍舞台**：`max_session: 1` 避免多路並發爭搶 Orin 統一記憶體，支援跨裝置提示與一鍵接管（[ADR-0020](docs/adr/0020-single-active-stage-takeover-and-session-guard.md)）。
 - **四語舞台與兩階段閒置重置**：支援 `zh-TW`／`en-US`／`ja-JP`／`ko-KR` 舞台語系獨立切換、舞台歡迎詞與 0–4 題推薦提問；回答結束閒置達設定秒數（預設 10 秒）清除畫面保留記憶，閒置達 120 秒執行場次完整清空。
@@ -136,8 +137,8 @@ bash scripts/ops/create_ssl_certs.sh
 
 2. **語音辨識（`models/whisper-small/`）**：準備 CTranslate2 格式 Whisper `small` 模型（`base` 可於首次執行自動下載）。
 3. **嵌入模型（`models/knowledge/`，選用）**：放入 `bge-m3-f16.gguf` 等嵌入 GGUF 模型供本機知識庫向量化使用。
-4. **數位人素材（`data/avatars/musetalk_1/`）**：預設角色目錄，含 `prerecorded/` 待機與說話影片素材；亦可於控制台上傳影片匯入。
-5. **MuseTalk 即時模式權重與 TAESD（選用）**：執行 `bash scripts/ops/download_musetalk_weights.sh`，並依 [realtime-avatar.md](docs/realtime-avatar.md) 準備 TAESD 與 TensorRT engine。
+4. **數位人素材（`data/avatars/musetalk_1/`）**：預設角色目錄，含即時 MuseTalk 所需的 `full_imgs/`、`mask/`、`coords.json`、`mask_coords.json` 與 `latents.pt`；亦可於控制台上傳影片匯入（預設 `S3FD` 臉部偵測器，選用動漫臉偵測器須另執行 `bash scripts/ops/download_musetalk_weights.sh --anime-face`）。
+5. **MuseTalk 即時模式權重、自訂權重與 TAESD（選用）**：執行 `bash scripts/ops/download_musetalk_weights.sh` 取得官方權重，並依 [realtime-avatar.md](docs/realtime-avatar.md) 準備 TAESD 與 TensorRT engine；自訂 `MuseTalk 權重` 可於控制台「數位人與舞台 → MuseTalk 權重」上傳與切換，並以 `scripts/ops/build_musetalk_tensorrt.py --weights <id>` 離線編譯專屬 FP16 TRT UNet 引擎。
 6. **MagpieTTS 權重（選用）**：可依 `scripts/ops/setup-magpie-tts.sh` 準備 `libnemo_speech_tts.so` 與 GGUF 權重（`.local/jetson/magpie-tts/`）。
 
 ## 首次設定
@@ -192,6 +193,7 @@ Nova Avatar 自行撰寫的程式碼採 [Apache-2.0](LICENSE) 授權。MuseTalk 
 
 ## 最近更新紀錄
 
+- **2026-12-28**：自 `fork/main` 定點移植可切換 **MuseTalk 權重**（含上傳、回收桶與每組權重專屬 `.local/jetson/weights/<id>/musetalk-unet-fp16.engine` 快取，保留 TRT TAESD 回退鏈）、選用 **動漫臉偵測器**（`--anime-face` 固定 revision／SHA-256 隔離，授權待確認）與五類資源端點 **延遲套用**（`config/pending_settings.json`）；同步完整移除預錄呈現（`ADR-0016` 退休、新增 [ADR-0027](docs/adr/0027-musetalk-weights-trt-cache-and-anime-face-detector.md)）並將商業審查基線切換為即時 MuseTalk 官方原始權重。
 - **2026-12-23**：移除控制台 NVIDIA MagpieTTS 常駐綠色資訊提示卡（保留環境未就緒警告），並完整移除 **Chatterbox**（含 `.venv-neural-tts` 與 Orin 權重／TensorRT 快取約 `18.4 GB`）、零消費者的自訂參考聲線（`voice_store.py`、`/api/settings/tts/voices*`）及空的語系覆寫 UI 區塊，同步更新 [ADR-0025](docs/adr/0025-neural-tts-magpie.md)、`CONTEXT.md` 與 `THIRD_PARTY_NOTICES.md`。
 - **2026-12-22**：最佳化 MuseTalk 推論與記憶體生命週期（[ADR-0026](docs/adr/0026-musetalk-trt-taesd-and-on-demand-vae.md)）：運行期啟用加速引擎時不再常駐閒置 PyTorch UNet／SD-VAE（PyTorch CUDA 配置由 `1881.4 MB` 降至 `76.3 MB`、啟動峰值 RSS 省 `3.27 GB`），角色匯入改採 Encoder-only SD-VAE 並於 `latents.pt` 完成後立即卸載；新增 `tiny_vae_engine_path` 與 **FP16 TensorRT TAESD**（含 GPU 端 `uint8 BGR` 後處理），Orin 實測端到端達 `12.96 ms/幀`（`77.1 FPS`、`PSNR 57.42 dB`、`SSIM 0.99913`）。
 - **2026-12-22**：整合 **NVIDIA MagpieTTS Multilingual 357M**（`scripts/workers/magpietts_worker.py`、`src/tts/engines/magpie.py`，`NeMo-Speech.cpp` C ABI 串流合成）與優化 **Chatterbox Multilingual V3**（T3 CUDA Graph、GPU 原生採樣、S3Gen TRT `CFM=6`），補齊 MagpieTTS 尾段底噪歸零淡出，並完整移除 **BlueMagpie-TTS** 程式、權重、TensorRT 快取與相關依賴。
