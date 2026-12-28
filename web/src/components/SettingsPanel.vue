@@ -87,6 +87,18 @@
           <button type="button" class="btn-retry" @click="loadRuntimePanel">重新載入</button>
         </div>
 
+        <div
+          v-if="pendingSettings.items.length || pendingSettings.error"
+          class="runtime-state-banner pending-settings-banner"
+          :class="{ error: Boolean(pendingSettings.error) }"
+          role="status"
+          aria-live="polite"
+        >
+          <i :class="pendingSettings.error ? 'bi bi-exclamation-triangle' : 'bi bi-clock-history'" aria-hidden="true"></i>
+          <span v-if="pendingSettings.error">{{ pendingSettings.error }}</span>
+          <span v-else>待套用設定（控制台與舞台皆斷線後自動生效）：{{ pendingSettings.items.join('、') }}</span>
+        </div>
+
         <!-- ── 大重點 1：數位人與舞台 ── -->
         <div
           v-show="activeSettingsTab === 'avatar-stage'"
@@ -102,6 +114,13 @@
             @notification="forwardNotification"
             @avatar-ready="emit('avatar-ready', $event)"
             @request-disconnect="emit('request-disconnect')"
+            @request-confirm="openConfirm"
+          />
+
+          <MusetalkWeightsPanel
+            v-show="activeSubTabs['avatar-stage'] === 'weights'"
+            :active="activeSettingsTab === 'avatar-stage' && activeSubTabs['avatar-stage'] === 'weights'"
+            @notification="forwardNotification"
             @request-confirm="openConfirm"
           />
 
@@ -270,7 +289,7 @@
             <button type="button" class="btn-secondary" @click="confirmKind = ''">{{ t('settings.cancel') }}</button>
             <button
               type="button"
-              :class="['reset', 'delete-avatar', 'delete-background', 'purge-avatar'].includes(confirmKind) ? 'btn-danger' : 'btn-primary'"
+              :class="['reset', 'delete-avatar', 'delete-background', 'purge-avatar', 'delete-weights', 'purge-weights'].includes(confirmKind) ? 'btn-danger' : 'btn-primary'"
               @click="confirmAction"
             >
               {{ t('settings.confirm') }}
@@ -293,6 +312,7 @@ import WeatherSettings from './WeatherSettings.vue'
 import ProximitySettings from './ProximitySettings.vue'
 import LlmSettingsTab from './settings/LlmSettingsTab.vue'
 import AvatarSettingsTab from './settings/AvatarSettingsTab.vue'
+import MusetalkWeightsPanel from './settings/MusetalkWeightsPanel.vue'
 import StageSettingsTab from './settings/StageSettingsTab.vue'
 import GreetingSettingsTab from './settings/GreetingSettingsTab.vue'
 import SpeechSettingsTab from './settings/SpeechSettingsTab.vue'
@@ -324,6 +344,7 @@ const LEGACY_TAB_MAP = {
   rules: ['ai-greeting', 'rules'],
   greeting: ['ai-greeting', 'greeting'],
   avatar: ['avatar-stage', 'character'],
+  weights: ['avatar-stage', 'weights'],
   background: ['avatar-stage', 'background'],
   stage: ['avatar-stage', 'board'],
   voice: ['voice', 'vad'],
@@ -367,11 +388,11 @@ const knowledgeWorkbenchRef = ref(null)
 const settingsContentRef = ref(null)
 
 const {
-  runtime, loadingSettings, settingsError,
+  runtime, pendingSettings, loadingSettings, settingsError,
   loadRuntimeSettings, loadOllamaModels, loadBackgrounds, loadArchivedCharacters,
-  applyLlmModel, applyLlmBehavior, applyStageSettings, applyAvatar,
+  applyLlmModel, applyLlmBehavior, applyStageSettings, applyAvatar, applyMusetalkWeights,
   applyMouthQuality, applyVideoSettings, applyVadSettings, applySttSettings, applyTtsSettings,
-  llmDirty, promptDirty, rulesDirty, stageDirty, avatarDirty,
+  llmDirty, promptDirty, rulesDirty, stageDirty, avatarDirty, weightsDirty,
   qualityDirty, videoDirty, vadDirty, sttDirty, ttsDirty,
   vad, vadDraft, isStageConfiguring
 } = useRuntimeSettings()
@@ -381,9 +402,10 @@ const settingsTabs = computed(() => [
     id: 'avatar-stage',
     icon: 'bi bi-person-video3',
     label: '數位人與舞台',
-    dirty: Boolean(avatarDirty.value || videoDirty.value || qualityDirty.value || stageDirty.value),
+    dirty: Boolean(avatarDirty.value || weightsDirty.value || videoDirty.value || qualityDirty.value || stageDirty.value),
     subTabs: [
       { id: 'character', label: '角色與引擎', icon: 'bi bi-cpu', dirty: Boolean(avatarDirty.value || videoDirty.value || qualityDirty.value) },
+      { id: 'weights', label: 'MuseTalk 權重', icon: 'bi bi-cpu', dirty: Boolean(weightsDirty.value) },
       { id: 'background', label: '演播場景背景', icon: 'bi bi-image', dirty: false },
       { id: 'board', label: '看板與字幕排版', icon: 'bi bi-layout-wtf', dirty: Boolean(stageDirty.value) }
     ]
@@ -528,8 +550,8 @@ const syncTheme = (theme) => {
 
 const hasUnsavedChanges = computed(() => Boolean(
   llmDirty.value || promptDirty.value || rulesDirty.value || stageDirty.value ||
-  avatarDirty.value || qualityDirty.value || videoDirty.value || vadDirty.value ||
-  sttDirty.value || ttsDirty.value
+  avatarDirty.value || weightsDirty.value || qualityDirty.value || videoDirty.value ||
+  vadDirty.value || sttDirty.value || ttsDirty.value
 ))
 
 const persistLocalSettings = () => {
@@ -550,8 +572,15 @@ const saveAndApplyFullSettings = async () => {
   try {
     const promises = []
     let videoSave = null
+    let deferredCount = 0
+    const trackDeferred = (promise) => promise.then((data) => {
+      if (data?.pending) deferredCount += 1
+      return data
+    })
     if (promptDirty.value || rulesDirty.value) await applyLlmBehavior()
+    const hadLlmDirty = llmDirty.value
     if (llmDirty.value) await applyLlmModel()
+    if (hadLlmDirty && pendingSettings.items.includes('對話模型')) deferredCount += 1
     if (stageDirty.value) promises.push(applyStageSettings())
     if (qualityDirty.value) promises.push(applyMouthQuality())
     if (videoDirty.value) {
@@ -559,16 +588,21 @@ const saveAndApplyFullSettings = async () => {
       promises.push(videoSave)
     }
     if (avatarDirty.value) {
-      promises.push(applyAvatar().then((data) => emit('avatar-ready', data)))
+      promises.push(trackDeferred(applyAvatar()).then((data) => {
+        if (!data?.pending) emit('avatar-ready', data)
+      }))
     }
-    if (vadDirty.value) promises.push(applyVadSettings())
-    if (sttDirty.value) promises.push(applySttSettings())
+    if (weightsDirty.value) promises.push(trackDeferred(applyMusetalkWeights()))
+    if (vadDirty.value) promises.push(trackDeferred(applyVadSettings()))
+    if (sttDirty.value) promises.push(trackDeferred(applySttSettings()))
     if (ttsDirty.value) promises.push(applyTtsSettings())
 
     persistLocalSettings()
-    if (promises.length > 0) {
+    if (promises.length > 0 || deferredCount > 0) {
       await Promise.all(promises)
-      if (videoSave) {
+      if (deferredCount > 0) {
+        emit('notification', '設定已儲存，待控制台與舞台皆斷線後套用', 'info')
+      } else if (videoSave) {
         const result = await videoSave
         emit('notification', t(result.requires_reconnect ? 'settings.videoOutput.savedReconnect' : 'settings.videoOutput.saved'), 'success')
       } else {

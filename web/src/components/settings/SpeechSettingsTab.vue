@@ -481,7 +481,13 @@ const handleRefreshGoogleVoices = async () => {
 const handleApplyVad = async () => {
   try {
     const data = await applyVadSettings()
-    if (data.warmup_error) {
+    if (data?.pending) {
+      emit('notification', {
+        type: 'info',
+        title: '收音設定已排程',
+        message: data.msg || '設定已儲存，待控制台與舞台皆斷線後套用'
+      })
+    } else if (data.warmup_error) {
       emit('notification', { type: 'warning', title: 'VAD 設定已儲存，但預熱失敗', message: data.warmup_error })
     } else {
       emit('notification', { type: 'success', title: 'VAD 設定已套用', message: data.enabled ? '已切換為全雙工 Silero VAD 偵測' : '已關閉自動偵測' })
@@ -494,7 +500,15 @@ const handleApplyVad = async () => {
 const applySpeechChange = async (kind) => {
   try {
     if (kind === 'stt') {
-      await applySttSettings()
+      const data = await applySttSettings()
+      if (data?.pending) {
+        emit('notification', {
+          type: 'info',
+          title: '語音辨識變更已排程',
+          message: data.msg || '設定已儲存，待控制台與舞台皆斷線後套用'
+        })
+        return
+      }
       emit('notification', { type: 'success', title: '語音辨識已切換', message: `使用 ${sttDraft.type} (${sttDraft.model_size})` })
     } else {
       await applyTtsSettings()
@@ -506,11 +520,14 @@ const applySpeechChange = async (kind) => {
 }
 
 const handleApplySpeech = (kind) => {
-  const dirty = kind === 'stt' ? sttDirty.value : ttsDirty.value
-  if (props.isConnected && dirty) {
+  if (kind === 'stt') {
+    applySpeechChange('stt')
+    return
+  }
+  if (props.isConnected && ttsDirty.value) {
     emit('request-confirm', {
       kind,
-      title: kind === 'stt' ? '套用 STT 設定將先結束目前對話' : '套用 TTS 設定將先結束目前對話',
+      title: '套用 TTS 設定將先結束目前對話',
       message: '目前有 WebRTC 連線正在進行中。確定要套用並重建語音管線嗎？',
       onConfirm: () => applySpeechChange(kind)
     })

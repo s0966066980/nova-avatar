@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import {
+  applyPendingSettings,
   loadingSettings,
   parseJson,
+  pendingSettings,
   runtime,
   setRuntimeLoader,
   settingsError
@@ -24,6 +26,7 @@ const stageSettings = useStageSettings()
 const speechSettings = useSpeechSettings()
 
 function applySnapshot(data) {
+  applyPendingSettings(data.pending_settings)
   applyLlmSnapshot(data)
   applyStageSnapshot(data)
   applyAvatarSnapshot(data)
@@ -55,6 +58,7 @@ setRuntimeLoader(loadRuntimeSettings)
 export function useRuntimeSettings() {
   return {
     runtime,
+    pendingSettings,
     loadingSettings,
     settingsError,
     loadRuntimeSettings,

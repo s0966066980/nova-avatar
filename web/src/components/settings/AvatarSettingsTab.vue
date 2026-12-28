@@ -250,6 +250,37 @@
         <label v-if="selectedEngine === 'musetalk'" style="display: flex; gap: 8px; align-items: center; margin-top: 10px; font-size: 12px;">
           <input type="checkbox" v-model="importGreenScreen"> 上傳影片為綠幕素材（建立後可使用舞台背景）
         </label>
+        <fieldset
+          v-if="faceDetectors.length"
+          class="face-detector-fieldset"
+          style="margin-top: 12px; padding: 10px 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md);"
+        >
+          <legend style="font-size: 12px; font-weight: 600; color: var(--text-primary); padding: 0 4px;">臉部偵測器</legend>
+          <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 4px;">
+            <label
+              v-for="detector in faceDetectors"
+              :key="detector.id"
+              class="face-detector-option"
+              :class="{ disabled: !detector.available }"
+              style="display: flex; align-items: flex-start; gap: 8px; font-size: 12px; cursor: pointer;"
+              :style="!detector.available ? 'opacity: 0.65; cursor: not-allowed;' : ''"
+            >
+              <input
+                type="radio"
+                name="face-detector"
+                :value="detector.id"
+                v-model="selectedFaceDetector"
+                :disabled="!detector.available || importing"
+                style="margin-top: 2px;"
+              >
+              <span style="display: flex; flex-direction: column; gap: 2px;">
+                <strong style="color: var(--text-primary);">{{ detector.label }}</strong>
+                <span style="color: var(--text-tertiary);">{{ detector.description }}</span>
+                <span v-if="!detector.available && detector.reason" style="color: var(--warning);">{{ detector.reason }}</span>
+              </span>
+            </label>
+          </div>
+        </fieldset>
         <div v-if="importFile" style="margin-top: 10px; display: flex; gap: 8px; align-items: center;">
           <input
             type="text"
@@ -331,6 +362,8 @@ const {
   settingsError,
   selectedEngine,
   selectedAvatarId,
+  faceDetectors,
+  selectedFaceDetector,
   filteredCharacters,
   avatarDirty,
   loadRuntimeSettings,
@@ -386,7 +419,8 @@ const handleImportCharacter = async () => {
       file: importFile.value,
       engine: selectedEngine.value || 'musetalk',
       avatarId: importAvatarId.value.trim(),
-      greenScreen: importGreenScreen.value
+      greenScreen: importGreenScreen.value,
+      faceDetector: selectedFaceDetector.value || 's3fd'
     })
     await loadRuntimeSettings()
     if (job.avatar_id) {
@@ -394,6 +428,7 @@ const handleImportCharacter = async () => {
     }
     importFile.value = null
     importAvatarId.value = ''
+    selectedFaceDetector.value = 's3fd'
     if (importFileInput.value) {
       importFileInput.value.value = ''
     }
@@ -424,6 +459,14 @@ const handleApplyMouthQuality = async () => {
 const applyAvatarChange = async () => {
   try {
     const data = await applyAvatar()
+    if (data?.pending) {
+      emit('notification', {
+        type: 'info',
+        title: '數位人變更已排程',
+        message: data.msg || '設定已儲存，待控制台與舞台皆斷線後套用'
+      })
+      return
+    }
     emit('avatar-ready', data)
     emit('notification', { type: 'success', title: '數位人已切換', message: `目前使用 ${data.type} / ${data.avatar_id}` })
   } catch (error) {
@@ -432,15 +475,6 @@ const applyAvatarChange = async () => {
 }
 
 const handleApplyAvatar = () => {
-  if (props.isConnected && avatarDirty.value) {
-    emit('request-confirm', {
-      kind: 'avatar',
-      title: '切換數位人會先中斷目前通話',
-      message: '目前有 WebRTC 連線正在進行中。確定要切換數位人並重載模型嗎？',
-      onConfirm: applyAvatarChange
-    })
-    return
-  }
   applyAvatarChange()
 }
 
