@@ -84,6 +84,12 @@ def persist_runtime_overrides(config) -> None:
     from src.llm.rules import rules_from_config
     from src.config.schema import ConversationConfig
     conversation = getattr(config, 'conversation', ConversationConfig())
+    model_quality = quality_from_model(config.model)
+    musetalk_overrides = dict(model_quality.get("musetalk") or {})
+    musetalk_overrides["weights"] = str(
+        getattr(getattr(config.model, "musetalk", None), "weights", "") or ""
+    )
+    model_quality["musetalk"] = musetalk_overrides
 
     payload = {
         "conversation": {
@@ -115,7 +121,7 @@ def persist_runtime_overrides(config) -> None:
         "model": {
             "type": config.model.type,
             "avatar_id": config.model.avatar_id,
-            **quality_from_model(config.model),
+            **model_quality,
         },
         "video": {
             "max_height": int(getattr(getattr(config, "video", None), "max_height", 0)),

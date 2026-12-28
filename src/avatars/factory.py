@@ -54,6 +54,16 @@ def prepare_avatar_model(config: Any):
             for name in MUSETALK_CACHE_PATH_FIELDS
             if (resolved := resolve_cache_path(getattr(config.model.musetalk, name, "")))
         }
+        weights_id = getattr(config.model.musetalk, "weights", "")
+        if weights_id:
+            from .weights import weights_files, weights_trt_engine_path
+
+            unet_files = weights_files(weights_id)
+            options.pop("unet_engine_path", None)
+            custom_engine = weights_trt_engine_path(weights_id)
+            if custom_engine.is_file():
+                options["unet_engine_path"] = str(custom_engine)
+            options["unet_files"] = unet_files
         model = load_model(**options) if options else load_model()
         avatar = load_avatar(config.model.avatar_id)
         warm_up(config.model.batch_size, model)
