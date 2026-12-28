@@ -7,11 +7,15 @@ from __future__ import annotations
 from typing import Any, Dict
 
 from src.avatars.catalog import list_avatar_characters, list_engines
+from src.avatars.face_detectors import list_face_detectors
 from src.avatars.mouth_quality import quality_from_model
 from src.server.settings.avatar import (
     apply_avatar,
     apply_mouth_quality,
+    apply_musetalk_weights,
     apply_video_settings,
+    delete_musetalk_weights,
+    musetalk_weights_snapshot,
     video_output_snapshot,
 )
 from src.server.settings.common import SettingsError, resolve_dep
@@ -66,6 +70,8 @@ def current_snapshot(config) -> Dict[str, Any]:
         "avatar": {
             "type": model_cfg.type,
             "avatar_id": model_cfg.avatar_id,
+            "face_detectors": list_face_detectors(),
+            "musetalk_weights": musetalk_weights_snapshot(config),
         },
         "avatar_quality": quality_from_model(model_cfg),
         "video": video_output_snapshot(config),
@@ -84,6 +90,7 @@ __all__ = [
     "apply_llm_behavior",
     "apply_llm_model",
     "apply_mouth_quality",
+    "apply_musetalk_weights",
     "apply_reply_rules",
     "apply_stage_background",
     "apply_stage_settings",
@@ -93,11 +100,13 @@ __all__ = [
     "apply_video_settings",
     "assistant_profile_snapshot",
     "current_snapshot",
+    "delete_musetalk_weights",
     "fetch_llm_catalog",
     "fetch_ollama_models",
     "is_ollama_endpoint",
     "list_vad_engines",
     "llm_snapshot",
+    "musetalk_weights_snapshot",
     "ollama_native_url",
     "probe_openai_model",
     "quality_from_model",

@@ -13,7 +13,8 @@ from src.llm.service import switch_llm_endpoint
 from src.server.settings import current_snapshot
 from src.server.settings.avatar import (
     _release_gpu_resources, _reload_avatar, apply_avatar, apply_mouth_quality,
-    apply_video_settings, video_output_snapshot,
+    apply_musetalk_weights, apply_video_settings, delete_musetalk_weights,
+    musetalk_weights_snapshot, video_output_snapshot,
 )
 from src.server.settings.common import _RULES_LOCK, _SWITCH_LOCK, SettingsError
 from src.server.settings.llm import (
@@ -63,13 +64,16 @@ __all__ = [
     "MIN_STAGE_IDLE_RESET_SECONDS", "STT_DEVICES", "STT_ENGINE_META", "STT_LANGUAGES",
     "STT_MODELS_BY_ENGINE", "STT_MODEL_SIZES", "SettingsError", "TTS_ENGINE_META",
     "VAD_ENGINE_META", "VAD_RANGES", "activate_asr_engine", "apply_avatar",
-    "apply_llm_behavior", "apply_llm_model", "apply_mouth_quality", "apply_reply_rules",
+    "apply_llm_behavior", "apply_llm_model", "apply_mouth_quality", "apply_musetalk_weights",
+    "apply_reply_rules",
     "apply_stage_background", "apply_stage_settings", "apply_stt_settings", "apply_tts_settings",
     "apply_vad_settings", "apply_video_settings", "assistant_profile_snapshot", "avatars_root",
-    "create_asr_engine", "current_snapshot", "ensure_server", "fetch_llm_catalog",
+    "create_asr_engine", "current_snapshot", "delete_musetalk_weights", "ensure_server",
+    "fetch_llm_catalog",
     "fetch_ollama_models", "find_llama_server", "format_bytes", "is_ollama_endpoint",
     "list_avatar_characters", "list_engines", "list_gguf_models", "list_vad_engines",
-    "ollama_native_url", "persist_runtime_overrides", "probe_openai_model", "quality_from_model",
+    "ollama_native_url", "musetalk_weights_snapshot", "persist_runtime_overrides",
+    "probe_openai_model", "quality_from_model",
     "reply_rules_snapshot", "resolve_provider", "server_status", "speech_snapshot",
     "stage_snapshot", "switch_llm_endpoint", "vad_snapshot", "validate_assistant_profile",
     "validate_board_max_items", "validate_board_preset", "validate_board_style",
