@@ -24,7 +24,6 @@ SPDX-License-Identifier: Apache-2.0
 | --- | --- |
 | [llm-reply-rules.md](llm-reply-rules.md) | 對話模型、助手角色與回覆規則 |
 | [conversation-attachments.md](conversation-attachments.md) | 對話附件與舞台文字輸入 |
-| [prerecorded-avatars.md](prerecorded-avatars.md) | 預錄數位人與說話素材製作 |
 | [knowledge.md](knowledge.md) | 內嵌 Haystack + Qdrant 本機知識庫與嵌入管理 |
 
 ## 效能與診斷
@@ -41,7 +40,7 @@ SPDX-License-Identifier: Apache-2.0
 | --- | --- |
 | [project-status.md](project-status.md) | 專案基線與歷史驗證結果（基準為 RTX 4090，非 Jetson） |
 | [software-stack.md](software-stack.md) | 軟體組合、可選引擎與授權邊界 |
-| [commercial-release-checklist.md](commercial-release-checklist.md) | Phase A 商用交付前合規與授權檢查清單（內部 POC vs 對外商售阻礙項） |
+| [commercial-release-checklist.md](commercial-release-checklist.md) | 商用交付前合規與授權檢查清單（內部 POC vs 對外商售阻礙項） |
 | [current-project-workflow.md](current-project-workflow.md) | 開新工作項目、驗證與交付流程 |
 | [source-attribution-audit.md](source-attribution-audit.md) | 來源標註稽核 |
 | [../THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) | 第三方聲明 |
@@ -66,7 +65,7 @@ SPDX-License-Identifier: Apache-2.0
 | [0013](adr/0013-use-ragflow-for-retrieval-only.md) | 以獨立 RAGFlow 服務提供檢索，不接管回答（已被 ADR-0022 取代） |
 | [0014](adr/0014-compose-green-screen-avatars-on-server.md) | 在後端合成綠幕數位人與演播場景背景 |
 | [0015](adr/0015-console-owned-assistant-profile.md) | 由控制台集中管理助手身分與 Prompt |
-| [0016](adr/0016-separate-prerecorded-presentation-and-asset-production.md) | 將預錄呈現與說話素材製作分離 |
+| [0016](adr/0016-separate-prerecorded-presentation-and-asset-production.md) | 將預錄呈現與說話素材製作分離（已於 2026-12-28 停用，見 ADR-0027） |
 | [0017](adr/0017-session-owned-stage-language.md) | 各場舞台對話獨立擁有語系，控制台保存新對話預設 |
 | [0018](adr/0018-session-owned-conversation-attachments.md) | 由各場對話持有分析附件 |
 | [0019](adr/0019-single-role-weather-tool-on-jetson.md) | 在 Jetson Orin 以單一角色與兩階段輕量閘門整合中央氣象署氣候工具 |
@@ -76,3 +75,5 @@ SPDX-License-Identifier: Apache-2.0
 | [0023](adr/0023-allow-credentialed-cloud-llm-via-openai-api.md) | 允許具備伺服器端憑證隔離之 opt-in 雲端 OpenAI 相容對話模型 |
 | [0024](adr/0024-jetson-docker-deployment.md) | Jetson AGX Orin 採單一應用容器與生命週期分層之 Docker 部署標準（已於 2026-12-14 停用） |
 | [0025](adr/0025-neural-tts-magpie.md) | 導入 NVIDIA MagpieTTS Multilingual 357M 本機神經語音（`NeMo-Speech.cpp` C ABI 串流整合，並已移除 BlueMagpie-TTS 與 Chatterbox） |
+| [0026](adr/0026-musetalk-trt-taesd-and-on-demand-vae.md) | MuseTalk TensorRT TAESD 與按需卸載閒置 PyTorch 權重 |
+| [0027](adr/0027-musetalk-weights-trt-cache-and-anime-face-detector.md) | MuseTalk 可切換權重、每權重 TRT 快取、動漫臉偵測器隔離與移除預錄呈現 |

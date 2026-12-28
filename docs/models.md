@@ -17,7 +17,7 @@ SPDX-License-Identifier: Apache-2.0
 > [來源標註稽核](source-attribution-audit.md)。
 >
 > **內部 POC 試用 vs 對外商業銷售**：[`config/config_commercial.yaml`](../config/config_commercial.yaml)
-> 鎖定 Orin Phase A 商用基線（`Gemma-4-E2B` + `mmproj`、`faster-whisper small`、**預錄呈現**，排除含營收上限之 `LFM2.5` 與未稽核之 `qwen3.5`）。對外商業銷售仍須先解除兩項 **Blocking**：(1) 替換 `Edge TTS`，(2) 重錄具完整肖像／聲音授權之自有預錄人物素材（不得沿用開發測試角色 `musetalk_1`）。
+> 鎖定 Orin 商用審查基線（`Gemma-4-E2B` + `mmproj`、`faster-whisper small`、即時 MuseTalk 原始權重 `weights: ""` 且不含動漫臉偵測器，排除含營收上限之 `LFM2.5` 與未稽核之 `qwen3.5`）。對外商業銷售仍須先解除兩項 **Blocking**：(1) 替換 `Edge TTS`，(2) 更換為具完整肖像／聲音授權之自有 MuseTalk 人物素材（不得沿用開發測試角色 `musetalk_1`），並完成 MuseTalk 權重授權覆核。
 
 ## 閱讀前先分清兩種設定
 
@@ -38,8 +38,9 @@ SPDX-License-Identifier: Apache-2.0
 | 語音轉文字（STT） | faster-whisper `base` | `asr.model_size: base`、`device: cuda`、輸出繁體；首次執行自動下載 `base`，不隨 repo 附帶 | Whisper 為 MIT（Copyright 2022 OpenAI，見 THIRD_PARTY_NOTICES）；商用基線改採本機 `whisper-small` |
 | 語言模型（LLM） | LFM2.5-2.6B Q4_K_M | `llama/LFM2.5-2.6B-Q4_K_M.gguf`，由本機 CUDA llama.cpp v0.5.0 啟動 | **LFM Open License v1.0（自訂授權）**，商業使用以年營收低於 1,000 萬美元為條件，見本機 `llama/metadata/lfm2.5-2.6b/LICENSE`；**Phase A 商用基線改採 Apache-2.0 之 `Gemma-4-E2B`** |
 | 語音合成（TTS） | Edge TTS | `tts.type: edgetts`；需要網路，不在本機推論 | `edge-tts` 7.2.8 套件 classifier 標示 LGPLv3；線上服務與聲音條款未過商用審查，**僅限內部 POC 試用，對外商用 Blocking 必換** |
-| 數位人嘴型 | MuseTalk v1.5 | `models/musetalk/musetalkV15/unet.pth`，開發測試角色 `musetalk_1` 位於 `data/avatars/` | 程式碼 MIT（Copyright 2024 Tencent Music Entertainment Group）；權重未稽核；`musetalk_1` 標記為 `user_upload` 且無肖像／聲音授權，**對外商用 Blocking 必換**，Phase A 改採預錄呈現 |
-| 嘴型推論加速 | MuseTalk UNet FP16 TensorRT engine | `.local/jetson/musetalk-unet-fp16.engine`，在 Orin 上由目前 UNet 建置，不入 Git | 衍生自 MuseTalk UNet 權重，該權重條款未稽核 |
+| 數位人嘴型 | MuseTalk v1.5（原始權重 `weights: ""`） | `models/musetalk/musetalkV15/unet.pth`（自訂權重置於 `models/musetalk/weights/<id>/`），開發測試角色 `musetalk_1` 位於 `data/avatars/` | 程式碼 MIT（Copyright 2024 Tencent Music Entertainment Group）；權重未稽核；`musetalk_1` 標記為 `user_upload` 且無肖像／聲音授權，**對外商用 Blocking 必換** |
+| 嘴型推論加速 | MuseTalk UNet FP16 TensorRT engine | 原始權重：`.local/jetson/musetalk-unet-fp16.engine`；自訂權重：`.local/jetson/weights/<id>/musetalk-unet-fp16.engine`（由 `build_musetalk_tensorrt.py --weights <id>` 建置，不入 Git） | 衍生自對應 MuseTalk UNet 權重，該權重條款未稽核 |
+| 動漫臉偵測器（選用） | `deepghs/anime_face_detection` (`face_detect_v1.4_s/model.onnx`) | 僅透過 `bash scripts/ops/download_musetalk_weights.sh --anime-face` 下載（固定 revision `784dc4c0bb692351ddcdbe6131a050b17d3025d5`，`sha256: 403b5bc93b6ff789b7d183418df4a1364049bac00c24acd927604a7ff6891483`） | **`License status: unconfirmed`**（Ultralytics YOLO / AGPL-3.0 疑慮未釐清），排除於 `config_commercial.yaml`，見 THIRD_PARTY_NOTICES |
 | 嘴型輕量解碼 | TAESD（`madebyollin/taesd`） | `.local/jetson/taesd/`，固定 revision `614f76814bbe30edbe2e627ace1c2234c81a2c0e`（作為 TensorRT 回退來源） | MIT，Copyright (c) 2023 Ollin Boer Bohan（見 THIRD_PARTY_NOTICES） |
 | 嘴型輕量解碼加速 | TAESD FP16 TensorRT engine | `.local/jetson/musetalk-taesd-fp16.engine`（`2.61 MB`），由 `build_musetalk_tensorrt.py --taesd-all` 建置，不入 Git | 衍生自 `madebyollin/taesd`（MIT） |
 
