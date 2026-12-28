@@ -60,6 +60,21 @@ def test_directed_effect_finishes_on_the_same_fixed_canvas(monkeypatch, effect):
     assert presentation.marker == {}
 
 
+@pytest.mark.parametrize("green_screen", [True, False])
+@pytest.mark.parametrize("size", [(HEIGHT, WIDTH), (HEIGHT // 2, WIDTH)])
+def test_a_composed_frame_never_shares_memory_with_its_source(monkeypatch, size, green_screen):
+    monkeypatch.setattr(scene_service, "background_frame", lambda *_args, **_kwargs: None)
+    source = np.full((*size, 3), 90, np.uint8)
+    composed = RolePresentation().compose(source, green_screen=green_screen)
+    composed[:] = 7
+    assert (source == 90).all()
+    # Writing into one output leaves the shared green canvas intact for the next frame.
+    again = RolePresentation().compose(source, green_screen=green_screen)
+    assert again[HEIGHT // 2, WIDTH // 2].tolist() == [90, 90, 90]
+    edge = [90, 90, 90] if size[0] == HEIGHT else [0, 255 * green_screen, 0]
+    assert again[0, 0].tolist() == edge
+
+
 def test_mid_clip_decoder_failure_falls_back_to_a_complete_fade(monkeypatch):
     monkeypatch.setattr(scene_service, 'background_frame', lambda *_: None)
     tick = [0.]

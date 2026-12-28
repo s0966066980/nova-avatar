@@ -21,6 +21,9 @@ from nova_contracts.common import ServiceError
 from nova_render.scene.service import chroma_composite, scene_service
 
 WIDTH, HEIGHT, FPS = STAGE_FRAME.width, STAGE_FRAME.height, STAGE_FPS
+# Filling a frame with a BGR tuple takes about 2 ms, so every frame shares this one.
+_GREEN_CANVAS = np.full((HEIGHT, WIDTH, 3), (0, 255, 0), np.uint8)
+_GREEN_CANVAS.flags.writeable = False
 
 
 class TransitionClipReader:
@@ -85,6 +88,8 @@ def fit_frame(frame, background=None):
     ratio = min(WIDTH / width, HEIGHT / height)
     resized = cv2.resize(frame, (max(1, round(width * ratio)), max(1, round(height * ratio))),
                          interpolation=cv2.INTER_AREA if ratio < 1 else cv2.INTER_LINEAR)
+    if resized.shape[:2] == (HEIGHT, WIDTH):
+        return resized
     canvas = background.copy() if background is not None else np.zeros((HEIGHT, WIDTH, 3), np.uint8)
     y, x = (HEIGHT - resized.shape[0]) // 2, (WIDTH - resized.shape[1]) // 2
     canvas[y:y+resized.shape[0], x:x+resized.shape[1]] = resized
@@ -115,12 +120,11 @@ class RolePresentation:
 
     def compose(self, frame, *, green_screen):
         with self.lock:
-            canvas = np.full((HEIGHT, WIDTH, 3), (0, 255, 0), np.uint8) if green_screen else None
-            raw = fit_frame(frame, canvas)
+            raw = fit_frame(frame, _GREEN_CANVAS if green_screen else None)
             self.last_raw = raw
             background = scene_service.background_frame(WIDTH, HEIGHT)
             if background is None:
-                background = np.full_like(raw, (0, 255, 0)) if green_screen else np.zeros_like(raw)
+                background = _GREEN_CANVAS if green_screen else np.zeros_like(raw)
             current = chroma_composite(raw, background) if green_screen else raw
             transition = self.transition
             if not transition:
@@ -157,7 +161,7 @@ class RolePresentation:
                     old = chroma_composite(previous, background) if green_screen else previous
                     current = cv2.addWeighted(old, 1-progress, current, progress, 0)
                 else:
-                    old_canvas = np.full_like(raw, (0, 255, 0))
+                    old_canvas = _GREEN_CANVAS.copy()
                     new_canvas = old_canvas.copy()
                     if effect in {"slide_left", "slide_right"}:
                         direction = -1 if effect == "slide_left" else 1
