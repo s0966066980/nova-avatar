@@ -175,6 +175,7 @@ def load_model(
     tiny_vae_path="",
     tiny_vae_engine_path="",
     unet_engine_path="",
+    unet_files=None,
 ):
     if vae_engine_path and (tiny_vae_path or tiny_vae_engine_path):
         raise ValueError("Choose either TensorRT VAE or the approximate tiny decoder")
@@ -193,7 +194,16 @@ def load_model(
         return loaded
 
     def _load_pytorch_unet():
-        loaded = load_unet_model(device=device, use_float16=True)
+        if unet_files:
+            unet_model_path, unet_config = unet_files
+            loaded = load_unet_model(
+                unet_model_path=str(unet_model_path),
+                unet_config=str(unet_config),
+                device=device,
+                use_float16=True,
+            )
+        else:
+            loaded = load_unet_model(device=device, use_float16=True)
         loaded.model = loaded.model.half().to(device)
         return loaded
 

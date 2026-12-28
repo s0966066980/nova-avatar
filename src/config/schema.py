@@ -68,6 +68,8 @@ class MuseTalkQualityConfig:
     tiny_vae_engine_path: str = ""
     # Optional local zero-step FP16 predictor engine.
     unet_engine_path: str = ""
+    # Selected MuseTalk UNet weights ID (empty = original official musetalkV15).
+    weights: str = ""
 
 
 @dataclass

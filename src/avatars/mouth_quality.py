@@ -99,8 +99,9 @@ def normalize_quality(params: Optional[Mapping[str, Any]] = None) -> dict[str, A
         raise QualityError("貼回插值只能是 lanczos、cubic 或 linear")
 
     musetalk = dict(DEFAULT_MUSETALK)
-    musetalk.update(musetalk_in)
     for key in DEFAULT_MUSETALK:
+        if key in musetalk_in:
+            musetalk[key] = musetalk_in[key]
         if key in flat:
             musetalk[key] = flat[key]
 

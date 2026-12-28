@@ -72,12 +72,17 @@ class _BakedZeroStepUNet(nn.Module):
         return self.unet(sample, timestep, encoder_hidden_states=encoder_hidden_states).sample
 
 
-def _load_pytorch_unet(device: torch.device) -> tuple[nn.Module, PositionalEncoding]:
+def _load_pytorch_unet(
+    device: torch.device,
+    *,
+    unet_config: Path = DEFAULT_UNET_CONFIG,
+    unet_weights: Path = DEFAULT_UNET_WEIGHTS,
+) -> tuple[nn.Module, PositionalEncoding]:
     from diffusers import UNet2DConditionModel
 
-    config = json.loads(DEFAULT_UNET_CONFIG.read_text(encoding="utf-8"))
+    config = json.loads(Path(unet_config).read_text(encoding="utf-8"))
     unet = UNet2DConditionModel(**config)
-    weights = torch.load(DEFAULT_UNET_WEIGHTS, map_location="cpu", weights_only=True)
+    weights = torch.load(unet_weights, map_location="cpu", weights_only=True)
     unet.load_state_dict(weights)
     unet = unet.half().to(device).eval()
     unet.requires_grad_(False)
@@ -86,7 +91,13 @@ def _load_pytorch_unet(device: torch.device) -> tuple[nn.Module, PositionalEncod
     return unet, pe
 
 
-def export_unet_onnx(onnx_path: Path = DEFAULT_ONNX_PATH, max_batch: int = 8) -> Path:
+def export_unet_onnx(
+    onnx_path: Path = DEFAULT_ONNX_PATH,
+    max_batch: int = 8,
+    *,
+    unet_config: Path = DEFAULT_UNET_CONFIG,
+    unet_weights: Path = DEFAULT_UNET_WEIGHTS,
+) -> Path:
     from diffusers.models.attention_processor import AttnProcessor
 
     onnx_path.parent.mkdir(parents=True, exist_ok=True)
@@ -95,7 +106,7 @@ def export_unet_onnx(onnx_path: Path = DEFAULT_ONNX_PATH, max_batch: int = 8) ->
             stale.unlink()
 
     device = torch.device("cuda")
-    unet, _ = _load_pytorch_unet(device)
+    unet, _ = _load_pytorch_unet(device, unet_config=unet_config, unet_weights=unet_weights)
     unet.set_attn_processor(AttnProcessor())
     wrapped = _BakedZeroStepUNet(unet).eval()
 
@@ -331,6 +342,9 @@ def export_unet_int8_qdq_onnx(
     calib_batches: list[tuple[torch.Tensor, torch.Tensor]],
     onnx_path: Path = DEFAULT_ONNX_INT8_PATH,
     max_batch: int = 8,
+    *,
+    unet_config: Path = DEFAULT_UNET_CONFIG,
+    unet_weights: Path = DEFAULT_UNET_WEIGHTS,
 ) -> Path:
     """Calibrate activations on real frames and export an opset-19 Q/DQ ONNX graph."""
     from diffusers.models.attention_processor import AttnProcessor
@@ -344,7 +358,7 @@ def export_unet_int8_qdq_onnx(
             stale.unlink()
 
     device = torch.device("cuda")
-    unet, _ = _load_pytorch_unet(device)
+    unet, _ = _load_pytorch_unet(device, unet_config=unet_config, unet_weights=unet_weights)
     unet.set_attn_processor(AttnProcessor())
 
     targets = [(name, mod) for name, mod in unet.named_modules() if _should_quantize(name, mod)]
@@ -996,6 +1010,7 @@ def benchmark_all(
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build & benchmark MuseTalk TensorRT engines on Jetson")
     parser.add_argument("--avatar", default="musetalk_avatar")
+    parser.add_argument("--weights", default="", help="Custom MuseTalk weights ID under models/musetalk/weights/<id>/")
     parser.add_argument("--max-batch", type=int, default=8)
     parser.add_argument("--export-onnx", action="store_true")
     parser.add_argument("--build-fp16", action="store_true")
@@ -1008,6 +1023,37 @@ def main() -> None:
     parser.add_argument("--all", action="store_true")
     args = parser.parse_args()
 
+    unet_config = DEFAULT_UNET_CONFIG
+    unet_weights = DEFAULT_UNET_WEIGHTS
+    unet_onnx_path = DEFAULT_ONNX_PATH
+    unet_fp16_engine = DEFAULT_FP16_ENGINE
+    unet_int8_onnx_path = DEFAULT_ONNX_INT8_PATH
+    unet_int8_engine = DEFAULT_INT8_ENGINE
+
+    if args.weights:
+        from src.avatars.weights import weights_files, weights_trt_dir, weights_trt_engine_path
+
+        unet_weights, unet_config = weights_files(args.weights)
+        trt_dir = weights_trt_dir(args.weights)
+        unet_onnx_path = trt_dir / "onnx-unet" / "musetalk-unet-fp16.onnx"
+        unet_fp16_engine = weights_trt_engine_path(args.weights)
+        unet_int8_onnx_path = trt_dir / "onnx-unet-int8" / "musetalk-unet-int8-qdq.onnx"
+        unet_int8_engine = trt_dir / "musetalk-unet-int8.engine"
+        if not any(
+            (
+                args.export_onnx,
+                args.build_fp16,
+                args.build_int8,
+                args.export_taesd_onnx,
+                args.build_taesd_fp16,
+                args.build_taesd_int8,
+                args.taesd_all,
+                args.benchmark,
+                args.all,
+            )
+        ):
+            args.export_onnx = args.build_fp16 = True
+
     if args.all:
         args.export_onnx = args.build_fp16 = args.build_int8 = True
         args.export_taesd_onnx = args.build_taesd_fp16 = True
@@ -1016,20 +1062,36 @@ def main() -> None:
         args.export_taesd_onnx = args.build_taesd_fp16 = args.benchmark = True
 
     if args.export_onnx:
-        export_unet_onnx(DEFAULT_ONNX_PATH, max_batch=args.max_batch)
+        export_unet_onnx(
+            unet_onnx_path,
+            max_batch=args.max_batch,
+            unet_config=unet_config,
+            unet_weights=unet_weights,
+        )
 
     if args.build_fp16:
-        if not DEFAULT_ONNX_PATH.is_file():
-            export_unet_onnx(DEFAULT_ONNX_PATH, max_batch=args.max_batch)
-        build_engine(DEFAULT_ONNX_PATH, DEFAULT_FP16_ENGINE, label="FP16", max_batch=args.max_batch)
+        if not args.export_onnx and not unet_onnx_path.is_file():
+            export_unet_onnx(
+                unet_onnx_path,
+                max_batch=args.max_batch,
+                unet_config=unet_config,
+                unet_weights=unet_weights,
+            )
+        build_engine(unet_onnx_path, unet_fp16_engine, label="FP16", max_batch=args.max_batch)
 
     if args.build_int8:
         calib = build_calibration_samples(args.avatar, batch_size=args.max_batch, num_batches=16)
-        export_unet_int8_qdq_onnx(calib, DEFAULT_ONNX_INT8_PATH, max_batch=args.max_batch)
+        export_unet_int8_qdq_onnx(
+            calib,
+            unet_int8_onnx_path,
+            max_batch=args.max_batch,
+            unet_config=unet_config,
+            unet_weights=unet_weights,
+        )
         del calib
         gc.collect()
         torch.cuda.empty_cache()
-        build_engine(DEFAULT_ONNX_INT8_PATH, DEFAULT_INT8_ENGINE, label="INT8+FP16 Q/DQ", max_batch=args.max_batch)
+        build_engine(unet_int8_onnx_path, unet_int8_engine, label="INT8+FP16 Q/DQ", max_batch=args.max_batch)
 
     if args.export_taesd_onnx:
         export_taesd_onnx(DEFAULT_TAESD_ONNX_PATH, DEFAULT_TAESD_DIR, max_batch=args.max_batch)
@@ -1040,11 +1102,11 @@ def main() -> None:
         build_taesd_engine(DEFAULT_TAESD_ONNX_PATH, DEFAULT_TAESD_FP16_ENGINE, label="FP16", max_batch=args.max_batch)
 
     if args.build_taesd_int8:
-        if not DEFAULT_FP16_ENGINE.is_file():
-            raise FileNotFoundError(f"UNet FP16 engine required for TAESD INT8 calibration: {DEFAULT_FP16_ENGINE}")
+        if not unet_fp16_engine.is_file():
+            raise FileNotFoundError(f"UNet FP16 engine required for TAESD INT8 calibration: {unet_fp16_engine}")
         pred_batches = _build_predicted_latent_batches(
             args.avatar,
-            fp16_engine=DEFAULT_FP16_ENGINE,
+            fp16_engine=unet_fp16_engine,
             batch_size=args.max_batch,
             num_batches=16,
         )
@@ -1060,7 +1122,7 @@ def main() -> None:
         )
 
     if args.benchmark:
-        benchmark_all(args.avatar)
+        benchmark_all(args.avatar, fp16_engine=unet_fp16_engine, int8_engine=unet_int8_engine)
 
 
 if __name__ == "__main__":
