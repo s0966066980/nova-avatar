@@ -16,6 +16,7 @@ from src.avatars.catalog import (
     archive_avatar, delete_archived_avatar, list_archived_avatars,
     resolve_preview_path, restore_avatar,
 )
+from src.server.deferred_settings import defer_when_connected, snapshot as pending_snapshot
 from src.server.import_jobs import VIDEO_EXTS, get_job, import_in_progress, start_import_job
 from src.server.runtime_settings import (
     apply_video_settings,
@@ -79,6 +80,7 @@ async def get_settings(request):
     data["switching"] = bool(getattr(state, "switching", False))
     data["ready"] = bool(state.server_ready)
     data["model_ready"] = bool(getattr(state, "model_ready", False))
+    data["pending_settings"] = pending_snapshot()
     return _json({"code": 0, "data": data})
 
 
@@ -130,6 +132,7 @@ async def set_llm_behavior(request):
         return _json({"code": -1, "msg": str(exc)}, status=500)
 
 
+@defer_when_connected("對話模型", lambda config: current_snapshot(config)["llm"])
 async def set_llm_model(request):
     if not state.config:
         return _json({"code": -1, "msg": "服務尚未就緒"}, status=503)
@@ -168,6 +171,7 @@ async def get_vad_settings(request):
     return _json({"code": 0, "data": vad_snapshot(state.config)})
 
 
+@defer_when_connected("收音設定", vad_snapshot)
 async def set_vad_settings(request):
     """更新 Silero VAD 端點引數。"""
     if not state.config:
@@ -334,6 +338,7 @@ async def restore_archived_background(request):
         return _json({"code": -1, "msg": str(exc)}, status=500)
 
 
+@defer_when_connected("語音辨識", speech_snapshot)
 async def set_stt_settings(request):
     if not state.config:
         return _json({"code": -1, "msg": "服務尚未就緒"}, status=503)
@@ -435,6 +440,7 @@ async def pick_speech_path(request):
         return _json({"code": -1, "msg": f"無法開啟本機檔案選擇器：{exc}"}, status=500)
 
 
+@defer_when_connected("數位人引擎", lambda config: current_snapshot(config)["avatar"])
 async def set_avatar(request):
     if not state.config:
         return _json({"code": -1, "msg": "服務尚未就緒"}, status=503)

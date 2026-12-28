@@ -156,6 +156,12 @@ def create_app():
     from src.server.routes.attachments import register as register_attachments
     register_attachments(app)
 
+    async def _apply_deferred_settings(_app):
+        if state.config is not None:
+            from src.server.deferred_settings import apply_pending
+
+            await apply_pending()
+
     async def _start_proximity(_app):
         if state.config is not None:
             from src.vision.proximity import proximity_service
@@ -167,6 +173,7 @@ def create_app():
 
         proximity_service.stop()
 
+    app.on_startup.append(_apply_deferred_settings)
     app.on_startup.append(_start_proximity)
     app.on_shutdown.append(on_shutdown)
     app.on_shutdown.append(_stop_proximity)
