@@ -35,6 +35,7 @@ export function stageHarness({
   microphoneDenied = false,
   respond = null,
   getUserMedia = null,
+  showSurround = () => {},
 } = {}) {
   const elements = new Map()
   const element = (id) => {
@@ -90,6 +91,7 @@ export function stageHarness({
   const context = {
     stageText, stageItemCount, composerSettings, webSearchState, receiveWebSearch,
     WebSearchSources: {},
+    createSurround: () => showSurround,
     reactive: value => value, createApp: () => ({ mount() {} }), h: () => null,
     queueMicrotask,
     document: { getElementById: element },

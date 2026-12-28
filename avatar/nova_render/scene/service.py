@@ -16,6 +16,7 @@ import cv2
 import numpy as np
 from PIL import Image, UnidentifiedImageError
 
+from nova_contracts.avatar import STAGE_FRAME
 from nova_core.utils.paths import get_data_dir
 
 IMAGE_EXTS = frozenset({".jpg", ".jpeg", ".png", ".webp"})
@@ -142,6 +143,20 @@ def add_background(path: Path, original_name: str) -> dict[str, Any]:
         raise
     return {"id": background_id, "label": label, "kind": kind,
             "preview_url": f"/api/backgrounds/{background_id}/preview"}
+
+
+def render_surround(background_id: str) -> bytes:
+    """A JPEG strip that continues the scene beside the 9:16 stage.
+
+    The scene as the stage shows it, followed by its mirror image: repeated
+    sideways, every seam meets on identical pixels. Moving backgrounds use
+    their first frame.
+    """
+    still = _cover(_first_frame(_asset_paths(background_id)[0]), STAGE_FRAME.width, STAGE_FRAME.height)
+    ok, encoded = cv2.imencode(".jpg", cv2.hconcat([still, cv2.flip(still, 1)]), [cv2.IMWRITE_JPEG_QUALITY, 88])
+    if not ok:
+        raise SceneError("無法產生延伸場景")
+    return encoded.tobytes()
 
 
 def list_backgrounds() -> list[dict[str, Any]]:

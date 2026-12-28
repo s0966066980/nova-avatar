@@ -146,6 +146,8 @@ def test_catalog_refusals_are_service_errors_for_operators(avatars):
         avatars.normalize_quality({"mouth_sharpen": "very"})
     with pytest.raises(ServiceError):
         avatars.background_preview("../../etc")
+    with pytest.raises(ServiceError):
+        avatars.background_surround("../../etc")
 
 
 def test_an_archived_avatar_is_named_by_its_archive_and_restores(avatars, tmp_path):

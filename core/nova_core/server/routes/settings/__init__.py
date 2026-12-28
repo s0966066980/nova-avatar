@@ -31,6 +31,7 @@ from nova_core.server.routes.settings.stage import (  # noqa: F401
     upload_background,
     select_background,
     background_preview,
+    background_surround,
     delete_background,
     archived_backgrounds,
     restore_archived_background,

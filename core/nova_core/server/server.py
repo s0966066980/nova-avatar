@@ -224,6 +224,7 @@ def create_app(*, frontend_dir: Path | None = None):
     app.router.add_post("/api/backgrounds", routes.upload_background)
     app.router.add_post("/api/background", routes.select_background)
     app.router.add_get("/api/backgrounds/{background_id}/preview", routes.background_preview)
+    app.router.add_get("/api/backgrounds/{background_id}/surround", routes.background_surround)
     app.router.add_delete("/api/backgrounds/{background_id}", routes.delete_background)
     app.router.add_get("/api/backgrounds/deleted", routes.archived_backgrounds)
     app.router.add_post("/api/backgrounds/deleted/{archive_name}/restore", routes.restore_archived_background)

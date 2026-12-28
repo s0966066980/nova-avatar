@@ -319,6 +319,10 @@ class AvatarService(Protocol):
 
     def background_preview(self, background_id: str) -> Path: ...
 
+    def background_surround(self, background_id: str) -> bytes:
+        """A JPEG strip, the scene and its mirror image, to repeat beside the stage."""
+        ...
+
     def archive_background(self, background_id: str) -> str:
         """Move a background to the recycle bin; returns its archive name."""
         ...

@@ -234,6 +234,10 @@ class InProcessAvatarService:
         with _for_operators(scene.SceneError):
             return scene.preview_path(background_id)
 
+    def background_surround(self, background_id: str) -> bytes:
+        with _for_operators(scene.SceneError):
+            return scene.render_surround(background_id)
+
     def archive_background(self, background_id: str) -> str:
         with _for_operators(scene.SceneError):
             return scene.archive_background(background_id).name

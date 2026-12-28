@@ -9,6 +9,7 @@ import json
 import cv2
 import numpy as np
 import pytest
+from aiohttp import web
 
 from nova_render.scene import service
 from nova_render import catalog
@@ -212,6 +213,48 @@ def test_console_scene_preview_uses_selected_background(tmp_path, monkeypatch):
         assert np.max(np.abs(immediate[0, 0].astype(int) - (20, 80, 180))) < 8
     finally:
         scene.close()
+
+
+def _add_split_background(tmp_path):
+    """A 9:16 background, dark on the left and bright on the right."""
+    picture = np.zeros((1280, 720, 3), np.uint8)
+    picture[:, 360:] = 200
+    upload = tmp_path / "split.png"
+    assert cv2.imwrite(str(upload), picture)
+    return service.add_background(upload, "split.png")["id"]
+
+
+def test_surround_is_the_scene_and_its_mirror_so_it_repeats_without_a_seam(tmp_path, monkeypatch):
+    monkeypatch.setattr(service, "backgrounds_root", lambda: tmp_path / "backgrounds")
+    strip = cv2.imdecode(np.frombuffer(service.render_surround(_add_split_background(tmp_path)), np.uint8),
+                         cv2.IMREAD_COLOR)
+    assert strip.shape == (1280, 1440, 3)
+    left_edge, before_seam, after_seam, right_edge = (int(strip[640, x, 0]) for x in (0, 719, 720, 1439))
+    assert max(left_edge, right_edge) < 8 and min(before_seam, after_seam) > 192
+
+
+def test_stage_continues_the_scene_only_behind_a_green_screen_avatar(tmp_path, monkeypatch):
+    monkeypatch.setattr(service, "backgrounds_root", lambda: tmp_path / "backgrounds")
+    background_id = _add_split_background(tmp_path)
+    avatars = settings_routes.state.avatar_service
+    monkeypatch.setattr(settings_routes.state, "config",
+                        SimpleNamespace(model=SimpleNamespace(avatar_id="presenter"), stage=SimpleNamespace()))
+    monkeypatch.setattr(settings_routes.state, "voice_sessions", {})
+    monkeypatch.setattr(avatars, "scene_snapshot", lambda: {"background_id": background_id, "revision": 1})
+
+    async def scene_id(green_screen):
+        monkeypatch.setattr(avatars, "uses_green_screen", lambda avatar_id: green_screen and avatar_id == "presenter")
+        return json.loads((await settings_routes.get_stage_settings(None)).text)["data"]["scene_background_id"]
+
+    async def surround(wanted):
+        return await settings_routes.background_surround(SimpleNamespace(match_info={"background_id": wanted}))
+
+    assert asyncio.run(scene_id(True)) == background_id
+    assert asyncio.run(scene_id(False)) == ""
+    assert asyncio.run(surround(background_id)).content_type == "image/jpeg"
+    for unknown in ("0" * 12, "../../etc"):
+        with pytest.raises(web.HTTPNotFound):
+            asyncio.run(surround(unknown))
 
 
 def test_background_can_be_archived_and_restored_without_changing_id(tmp_path, monkeypatch):

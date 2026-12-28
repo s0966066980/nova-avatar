@@ -19,10 +19,19 @@ from nova_core.utils.logging import logger
 from nova_core.server.routes.settings.shared import _json
 
 
+def _scene_background_id() -> str:
+    """The background behind the current avatar; empty when it brings its own."""
+    avatars = state.avatar_service
+    if not avatars.uses_green_screen(state.config.model.avatar_id):
+        return ""
+    return avatars.scene_snapshot()["background_id"]
+
+
 async def get_stage_settings(request):
     if not state.config:
         return _json({"code": -1, "msg": "服務尚未就緒"}, status=503)
-    return _json({"code": 0, "data": stage_snapshot(state.config),
+    return _json({"code": 0, "data": {**stage_snapshot(state.config),
+                                      "scene_background_id": await asyncio.to_thread(_scene_background_id)},
                   "greetings": [{"sessionid": v.sessionid, "status": v.greetings.status,
                                  "error": v.greetings.error}
                                 for v in state.voice_sessions.values()
@@ -133,6 +142,16 @@ async def background_preview(request):
             state.avatar_service.background_preview(request.match_info["background_id"]))
     except ServiceError:
         raise web.HTTPNotFound()
+
+
+async def background_surround(request):
+    try:
+        image = await asyncio.to_thread(
+            state.avatar_service.background_surround, request.match_info["background_id"])
+    except ServiceError:
+        raise web.HTTPNotFound()
+    # An ID always names the same picture, so the stage may keep it.
+    return web.Response(body=image, content_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
 
 
 async def delete_background(request):
