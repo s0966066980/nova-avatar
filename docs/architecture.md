@@ -33,7 +33,7 @@ flowchart LR
         Gate["語音輸入品質閘門"]
         LLM["LLM 服務<br/>回覆規則與回覆協定"]
         TTS["TTS<br/>Edge TTS / Google Cloud TTS (雲端額度護欄)"]
-        Avatar["數位人渲染<br/>MuseTalk 或預錄呈現"]
+        Avatar["數位人渲染<br/>MuseTalk 即時嘴型"]
         Scene["演播場景合成<br/>綠幕色鍵去背與背景"]
     end
 
@@ -117,12 +117,11 @@ sequenceDiagram
 
 ## 數位人呈現
 
-| 呈現方式 | 說明 | 文件 |
-| --- | --- | --- |
-| MuseTalk 即時嘴型 | 以音訊即時生成嘴型影格；Jetson 上使用 TensorRT UNet 與 TAESD 輕量解碼；段落邊界以嘴型連續控制與回答收尾穩定處理 | [即時生成測試](realtime-avatar.md) |
-| 預錄呈現 | 以預錄的待機影片與說話影片呈現，回覆語音仍由當輪回答產生，不逐字對嘴 | [預錄數位人](prerecorded-avatars.md) |
+Nova Avatar 僅採用 **MuseTalk 即時嘴型**渲染：以音訊即時生成嘴型影格；Jetson 上搭配 FP16 TensorRT UNet 與 FP16 TensorRT TAESD 輕量解碼（[ADR-0026](adr/0026-musetalk-trt-taesd-and-on-demand-vae.md)），段落邊界以嘴型連續控制與回答收尾穩定處理。詳見 [即時生成測試](realtime-avatar.md)。
 
-兩者共用同一套對話、語音與舞台流程，只改變畫面的來源。每位角色分別保存呈現方式。
+- 可切換 **MuseTalk 權重**：隨安裝提供的原始權重（`weights_id == ""`）或存放於 `models/musetalk/weights/<id>/` 的自訂權重，搭配本機每權重 TensorRT UNet 快取（[ADR-0027](adr/0027-musetalk-weights-trt-cache-and-anime-face-detector.md)）。
+- 製作人物素材時可選擇**臉部偵測器**：預設 `s3fd`，或明確下載後才可用的選用動漫臉偵測器 `anime`（授權狀態未確認，不納入商業審查設定檔）。
+- **延遲套用設定**：WebRTC 連線中修改資源類設定（MuseTalk 權重、數位人引擎、對話模型、收音設定、語音辨識）時，寫入 `config/pending_settings.json` 並回傳 HTTP `202`，待最後連線斷開或重啟時自動套用。
 
 MuseTalk 綠幕角色可在伺服器端做**綠幕色鍵去背**，再放到共用的**舞台背景**，
 講話中也能切換背景（[ADR-0014](adr/0014-compose-green-screen-avatars-on-server.md)）。
@@ -142,13 +141,13 @@ MuseTalk 綠幕角色可在伺服器端做**綠幕色鍵去背**，再放到共�
 
 | 路徑 | 職責 |
 | --- | --- |
-| `src/server/` | aiohttp 服務、`session_guard.py`、`voice_session.py`（單輪次會話）、`routes/`（WebRTC、聊天、設定、知識庫、附件、預錄、天氣、語音驗證、健康檢查） |
+| `src/server/` | aiohttp 服務、`session_guard.py`、`deferred_settings.py`、`voice_session.py`（單輪次會話）、`routes/`（WebRTC、聊天、設定、知識庫、附件、天氣、語音驗證、健康檢查） |
 | `src/server/reply_streaming/` | 回覆語音串流：片段切分、有界通道、媒體債務、重試、輪次與電路斷路器 |
 | `src/vad/` | Silero 串流端點偵測與切句 |
 | `src/asr/` | 語音轉文字引擎：`whisper.py`（faster-whisper，CUDA 四語同步） |
 | `src/llm/` | LLM 服務、Owned llama-server 啟動與預熱、回覆規則、回覆協定解析、看板分流、歷史與 Context 用量 |
 | `src/tts/` | TTS 工廠、`pcm_emitter.py`、`edge_connection.py`、`google_auth.py`（JWT OAuth2）與 `engines/`（`edge.py`、`google.py`、`melo.py`） |
-| `src/avatars/` | 數位人引擎工廠與目錄；`musetalk/`（含嘴型連續控制、TAESD 與 TensorRT 加速）、`prerecorded.py`、`presentation.py` |
+| `src/avatars/` | 數位人引擎工廠與目錄；`musetalk/`（含嘴型連續控制、可切換權重、臉部偵測器、TAESD 與 TensorRT 加速） |
 | `src/scene/` | 共用舞台背景，在數位人渲染執行緒之外解碼 |
 | `src/knowledge/` | 內嵌 Haystack + Qdrant 檢索服務、文件解析、EmbeddingSupervisor 與逐角色知識庫範圍設定 |
 | `src/vision/` | 內建 MIT LibreYOLO（GTR）人物分割／公尺深度推論（`gtr/`）與靠近打招呼狀態機（`proximity.py`） |
@@ -158,7 +157,7 @@ MuseTalk 綠幕角色可在伺服器端做**綠幕色鍵去背**，再放到共�
 | `tools/` | `skill-maintenance/` |
 | `config/` | **出廠預設設定**（`config_commercial.yaml`、`config_jetson*.yaml`）、執行期覆蓋（`runtime_overrides.yaml`、`knowledge_settings.yaml`）與憑證範本（`cwa.env.example`、`google_tts.env.example`、`llm.env.example`） |
 | `scripts/` | 依生命週期分組：`dev/`（`start-server.sh`、`start-jetson.sh`、`start-all.sh`）、`ops/`（`create_ssl_certs.sh`、`check-integration.py`、`check-cuda.py`、`setup-melotts.sh`、`fix-jetson-wheel-tags.py`）與 `workers/`（`melotts_worker.py`、`yolo_proximity_worker.py`） |
-| `data/` | 角色與預錄素材（`avatars/`）、背景（`backgrounds/`）與本機知識庫／Qdrant 索引（`knowledge/`，不入 Git） |
+| `data/` | 角色素材（`avatars/`）、背景（`backgrounds/`）與本機知識庫／Qdrant 索引（`knowledge/`，不入 Git） |
 
 ## 啟動與設定的層次
 
@@ -191,4 +190,4 @@ HTTPS 是瀏覽器取得麥克風權限所需，憑證由 `scripts/ops/create_ss
   `torch.cuda.mem_get_info()` 作為 fallback。
 - 影音解碼與 WebRTC 傳輸使用 CPU。
 - 已知限制見 [Orin 建置與 CUDA 驗證](jetson-orin.md#本機驗證結果2026-09-30)：
-  即時模式短測試的首音延遲未達原有 2.5 秒目標，1080×1920 背景合成也超過原有 30 ms 影格預算；Phase A 商用交付基線改採**預錄呈現**。
+  早期即時模式短測試的首音延遲未達原有 2.5 秒目標，1080×1920 背景合成也超過原有 30 ms 影格預算。後續已透過 FP16 TensorRT UNet 與 FP16 TensorRT TAESD 大幅降低即時推論延遲與記憶體佔用（[ADR-0026](adr/0026-musetalk-trt-taesd-and-on-demand-vae.md)），並移除預錄呈現，以即時 MuseTalk 作為唯一呈現路徑（[ADR-0027](adr/0027-musetalk-weights-trt-cache-and-anime-face-detector.md)）。

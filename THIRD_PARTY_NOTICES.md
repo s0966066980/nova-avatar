@@ -24,19 +24,36 @@ Applicable source files retain their LiveTalking attribution.
 
 ## MuseTalk
 
-- Role: lip-sync avatar engine and Phase A prerecorded-presentation container
+- Role: real-time lip-sync avatar engine
 - Code license: MIT
 - Copyright: Copyright (c) 2024 Tencent Music Entertainment Group
 - Source: <https://github.com/TMElyralab/MuseTalk>
 - Local license copy: [`third_party/licenses/MuseTalk-LICENSE.txt`](third_party/licenses/MuseTalk-LICENSE.txt)
 
 The MuseTalk code license permits commercial use, but bundled models and
-dependencies (`musetalkV15/unet.pth`, derived TensorRT engines, `models/sd-vae/`,
-`dwpose`, `s3fd`, `models/face-parse-bisent/`) retain their own licenses and are
-**not audited** in this repository. Phase A commercial deployments default to
-prerecorded presentation (`presentation_modes.<avatar_id>: prerecorded`) to
-avoid runtime lip-sync weight inference; verify every model, weight, and
-recorded avatar portrait/voice release before commercial distribution.
+dependencies (`musetalkV15/unet.pth`, derived TensorRT engines, custom weights
+under `models/musetalk/weights/`, `models/sd-vae/`, `dwpose`, `s3fd`,
+`models/face-parse-bisent/`) retain their own licenses and are **not audited**
+in this repository. Verify every model, weight, and recorded avatar
+portrait/voice release before commercial distribution.
+
+## Anime face detector (optional)
+
+- Role: finds the face when an administrator builds a MuseTalk avatar from an
+  anime-style video and chooses this detector; not used at conversation time
+- Model: `face_detect_v1.4_s/model.onnx` of `deepghs/anime_face_detection`,
+  revision `784dc4c0bb692351ddcdbe6131a050b17d3025d5`, sha256
+  `403b5bc93b6ff789b7d183418df4a1364049bac00c24acd927604a7ff6891483`
+- Source: <https://huggingface.co/deepghs/anime_face_detection>
+- Stated license: MIT (model card)
+- **License status: unconfirmed.** The file looks like an Ultralytics YOLO
+  export, and Ultralytics publishes its software and models under AGPL-3.0. The
+  model card does not address this. Resolve it before any commercial
+  distribution or deployment.
+
+Nova Avatar does not distribute the model. It is downloaded only with
+`scripts/ops/download_musetalk_weights.sh --anime-face` and is not part of the
+commercial review profile. The code that runs it is original Nova Avatar code.
 
 ## Wav2Lip
 
