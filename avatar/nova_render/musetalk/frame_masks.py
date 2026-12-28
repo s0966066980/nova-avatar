@@ -1,7 +1,7 @@
 # Copyright (c) 2026 HongXian0903
 # SPDX-License-Identifier: Apache-2.0
 
-"""Indexable full-frame masks with a fixed memory budget per controller."""
+"""Indexable per-frame arrays, built on demand with a fixed memory budget."""
 from collections import OrderedDict
 from collections.abc import Sequence
 from operator import index as integer_index

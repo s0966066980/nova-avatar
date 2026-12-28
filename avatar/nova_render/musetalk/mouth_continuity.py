@@ -54,7 +54,6 @@ class MouthContinuityController:
         )
         self._align_idle_return = bool(align_idle_return)
         self._full_masks = BoundedFrameMasks(len(masks), self._build_full_mask)
-        self._mouth_boxes = tuple(self._mouth_box(mask) for mask in self._full_masks)
         self.reset()
 
     def reset(self) -> None:
@@ -101,7 +100,7 @@ class MouthContinuityController:
             self._generation = generation
 
         mask = self._full_masks[index]
-        box = self._mouth_boxes[index]
+        box = self._mouth_box(mask)
         if mask.shape != target.shape[:2] or box is None:
             return target.copy()
 
@@ -226,10 +225,8 @@ class MouthContinuityController:
 
     @staticmethod
     def _mouth_box(mask: np.ndarray) -> tuple[int, int, int, int] | None:
-        ys, xs = np.nonzero(np.asarray(mask) > 0)
-        if not len(xs) or not len(ys):
-            return None
-        return int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
+        x, y, width, height = cv2.boundingRect((np.asarray(mask) > 0).astype(np.uint8))
+        return (x, y, x + width, y + height) if width and height else None
 
     def _align_previous_mouth(
         self,
