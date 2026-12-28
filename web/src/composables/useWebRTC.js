@@ -2,6 +2,7 @@
 // Modified by HongXian0903, 2026. See LICENSE and NOTICE.
 
 // One peer connection carries avatar A/V, the microphone uplink and voice events.
+import { t } from './useI18n.js'
 import { canRoleInput } from '../roles/roleState.js'
 
 const RECONNECT_DELAYS_MS = [500, 1000, 2000, 4000, 8000, 15000]
@@ -42,7 +43,7 @@ export function useWebRTC(options = {}) {
       } catch (error) {
         // One notice per outage; the status chip keeps showing the retries.
         if (attempt === 0 && shouldReconnect && onNotification) {
-          onNotification(`語音通道重連失敗，將持續重試：${error.message}`, 'error')
+          onNotification(t('語音通道重連失敗，將持續重試：{0}', error.message), 'error')
         }
         scheduleReconnect()
       }
@@ -51,7 +52,7 @@ export function useWebRTC(options = {}) {
 
   const openMicrophone = async () => {
     if (!navigator.mediaDevices?.getUserMedia) {
-      throw new Error('此瀏覽器不支援麥克風存取')
+      throw new Error(t('此瀏覽器不支援麥克風存取'))
     }
     try {
       return await navigator.mediaDevices.getUserMedia({
@@ -188,7 +189,7 @@ export function useWebRTC(options = {}) {
       microphoneStream = null
       pc.addTransceiver('audio', { direction: 'recvonly' })
       if (onNotification) {
-        onNotification(`麥克風無法使用，已切換為文字對話：${error.message}`, 'warning')
+        onNotification(t('麥克風無法使用，已切換為文字對話：{0}', error.message), 'warning')
       }
       notifyConnection('text_only')
     }
@@ -210,7 +211,7 @@ export function useWebRTC(options = {}) {
         let message = `HTTP ${response.status}: ${response.statusText}`
         try {
           const payload = await response.json()
-          message = payload.msg || message
+          message = t(payload.msg) || message
         } catch {
           // Keep the HTTP fallback.
         }
@@ -239,7 +240,7 @@ export function useWebRTC(options = {}) {
     try {
       return await startPlayOnce()
     } catch (error) {
-      if (shouldReconnect && onNotification) onNotification(`WebRTC 連線失敗：${error.message}`, 'error')
+      if (shouldReconnect && onNotification) onNotification(t('WebRTC 連線失敗：{0}', error.message), 'error')
       stopPlay()
       throw error
     }

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 HongXian0903
 // SPDX-License-Identifier: Apache-2.0
 
+import { t } from './composables/useI18n.js'
 import { previewScale } from './stage/stageBoardLayout.js'
 
 export const composerDefaults = {
@@ -50,6 +51,6 @@ export function shouldSend(event) {
 export async function attachmentRequest(url, options = {}) {
   const response = await fetch(url, options)
   const data = await response.json().catch(() => ({}))
-  if (!response.ok || data.code === -1) throw new Error(data.msg || `HTTP ${response.status}`)
+  if (!response.ok || data.code === -1) throw new Error(t(data.msg) || `HTTP ${response.status}`)
   return data.data ?? data
 }

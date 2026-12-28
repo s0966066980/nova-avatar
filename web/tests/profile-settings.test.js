@@ -65,7 +65,8 @@ test('切換設定檔保留各自草稿，複製互不影響，只送設定檔�
   const view = mount(Component, {})
   t.after(() => { view.unmount(); restore() })
   await settle()
-  assert.equal(button(view.root, '僅儲存草稿').props.disabled, true)
+  assert.ok(!button(view.root, '僅儲存草稿'), '只保留一個儲存按鈕')
+  assert.doesNotMatch(textContent(view.root), /設定檔版本|生效版本/)
   const input = () => all(view.root, n => n.props.id === 'profile-name')[0]
   input().props.onInput({ target: { value: '更新的接待員' } })
   await settle()
@@ -75,7 +76,7 @@ test('切換設定檔保留各自草稿，複製互不影響，只送設定檔�
   button(view.root, '更新的接待員').props.onClick()
   await settle()
   assert.equal(input().props.value, '更新的接待員')
-  button(view.root, '複製為新設定檔').props.onClick()
+  button(view.root, '複製所選設定檔').props.onClick()
   await settle()
   input().props.onInput({ target: { value: '第三位數位人' } })
   await settle()
@@ -92,9 +93,6 @@ test('切換設定檔保留各自草稿，複製互不影響，只送設定檔�
   assert.equal(library.profiles[0].name, '更新的接待員')
   assert.equal(library.profiles[2].name, '第三位數位人')
   assert.deepEqual(library.composition, composition)
-  assert.ok(textContent(view.root).includes('已儲存，尚未套用'))
-  button(view.root, '儲存並套用').props.onClick()
-  await settle()
   assert.equal(requests[0].expected_profiles_revision, 1)
   assert.equal(requests[1], 'apply')
   assert.equal(activeRevision, 2)
@@ -130,15 +128,12 @@ test('Google Cloud TTS 設定檔未選聲線時阻擋儲存並提示，不送出
   await settle()
   all(view.root, n => n.props.id === 'profile-name')[0].props.onInput({ target: { value: '新接待員' } })
   await settle()
-  button(view.root, '儲存並套用').props.onClick()
+  all(view.root, n => n.type === 'form')[0].props.onSubmit({ preventDefault() {} })
   await settle()
   assert.deepEqual(requests, [])
   assert.match(textContent(view.root), /「氣象員」請選擇 Google Cloud TTS 聲線/)
   assert.equal(all(view.root, n => n.props.id === 'profile-name')[0].props.value, '氣象員', '切到需要修正的設定檔')
   assert.equal(openedSections.at(-1), 'voice')
-  all(view.root, n => n.type === 'form')[0].props.onSubmit({ preventDefault() {} })
-  await settle()
-  assert.deepEqual(requests, [])
 })
 
 test('主角色使用本機模型時，套用仍需確認雲端專門角色與設定版本', async t => {
@@ -167,12 +162,43 @@ test('主角色使用本機模型時，套用仍需確認雲端專門角色與�
   const view = mount(Component, {})
   t.after(() => { view.unmount(); restore() })
   await settle()
-  button(view.root, '儲存並套用').props.onClick()
+  all(view.root, n => n.type === 'form')[0].props.onSubmit({ preventDefault() {} })
   await settle()
   assert.match(confirmations[0], /氣象員.*google-gemini/)
   assert.deepEqual(applied, [])
   consent = true
-  button(view.root, '儲存並套用').props.onClick()
+  all(view.root, n => n.type === 'form')[0].props.onSubmit({ preventDefault() {} })
   await settle()
   assert.deepEqual(applied, [{ expected_revision: 4, confirm_cloud: true }])
+})
+
+test('新增設定檔：內容空白，人物素材、模型與聲音沿用主數位人，可直接儲存', async t => {
+  const main = { id: 'main', name: '接待員', avatar_id: 'shared_visual', engine: 'musetalk',
+    assistant_profile: { assistant_name: '小諾', system_prompt: '主數位人的提示' },
+    llm: { endpoint: 'local', model: 'local-model', max_tokens: 128 }, tts: { type: 'edgetts', ref_file: 'zh-TW-HsiaoChenNeural' },
+    rag: { enabled: true, dataset_ids: ['kb'], document_scope: 'all', document_ids: [] },
+    reply_rules: { revision: 3, activation: '主規則', speech: '主規則', board: '主規則' } }
+  const library = { version: 2, revision: 1, profiles_revision: 1, composition, profiles: [main] }
+  const saved = []
+  const restore = stubGlobals({ fetch: async (url, options = {}) => {
+    const result = data => ({ ok: true, json: async () => data })
+    if (options.method === 'PUT') { saved.push(...JSON.parse(options.body).profiles); library.profiles = JSON.parse(options.body).profiles }
+    if (url === '/api/llm/rules') return result({ code: 0, data: { defaults: { activation: '預設一', speech: '預設二', board: '預設三' } } })
+    return result({ code: 0, library: structuredClone(library), runtime: { profiles_applied: true, active_revision: 1 }, data: {} })
+  } })
+  const view = mount(Component, {})
+  t.after(() => { view.unmount(); restore() })
+  await settle()
+  button(view.root, '新增設定檔').props.onClick()
+  await settle()
+  assert.equal(all(view.root, n => n.props.id === 'profile-name')[0].props.value, '新數位人')
+  all(view.root, n => n.type === 'form')[0].props.onSubmit({ preventDefault() {} })
+  await settle()
+  const [kept, added] = saved
+  assert.deepEqual(kept, main, '主數位人不變')
+  assert.match(added.id, /^role_[0-9a-f]{12}$/)
+  assert.deepEqual([added.avatar_id, added.engine, added.llm, added.tts], [main.avatar_id, main.engine, main.llm, main.tts])
+  assert.equal(added.assistant_profile.system_prompt, '')
+  assert.deepEqual(added.rag, { enabled: false, dataset_ids: [], document_scope: 'all', document_ids: [] })
+  assert.deepEqual(added.reply_rules, { revision: 3, activation: '預設一', speech: '預設二', board: '預設三' })
 })

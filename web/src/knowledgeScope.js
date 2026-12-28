@@ -1,6 +1,7 @@
 // Copyright (c) 2026 HongXian0903
 // SPDX-License-Identifier: Apache-2.0
 
+import { t } from './composables/useI18n.js'
 export function normalizeKnowledgeSelection(value = {}) {
   return {
     enabled: Boolean(value.enabled),
@@ -19,14 +20,14 @@ export function toggleDataset(value, id, checked) {
 }
 
 export function selectionError(value) {
-  if (!value.dataset_ids.length) return '請先選擇至少一個知識庫。'
-  if (value.document_scope === 'selected' && !value.document_ids.length) return '請選擇至少一份文本，或切換為全部文件。'
+  if (!value.dataset_ids.length) return t('請先選擇至少一個知識庫。')
+  if (value.document_scope === 'selected' && !value.document_ids.length) return t('請選擇至少一份文本，或切換為全部文件。')
   return ''
 }
 
 export function knowledgeScopeLabel(value) {
-  if (!value.enabled) return '未啟用檢索'
+  if (!value.enabled) return t('未啟用檢索')
   return value.document_scope === 'selected'
-    ? `${value.dataset_ids.length} 個知識庫 · 指定 ${value.document_ids.length} 份文本`
-    : `${value.dataset_ids.length} 個知識庫 · 全部文件`
+    ? t('{0} 個知識庫 · 指定 {1} 份文本', value.dataset_ids.length, value.document_ids.length)
+    : t('{0} 個知識庫 · 全部文件', value.dataset_ids.length)
 }

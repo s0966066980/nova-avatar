@@ -11,7 +11,6 @@ import { loadComponent, mount, all, button, textContent, settle } from './helper
 
 const RecycleBin = await loadComponent(new URL('../src/components/settings/SettingsRecycleBin.vue', import.meta.url))
 const ConfirmDialog = await loadComponent(new URL('../src/components/settings/SettingsConfirmDialog.vue', import.meta.url), {
-  '../../composables/useI18n': { useI18n: () => ({ t: key => key }) },
   // The in-memory nodes have no classList for the fade transition; render the slot directly.
   vue: { ...vue, Transition: (_props, { slots }) => slots.default?.() }
 })

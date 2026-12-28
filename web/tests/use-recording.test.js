@@ -20,8 +20,7 @@ function setup(t, { sessionId = 7, respond } = {}) {
   t.after(() => { globalThis.fetch = original })
   const api = useRecording({
     sessionId: session,
-    showNotification: (message, type) => messages.push([message, type]),
-    t: (key) => key
+    showNotification: (message, type) => messages.push([message, type])
   })
   return { api, requests, messages, session }
 }
@@ -30,7 +29,7 @@ test('沒有 session 時不送出錄影請求並提示先連線', async (t) => {
   const { api, requests, messages } = setup(t, { sessionId: 0, respond: () => { throw new Error('no fetch') } })
   await api.startRecord()
   assert.equal(requests.length, 0)
-  assert.deepEqual(messages, [['notifications.connectFirst', 'warning']])
+  assert.deepEqual(messages, [['請先啟動連線', 'warning']])
   assert.equal(api.isRecording.value, false)
 })
 
@@ -47,7 +46,7 @@ test('開始與停止錄影更新狀態並記住檔案資訊', async (t) => {
     { type: 'start_record', sessionid: 7 },
     { type: 'end_record', sessionid: 7 }
   ])
-  assert.deepEqual(messages.map(m => m[0]), ['notifications.recordStart', 'notifications.recordStop'])
+  assert.deepEqual(messages.map(m => m[0]), ['開始錄製', '錄製已儲存，點下載按鈕取得影片'])
 })
 
 test('換成新連線後不再顯示錄影中並提示一次', async (t) => {
@@ -58,20 +57,20 @@ test('換成新連線後不再顯示錄影中並提示一次', async (t) => {
   session.value = 9
   await nextTick()
   assert.equal(api.isRecording.value, false)
-  assert.deepEqual(messages.slice(1), [['notifications.recordInterrupted', 'warning']])
+  assert.deepEqual(messages.slice(1), [['連線已結束，尚未停止的錄製不會保留', 'warning']])
 })
 
 test('開始錄影失敗時保持未錄影並通知狀態碼', async (t) => {
   const { api, messages } = setup(t, { respond: () => ({ ok: false, status: 500, text: async () => 'boom' }) })
   await api.startRecord()
   assert.equal(api.isRecording.value, false)
-  assert.deepEqual(messages, [['notifications.recordStartFailed: 500', 'error']])
+  assert.deepEqual(messages, [['錄製失敗: 500', 'error']])
 })
 
 test('沒有錄影檔時下載會警告', async (t) => {
   const { api, messages } = setup(t, { respond: () => { throw new Error('no fetch') } })
   await api.downloadRecord()
-  assert.deepEqual(messages, [['notifications.noRecordFile', 'warning']])
+  assert.deepEqual(messages, [['沒有可下載的錄製檔', 'warning']])
 })
 
 test('舊連線的錄製回應不得改變新連線的狀態', async t => {
@@ -99,7 +98,7 @@ test('舊連線停止錄製的結果不能結束新錄影或取代下載檔', as
   await stop
   assert.equal(api.isRecording.value, true)
   assert.equal(api.lastRecordFile.value, null)
-  assert.equal(messages.at(-1)[0], 'notifications.recordStart')
+  assert.equal(messages.at(-1)[0], '開始錄製')
 })
 
 test('停止錄影若未產生影片，顯示錯誤並結束錄影狀態', async t => {

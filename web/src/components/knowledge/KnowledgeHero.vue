@@ -4,10 +4,10 @@
     <div class="kw-hero-top">
       <div class="kw-hero-title">
         <div class="kw-title-line">
-          <h2><i class="bi bi-database-fill-gear" aria-hidden="true"></i> 知識庫工作台</h2>
+          <h2><i class="bi bi-database-fill-gear" aria-hidden="true"></i> {{ t('知識庫工作台') }}</h2>
           <span class="kw-engine-badge">
             <i class="bi bi-hdd-stack" aria-hidden="true"></i>
-            {{ engineLabel }} 本機儲存
+            {{ t('{0} 本機儲存', engineLabel) }}
           </span>
           <span class="status-chip" :class="healthChipClass" role="status">
             <span class="status-dot" aria-hidden="true"></span>
@@ -17,28 +17,28 @@
         <div class="kw-hero-meta">
           <span>
             <i class="bi bi-cpu" aria-hidden="true"></i>
-            嵌入模型：<strong class="mono">{{ status.embedding_model || '尚未設定' }}</strong>
-            <template v-if="status.embedding_dim">（{{ status.embedding_dim }} 維<template v-if="status.embedding_pooling"> · {{ status.embedding_pooling }}</template>）</template>
+            {{ t('嵌入模型：') }}<strong class="mono">{{ status.embedding_model || t('尚未設定') }}</strong>
+            <template v-if="status.embedding_dim">{{ t('（{0} 維', status.embedding_dim) }}<template v-if="status.embedding_pooling"> · {{ status.embedding_pooling }}</template>{{ t('）') }}</template>
           </span>
           <span v-if="status.storage_path" class="kw-storage-path">
             <i class="bi bi-folder2-open" aria-hidden="true"></i>
-            儲存路徑：<code class="mono">{{ status.storage_path }}</code>
+            {{ t('儲存路徑：') }}<code class="mono">{{ status.storage_path }}</code>
           </span>
         </div>
       </div>
 
       <div class="kw-hero-right">
-        <dl class="kw-kpis" aria-label="知識庫統計">
+        <dl class="kw-kpis" :aria-label="t('知識庫統計')">
           <div>
-            <dt>知識庫</dt>
+            <dt>{{ t('知識庫') }}</dt>
             <dd class="num">{{ kpiDatasetCount }}</dd>
           </div>
           <div>
-            <dt>文件</dt>
+            <dt>{{ t('文件') }}</dt>
             <dd class="num">{{ kpiDocumentCount }}</dd>
           </div>
           <div>
-            <dt>片段</dt>
+            <dt>{{ t('片段') }}</dt>
             <dd class="num">{{ kpiChunkCount }}</dd>
           </div>
         </dl>
@@ -50,13 +50,13 @@
           @click="emit('refresh')"
         >
           <i class="bi bi-arrow-clockwise" :class="{ 'kw-spin': loadingStatus }" aria-hidden="true"></i>
-          {{ loadingStatus ? '檢查中…' : '重新檢查' }}
+          {{ loadingStatus ? t('檢查中…') : t('重新檢查') }}
         </button>
       </div>
     </div>
 
     <div class="kw-subnav-row">
-      <div class="kw-subtabs" role="tablist" aria-label="知識庫工作台分區">
+      <div class="kw-subtabs" role="tablist" :aria-label="t('知識庫工作台分區')">
         <button
           v-for="(tab, index) in subTabs"
           :key="tab.id"
@@ -70,9 +70,9 @@
           @keydown="handleSubTabKeydown($event, index)"
         >
           <i :class="tab.icon" aria-hidden="true"></i>
-          {{ tab.label }}
+          {{ t(tab.label) }}
           <span v-if="tab.id === 'models' && needsReindexDatasets.length" class="kw-tab-badge">
-            {{ needsReindexDatasets.length }} 待重建
+            {{ t('{0} 待重建', needsReindexDatasets.length) }}
           </span>
         </button>
       </div>
@@ -85,6 +85,7 @@
 </template>
 
 <script setup>
+import { t } from '../../composables/useI18n.js'
 import { computed, inject, nextTick } from 'vue'
 import { KNOWLEDGE_WORKBENCH } from '../../knowledge/workbench.js'
 
@@ -114,10 +115,10 @@ const healthChipClass = computed(() => {
   return 'is-warn'
 })
 const healthChipLabel = computed(() => {
-  if (loadingStatus.value) return '狀態檢查中…'
-  if (status.value.ready) return '引擎就緒'
-  if (status.value.configured === false) return '尚未啟用'
-  return '嵌入服務未就緒'
+  if (loadingStatus.value) return t('狀態檢查中…')
+  if (status.value.ready) return t('引擎就緒')
+  if (status.value.configured === false) return t('尚未啟用')
+  return t('嵌入服務未就緒')
 })
 
 function handleSubTabKeydown(event, index) {

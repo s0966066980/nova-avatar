@@ -362,7 +362,7 @@ test('文件上傳、新增筆記、線上編輯 .md、覆蓋上傳 .pdf、唯�
   all(view.root, n => n.props.id === 'kw-replace-name')[0].props['onUpdate:modelValue']('樓層地圖-2026.pdf')
   const replaceFileInput = all(view.root, n => n.props.id === 'kw-replace-file')[0]
   const pdfFile = new File(['%PDF-1.7'], 'floor-2026.pdf', { type: 'application/pdf' })
-  replaceFileInput.props.onChange({ target: { files: [pdfFile] } })
+  for (const handler of [replaceFileInput.props.onChange].flat()) handler({ target: { files: [pdfFile] } })
   await settle()
   await button(view.root, '確認更新').props.onClick()
   await settle()

@@ -55,8 +55,6 @@ export const sttDraft = reactive({
 
 export const applyingStt = ref(false)
 
-export const applyingVad = ref(false)
-
 export const vadDirty = computed(() => {
   return (
     vadDraft.enabled !== vad.enabled ||
@@ -190,22 +188,17 @@ export async function loadVadSettings() {
 }
 
 export async function applyVadSettings() {
-  applyingVad.value = true
-  try {
-    const data = await parseJson(await fetch('/api/vad', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        enabled: vadDraft.enabled,
-        type: 'silero',
-        threshold: Number(vadDraft.threshold),
-        min_silence_ms: Number(vadDraft.min_silence_ms)
-      })
-    }))
-    if (data.pending) return data
-    applyVadSnapshot(data)
-    return data
-  } finally {
-    applyingVad.value = false
-  }
+  const data = await parseJson(await fetch('/api/vad', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      enabled: vadDraft.enabled,
+      type: 'silero',
+      threshold: Number(vadDraft.threshold),
+      min_silence_ms: Number(vadDraft.min_silence_ms)
+    })
+  }))
+  if (data.pending) return data
+  applyVadSnapshot(data)
+  return data
 }

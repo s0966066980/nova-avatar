@@ -60,7 +60,7 @@ test('設定檔編輯器試聽：以目前未儲存的 Edge 聲線合成，完�
   const view = mount(Editor, { modelValue: profile, initialSection: 'voice' })
   t.after(() => view.unmount())
   await settle()
-  const preview = () => button(view.root, '試聽此設定檔的聲音')
+  const preview = () => button(view.root, '試聽中文聲音')
   preview().props.onClick()
   await settle()
   assert.match(textContent(view.root), /合成試聽句中/)
@@ -76,6 +76,13 @@ test('設定檔編輯器試聽：以目前未儲存的 Edge 聲線合成，完�
   profile.tts.ref_file = 'zh-TW-YunJheNeural'
   await settle()
   assert.equal(all(view.root, n => n.type === 'audio').length, 0)
+
+  button(view.root, '試聽英文聲音').props.onClick()
+  await settle()
+  assert.equal(calls.at(-1)[1].ref_file, 'en-US-JennyNeural', '英文試聽合成選定的英文聲線')
+  pending[1].resolve('data:audio/wav;base64,BBBB')
+  await settle()
+  assert.equal(all(view.root, n => n.type === 'audio')[0].props.src, 'data:audio/wav;base64,BBBB')
 })
 
 test('設定檔編輯器試聽：失敗時顯示伺服器原因', async t => {
@@ -96,7 +103,7 @@ test('設定檔編輯器試聽：失敗時顯示伺服器原因', async t => {
   assert.equal(profile.tts.ref_file, 'zh-CN-XiaoxiaoNeural')
   select.props.onChange({ target: { value: 'zh-TW-YunJheNeural' } })
   await settle()
-  button(view.root, '試聽此設定檔的聲音').props.onClick()
+  button(view.root, '試聽中文聲音').props.onClick()
   await settle()
   assert.match(textContent(view.root), /合成試聽句中/)
   assert.equal(calls.find(c => c[0] === 'preview')[1].ref_file, 'zh-TW-YunJheNeural')
@@ -104,7 +111,7 @@ test('設定檔編輯器試聽：失敗時顯示伺服器原因', async t => {
   await settle()
   const alert = all(view.root, n => n.props.role === 'alert' && textContent(n).includes('offline'))
   assert.equal(alert.length, 1)
-  assert.equal(button(view.root, '試聽此設定檔的聲音').props.disabled, false)
+  assert.equal(button(view.root, '試聽中文聲音').props.disabled, false)
 })
 
 test('設定檔編輯器：英文聲音從 Edge 清單選擇，保留既有的清單外聲線', async t => {

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 HongXian0903
 // SPDX-License-Identifier: Apache-2.0
 
+import { t } from '../composables/useI18n.js'
 // Pure display helpers of the knowledge workbench. No state, no DOM.
 
 export function formatBytes(bytes) {
@@ -14,7 +15,7 @@ export function formatBytes(bytes) {
 
 export function formatScore(score) {
   if (typeof score !== 'number' || !Number.isFinite(score)) return ''
-  return `相似度 ${score.toFixed(3)}（${(score * 100).toFixed(1)}%）`
+  return t('相似度 {0}（{1}%）', score.toFixed(3), (score * 100).toFixed(1))
 }
 
 export function isTextDocument(name = '') {
@@ -31,10 +32,10 @@ export function docIcon(name = '') {
 }
 
 export function docStatusLabel(st) {
-  if (st === 'ready') return '解析完成'
-  if (st === 'empty') return '無可抽取文字'
-  if (st === 'failed') return '解析失敗'
-  return '未知狀態'
+  if (st === 'ready') return t('解析完成')
+  if (st === 'empty') return t('無可抽取文字')
+  if (st === 'failed') return t('解析失敗')
+  return t('未知狀態')
 }
 
 export function docStatusClass(st) {

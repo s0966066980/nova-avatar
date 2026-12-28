@@ -4,6 +4,7 @@
 // Avatar settings: the character library and import, the import's mouth quality and the MuseTalk weights.
 // The store in composables/useRuntimeSettings.js composes this with the other settings.
 
+import { t } from '../composables/useI18n.js'
 import { computed, reactive, ref } from 'vue'
 import { QUALITY_DEFAULTS, hooks, parseJson, runtime } from './shared.js'
 
@@ -102,7 +103,7 @@ export const importing = ref(false)
 
 export async function importCharacter({ file, engine, avatarId, overwrite = false, greenScreen = true, faceDetector = 's3fd' }) {
   if (!file) {
-    throw new Error('請選擇影片檔案')
+    throw new Error(t('請選擇影片檔案'))
   }
   importing.value = true
   try {
@@ -163,9 +164,9 @@ export async function pollImportJob(jobId) {
       return data
     }
     if (data.status === 'failed') {
-      throw new Error(data.error || data.message || '製作失敗')
+      throw new Error(t(data.error || data.message || '製作失敗'))
     }
     await new Promise((resolve) => setTimeout(resolve, 1000))
   }
-  throw new Error('製作超時，請檢視後端日誌')
+  throw new Error(t('製作超時，請檢視後端日誌'))
 }

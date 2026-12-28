@@ -9,6 +9,7 @@ import { setImmediate } from 'node:timers/promises'
 import test from 'node:test'
 import vm from 'node:vm'
 import { computed, effectScope, nextTick, reactive, ref, watch } from 'vue'
+import { t as translate } from '../src/composables/useI18n.js'
 import * as attachments from '../src/conversationAttachments.js'
 
 test('console editing preserves enabled capture while the avatar is answering', () => {
@@ -47,7 +48,7 @@ function composer(t, handler = async () => snapshot(), values = {}) {
   const scope = effectScope()
   const window = { matchMedia: () => ({ matches: true }), visualViewport: null }
   const context = {
-    ...attachments, computed, nextTick, ref, watch,
+    ...attachments, t: translate, computed, nextTick, ref, watch,
     defineProps: () => props,
     defineEmits: () => (name, value) => events.push({ name, value }),
     defineExpose() {}, onMounted() {}, onBeforeUnmount: fn => cleanup.push(fn),

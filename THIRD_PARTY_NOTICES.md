@@ -248,16 +248,14 @@ for those revisions and for any copy that still carries them.
 
 ## Console fonts
 
-- Plus Jakarta Sans (Tokotype) and JetBrains Mono (JetBrains), bundled into the
-  console build through `@fontsource/plus-jakarta-sans@5.3.0` and
+- JetBrains Mono (JetBrains), bundled into the console build through
   `@fontsource/jetbrains-mono@5.3.0`.
 - License: SIL Open Font License 1.1 (OFL-1.1); the packaging is MIT. The OFL
-  text ships in each package's `LICENSE` file under `web/node_modules/` and must
+  text ships in the package's `LICENSE` file under `web/node_modules/` and must
   be kept with any redistributed font files.
-- Sources: <https://github.com/tokotype/PlusJakartaSans>,
-  <https://github.com/JetBrains/JetBrainsMono>,
+- Sources: <https://github.com/JetBrains/JetBrainsMono>,
   <https://github.com/fontsource/font-files>.
-- Chinese text uses the system's installed Noto Sans CJK TC; it is not bundled.
+- Other text uses the system's installed Noto Sans TC or Noto Sans CJK TC; it is not bundled.
 
 ## Gemma 4 language model
 

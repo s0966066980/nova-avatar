@@ -9,14 +9,15 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
   <!-- 滿板固定底部動作條 -->
   <footer v-show="!['roles', 'knowledge', 'greeting'].includes(activePage)" class="settings-fixed-footer">
     <button v-if="activeSettingsTab === 'experience'" type="button" class="btn-restore-gray" @click="emit('reset')">
-      <i class="bi bi-arrow-counterclockwise"></i> 還原系統偏好預設
+      <i class="bi bi-arrow-counterclockwise"></i> {{ t('還原系統偏好預設') }}
     </button>
-    <div class="footer-right-actions">
+    <!-- Preferences apply and persist as they change. -->
+    <div v-else class="footer-right-actions">
       <span class="dirty-badge-text" id="dirtyIndicator" v-if="hasUnsavedChanges">
-        <i class="bi bi-exclamation-circle-fill"></i> 有未儲存的變更
+        <i class="bi bi-exclamation-circle-fill"></i> {{ t('有未儲存的變更') }}
       </span>
       <button type="button" class="btn-apply-primary" :disabled="saving || invalid" @click="emit('save')">
-        <i class="bi bi-check-lg"></i> 儲存並套用本頁設定
+        <i class="bi bi-check-lg"></i> {{ t('儲存並套用本頁設定') }}
       </button>
     </div>
   </footer>
@@ -24,6 +25,7 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
 
 <script setup>
 // Presentation only: the panel decides what saving and resetting do.
+import { t } from '../../composables/useI18n.js'
 defineProps({
   activePage: { type: String, default: '' },
   activeSettingsTab: { type: String, default: '' },

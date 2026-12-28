@@ -88,6 +88,20 @@ function inspectContrast(scopeSelector) {
   return { checked, problems }
 }
 
+// Text sits on a glow whose colour depends on where it is, so measure against
+// the base colour and the centre of every glow: the worst cases.
+async function contrastOnEveryGlow(page, scopeSelector) {
+  const total = { checked: 0, problems: [] }
+  for (const token of ['--bg-page', '--glow-1', '--glow-2', '--glow-3', '--glow-4']) {
+    await page.evaluate(name => { document.documentElement.style.background = `var(${name})` }, token)
+    const { checked, problems } = await page.evaluate(inspectContrast, scopeSelector)
+    total.checked = checked
+    total.problems.push(...problems.map(problem => `on ${token}: ${problem}`))
+  }
+  await page.evaluate(() => { document.documentElement.style.background = '' })
+  return total
+}
+
 async function snap(page, file) {
   if (screenshotDir) await page.screenshot({ path: path.join(screenshotDir, file) })
 }
@@ -114,13 +128,13 @@ test('控制台與設定中心在淺色與深色主題下文字對比至少 4.5:
         if (!result.checked) failures.push(`${label}: no text checked`)
         if (result.problems.length) failures.push(`${label}:\n  ${result.problems.slice(0, 10).join('\n  ')}`)
       }
-      record(`console @ ${size} ${theme}`, await page.evaluate(inspectContrast, '.app-root-shell'))
+      record(`console @ ${size} ${theme}`, await contrastOnEveryGlow(page, '.app-root-shell'))
       await snap(page, `console-${size}-${theme}.png`)
       await page.click('#btnViewSettings')
       for (const state of settingsStates) {
         await openSettingsState(page, state)
         const label = `${state.id}${state.view ? `-${state.view}` : ''}`
-        record(`${label} @ ${size} ${theme}`, await page.evaluate(inspectContrast, '#viewSettings'))
+        record(`${label} @ ${size} ${theme}`, await contrastOnEveryGlow(page, '#viewSettings'))
         await snap(page, `settings-${label}-${size}-${theme}.png`)
       }
       assert.deepEqual(errors, [], `page errors at ${size} ${theme}`)
@@ -138,14 +152,14 @@ test('主題選項跟隨系統、淺色、深色實際生效並記住', { timeou
   await page.emulateMedia({ colorScheme: 'dark' })
   await page.goto(harness.origin)
   await page.waitForSelector('.app-root-shell')
-  const pageBackground = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+  const pageBackground = () => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)
   const themeAttribute = () => page.evaluate(() => document.documentElement.getAttribute('data-theme'))
 
   // Nothing stored: follow the system, which the page can change live.
   assert.equal(await themeAttribute(), null)
-  assert.equal(await pageBackground(), 'rgb(8, 9, 12)')
+  assert.equal(await pageBackground(), 'rgb(11, 13, 19)')
   await page.emulateMedia({ colorScheme: 'light' })
-  assert.equal(await pageBackground(), 'rgb(243, 245, 249)')
+  assert.equal(await pageBackground(), 'rgb(238, 241, 248)')
 
   await page.click('#btnViewSettings')
   await page.click('#railTab-experience')
@@ -155,7 +169,7 @@ test('主題選項跟隨系統、淺色、深色實際生效並記住', { timeou
 
   await options.filter({ hasText: '深色模式' }).click()
   assert.equal(await themeAttribute(), 'dark')
-  assert.equal(await pageBackground(), 'rgb(8, 9, 12)')
+  assert.equal(await pageBackground(), 'rgb(11, 13, 19)')
   assert.equal(await page.evaluate(key => localStorage.getItem(key), themeStorageKey), 'dark')
 
   await page.reload()
@@ -167,11 +181,11 @@ test('主題選項跟隨系統、淺色、深色實際生效並記住', { timeou
   await options.filter({ hasText: '淺色模式' }).click()
   assert.equal(await themeAttribute(), 'light')
   await page.emulateMedia({ colorScheme: 'dark' })
-  assert.equal(await pageBackground(), 'rgb(243, 245, 249)', 'a pinned theme ignores the system')
+  assert.equal(await pageBackground(), 'rgb(238, 241, 248)', 'a pinned theme ignores the system')
 
   await options.filter({ hasText: '跟隨系統' }).click()
   assert.equal(await themeAttribute(), null)
-  assert.equal(await pageBackground(), 'rgb(8, 9, 12)')
+  assert.equal(await pageBackground(), 'rgb(11, 13, 19)')
   await page.close()
 })
 

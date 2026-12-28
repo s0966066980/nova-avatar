@@ -459,7 +459,7 @@ PROFILE_PREVIEW_TEXT_EN = "Hello, welcome! I am glad to assist you."
 
 
 def preview_profile_voice(config, params: Dict[str, Any], *, tts: TtsService) -> str:
-    """Synthesize PROFILE_PREVIEW_TEXT with a profile's (unsaved) voice; a WAV data URI.
+    """Greet in the language of a profile's (unsaved) voice; a WAV data URI.
 
     Only the voice fields are read, as server-managed IDs.
     """
@@ -473,6 +473,8 @@ def preview_profile_voice(config, params: Dict[str, Any], *, tts: TtsService) ->
     if _voice_source(engine) == tts_section.VOICE_SOURCE_EDGE:
         if not ref_file:
             raise SettingsError("請先填寫 Edge TTS 聲線")
+        if tts_section.is_edge_voice_for_locale(ref_file, "en-US"):
+            preview_text = PROFILE_PREVIEW_TEXT_EN
     elif _voice_source(engine) == tts_section.VOICE_SOURCE_GOOGLE:
         _require_google_credentials()
         speaking_rate = _parse_google_speaking_rate(params.get("speaking_rate", 1.0))

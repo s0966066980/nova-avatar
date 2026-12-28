@@ -1,6 +1,7 @@
 // Copyright (c) 2026 HongXian0903
 // SPDX-License-Identifier: Apache-2.0
 
+import { t } from '../composables/useI18n.js'
 import { reactive, ref } from 'vue'
 import { knowledgeApi } from './api.js'
 
@@ -76,7 +77,7 @@ export function useEmbeddingModels({ feedback, onActivated = async () => {}, api
       ensureModelPolling()
     } catch (error) {
       if (!isUnmounted()) {
-        setErrorSummary('無法讀取嵌入模型目錄', error.message, { canRetry: true })
+        setErrorSummary(t('無法讀取嵌入模型目錄'), error.message, { canRetry: true })
       }
     } finally {
       if (!isUnmounted()) loadingModels.value = false
@@ -93,9 +94,9 @@ export function useEmbeddingModels({ feedback, onActivated = async () => {}, api
         models: modelsCatalog.value.models.map(m => m.id === model.id ? updated : m)
       }
       ensureModelPolling()
-      setNotice(`已開始下載「${model.name}」權重。`)
+      setNotice(t('已開始下載「{0}」權重。', model.name))
     } catch (error) {
-      setErrorSummary('啟動權重下載失敗', error.message)
+      setErrorSummary(t('啟動權重下載失敗'), error.message)
     } finally {
       downloadingModelId.value = ''
     }
@@ -107,7 +108,7 @@ export function useEmbeddingModels({ feedback, onActivated = async () => {}, api
       const cfg = localOverrides[model.id] || { dim: model.dim, pooling: model.pooling }
       const dim = Number(cfg.dim)
       if (!Number.isInteger(dim) || dim < 64 || dim > 8192) {
-        setErrorSummary('本機模型維度不正確', '向量維度必須為 64 至 8192 的整數。', { fieldId: `kw-local-dim-${model.id}` })
+        setErrorSummary(t('本機模型維度不正確'), t('向量維度必須為 64 至 8192 的整數。'), { fieldId: `kw-local-dim-${model.id}` })
         return
       }
       body.dim = dim
@@ -119,10 +120,10 @@ export function useEmbeddingModels({ feedback, onActivated = async () => {}, api
       const data = await api.activateModel(body)
       modelsCatalog.value = { ...modelsCatalog.value, ...data, models: data.models || [] }
       syncLocalOverrides(modelsCatalog.value.models)
-      setNotice(`已啟用嵌入模型「${model.name}」。`)
+      setNotice(t('已啟用嵌入模型「{0}」。', model.name))
       await onActivated()
     } catch (error) {
-      setErrorSummary('啟用嵌入模型失敗', error.message)
+      setErrorSummary(t('啟用嵌入模型失敗'), error.message)
     } finally {
       activatingModelId.value = ''
     }
@@ -134,9 +135,9 @@ export function useEmbeddingModels({ feedback, onActivated = async () => {}, api
     try {
       await api.deleteModel(model.id)
       await loadModels()
-      setNotice(`已刪除權重「${model.filename}」。`)
+      setNotice(t('已刪除權重「{0}」。', model.filename))
     } catch (error) {
-      setErrorSummary('刪除權重失敗', error.message)
+      setErrorSummary(t('刪除權重失敗'), error.message)
     } finally {
       deletingModelId.value = ''
     }

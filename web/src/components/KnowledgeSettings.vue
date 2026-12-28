@@ -3,32 +3,32 @@
   <div class="rag-editor">
     <div class="rag-heading">
       <div>
-        <h3>數位人知識範圍</h3>
-        <p>設定「{{ profileName }}」回答時可以參考的知識庫與文本。{{ knowledgeScopeLabel(selection) }}</p>
+        <h3>{{ t('數位人知識範圍') }}</h3>
+        <p>{{ t('設定「{0}」回答時可以參考的知識庫與文本。{1}', profileName, knowledgeScopeLabel(selection)) }}</p>
       </div>
       <div class="rag-heading-actions">
         <button type="button" class="rag-workbench-btn" :disabled="disabled" @click="emit('open-workbench')">
           <i class="bi bi-database-fill-gear" aria-hidden="true"></i>
-          前往知識庫工作台管理內容與模型
+          {{ t('前往知識庫工作台管理內容與模型') }}
         </button>
         <button type="button" :disabled="loading || disabled" :aria-busy="loading" @click="refresh">
-          {{ loading ? '狀態檢查中…' : '重新整理知識庫' }}
+          {{ loading ? t('狀態檢查中…') : t('重新整理知識庫') }}
         </button>
       </div>
     </div>
-    <p class="rag-hint">選擇會隨這份數位人設定檔儲存；即使共用人物素材，也各自使用自己的數位人知識範圍。新增、編輯、上傳文本與切換嵌入模型請至「知識庫與檢索」工作台操作。</p>
+    <p class="rag-hint">{{ t('選擇會隨這份數位人設定檔儲存；即使共用人物素材，也各自使用自己的數位人知識範圍。新增、編輯、上傳文本與切換嵌入模型請至「知識庫與檢索」工作台操作。') }}</p>
     <p v-if="loadError" class="rag-alert" role="alert">{{ loadError }}</p>
-    <p v-else-if="!loading && !ready" class="rag-alert" role="alert">{{ statusError || '知識庫嵌入服務目前無法使用，請確認本機嵌入服務狀態。' }}</p>
+    <p v-else-if="!loading && !ready" class="rag-alert" role="alert">{{ statusError || t('知識庫嵌入服務目前無法使用，請確認本機嵌入服務狀態。') }}</p>
     <p v-else-if="ready" class="rag-connected status-chip is-ok" role="status">
-      <span class="status-dot" aria-hidden="true"></span>知識庫已就緒<template v-if="embeddingModel"> · 嵌入模型：{{ embeddingModel }}</template>
+      <span class="status-dot" aria-hidden="true"></span>{{ t('知識庫已就緒') }}<template v-if="embeddingModel"> {{ t('· 嵌入模型：{0}', embeddingModel) }}</template>
     </p>
     <label class="rag-check">
       <input type="checkbox" :checked="selection.enabled" :disabled="disabled" @change="update({ enabled: $event.target.checked })">
-      為「{{ profileName }}」啟用知識庫檢索
+      {{ t('為「{0}」啟用知識庫檢索', profileName) }}
     </label>
     <div class="rag-columns">
-      <section aria-label="選擇知識庫">
-        <h4>1. 選擇知識庫 <small>{{ selection.dataset_ids.length }} / 8</small></h4>
+      <section :aria-label="t('選擇知識庫')">
+        <h4>{{ t('1. 選擇知識庫') }} <small>{{ selection.dataset_ids.length }} / 8</small></h4>
         <div class="rag-list">
           <div v-for="dataset in datasets" :key="dataset.id" class="rag-item-wrap">
             <label class="rag-item">
@@ -41,44 +41,44 @@
               <span>
                 <strong>
                   {{ dataset.name }}
-                  <span v-if="dataset.needs_reindex" class="status-chip is-warn rag-inline-chip">需重建索引</span>
+                  <span v-if="dataset.needs_reindex" class="status-chip is-warn rag-inline-chip">{{ t('需重建索引') }}</span>
                 </strong>
-                <small>{{ dataset.document_count }} 份文件 · {{ dataset.embedding_model || '未指定嵌入模型' }}</small>
+                <small>{{ t('{0} 份文件 · {1}', dataset.document_count, dataset.embedding_model || t('未指定嵌入模型')) }}</small>
               </span>
             </label>
             <div v-if="dataset.needs_reindex" class="rag-alert rag-reindex-alert" role="status">
-              <span>此知識庫索引不完整或嵌入模型不符，需重建索引後才能檢索。</span>
-              <button type="button" :disabled="disabled" @click="emit('open-workbench')">前往工作台重建</button>
+              <span>{{ t('此知識庫索引不完整或嵌入模型不符，需重建索引後才能檢索。') }}</span>
+              <button type="button" :disabled="disabled" @click="emit('open-workbench')">{{ t('前往工作台重建') }}</button>
             </div>
           </div>
         </div>
-        <p v-if="!loading && ready && !datasets.length" class="rag-hint">目前沒有知識庫，請點擊上方按鈕前往知識庫工作台建立並上傳文件。</p>
+        <p v-if="!loading && ready && !datasets.length" class="rag-hint">{{ t('目前沒有知識庫，請點擊上方按鈕前往知識庫工作台建立並上傳文件。') }}</p>
         <div v-for="id in missingDatasets" :key="id" class="rag-alert">
-          已選知識庫暫時無法讀取：<code>{{ id }}</code>
-          <button type="button" :disabled="disabled" @click="chooseDataset(id, false)">移除選擇</button>
+          {{ t('已選知識庫暫時無法讀取：') }}<code>{{ id }}</code>
+          <button type="button" :disabled="disabled" @click="chooseDataset(id, false)">{{ t('移除選擇') }}</button>
         </div>
-        <p class="rag-hint">移除知識庫會清除指定文件選擇，請重新勾選所需文本。</p>
+        <p class="rag-hint">{{ t('移除知識庫會清除指定文件選擇，請重新勾選所需文本。') }}</p>
       </section>
-      <section aria-label="選擇文本">
-        <h4>2. 設定文本範圍</h4>
+      <section :aria-label="t('選擇文本')">
+        <h4>{{ t('2. 設定文本範圍') }}</h4>
         <label class="rag-check">
           <input type="radio" :name="`knowledge-scope-${profileId}`" value="all" :checked="selection.document_scope === 'all'" :disabled="disabled" @change="update({ document_scope: 'all', document_ids: [] })">
-          使用所選知識庫的全部文件
+          {{ t('使用所選知識庫的全部文件') }}
         </label>
         <label class="rag-check">
           <input type="radio" :name="`knowledge-scope-${profileId}`" value="selected" :checked="selection.document_scope === 'selected'" :disabled="disabled" @change="update({ document_scope: 'selected', document_ids: [] })">
-          只使用指定文本（最多 200 份）
+          {{ t('只使用指定文本（最多 200 份）') }}
         </label>
-        <p class="rag-hint">全部文件會包含之後新增的文件；指定文本只檢索勾選的文件。</p>
-        <p v-if="!selection.dataset_ids.length" class="rag-hint">先選擇知識庫，再查看文件名稱與解析狀態。</p>
+        <p class="rag-hint">{{ t('全部文件會包含之後新增的文件；指定文本只檢索勾選的文件。') }}</p>
+        <p v-if="!selection.dataset_ids.length" class="rag-hint">{{ t('先選擇知識庫，再查看文件名稱與解析狀態。') }}</p>
         <div v-for="id in selection.dataset_ids" :key="id" class="rag-document-group">
           <div class="rag-doc-header">
             <h5>{{ datasetName(id) }}</h5>
           </div>
-          <p v-if="documentLists[id]?.loading" class="rag-hint" role="status">正在讀取文件…</p>
+          <p v-if="documentLists[id]?.loading" class="rag-hint" role="status">{{ t('正在讀取文件…') }}</p>
           <p v-if="documentLists[id]?.error" class="rag-alert" role="alert">
-            {{ documentLists[id].error }}
-            <button type="button" @click="loadDocuments(id)">重試</button>
+            {{ t(documentLists[id].error) }}
+            <button type="button" @click="loadDocuments(id)">{{ t('重試') }}</button>
           </p>
           <div class="rag-list">
             <div v-for="doc in documentLists[id]?.documents || []" :key="doc.id" class="rag-item-wrap">
@@ -96,31 +96,31 @@
               </label>
             </div>
           </div>
-          <p v-if="documentLists[id] && !documentLists[id].loading && !documentLists[id].error && !documentLists[id].documents.length" class="rag-hint">這個知識庫尚無文件。</p>
-          <button v-if="documentLists[id]?.has_more" type="button" :disabled="documentLists[id].loading" @click="loadDocuments(id, documentLists[id].page + 1)">載入更多文件</button>
+          <p v-if="documentLists[id] && !documentLists[id].loading && !documentLists[id].error && !documentLists[id].documents.length" class="rag-hint">{{ t('這個知識庫尚無文件。') }}</p>
+          <button v-if="documentLists[id]?.has_more" type="button" :disabled="documentLists[id].loading" @click="loadDocuments(id, documentLists[id].page + 1)">{{ t('載入更多文件') }}</button>
         </div>
         <div v-for="id in missingDocuments" :key="id" class="rag-alert">
-          已指定文件尚未在清單中載入，或已移除：<code>{{ id }}</code>
-          <button type="button" :disabled="disabled" @click="chooseDocument(id, false)">移除選擇</button>
+          {{ t('已指定文件尚未在清單中載入，或已移除：') }}<code>{{ id }}</code>
+          <button type="button" :disabled="disabled" @click="chooseDocument(id, false)">{{ t('移除選擇') }}</button>
         </div>
         <p v-if="selection.enabled && scopeError" class="rag-alert" role="alert">{{ scopeError }}</p>
       </section>
     </div>
     <section class="rag-test">
-      <h4>3. 測試此角色的檢索範圍</h4>
-      <p class="rag-hint">使用目前草稿的知識庫與文本選擇，只顯示檢索片段。儲存並套用設定後，正式對話才會使用這個範圍。</p>
-      <label :for="`rag-question-${profileId}`">測試問題</label>
-      <textarea :id="`rag-question-${profileId}`" v-model="testQuestion" rows="3" maxlength="2000" placeholder="輸入這些文本應該能回答的問題"></textarea>
+      <h4>{{ t('3. 測試此角色的檢索範圍') }}</h4>
+      <p class="rag-hint">{{ t('使用目前草稿的知識庫與文本選擇，只顯示檢索片段。儲存並套用設定後，正式對話才會使用這個範圍。') }}</p>
+      <label :for="`rag-question-${profileId}`">{{ t('測試問題') }}</label>
+      <textarea :id="`rag-question-${profileId}`" v-model="testQuestion" rows="3" maxlength="2000" :placeholder="t('輸入這些文本應該能回答的問題')"></textarea>
       <button type="button" :disabled="disabled || testing || !ready || Boolean(scopeError) || !testQuestion.trim()" :aria-busy="testing" @click="runTest">
-        {{ testing ? '檢索中…' : '測試目前草稿' }}
+        {{ testing ? t('檢索中…') : t('測試目前草稿') }}
       </button>
       <p v-if="testError" class="rag-alert" role="alert">{{ testError }}</p>
       <div v-if="testResult" role="status">
-        <p>{{ testResult.sources.length ? `找到 ${testResult.sources.length} 段文本參考` : '所選範圍內沒有找到相關資料' }}</p>
+        <p>{{ testResult.sources.length ? t('找到 {0} 段文本參考', testResult.sources.length) : t('所選範圍內沒有找到相關資料') }}</p>
         <ol class="rag-results">
           <li v-for="(source, index) in testResult.sources" :key="index">
             <div class="rag-result-head">
-              <strong>{{ source.document_name || '未命名文件' }}</strong>
+              <strong>{{ source.document_name || t('未命名文件') }}</strong>
               <span v-if="formatScore(source.score)" class="rag-score-badge">{{ formatScore(source.score) }}</span>
             </div>
             <p>{{ source.content }}</p>
@@ -132,6 +132,7 @@
 </template>
 
 <script setup>
+import { t } from '../composables/useI18n.js'
 import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
 import { normalizeKnowledgeSelection, toggleDataset, selectionError, knowledgeScopeLabel } from '../knowledgeScope.js'
 import { knowledgeApi } from '../knowledge/api.js'
@@ -159,16 +160,16 @@ const chooseDataset = (id, checked) => emit('update:modelValue', toggleDataset(s
 const chooseDocument = (id, checked) => update({ document_ids: checked ? [...new Set([...selection.value.document_ids, id])] : selection.value.document_ids.filter(x => x !== id) })
 
 function documentStatus(doc) {
-  const count = `${doc.chunk_count ?? 0} 個片段`
-  if (doc.status === 'ready') return `解析完成 · ${count}`
+  const count = t('{0} 個片段', doc.chunk_count ?? 0)
+  if (doc.status === 'ready') return t('解析完成 · {0}', count)
   if (doc.status === 'empty') {
-    const hint = doc.error || '無可抽取文字（若為掃描版 PDF，系統不支援 OCR）'
-    return `無可抽取文字 · ${count} · ${hint}`
+    const hint = t(doc.error) || t('無可抽取文字（若為掃描版 PDF，系統不支援 OCR）')
+    return t('無可抽取文字 · {0} · {1}', count, hint)
   }
   if (doc.status === 'failed') {
-    return doc.error ? `解析失敗：${doc.error} · ${count}` : `解析失敗 · ${count}`
+    return doc.error ? t('解析失敗：{0} · {1}', t(doc.error), count) : t('解析失敗 · {0}', count)
   }
-  return `解析狀態未知 · ${count}`
+  return t('解析狀態未知 · {0}', count)
 }
 
 async function refresh() {
@@ -180,7 +181,7 @@ async function refresh() {
     if (current !== generation) return
     configured.value = Boolean(status.configured)
     embeddingModel.value = status.embedding_model || ''
-    statusError.value = status.error || ''
+    statusError.value = t(status.error) || ''
     const isReady = Boolean(status.ready)
     if (!configured.value || !isReady) return
     const data = await knowledgeApi.listDatasets()

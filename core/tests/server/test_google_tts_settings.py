@@ -28,6 +28,7 @@ from nova_core.server.runtime_settings import (
     speech_snapshot,
     validate_role_tts_settings,
 )
+from nova_core.server.runtime_settings import speech as speech_settings
 from nova_core.server.state import state
 from nova_core.server.voice_session import VoiceTurnSession
 from nova_tts import google_auth
@@ -246,6 +247,23 @@ def test_preview_profile_voice_googletts_enforces_credentials_and_rate() -> None
         assert audio.startswith("data:audio/wav;base64,")
         assert len(synthesized_requests) == 1
         assert synthesized_requests[0]["audioConfig"]["speakingRate"] == pytest.approx(1.4)
+
+
+@pytest.mark.parametrize(("voice", "text"), [
+    ("zh-TW-HsiaoChenNeural", speech_settings.PROFILE_PREVIEW_TEXT),
+    ("en-US-JennyNeural", speech_settings.PROFILE_PREVIEW_TEXT_EN),
+])
+def test_preview_profile_voice_speaks_the_language_of_an_edge_voice(monkeypatch, voice, text) -> None:
+    spoken: list[tuple[str, str]] = []
+
+    def _fake_preview(_config, *, ref_file, text, **_kw):
+        spoken.append((ref_file, text))
+        return "data:audio/wav;base64,"
+
+    monkeypatch.setattr(speech_settings, "_preview_tts", _fake_preview)
+    monkeypatch.setattr(speech_settings, "_engine_available", lambda _meta: True)
+    preview_profile_voice(Config(), {"type": "edgetts", "ref_file": voice}, tts=None)
+    assert spoken == [(voice, text)]
 
 
 def test_google_voices_refresh_endpoint(monkeypatch) -> None:

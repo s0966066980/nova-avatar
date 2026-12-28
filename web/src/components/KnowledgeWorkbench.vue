@@ -26,15 +26,15 @@
           class="kw-error-link"
           @click.prevent="focusField(errorSummary.fieldId)"
         >
-          前往修正欄位
+          {{ t('前往修正欄位') }}
         </a>
       </div>
       <div class="kw-error-actions">
         <button v-if="errorSummary.canRetry" type="button" class="kw-btn small" @click="refreshAll">
-          重新載入
+          {{ t('重新載入') }}
         </button>
         <button type="button" class="kw-btn small" @click="clearErrorSummary">
-          關閉提示
+          {{ t('關閉提示') }}
         </button>
       </div>
     </div>
@@ -52,11 +52,11 @@
         <KnowledgeDatasetList @select="selectDataset" />
 
         <!-- Right column: document manager, editor, chunk preview, and retrieval test -->
-        <section class="kw-card kw-detail-card" aria-label="知識庫文件與試測">
+        <section class="kw-card kw-detail-card" :aria-label="t('知識庫文件與試測')">
           <div v-if="!selectedDataset" class="kw-empty kw-empty-large">
             <i class="bi bi-journal-richtext" aria-hidden="true"></i>
-            <strong>請先選擇或建立知識庫</strong>
-            <p>從左側選擇一個知識庫即可上傳文件、新增 Markdown 筆記、預覽唯讀片段與測試檢索效果。</p>
+            <strong>{{ t('請先選擇或建立知識庫') }}</strong>
+            <p>{{ t('從左側選擇一個知識庫即可上傳文件、新增 Markdown 筆記、預覽唯讀片段與測試檢索效果。') }}</p>
           </div>
 
           <KnowledgeDocumentPanel v-else :key="`${selectedDataset.id}:${panelEpoch}`" :dataset="selectedDataset" />
@@ -70,6 +70,7 @@
 </template>
 
 <script setup>
+import { t } from '../composables/useI18n.js'
 import { computed, onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import KnowledgeDatasetList from './knowledge/KnowledgeDatasetList.vue'
 import KnowledgeDocumentPanel from './knowledge/KnowledgeDocumentPanel.vue'

@@ -44,9 +44,9 @@ test('設定面板可調整看板項目上限並說明系統固定規則', () =>
 })
 
 test('設定面板可調整嘴型銳化、貼回插值與 MuseTalk 製作參數', () => {
-  assert.match(editor, /type="range"[^>]*:value="quality\.mouth_sharpen"/)
-  assert.match(editor, /select :value="quality\.paste_interpolation"/)
-  assert.match(editor, /profile\.value\.mouth_quality =/)
+  assert.match(panel, /:value="quality\.mouth_sharpen"/)
+  assert.match(panel, /:value="quality\.paste_interpolation"/)
+  assert.doesNotMatch(editor, /mouth_quality|推論畫質/)
   assert.match(panel, /qualityDraft\.musetalk\.bbox_shift/)
   assert.match(panel, /qualityDraft\.musetalk\.extra_margin/)
   assert.match(panel, /重新匯入影片/)
@@ -61,7 +61,7 @@ test('語音引擎只在數位人設定檔選擇，選項取自伺服器引擎�
   }
   // The default voice is the main role's: no global TTS draft or apply call remains.
   assert.doesNotMatch(panel + settings, /ttsDraft|applyTtsSettings|\/api\/speech\/tts/)
-  assert.match(editor, /v-if="speech\.tts\.notice"[^>]*role="status"[^>]*>\{\{ speech\.tts\.notice \}\}/)
+  assert.match(editor, /v-if="speech\.tts\.notice"[^>]*role="status"[^>]*>\{\{ t\(speech\.tts\.notice\) \}\}/)
 })
 
 test('聲線只能從伺服器清單選擇，不再開本機路徑選擇器', () => {
@@ -114,7 +114,7 @@ test('展開看板按鈕可在開啟與關閉間切換，並宣告目前狀態',
   assert.match(app, /v-if="visibleBoard\.items\.length"/)
   assert.match(app, /:aria-pressed="!stageBoard\.hidden"/)
   assert.match(app, /@click="stageBoard\.hidden = !stageBoard\.hidden"/)
-  assert.match(app, /stageBoard\.hidden \? '展開看板' : '收合看板'/)
+  assert.match(app, /stageBoard\.hidden \? t\('展開看板'\) : t\('收合看板'\)/)
   assert.match(standaloneStage, /boardReopen\.hidden=!hasItems/)
   assert.match(standaloneStage, /boardReopen\.setAttribute\('aria-pressed', String\(!liveBoard\.hidden\)\)/)
   assert.match(standaloneStage, /liveBoard\.hidden=!liveBoard\.hidden; applyBoardLayout\(\);/)

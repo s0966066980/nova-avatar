@@ -34,7 +34,6 @@ async function consoleView(t, { connected = true, rolePhase = 'disabled', humanR
     './components/DebugPanel.vue': empty,
     './components/SettingsPanel.vue': { default: { render: () => vue.h('section', 'roles') } },
     './components/VoiceTestPanel.vue': { default: VoiceTestPanel },
-    './composables/useI18n': { useI18n: () => ({ t: key => key, setLocale() {}, loadLocale() {} }) },
     './composables/useRoles.js': { useRoles: () => ({ roleRuntime: vue.reactive({ enabled: false, phase: rolePhase }),
       roleLibrary: vue.ref({ profiles: [] }), roleRequest: async () => {}, roleEvent() {} }) },
     './composables/useRuntimeSettings': { useRuntimeSettings: () => ({ vad: { enabled: true },
@@ -168,7 +167,7 @@ test('尚未連線的快捷指令會明確提示先連線', async t => {
   button(view.root, '自我介紹 (SIMPLE)').props.onClick()
   await settle()
   assert.equal(view.calls.some(call => call.url === '/human'), false)
-  assert.match(textContent(view.root), /notifications.connectFirst/)
+  assert.match(textContent(view.root), /請先啟動連線/)
 })
 
 test('角色轉場中的快捷指令保留問題並顯示提示', async t => {

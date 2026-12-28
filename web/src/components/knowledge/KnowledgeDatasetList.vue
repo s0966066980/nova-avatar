@@ -1,13 +1,13 @@
 <!-- Copyright (c) 2026 HongXian0903; SPDX-License-Identifier: Apache-2.0 -->
 <template>
-  <aside class="kw-card kw-side-card" aria-label="知識庫清單">
+  <aside class="kw-card kw-side-card" :aria-label="t('知識庫清單')">
     <div class="kw-card-head">
-      <h3><i class="bi bi-collection" aria-hidden="true"></i> 知識庫清單</h3>
+      <h3><i class="bi bi-collection" aria-hidden="true"></i> {{ t('知識庫清單') }}</h3>
       <span class="kw-count-pill num">{{ datasets.length }}</span>
     </div>
 
     <form id="kw-create-dataset-form" class="kw-create-form" novalidate @submit.prevent="createDataset">
-      <label for="kw-new-dataset-name" class="kw-field-label">新增知識庫</label>
+      <label for="kw-new-dataset-name" class="kw-field-label">{{ t('新增知識庫') }}</label>
       <div class="kw-inline-row">
         <input
           id="kw-new-dataset-name"
@@ -15,7 +15,7 @@
           type="text"
           class="kw-input"
           maxlength="128"
-          placeholder="輸入知識庫名稱"
+          :placeholder="t('輸入知識庫名稱')"
           :aria-invalid="Boolean(newDatasetError)"
           :aria-describedby="newDatasetError ? 'kw-new-dataset-error' : undefined"
           :disabled="creatingDataset"
@@ -27,7 +27,7 @@
           :aria-busy="creatingDataset"
         >
           <i class="bi bi-plus-lg" aria-hidden="true"></i>
-          {{ creatingDataset ? '建立中…' : '建立' }}
+          {{ creatingDataset ? t('建立中…') : t('建立') }}
         </button>
       </div>
       <p v-if="newDatasetError" id="kw-new-dataset-error" class="kw-field-error">
@@ -36,11 +36,11 @@
       </p>
     </form>
 
-    <p v-if="loadingDatasets && !datasets.length" class="kw-hint" role="status">正在載入知識庫清單…</p>
+    <p v-if="loadingDatasets && !datasets.length" class="kw-hint" role="status">{{ t('正在載入知識庫清單…') }}</p>
     <div v-else-if="!datasets.length" class="kw-empty">
       <i class="bi bi-folder-plus" aria-hidden="true"></i>
-      <strong>尚無知識庫</strong>
-      <p>請先於上方輸入名稱建立第一個知識庫，再上傳文件或撰寫筆記。</p>
+      <strong>{{ t('尚無知識庫') }}</strong>
+      <p>{{ t('請先於上方輸入名稱建立第一個知識庫，再上傳文件或撰寫筆記。') }}</p>
     </div>
 
     <ul v-else class="kw-dataset-list">
@@ -52,7 +52,7 @@
       >
         <!-- Inline dataset rename form -->
         <div v-if="renamingDatasetId === ds.id" class="kw-rename-box">
-          <label class="kw-field-label" for="kw-rename-dataset-input">修改知識庫名稱</label>
+          <label class="kw-field-label" for="kw-rename-dataset-input">{{ t('修改知識庫名稱') }}</label>
           <input
             id="kw-rename-dataset-input"
             v-model="renameDatasetDraft"
@@ -74,10 +74,10 @@
               :aria-busy="savingRename"
               @click="saveRenameDataset(ds)"
             >
-              {{ savingRename ? '儲存中…' : '儲存名稱' }}
+              {{ savingRename ? t('儲存中…') : t('儲存名稱') }}
             </button>
             <button type="button" class="kw-btn small" :disabled="savingRename" @click="cancelRenameDataset">
-              取消
+              {{ t('取消') }}
             </button>
           </div>
         </div>
@@ -92,12 +92,12 @@
           >
             <span class="kw-dataset-name">
               <strong>{{ ds.name }}</strong>
-              <span v-if="ds.needs_reindex" class="status-chip is-warn">需重建</span>
+              <span v-if="ds.needs_reindex" class="status-chip is-warn">{{ t('需重建') }}</span>
             </span>
             <span class="kw-dataset-meta">
-              <span class="num">{{ ds.document_count ?? 0 }} 份文件</span>
-              <span class="num">{{ ds.chunk_count ?? 0 }} 片段</span>
-              <span class="mono">{{ ds.embedding_model || '未指定模型' }}</span>
+              <span class="num">{{ t('{0} 份文件', ds.document_count ?? 0) }}</span>
+              <span class="num">{{ t('{0} 片段', ds.chunk_count ?? 0) }}</span>
+              <span class="mono">{{ ds.embedding_model || t('未指定模型') }}</span>
             </span>
           </button>
 
@@ -105,38 +105,38 @@
             <button
               type="button"
               class="kw-btn small"
-              :aria-label="`重新命名知識庫 ${ds.name}`"
+              :aria-label="t('重新命名知識庫 {0}', ds.name)"
               :disabled="isDeletingDataset(ds.id) || isReindexingDataset(ds.id)"
               @click="startRenameDataset(ds)"
             >
               <i class="bi bi-pencil" aria-hidden="true"></i>
-              重新命名
+              {{ t('重新命名') }}
             </button>
             <button
               type="button"
               class="kw-btn danger small"
-              :aria-label="`刪除知識庫 ${ds.name}`"
+              :aria-label="t('刪除知識庫 {0}', ds.name)"
               :disabled="isDeletingDataset(ds.id) || isReindexingDataset(ds.id)"
               :aria-busy="isDeletingDataset(ds.id)"
               @click="deleteDataset(ds)"
             >
               <i class="bi bi-trash3" aria-hidden="true"></i>
-              {{ isDeletingDataset(ds.id) ? '刪除中…' : '刪除' }}
+              {{ isDeletingDataset(ds.id) ? t('刪除中…') : t('刪除') }}
             </button>
           </div>
 
           <div v-if="ds.needs_reindex" class="kw-reindex-strip" role="status">
-            <span>索引不完整或嵌入模型不符，需重建索引後才能檢索。</span>
+            <span>{{ t('索引不完整或嵌入模型不符，需重建索引後才能檢索。') }}</span>
             <button
               type="button"
               class="kw-btn small primary"
-              :aria-label="`重建索引 ${ds.name}`"
+              :aria-label="t('重建索引 {0}', ds.name)"
               :disabled="!status.ready || isReindexingDataset(ds.id) || reindexingAll"
               :aria-busy="isReindexingDataset(ds.id)"
               @click="reindexDataset(ds)"
             >
               <i class="bi bi-arrow-repeat" :class="{ 'kw-spin': isReindexingDataset(ds.id) }" aria-hidden="true"></i>
-              {{ isReindexingDataset(ds.id) ? '重建中…' : '重建索引' }}
+              {{ isReindexingDataset(ds.id) ? t('重建中…') : t('重建索引') }}
             </button>
           </div>
         </template>
@@ -146,6 +146,7 @@
 </template>
 
 <script setup>
+import { t } from '../../composables/useI18n.js'
 import { inject, ref } from 'vue'
 import { knowledgeApi } from '../../knowledge/api.js'
 import { emptyDocumentsEntry } from '../../knowledge/useKnowledgeData.js'
@@ -173,8 +174,8 @@ async function createDataset() {
   newDatasetError.value = ''
   const name = newDatasetName.value.trim()
   if (!name) {
-    newDatasetError.value = '請輸入知識庫名稱（1 至 128 字）。'
-    setErrorSummary('建立知識庫驗證未通過', newDatasetError.value, { fieldId: 'kw-new-dataset-name' })
+    newDatasetError.value = t('請輸入知識庫名稱（1 至 128 字）。')
+    setErrorSummary(t('建立知識庫驗證未通過'), newDatasetError.value, { fieldId: 'kw-new-dataset-name' })
     return
   }
   creatingDataset.value = true
@@ -188,11 +189,11 @@ async function createDataset() {
       ...documentMap.value,
       [created.id]: emptyDocumentsEntry()
     }
-    setNotice(`已建立知識庫「${created.name}」。`)
+    setNotice(t('已建立知識庫「{0}」。', created.name))
     await loadStatus()
   } catch (error) {
     newDatasetError.value = error.message
-    setErrorSummary('建立知識庫失敗', error.message, { fieldId: 'kw-new-dataset-name' })
+    setErrorSummary(t('建立知識庫失敗'), error.message, { fieldId: 'kw-new-dataset-name' })
   } finally {
     creatingDataset.value = false
   }
@@ -214,8 +215,8 @@ async function saveRenameDataset(ds) {
   renameDatasetError.value = ''
   const name = renameDatasetDraft.value.trim()
   if (!name) {
-    renameDatasetError.value = '知識庫名稱不可為空。'
-    setErrorSummary('重新命名驗證未通過', renameDatasetError.value, { fieldId: 'kw-rename-dataset-input' })
+    renameDatasetError.value = t('知識庫名稱不可為空。')
+    setErrorSummary(t('重新命名驗證未通過'), renameDatasetError.value, { fieldId: 'kw-rename-dataset-input' })
     return
   }
   savingRename.value = true
@@ -224,10 +225,10 @@ async function saveRenameDataset(ds) {
     const updated = await knowledgeApi.renameDataset(ds.id, name)
     datasets.value = datasets.value.map(item => item.id === ds.id ? updated : item)
     cancelRenameDataset()
-    setNotice(`知識庫已重新命名為「${updated.name}」。`)
+    setNotice(t('知識庫已重新命名為「{0}」。', updated.name))
   } catch (error) {
     renameDatasetError.value = error.message
-    setErrorSummary('重新命名知識庫失敗', error.message, { fieldId: 'kw-rename-dataset-input' })
+    setErrorSummary(t('重新命名知識庫失敗'), error.message, { fieldId: 'kw-rename-dataset-input' })
   } finally {
     savingRename.value = false
   }

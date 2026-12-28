@@ -479,7 +479,6 @@
   display: grid;
   gap: 8px;
 }
-.kw-file-input { font-size: 12.5px; max-width: 100%; }
 
 .kw-chunks-list {
   list-style: none;

@@ -46,11 +46,12 @@
 </template>
 
 <script setup>
+import { t } from '../composables/useI18n.js'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { attachmentRequest, composerDefaults, composerGeometry, composerPlacement, shouldSend, validateDraft } from '../conversationAttachments.js'
 
 const props = defineProps({ sessionId: { type: Number, default: 0 }, connected: Boolean,
-  locale: { type: String, default: 'zh-TW' }, stage: Boolean, preview: Boolean, enabled: { type: Boolean, default: true },
+  locale: { type: String, default: '' }, stage: Boolean, preview: Boolean, enabled: { type: Boolean, default: true },
   settings: { type: Object, default: () => ({ ...composerDefaults }) }, modelValue: { type: String, default: '' } })
 const emit = defineEmits(['update:modelValue', 'submitting', 'accepted', 'submission-finished', 'editing', 'layout'])
 const text = ref(props.modelValue), root = ref(null), picker = ref(null), draft = ref([])
@@ -64,8 +65,9 @@ let epoch = 0, operation = 0, retry = null, timer = null, poll = null, observer 
 let selectionRevision = 0, preserveSelection = false, selectionWrites = Promise.resolve()
 const selectionPending = new Set()
 let editing = false
-const tr = (zh, en) => props.locale === 'en-US' ? en : zh
-const placeholder = computed(() => props.locale === 'en-US' ? props.settings.composer_placeholder_en : props.settings.composer_placeholder_zh)
+// The visitor stage passes its conversation locale; the console follows the UI language.
+const tr = (zh, en) => props.locale === 'en-US' ? en : props.locale ? zh : t(zh)
+const placeholder = computed(() => tr(props.settings.composer_placeholder_zh, props.settings.composer_placeholder_en))
 const path = () => `/api/conversations/${props.sessionId}`
 const json = (body) => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 const messages = {
@@ -88,7 +90,7 @@ const messages = {
   pipeline_error: ['分析或回覆失敗，已保留問題與附件，可修改後重試。', 'Analysis or reply failed. Your question and attachments are available for retry.'],
   google_credentials_not_ready: ['語音服務尚未就緒，已保留問題與附件，請聯絡管理員檢查語音設定。', 'Voice service is not ready yet. Your question and attachments are kept; please ask an administrator to check speech settings.']
 }
-function fail(value) { error.value = messages[value]?.[props.locale === 'en-US' ? 1 : 0] || value }
+function fail(value) { error.value = (messages[value] && tr(...messages[value])) || t(value) }
 let lastLayout = ''
 function layout() {
   if (!props.stage || !root.value?.parentElement) return

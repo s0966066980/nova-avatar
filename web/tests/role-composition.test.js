@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // 角色組合與交接 (ADR 0023) rendered in memory against a small fake of the
-// composition routes: each member, the main avatar and the transitions save
-// on their own, and a version conflict stays with the one that caused it.
+// composition routes: one button saves every changed member, the main avatar and
+// the transitions, and a version conflict stays with the one that caused it.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { loadComponent, mount, all, button, textContent, settle, stubGlobals } from './helpers/componentHarness.js'
@@ -66,6 +66,8 @@ function server(t, setup = () => {}) {
     } else if (path === '/api/profiles/composition/transitions') {
       if (body.expected_revision !== composition.transitions.revision) return conflict('transitions', composition.transitions.revision, composition.transitions)
       Object.assign(composition.transitions, body.transitions, { revision: composition.transitions.revision + 1 })
+    } else if (path === '/api/profiles/apply') {
+      return reply(200, { code: 0, runtime: { profiles_applied: true, active_revision: library.revision } })
     } else if (path === '/api/profiles/composition/dry-run') {
       return reply(200, { code: 0, revision: library.revision, current_profile_id: body.current_profile_id, ...dryRun.next })
     } else throw Error(`Unexpected ${method} ${path}`)
@@ -87,7 +89,7 @@ test('名單列出主數位人、啟用／不相容成員與空位，不相容�
   const { view } = server(t)
   await settle()
   const text = textContent(view.root)
-  assert.match(text, /已啟用 3／5/)
+  assert.match(text, /已啟用 3\/5/)
   assert.match(textContent(slot(view.root, '接待員')), /開場／兜底/)
   assert.match(textContent(slot(view.root, '氣象員')), /已啟用.*天氣/)
   assert.match(textContent(slot(view.root, '交通導覽')), /不相容.*相同的推理引擎/)
@@ -104,7 +106,7 @@ test('名單列出主數位人、啟用／不相容成員與空位，不相容�
   assert.match(textContent(view.root), /無法啟用/)
 })
 
-test('每位成員各自儲存：只送自己的修訂，其他成員的草稿保留', async t => {
+test('一個按鈕儲存所有有修改的成員，各送自己的修訂，再套用組合', async t => {
   const field = server(t)
   await settle()
   const { root } = field.view
@@ -113,17 +115,17 @@ test('每位成員各自儲存：只送自己的修訂，其他成員的草稿�
   await open(root, '氣象員')
   await type(root, 'rc-m-weather-rules', '天氣問題交給氣象員')
   assert.match(textContent(root), /2 處未儲存：氣象員、展覽導覽員/)
-  button(root, '儲存這位').props.onClick()
+  button(root, '儲存並套用').props.onClick()
   await settle()
-  assert.deepEqual(field.writes().map(r => [r.method, r.path]), [['PUT', '/api/profiles/composition/members/weather']])
+  assert.deepEqual(field.writes().map(r => [r.method, r.path]), [['PUT', '/api/profiles/composition/members/weather'],
+    ['PUT', '/api/profiles/composition/members/guide'], ['POST', '/api/profiles/apply']])
   const { body } = field.writes()[0]
   assert.equal(body.expected_revision, 2)
   assert.equal('expected_composition_revision' in body, false, '只改文字不檢查組合版本')
   assert.equal(body.member.rules, '天氣問題交給氣象員')
-  assert.equal(field.library.composition.members[1].rules, '', '其他成員未被送出')
-  assert.match(textContent(root), /1 處未儲存：展覽導覽員/)
-  await open(root, '展覽導覽員')
-  assert.equal(byId(root, 'rc-m-guide-rules').value, '展覽問題交給導覽員')
+  assert.equal(field.library.composition.members[1].rules, '展覽問題交給導覽員')
+  assert.doesNotMatch(textContent(root), /處未儲存/)
+  assert.equal(all(root, n => n.type === 'button' && /儲存|套用/.test(textContent(n))).length, 1, '本頁只有一個儲存按鈕')
 })
 
 test('版本衝突只影響那一位：顯示另一個控制台的版本，可載入或以草稿覆寫', async t => {
@@ -136,18 +138,18 @@ test('版本衝突只影響那一位：顯示另一個控制台的版本，可�
   await type(root, 'rc-m-weather-rules', '我的天氣規則')
   // Another console saved this member meanwhile.
   Object.assign(field.library.composition.members[0], { rules: '另一個控制台的規則', revision: 3 })
-  button(root, '儲存這位').props.onClick()
+  button(root, '儲存並套用').props.onClick()
   await settle()
   assert.match(textContent(root), /儲存失敗：「氣象員」已被另一個控制台更新/)
   assert.match(textContent(root), /其他成員不受影響/)
-  assert.match(textContent(slot(root, '展覽導覽員')), /未儲存/, '其他位的草稿不受影響')
+  assert.equal(field.library.composition.members[1].rules, '我的草稿', '其他位照常儲存')
+  assert.ok(!field.writes().some(r => r.path.endsWith('/apply')), '有一份儲存失敗時不套用')
   assert.equal(byId(root, 'rc-m-weather-rules').value, '我的天氣規則', '草稿仍保留')
   button(root, '以草稿覆寫').props.onClick()
   await settle()
   const last = field.writes().at(-1)
   assert.equal(last.body.expected_revision, 3, '覆寫時以伺服器回報的新版本為基準')
   assert.equal(field.library.composition.members[0].rules, '我的天氣規則')
-  assert.equal(field.writes().filter(r => r.path.endsWith('/guide')).length, 0)
 })
 
 test('主數位人與成員有相同的交接欄位；交接說明必填，交接開關另存組合', async t => {
@@ -156,7 +158,7 @@ test('主數位人與成員有相同的交接欄位；交接說明必填，交�
   const { root } = field.view
   await open(root, '接待員')
   await type(root, 'rc-main-announcement', '  ')
-  button(root, '儲存這位').props.onClick()
+  button(root, '儲存並套用').props.onClick()
   await settle()
   assert.equal(field.writes().length, 0, '空白交接說明不送出')
   assert.match(textContent(root), /請填寫中文交接說明/)
@@ -164,10 +166,10 @@ test('主數位人與成員有相同的交接欄位；交接說明必填，交�
   await type(root, 'rc-main-announcement', '其他問題我請接待員回答。')
   byId(root, 'rc-handoff').props['onUpdate:modelValue'](false)
   await settle()
-  button(root, '儲存這位').props.onClick()
+  button(root, '儲存並套用').props.onClick()
   await settle()
   assert.deepEqual(field.writes().map(r => [r.path, r.body.expected_revision]), [
-    ['/api/profiles/composition/main', 3], ['/api/profiles/composition', 4]])
+    ['/api/profiles/composition/main', 3], ['/api/profiles/composition', 4], ['/api/profiles/apply', 22]])
   assert.equal(field.library.composition.main.announcement, '其他問題我請接待員回答。')
   assert.equal(field.library.composition.enabled, false)
   assert.match(textContent(root), /角色交接已關閉/)
@@ -182,7 +184,7 @@ test('天氣工具同時只限一位；場域預設地點屬於持有者', async
   assert.match(textContent(root), /天氣工具目前由「氣象員」提供/)
   await open(root, '氣象員')
   await type(root, 'rc-weather-town', '台北市中正區')
-  button(root, '儲存這位').props.onClick()
+  button(root, '儲存並套用').props.onClick()
   await settle()
   assert.equal(field.writes()[0].body.member.tools.weather.town, '臺北市中正區')
 })
@@ -198,7 +200,7 @@ test('加入專門數位人：選設定檔後預設未啟用，儲存時才建�
   await settle()
   assert.match(textContent(root), /新加入，尚未儲存/)
   assert.equal(field.writes().length, 0)
-  button(root, '儲存這位').props.onClick()
+  button(root, '儲存並套用').props.onClick()
   await settle()
   const [request] = field.writes()
   assert.deepEqual([request.method, request.path, request.body.expected_revision, request.body.member.enabled],
@@ -218,7 +220,7 @@ test('角色轉場：預設＋個別方向，重複方向不新增，另存轉�
     await settle()
   }
   assert.match(textContent(root), /「接待員 → 展覽導覽員」已有個別設定/)
-  button(root, '儲存轉場').props.onClick()
+  button(root, '儲存並套用').props.onClick()
   await settle()
   const [request] = field.writes()
   assert.equal(request.path, '/api/profiles/composition/transitions')

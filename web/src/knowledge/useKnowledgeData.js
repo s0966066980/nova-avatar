@@ -1,6 +1,7 @@
 // Copyright (c) 2026 HongXian0903
 // SPDX-License-Identifier: Apache-2.0
 
+import { t } from '../composables/useI18n.js'
 import { computed, reactive, ref } from 'vue'
 import { knowledgeApi } from './api.js'
 
@@ -52,11 +53,11 @@ export function useKnowledgeData({ feedback, onStatusUpdated = () => {}, api = k
       status.value = { ...status.value, ...data }
       onStatusUpdated({ ...status.value })
       if (!status.value.ready && status.value.error) {
-        setErrorSummary('知識庫嵌入服務未就緒', status.value.error, { canRetry: true })
+        setErrorSummary(t('知識庫嵌入服務未就緒'), t(status.value.error), { canRetry: true })
       }
     } catch (error) {
       if (!isUnmounted()) {
-        setErrorSummary('無法讀取知識庫引擎狀態', error.message, { canRetry: true })
+        setErrorSummary(t('無法讀取知識庫引擎狀態'), error.message, { canRetry: true })
       }
     } finally {
       if (!isUnmounted()) loadingStatus.value = false
@@ -77,7 +78,7 @@ export function useKnowledgeData({ feedback, onStatusUpdated = () => {}, api = k
       }
     } catch (error) {
       if (!isUnmounted()) {
-        setErrorSummary('無法載入知識庫清單', error.message, { canRetry: true })
+        setErrorSummary(t('無法載入知識庫清單'), error.message, { canRetry: true })
       }
     } finally {
       if (!isUnmounted()) loadingDatasets.value = false
@@ -128,10 +129,10 @@ export function useKnowledgeData({ feedback, onStatusUpdated = () => {}, api = k
         selectedDatasetId.value = datasets.value[0]?.id || ''
         if (selectedDatasetId.value) await loadDocuments(selectedDatasetId.value)
       }
-      setNotice(`已刪除知識庫「${ds.name}」。`)
+      setNotice(t('已刪除知識庫「{0}」。', ds.name))
       await loadStatus()
     } catch (error) {
-      setErrorSummary('無法刪除知識庫', error.message)
+      setErrorSummary(t('無法刪除知識庫'), error.message)
     } finally {
       deletingDatasetIds.delete(ds.id)
     }
@@ -140,8 +141,8 @@ export function useKnowledgeData({ feedback, onStatusUpdated = () => {}, api = k
   function reportReindex(result, success) {
     if (result.failed_documents > 0) {
       feedback.clearNotice()
-      setErrorSummary('索引重建未完成',
-        `成功 ${result.indexed_documents ?? 0} 份，失敗 ${result.failed_documents} 份。請檢查失敗文件並重新建立索引。`)
+      setErrorSummary(t('索引重建未完成'),
+        t('成功 {0} 份，失敗 {1} 份。請檢查失敗文件並重新建立索引。', result.indexed_documents ?? 0, result.failed_documents))
     } else {
       setNotice(success)
     }
@@ -158,10 +159,10 @@ export function useKnowledgeData({ feedback, onStatusUpdated = () => {}, api = k
       if (selectedDatasetId.value === ds.id) {
         await loadDocuments(ds.id)
       }
-      reportReindex(result, `已完成「${ds.name}」索引重建（${result.indexed_documents ?? 0} 份文件、${result.chunk_count ?? 0} 片段）。`)
+      reportReindex(result, t('已完成「{0}」索引重建（{1} 份文件、{2} 片段）。', ds.name, result.indexed_documents ?? 0, result.chunk_count ?? 0))
       await loadStatus()
     } catch (error) {
-      setErrorSummary('重建索引失敗', error.message)
+      setErrorSummary(t('重建索引失敗'), error.message)
     } finally {
       reindexingDatasetIds.delete(ds.id)
     }
@@ -181,10 +182,10 @@ export function useKnowledgeData({ feedback, onStatusUpdated = () => {}, api = k
       if (selectedDatasetId.value) {
         await loadDocuments(selectedDatasetId.value)
       }
-      reportReindex(result, `已完成 ${result.reindexed_datasets ?? 0} 個知識庫批次重建索引。`)
+      reportReindex(result, t('已完成 {0} 個知識庫批次重建索引。', result.reindexed_datasets ?? 0))
       await loadStatus()
     } catch (error) {
-      setErrorSummary('批次重建索引失敗', error.message)
+      setErrorSummary(t('批次重建索引失敗'), error.message)
     } finally {
       reindexingAll.value = false
     }

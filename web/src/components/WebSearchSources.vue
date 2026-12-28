@@ -20,10 +20,12 @@
   </section>
 </template>
 <script setup>
+import { t } from '../composables/useI18n.js'
 import { computed } from 'vue'
 import { safeWebLink } from '../webSearchState.js'
-const props = defineProps({ result: { type: Object, default: null }, phase: { type: String, default: '' }, locale: { type: String, default: 'zh-TW' } })
-const tr = (zh, en) => props.locale === 'en-US' ? en : zh
+const props = defineProps({ result: { type: Object, default: null }, phase: { type: String, default: '' }, locale: { type: String, default: '' } })
+// The visitor stage passes its conversation locale; the console follows the UI language.
+const tr = (zh, en) => props.locale === 'en-US' ? en : props.locale ? zh : t(zh)
 const statusText = computed(() => {
   if (props.result?.status === 'available') return tr('已取得網頁參考資料', 'Web references retrieved')
   if (props.result?.status === 'partial') return tr('部分網頁已讀取，其餘未能完成', 'Some pages were read; others could not be completed')

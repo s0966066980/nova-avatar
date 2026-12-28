@@ -23,33 +23,33 @@ See LICENSE and NOTICE.
       </div>
 
       <!-- 主頁面 Tabs 切換：即時演播控制台 vs 滿板系統設定中心 -->
-      <nav class="nav-main-tabs" aria-label="主要視圖切換">
+      <nav class="nav-main-tabs" :aria-label="t('主要視圖切換')">
         <button
           class="main-tab-link"
           id="btnViewConsole"
-          aria-label="即時演播控制台"
+          :aria-label="t('即時演播控制台')"
           :class="{ active: currentMainView === 'console' }"
           @click="switchMainView('console')"
         >
           <i class="bi bi-broadcast"></i>
-          <span>即時演播控制台</span>
+          <span>{{ t('即時演播控制台') }}</span>
         </button>
         <button
           class="main-tab-link"
           id="btnViewSettings"
-          aria-label="系統設定中心"
+          :aria-label="t('系統設定中心')"
           :class="{ active: currentMainView === 'settings' }"
           @click="switchMainView('settings')"
         >
           <i class="bi bi-sliders2"></i>
-          <span>系統設定中心</span>
+          <span>{{ t('系統設定中心') }}</span>
         </button>
       </nav>
 
       <div class="nav-status-group">
         <div class="webrtc-chip" :class="{ 'is-ok': isConnected, 'is-busy': isConnecting }" role="status">
           <span class="live-dot" :class="{ 'connected': isConnected }" aria-hidden="true"></span>
-          <span>{{ isConnected ? 'WebRTC 已連線' : (isConnecting ? '連線中...' : 'WebRTC 未連線') }}</span>
+          <span>{{ isConnected ? t('WebRTC 已連線') : (isConnecting ? t('連線中...') : t('WebRTC 未連線')) }}</span>
           <span class="webrtc-session-id">{{ sessionId > 0 ? '#' + sessionId : '—' }}</span>
         </div>
         <div v-if="voiceBadgeText" class="voice-badge-pill" id="voiceStatusBadge" role="status">
@@ -65,7 +65,7 @@ See LICENSE and NOTICE.
     <div class="app-viewport">
       <div v-if="llmPartialGpu" class="llm-gpu-warning status-banner is-warn" role="alert">
         <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
-        <span>{{ t('notifications.llmPartialGpu') }}</span>
+        <span>{{ t('本機 LLM 未全部載入 GPU，回覆會明顯變慢；原因見 logs 中 llama-server 啟動訊息') }}</span>
       </div>
 
       <!-- ──────────────────────────────────────────────────────────
@@ -77,14 +77,14 @@ See LICENSE and NOTICE.
           <!-- 左側：對話調度與互動區 (studio-chat-panel) -->
           <div class="studio-chat-panel">
             <div class="chat-sub-toolbar">
-              <div class="mode-pills-wrap" role="group" aria-label="控制台操作模式">
+              <div class="mode-pills-wrap" role="group" :aria-label="t('控制台操作模式')">
                 <button
                   class="mode-pill-btn"
                   :class="{ active: activeMode === 'chat' }"
                   :aria-pressed="activeMode === 'chat'"
                   @click="selectMode('chat')"
                 >
-                  <i class="bi bi-chat-text"></i> 對話模式
+                  <i class="bi bi-chat-text"></i> {{ t('對話模式') }}
                 </button>
                 <button
                   class="mode-pill-btn"
@@ -92,7 +92,7 @@ See LICENSE and NOTICE.
                   :aria-pressed="activeMode === 'tts'"
                   @click="selectMode('tts')"
                 >
-                  <i class="bi bi-volume-up"></i> 朗讀模式
+                  <i class="bi bi-volume-up"></i> {{ t('朗讀模式') }}
                 </button>
                 <button
                   class="mode-pill-btn"
@@ -100,7 +100,7 @@ See LICENSE and NOTICE.
                   :aria-pressed="activeMode === 'validation'"
                   @click="selectMode('validation')"
                 >
-                  <i class="bi bi-speedometer2"></i> 語音驗證
+                  <i class="bi bi-speedometer2"></i> {{ t('語音驗證') }}
                 </button>
               </div>
               <div class="console-toolbar-actions">
@@ -109,42 +109,42 @@ See LICENSE and NOTICE.
                   class="sample-btn"
                   @click="clearChatHistory"
                   :disabled="!isConnected || !roleInputAllowed"
-                  :title="isConnected ? t('chat.clearHistory') : t('notifications.connectFirst')"
+                  :title="isConnected ? t('清空歷史') : t('請先啟動連線')"
                   style="padding: 4px 10px;"
                 >
-                  <i class="bi bi-trash"></i> 清空紀錄
+                  <i class="bi bi-trash"></i> {{ t('清空紀錄') }}
                 </button>
               </div>
             </div>
 
-            <div class="role-console-controls" role="group" aria-label="目前控制台對話的角色操作">
+            <div class="role-console-controls" role="group" :aria-label="t('目前控制台對話的角色操作')">
               <span>{{ activeRoleName }}<template v-if="roleRuntime.enabled"> · {{ rolePhaseLabel(roleRuntime.phase) }}</template></span>
-              <button v-if="roleRuntime.can_return" type="button" class="sample-btn" :disabled="roleBusy || !canRoleReturn(roleRuntime)" @click="roleAction('/return')">返回主數位人</button>
-              <button v-if="roleRuntime.enabled" type="button" class="sample-btn" :disabled="roleBusy || roleRuntime.phase === 'transition'" @click="roleAction('/stop')">停止回答</button>
-              <label v-if="roleRuntime.enabled && activeMode === 'chat'">對話紀錄
-                <select v-model="historyProfile" aria-label="查看角色對話紀錄">
-                  <option value="">全部角色</option>
+              <button v-if="roleRuntime.can_return" type="button" class="sample-btn" :disabled="roleBusy || !canRoleReturn(roleRuntime)" @click="roleAction('/return')">{{ t('返回主數位人') }}</button>
+              <button v-if="roleRuntime.enabled" type="button" class="sample-btn" :disabled="roleBusy || roleRuntime.phase === 'transition'" @click="roleAction('/stop')">{{ t('停止回答') }}</button>
+              <label v-if="roleRuntime.enabled && activeMode === 'chat'">{{ t('對話紀錄') }}
+                <select v-model="historyProfile" :aria-label="t('查看角色對話紀錄')">
+                  <option value="">{{ t('全部角色') }}</option>
                   <option v-for="p in roleLibrary?.profiles || []" :key="p.id" :value="p.id">{{ p.name }}</option>
                 </select>
               </label>
-              <p v-if="!roleInputAllowed">角色準備或轉場中，請稍候。</p>
-              <p v-else-if="roleRuntime.error" role="status">{{ roleRuntime.error }}</p>
+              <p v-if="!roleInputAllowed">{{ t('角色準備或轉場中，請稍候。') }}</p>
+              <p v-else-if="roleRuntime.error" role="status">{{ t(roleRuntime.error) }}</p>
             </div>
 
             <!-- 快捷提問膠囊列 -->
             <div v-show="activeMode === 'chat'" class="quick-chips-row">
-              <span class="quick-chips-label"><i class="bi bi-lightning-charge" aria-hidden="true"></i> 快捷指令:</span>
+              <span class="quick-chips-label"><i class="bi bi-lightning-charge" aria-hidden="true"></i> {{ t('快捷指令:') }}</span>
               <button class="chip-item board-chip" @click="quickSend('請整理 Nova Avatar 三大核心技術優勢並輸出看板')">
-                <i class="bi bi-layout-text-sidebar" aria-hidden="true"></i> 核心技術優勢 (BOARD)
+                <i class="bi bi-layout-text-sidebar" aria-hidden="true"></i> {{ t('核心技術優勢 (BOARD)') }}
               </button>
               <button class="chip-item board-chip" @click="quickSend('請列出系統安裝部署四步驟')">
-                <i class="bi bi-layout-text-sidebar" aria-hidden="true"></i> 部署步驟 (BOARD)
+                <i class="bi bi-layout-text-sidebar" aria-hidden="true"></i> {{ t('部署步驟 (BOARD)') }}
               </button>
               <button class="chip-item" @click="quickSend('你好！請簡短自我介紹')">
-                <i class="bi bi-chat-dots" aria-hidden="true"></i> 自我介紹 (SIMPLE)
+                <i class="bi bi-chat-dots" aria-hidden="true"></i> {{ t('自我介紹 (SIMPLE)') }}
               </button>
               <button class="chip-item" @click="quickSend('今天台北天氣如何？')">
-                <i class="bi bi-chat-dots" aria-hidden="true"></i> 日常天氣問候
+                <i class="bi bi-chat-dots" aria-hidden="true"></i> {{ t('日常天氣問候') }}
               </button>
             </div>
 
@@ -175,11 +175,11 @@ See LICENSE and NOTICE.
                   <i :class="msg.type === 'user' ? 'bi bi-person-fill' : 'bi bi-robot'"></i>
                 </div>
                 <div class="bubble-card">
-                  <div v-if="msg.profileId" class="role-message-label">{{ profileName(msg.profileId) }}<span v-if="msg.handoffId"> · 交接 {{ msg.handoffId.slice(0, 8) }}</span></div>
+                  <div v-if="msg.profileId" class="role-message-label">{{ profileName(msg.profileId) }}<span v-if="msg.handoffId"> {{ t('· 交接 {0}', msg.handoffId.slice(0, 8)) }}</span></div>
                   <div v-if="appSettings.showTimestamp && msg.time" style="font-size: 10.5px; opacity: 0.6; margin-bottom: 4px; font-family: var(--font-mono);">{{ msg.time }}</div>
                   <!-- eslint-disable-next-line vue/no-v-html -- renderMarkdown drops raw HTML and runs DOMPurify -->
                   <div v-html="renderMarkdown(msg.text)"></div>
-                  <div v-if="msg.pending" role="status" aria-live="polite" style="font-size: 12px; color: var(--text-muted);">傳送中…</div>
+                  <div v-if="msg.pending" role="status" aria-live="polite" style="font-size: 12px; color: var(--text-muted);">{{ t('傳送中…') }}</div>
                   <div
                     v-if="msg.type === 'ai' && msg.voiceTurnId && ragByTurn[msg.voiceTurnId]
                       && (ragByTurn[msg.voiceTurnId].status === 'unavailable'
@@ -189,17 +189,17 @@ See LICENSE and NOTICE.
                   >
                     <div v-if="ragByTurn[msg.voiceTurnId].status === 'unavailable'" class="rag-turn-warning" role="status">
                       <i class="bi bi-exclamation-circle" aria-hidden="true"></i>
-                      知識庫暫時無法連線，本輪沿用一般回答。
+                      {{ t('知識庫暫時無法連線，本輪沿用一般回答。') }}
                     </div>
                     <div v-else-if="ragByTurn[msg.voiceTurnId].status === 'timeout'" class="rag-turn-warning" role="status">
                       <i class="bi bi-exclamation-circle" aria-hidden="true"></i>
-                      本輪未取得檢索：知識庫回應逾時，本輪沿用一般回答。
+                      {{ t('本輪未取得檢索：知識庫回應逾時，本輪沿用一般回答。') }}
                     </div>
                     <details v-else-if="ragByTurn[msg.voiceTurnId].sources.length" class="rag-turn-references">
-                      <summary>檢索參考 · {{ ragByTurn[msg.voiceTurnId].sources.length }} 段</summary>
+                      <summary>{{ t('檢索參考 · {0} 段', ragByTurn[msg.voiceTurnId].sources.length) }}</summary>
                       <ol>
                         <li v-for="(source, sourceIndex) in ragByTurn[msg.voiceTurnId].sources" :key="`${source.document_id}-${sourceIndex}`">
-                          <strong>{{ source.document_name || '未命名文件' }}</strong>
+                          <strong>{{ source.document_name || t('未命名文件') }}</strong>
                           <p>{{ source.content }}</p>
                         </li>
                       </ol>
@@ -207,11 +207,11 @@ See LICENSE and NOTICE.
                   </div>
                   <WebSearchSources v-if="msg.type === 'ai' && webByTurn[msg.voiceTurnId]" :result="webByTurn[msg.voiceTurnId]" />
                   <div v-if="msg.boardItems && msg.boardItems.length" class="inline-board-preview">
-                    <div class="inline-board-title"><i class="bi bi-stars"></i> 看板同步資料：</div>
+                    <div class="inline-board-title"><i class="bi bi-stars"></i> {{ t('看板同步資料：') }}</div>
                     <ul class="inline-board-list">
                       <li v-for="(bItem, bIdx) in msg.boardItems" :key="bIdx">
                         <span class="num-tag">{{ String(bIdx + 1).padStart(2, '0') }}</span>
-                        <span><strong>{{ bItem.title }}：</strong>{{ bItem.body }}</span>
+                        <span><strong>{{ bItem.title }}{{ t('：') }}</strong>{{ bItem.body }}</span>
                       </li>
                     </ul>
                   </div>
@@ -233,12 +233,12 @@ See LICENSE and NOTICE.
             <!-- 朗讀模式 -->
             <div v-else-if="activeMode === 'tts'" class="tts-mode-workspace">
               <div style="font-size: 14px; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 6px;">
-                <i class="bi bi-file-text" style="color: var(--brand-light);"></i> {{ t('chat.ttsTitle') }}
+                <i class="bi bi-file-text" style="color: var(--brand-light);"></i> {{ t('輸入朗讀文字') }}
               </div>
               <textarea
                 v-model="ttsInput"
                 class="std-textarea"
-                :placeholder="isConnected ? t('chat.ttsInputPlaceholder') : t('chat.inputPlaceholderDisconnected')"
+                :placeholder="isConnected ? t('在這裡輸入想讓數位人朗讀的文字內容...') : t('請先啟動連線...')"
                 :disabled="!isConnected || !roleInputAllowed"
                 rows="10"
                 style="flex: 1; resize: none;"
@@ -250,7 +250,7 @@ See LICENSE and NOTICE.
                 style="align-self: flex-end; padding: 10px 24px;"
               >
                 <i class="bi bi-play-circle-fill"></i>
-                <span>{{ t('chat.ttsButton') }}</span>
+                <span>{{ t('開始朗讀') }}</span>
               </button>
             </div>
 
@@ -262,7 +262,7 @@ See LICENSE and NOTICE.
               <div class="input-actions-bar">
                 <div class="vad-status-label">
                   <i class="bi bi-check-circle-fill" :style="{ color: isConnected ? 'var(--success)' : 'var(--text-muted)' }"></i>
-                  <span>{{ isConnected ? (handsFreeTalk ? 'Silero VAD 免持聆聽就緒 · 靜音 650ms 自動送出' : '文字模式就緒 · 點選按住說話或輸入') : '等待 WebRTC 連線就緒...' }}</span>
+                  <span>{{ isConnected ? (handsFreeTalk ? t('Silero VAD 免持聆聽就緒 · 靜音 650ms 自動送出') : t('文字模式就緒 · 點選按住說話或輸入')) : t('等待 WebRTC 連線就緒...') }}</span>
                 </div>
                 <div class="dock-buttons-wrap">
                   <button
@@ -287,7 +287,7 @@ See LICENSE and NOTICE.
             <div class="stage-sub-header">
               <div style="display: flex; align-items: center; gap: 6px;">
                 <i class="bi bi-camera-video-fill" style="color: var(--brand-light);"></i>
-                <span>數位人預覽</span>
+                <span>{{ t('數位人預覽') }}</span>
               </div>
             </div>
 
@@ -296,7 +296,7 @@ See LICENSE and NOTICE.
                 <img
                   v-if="!isConnected && consoleScenePreviewUrl"
                   :src="consoleScenePreviewUrl"
-                  :alt="`${currentAvatar.label || currentAvatar.name || currentAvatar.id} 數位人預覽`"
+                  :alt="t('{0} 數位人預覽', currentAvatar.label || currentAvatar.name || currentAvatar.id)"
                   class="stage-avatar-preview"
                 />
                 <svg v-else-if="!isConnected" viewBox="0 0 200 320" style="position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;">
@@ -318,12 +318,12 @@ See LICENSE and NOTICE.
                   style="z-index: 2;"
                 >
                   <div class="board-window-header">
-                    <span class="board-window-title"><i class="bi bi-layout-sidebar-reverse"></i> {{ visibleBoard.title || '核心優勢看板' }}</span>
+                    <span class="board-window-title"><i class="bi bi-layout-sidebar-reverse"></i> {{ visibleBoard.title || t('核心優勢看板') }}</span>
                     <button class="btn-board-x" @click="stageBoard.hidden = true">✕</button>
                   </div>
                   <ul class="board-window-items">
                     <li v-for="(item, index) in visibleBoard.items" :key="index">
-                      {{ String(index + 1).padStart(2, '0') }}. {{ item.title }}{{ item.body ? `：${item.body}` : '' }}
+                      {{ String(index + 1).padStart(2, '0') }}. {{ item.title }}{{ item.body ? `${t('：')}${item.body}` : '' }}
                     </li>
                   </ul>
                 </div>
@@ -339,16 +339,16 @@ See LICENSE and NOTICE.
                   style="z-index: 2;"
                   @click="stageBoard.hidden = !stageBoard.hidden"
                 >
-                  <span class="stage-board-open-icon" aria-hidden="true">{{ consoleBoardOpenPresentation.icon }}</span> {{ stageBoard.hidden ? '展開看板' : '收合看板' }} ({{ visibleBoard.items.length }}項)
+                  <span class="stage-board-open-icon" aria-hidden="true">{{ consoleBoardOpenPresentation.icon }}</span> {{ t('{0} ({1}項)', stageBoard.hidden ? t('展開看板') : t('收合看板'), visibleBoard.items.length) }}
                 </button>
 
                 <div v-if="stageCaptionText" class="stage-captions-sub" style="z-index: 2;">
-                  「{{ stageCaptionText }}」
+                  {{ t('「{0}」', stageCaptionText) }}
                 </div>
 
                 <div class="recording-badge" v-if="isRecording" style="position: absolute; top: 12px; left: 12px; background: rgba(239, 68, 68, 0.9); color: #fff; padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; display: flex; align-items: center; gap: 6px; z-index: 3;">
                   <i class="bi bi-record-circle"></i>
-                  {{ t('video.recording') }}
+                  {{ t('錄製中') }}
                 </div>
               </div>
             </div>
@@ -373,7 +373,7 @@ See LICENSE and NOTICE.
                   id="btnToggleConn"
                   @click="handleStopConnection"
                 >
-                  <i class="bi bi-stop-circle"></i> 中斷連線
+                  <i class="bi bi-stop-circle"></i> {{ t('中斷連線') }}
                 </button>
 
                 <button
@@ -381,10 +381,10 @@ See LICENSE and NOTICE.
                   type="button"
                   class="btn-stage-sub"
                   @click="resumePlayback"
-                  :title="t('video.enableSoundHint')"
+                  :title="t('瀏覽器擋下了自動播放，點一下即可聽到數位人的聲音')"
                 >
                   <i class="bi bi-volume-up" aria-hidden="true"></i>
-                  {{ t('video.enableSound') }}
+                  {{ t('開啟聲音') }}
                 </button>
 
                 <button
@@ -393,7 +393,7 @@ See LICENSE and NOTICE.
                   :disabled="!isConnected"
                 >
                   <i class="bi bi-record-circle" :style="{ color: isRecording ? 'var(--danger)' : '' }"></i>
-                  {{ isRecording ? '停止錄影' : '開始錄影' }}
+                  {{ isRecording ? t('停止錄影') : t('開始錄影') }}
                 </button>
 
                 <button
@@ -402,11 +402,11 @@ See LICENSE and NOTICE.
                   @click="downloadRecord"
                 >
                   <i class="bi bi-download"></i>
-                  下載錄影
+                  {{ t('下載錄影') }}
                 </button>
               </div>
-              <button class="btn-stage-sub" @click="openStageWindow" title="在新分頁開啟獨立 9:16 舞台視窗">
-                <i class="bi bi-box-arrow-up-right"></i> 獨立舞台視窗
+              <button class="btn-stage-sub" @click="openStageWindow" :title="t('在新分頁開啟獨立 9:16 舞台視窗')">
+                <i class="bi bi-box-arrow-up-right"></i> {{ t('獨立舞台視窗') }}
               </button>
             </div>
           </div>
@@ -466,7 +466,7 @@ import SettingsPanel from './components/SettingsPanel.vue'
 import VoiceTestPanel from './components/VoiceTestPanel.vue'
 import ConversationComposer from './components/ConversationComposer.vue'
 import { useWebRTC } from './composables/useWebRTC'
-import { useI18n } from './composables/useI18n'
+import { t } from './composables/useI18n.js'
 import { useNotifications } from './composables/useNotifications.js'
 import { useRuntimeSettings } from './composables/useRuntimeSettings'
 import { useRoles } from './composables/useRoles.js'
@@ -481,13 +481,12 @@ import { useConsolePreferences } from './console/useConsolePreferences.js'
 import { renderMarkdown } from './markdown.js'
 import { useBackendHealth } from './console/useBackendHealth.js'
 
-const { t, setLocale, loadLocale } = useI18n()
 const { roleRuntime, roleLibrary, roleRequest, roleEvent } = useRoles()
 const roleBusy = ref(false)
 const historyProfile = ref('')
 const roleInputAllowed = computed(() => canRoleInput(roleRuntime, 'console'))
 const activeRoleName = computed(() => profileName(roleRuntime.active_profile_id))
-function profileName(id) { return roleLibrary.value?.profiles.find(p => p.id === id)?.name || id || '目前角色' }
+function profileName(id) { return roleLibrary.value?.profiles.find(p => p.id === id)?.name || id || t('目前角色') }
 async function roleAction(path, body) {
   roleBusy.value = true
   try { await roleRequest(path, 'POST', { ...body, sessionid: sessionId.value }) }
@@ -550,7 +549,7 @@ const {
   startRecord: handleStartRecord,
   stopRecord: handleStopRecord,
   downloadRecord
-} = useRecording({ sessionId, showNotification, t })
+} = useRecording({ sessionId, showNotification })
 
 const currentMainView = ref('console')
 
@@ -578,8 +577,8 @@ const consoleScenePreviewUrl = computed(() => avatarScenePreviewUrl(
 ))
 
 const voiceBadgeText = computed(() => {
-  if (isRecordingVoice.value) return '聆聽使用者發話中'
-  if (voiceState.value === 'avatar_speaking') return '數位人說話中'
+  if (isRecordingVoice.value) return t('聆聽使用者發話中')
+  if (voiceState.value === 'avatar_speaking') return t('數位人說話中')
   return ''
 })
 
@@ -589,7 +588,7 @@ const {
   llmPartialGpu,
   start: startBackendHealth,
   stop: stopBackendHealth
-} = useBackendHealth({ showNotification, t })
+} = useBackendHealth({ showNotification })
 const voiceTestPanelRef = ref(null)
 const videoWrapperRef = ref(null)
 const {
@@ -608,7 +607,7 @@ const {
   getAcknowledgeBoardDisplay: () => acknowledgeBoardDisplay
 })
 
-const { appSettings, themePreference, onSettingsChanged } = useConsolePreferences({ setLocale })
+const { appSettings, themePreference, onSettingsChanged } = useConsolePreferences()
 
 const isConnected = computed(() => connectionStatus.value === 'connected')
 // 'reconnecting' waits for the next automatic retry; the user may connect by hand meanwhile.
@@ -619,26 +618,26 @@ const canConnect = computed(() => (
   && connectionStatus.value !== 'connecting'
 ))
 const connectButtonLabel = computed(() => {
-  if (!backendReady.value) return t('video.backendStarting')
-  if (!modelReady.value) return t('video.selectAvatarFirst')
-  return t('video.connect')
+  if (!backendReady.value) return t('後端啟動中...')
+  if (!modelReady.value) return t('請先選擇數位人')
+  return t('啟動連線')
 })
 const connectDisabledTitle = computed(() => {
-  if (!backendReady.value) return t('tooltips.connectDisabled')
-  if (!modelReady.value) return t('tooltips.selectAvatarFirst')
+  if (!backendReady.value) return t('後端正在啟動，請稍候...')
+  if (!modelReady.value) return t('請先在設定中套用數位人')
   return ''
 })
 
 const voiceButtonLabel = computed(() => {
-  if (avatarSpeaking.value) return t('chat.voiceButtonInterrupt')
+  if (avatarSpeaking.value) return t('中斷回覆')
   if (handsFreeTalk.value) {
     return isRecordingVoice.value
-      ? t('chat.voiceButtonRecordingContinuous')
-      : t('chat.voiceButtonContinuous')
+      ? t('聆聽中（自動送出）')
+      : t('繼續聆聽')
   }
   return isRecordingVoice.value
-    ? t('chat.voiceButtonRecording')
-    : t('chat.voiceButton')
+    ? t('鬆開送出')
+    : t('按住說話')
 })
 
 const {
@@ -654,13 +653,13 @@ const {
   addMessage,
   clearChatHistory,
   stageCaptionText
-} = useConsoleConversation({ roleRuntime, historyProfile, sessionId, isConnected, messagesRef, showNotification, t })
+} = useConsoleConversation({ roleRuntime, historyProfile, sessionId, isConnected, messagesRef, showNotification })
 
 const { handleVoiceEvent, handleVoiceTestStarted, handleVoiceTestFinished } = createVoiceEventHandler({
   composerRef, activeWebSearch, webByTurn, roleEvent, voiceTestPanelRef,
   voiceState, isRecordingVoice, isThinking, chatMessages, assistantStreamState,
   ragByTurn, captionEpoch, stageBoard,
-  scrollMessagesToEnd, addMessage, getCurrentTime, showNotification, t,
+  scrollMessagesToEnd, addMessage, getCurrentTime, showNotification,
   acknowledgeRenderedBoardItems
 })
 
@@ -712,8 +711,7 @@ const {
   avatarSpeaking,
   backendReady,
   modelReady,
-  showNotification,
-  t
+  showNotification
 })
 
 const sendChatMessage = async (message) => {
@@ -721,16 +719,16 @@ const sendChatMessage = async (message) => {
   // explicitly instead of being read back through the v-model watchers.
   await nextTick()
   if (!isConnected.value) {
-    showNotification(t('notifications.connectFirst'), 'warning')
+    showNotification(t('請先啟動連線'), 'warning')
     return
   }
   if (!roleInputAllowed.value) {
-    showNotification('角色準備或轉場中，請稍候再送出。', 'warning')
+    showNotification(t('角色準備或轉場中，請稍候再送出。'), 'warning')
     return
   }
   const composer = composerRef.value
   if (!composer) {
-    showNotification('對話輸入尚未就緒，請稍後再試。', 'warning')
+    showNotification(t('對話輸入尚未就緒，請稍後再試。'), 'warning')
     return
   }
   return composer.send(message)
@@ -742,7 +740,7 @@ const sendTTSMessage = async () => {
   
   // 檢查是否已連線
   if (!isConnected.value) {
-    showNotification(t('notifications.connectFirst'), 'warning')
+    showNotification(t('請先啟動連線'), 'warning')
     return
   }
   
@@ -761,14 +759,14 @@ const sendTTSMessage = async () => {
     })
     const data = await response.json().catch(() => ({}))
     if (!response.ok || data.code === -1) {
-      throw new Error(data.msg || `HTTP ${response.status}`)
+      throw new Error(t(data.msg) || `HTTP ${response.status}`)
     }
     
-    addMessage(`已傳送朗讀請求：${message.substring(0, 50)}${message.length > 50 ? '...' : ''}`, 'system')
+    addMessage(t('已傳送朗讀請求：{0}{1}', message.substring(0, 50), message.length > 50 ? '...' : ''), 'system')
     ttsInput.value = ''
   } catch (error) {
     console.error('Failed to send TTS message:', error)
-    showNotification(t('notifications.ttsFailed'), 'error')
+    showNotification(t('朗讀請求送出失敗'), 'error')
   }
 }
 
@@ -783,10 +781,6 @@ onMounted(async () => {
   roleRequest().catch(error => showNotification(error.message, 'error'))
   console.log('✅ Vue 應用已掛載')
   console.log('後端 API 地址: /offer (通過 Vite proxy 轉發到 localhost:8010)')
-  
-  // 載入語言設定
-  loadLocale()
-  
   
   attachConsoleBoard(videoWrapperRef.value)
 

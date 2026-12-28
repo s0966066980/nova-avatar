@@ -5,11 +5,12 @@
 
 // Console conversation state: chat messages, per-turn RAG / web-search results,
 // caption epoch and history clearing. Dependencies are injected by App.vue.
+import { t } from './useI18n.js'
 import { computed, nextTick, reactive, ref } from 'vue'
 import { webSearchState } from '../webSearchState.js'
 import { stripProtocolMarkers } from '../markdown.js'
 
-export function useConsoleConversation({ roleRuntime, historyProfile, sessionId, isConnected, messagesRef, showNotification, t }) {
+export function useConsoleConversation({ roleRuntime, historyProfile, sessionId, isConnected, messagesRef, showNotification }) {
   const chatMessages = ref([])
   const captionEpoch = ref(0)
   const visibleChatMessages = computed(() => historyProfile.value
@@ -63,7 +64,7 @@ export function useConsoleConversation({ roleRuntime, historyProfile, sessionId,
 
   const clearChatHistory = async () => {
     if (!isConnected.value) {
-      showNotification(t('notifications.connectFirst'), 'warning')
+      showNotification(t('請先啟動連線'), 'warning')
       return
     }
 
@@ -84,14 +85,14 @@ export function useConsoleConversation({ roleRuntime, historyProfile, sessionId,
       }
 
       if (!response.ok || payload.code === -1) {
-        throw new Error(payload.msg || `HTTP ${response.status}`)
+        throw new Error(t(payload.msg) || `HTTP ${response.status}`)
       }
 
       resetChatMessages()
-      showNotification(t('notifications.historyCleared'), 'success')
+      showNotification(t('對話歷史已清空'), 'success')
     } catch (error) {
       console.error('Failed to clear history:', error)
-      showNotification(`${t('notifications.historyClearFailed')}: ${error.message}`, 'error')
+      showNotification(`${t('清空歷史失敗')}: ${error.message}`, 'error')
     }
   }
 

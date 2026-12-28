@@ -8,7 +8,7 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
 <template>
   <section class="stage-live-preview-card stage-layout-preview">
     <span class="preview-title">
-      <i class="bi bi-eye-fill" aria-hidden="true"></i> 9:16 舞台即時對照全景 (所見即所得)
+      <i class="bi bi-eye-fill" aria-hidden="true"></i> {{ t('9:16 舞台即時對照全景 (所見即所得)') }}
     </span>
     <div class="stage-preview-viewport">
       <div
@@ -23,10 +23,10 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
           v-if="stageScenePreviewUrl"
           class="stage-preview-avatar"
           :src="stageScenePreviewUrl"
-          :alt="`${stagePreviewAvatarName} 數位人舞台預覽`"
+          :alt="t('{0} 數位人舞台預覽', stagePreviewAvatarName)"
         >
         <div v-else class="mini-avatar-shape"></div>
-        <div class="stage-preview-mode"><span class="stage-preview-mode-dot"></span><span>點擊開始收音</span></div>
+        <div class="stage-preview-mode"><span class="stage-preview-mode-dot"></span><span>{{ t('點擊開始收音') }}</span></div>
         <!-- 即時同步的浮動看板 -->
         <div
           class="mini-board-rect stage-preview-float-board"
@@ -35,19 +35,19 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
           :style="stagePreviewBoardStyle"
           role="button"
           tabindex="0"
-          aria-label="拖曳調整看板位置"
+          :aria-label="t('拖曳調整看板位置')"
           @pointerdown.stop.prevent="startStageDirectEdit('board', $event)"
         >
           <div class="stage-preview-board-header">
-            <span>回答看板</span>
-            <span class="stage-preview-count-pill">預覽</span>
+            <span>{{ t('回答看板') }}</span>
+            <span class="stage-preview-count-pill">{{ t('預覽') }}</span>
           </div>
           <div class="stage-preview-board-content">
             <span class="stage-preview-kicker">ON SCREEN</span>
-            <strong>第一次展示，準備這四件事</strong>
-            <span class="stage-preview-source">控制台預覽 · 對位置與大小</span>
-            <span class="stage-preview-item"><b>01</b> 選擇看板位置，避免遮擋人物與字幕。</span>
-            <span class="stage-preview-item"><b>02</b> 拖曳整張看板即可移動。</span>
+            <strong>{{ t('第一次展示，準備這四件事') }}</strong>
+            <span class="stage-preview-source">{{ t('控制台預覽 · 對位置與大小') }}</span>
+            <span class="stage-preview-item"><b>01</b> {{ t('選擇看板位置，避免遮擋人物與字幕。') }}</span>
+            <span class="stage-preview-item"><b>02</b> {{ t('拖曳整張看板即可移動。') }}</span>
           </div>
         </div>
         <button
@@ -55,38 +55,38 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
           class="stage-preview-board-open"
           :style="stagePreviewBoardOpenPresentation.style"
           :data-edge="stagePreviewBoardOpenPresentation.edge"
-          aria-label="拖曳調整展開看板按鈕位置"
+          :aria-label="t('拖曳調整展開看板按鈕位置')"
           @pointerdown.stop.prevent="startStageDirectEdit('board-open', $event)"
-        ><span class="stage-board-open-icon" aria-hidden="true">{{ stagePreviewBoardOpenPresentation.icon }}</span> 展開看板</button>
-        <ConversationComposer v-if="composerDraft.composer_enabled" stage preview :settings="composerDraft" :enabled="true"
+        ><span class="stage-board-open-icon" aria-hidden="true">{{ stagePreviewBoardOpenPresentation.icon }}</span> {{ t('展開看板') }}</button>
+        <ConversationComposer v-if="composerDraft.composer_enabled" stage preview locale="zh-TW" :settings="composerDraft" :enabled="true"
           style="z-index:6;cursor:grab;touch-action:none" @pointerdown.stop.prevent="startStageDirectEdit('composer', $event)" />
         <div class="stage-preview-mic-wrap" :style="stagePreviewMicStyle">
           <button
             type="button"
             class="stage-preview-mic"
-            aria-label="拖曳調整麥克風位置"
+            :aria-label="t('拖曳調整麥克風位置')"
             @pointerdown.stop.prevent="startStageDirectEdit('mic', $event)"
           >
             <span class="stage-preview-ring"></span><span class="stage-preview-ring second"></span>
             <i class="bi bi-mic-fill"></i>
           </button>
-          <span class="stage-preview-mic-hint">直接說話</span>
+          <span class="stage-preview-mic-hint">{{ t('直接說話') }}</span>
         </div>
         <div
           class="stage-preview-captions"
           :style="stagePreviewCaptionStyle"
           role="button"
           tabindex="0"
-          aria-label="拖曳調整即時字幕帶展示區域"
+          :aria-label="t('拖曳調整即時字幕帶展示區域')"
           @pointerdown.stop.prevent="startStageDirectEdit('caption', $event)"
         >
-          <span class="stage-preview-said">準備好後，直接開始對話</span>
-          <div class="stage-preview-reply">「即時字幕帶展示區域」</div>
+          <span class="stage-preview-said">{{ t('準備好後，直接開始對話') }}</span>
+          <div class="stage-preview-reply">{{ t('「即時字幕帶展示區域」') }}</div>
         </div>
       </div>
     </div>
     <span class="card-footnote">
-      可直接拖曳看板、麥克風或展開看板按鈕；放開後會套用並保存到數位人舞台。亦可用左側滑桿微調。
+      {{ t('可直接拖曳看板、麥克風或展開看板按鈕；放開後會套用並保存到數位人舞台。亦可用左側滑桿微調。') }}
     </span>
   </section>
 </template>
@@ -96,6 +96,7 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
 // composer can be dragged on it; the new position goes into the shared runtime
 // settings and is saved when the pointer is released. Saving stays with the panel
 // (`applyStageSettings`), which keeps its own handle on the runtime settings.
+import { t } from '../../composables/useI18n.js'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import ConversationComposer from '../ConversationComposer.vue'
 import { useRuntimeSettings } from '../../composables/useRuntimeSettings'
@@ -152,7 +153,7 @@ const stageScenePreviewUrl = computed(() => avatarScenePreviewUrl(
 ))
 
 const stagePreviewAvatarName = computed(() => (
-  stagePreviewAvatar.value?.label || stagePreviewAvatar.value?.name || stagePreviewAvatar.value?.id || '目前數位人'
+  stagePreviewAvatar.value?.label || stagePreviewAvatar.value?.name || stagePreviewAvatar.value?.id || t('目前數位人')
 ))
 
 const stagePreviewBoardStyle = computed(() => {
@@ -267,7 +268,7 @@ const finishStageDirectEdit = async () => {
   stageDirectEditTarget.value = ''
   try {
     await props.applyStageSettings()
-    emit('notification', '舞台位置已套用。', 'success')
+    emit('notification', t('舞台位置已套用。'), 'success')
   } catch (error) {
     emit('notification', error.message, 'error')
   }

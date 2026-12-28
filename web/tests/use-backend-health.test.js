@@ -17,8 +17,7 @@ function setup(t, health) {
   }
   t.after(() => { globalThis.fetch = original })
   const api = useBackendHealth({
-    showNotification: (message, type) => messages.push([message, type]),
-    t: (key) => key
+    showNotification: (message, type) => messages.push([message, type])
   })
   return { api, calls, messages }
 }
@@ -38,7 +37,7 @@ test('後端就緒後停止 2 秒輪詢，改為 30 秒更新並通知一次', a
   assert.equal(api.backendReady.value, true)
   assert.equal(api.modelReady.value, true)
   assert.equal(api.llmPartialGpu.value, true)
-  assert.deepEqual(messages, [['notifications.backendReady', 'success']])
+  assert.deepEqual(messages, [['後端已就緒，可以開始連線', 'success']])
 
   const before = calls.length
   t.mock.timers.tick(4000)
@@ -52,7 +51,7 @@ test('逾時仍未就緒時通知逾時', async (t) => {
   const { api, messages } = setup(t, { current: { ready: false } })
   api.start()
   t.mock.timers.tick(60000)
-  assert.deepEqual(messages, [['notifications.backendTimeout', 'error']])
+  assert.deepEqual(messages, [['後端啟動逾時，請檢查服務狀態', 'error']])
   api.stop()
 })
 
@@ -86,8 +85,7 @@ function setupDeferred(t) {
   globalThis.fetch = () => new Promise((resolve) => { pending.push(resolve) })
   t.after(() => { globalThis.fetch = original })
   const api = useBackendHealth({
-    showNotification: (message, type) => messages.push([message, type]),
-    t: (key) => key
+    showNotification: (message, type) => messages.push([message, type])
   })
   const release = async (index) => {
     pending[index]({ ok: true, json: async () => ({ ready: true, model_ready: true }) })
@@ -101,12 +99,12 @@ test('逾時後才回來的就緒結果仍通知並啟動 30 秒更新', async (
   api.start()
   t.mock.timers.tick(2000)
   t.mock.timers.tick(58000)
-  assert.deepEqual(messages, [['notifications.backendTimeout', 'error']])
+  assert.deepEqual(messages, [['後端啟動逾時，請檢查服務狀態', 'error']])
   await release(0)
   assert.equal(api.backendReady.value, true)
   assert.deepEqual(messages, [
-    ['notifications.backendTimeout', 'error'],
-    ['notifications.backendReady', 'success']
+    ['後端啟動逾時，請檢查服務狀態', 'error'],
+    ['後端已就緒，可以開始連線', 'success']
   ])
   const before = pending.length
   t.mock.timers.tick(30000)
@@ -122,7 +120,7 @@ test('兩個重疊的就緒結果只啟動一個 30 秒更新並通知一次', a
   assert.equal(pending.length, 2)
   await release(0)
   await release(1)
-  assert.deepEqual(messages, [['notifications.backendReady', 'success']])
+  assert.deepEqual(messages, [['後端已就緒，可以開始連線', 'success']])
   const before = pending.length
   t.mock.timers.tick(30000)
   assert.equal(pending.length, before + 1)

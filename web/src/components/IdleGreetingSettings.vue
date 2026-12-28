@@ -2,36 +2,37 @@
 <template>
   <section class="idle-greeting-settings" :aria-busy="busy" aria-labelledby="idle-greeting-settings-title">
     <header class="page-heading">
-      <div><h2 id="idle-greeting-settings-title">閒置招呼</h2><p>在這一頁設定自動招呼的開關、時間、內容與 AI Prompt，並預覽或試播。</p></div>
-      <div class="actions"><button type="button" :disabled="busy" @click="load">{{ dirty ? '放棄修改並重新載入' : '重新載入' }}</button><button type="button" class="primary" :disabled="busy || !profile || Boolean(validation)" @click="save">{{ busy ? '處理中…' : '儲存並套用招呼設定' }}</button></div>
+      <div><h2 id="idle-greeting-settings-title">{{ t('閒置招呼') }}</h2><p>{{ t('在這一頁設定自動招呼的開關、時間、內容與 AI Prompt，並預覽或試播。') }}</p></div>
+      <div class="actions"><button type="button" :disabled="busy" @click="load">{{ dirty ? t('放棄修改並重新載入') : t('重新載入') }}</button></div>
     </header>
     <p v-if="error" class="feedback" role="alert">{{ error }}</p>
     <p v-if="notice" role="status">{{ notice }}</p>
-    <p v-if="!profile && busy" role="status">正在載入招呼設定…</p>
+    <p v-if="!profile && busy" role="status">{{ t('正在載入招呼設定…') }}</p>
     <template v-if="profile">
       <!-- 16:9: schedule and status beside the content editor, each scrolling on its own. -->
       <div class="greeting-layout">
         <div class="greeting-side">
-          <p class="profile-context">目前主數位人：<strong>{{ profile.name }}</strong>。招呼內容隨這位數位人保存，開關與時間套用至整個舞台。</p>
+          <p class="profile-context">{{ t('目前主數位人：') }}<strong>{{ profile.name }}</strong>{{ t('。招呼內容隨這位數位人保存，開關與時間套用至整個舞台。') }}</p>
           <fieldset :disabled="busy" class="schedule-fields">
-            <legend>自動招呼</legend>
-            <label class="check"><input id="greeting-enabled" type="checkbox" v-model="enabled">啟用閒置招呼</label>
-            <label for="greeting-seconds">閒置多久開始準備招呼（秒）<input id="greeting-seconds" type="number" v-model.number="seconds" min="0" step="any" :aria-invalid="intervalInvalid" aria-describedby="greeting-interval-hint"></label>
-            <p id="greeting-interval-hint">預設 30 秒。訪客互動會重新計時；先完成上一位訪客的清場，再準備一次招呼。AI 準備最多 15 秒，語音合成另計。</p>
+            <legend>{{ t('自動招呼') }}</legend>
+            <label class="check"><input id="greeting-enabled" type="checkbox" v-model="enabled">{{ t('啟用閒置招呼') }}</label>
+            <label for="greeting-seconds">{{ t('閒置多久開始準備招呼（秒）') }}<input id="greeting-seconds" type="number" v-model.number="seconds" min="0" step="any" :aria-invalid="intervalInvalid" aria-describedby="greeting-interval-hint"></label>
+            <p id="greeting-interval-hint">{{ t('預設 30 秒。訪客互動會重新計時；先完成上一位訪客的清場，再準備一次招呼。AI 準備最多 15 秒，語音合成另計。') }}</p>
           </fieldset>
-          <div class="status-row"><span role="status">{{ statusText }}</span><button type="button" :disabled="busy" @click="refreshStatus">更新招呼狀態</button></div>
-          <details class="mode-help"><summary>控制台試播會影響舞台嗎？</summary><p>控制台與舞台各自對話，試播草稿不暫停舞台收音或招呼。儲存的招呼內容由下一場舞台對話採用。</p></details>
+          <div class="status-row"><span role="status">{{ statusText }}</span><button type="button" :disabled="busy" @click="refreshStatus">{{ t('更新招呼狀態') }}</button></div>
+          <details class="mode-help"><summary>{{ t('控制台試播會影響舞台嗎？') }}</summary><p>{{ t('控制台與舞台各自對話，試播草稿不暫停舞台收音或招呼。儲存的招呼內容由下一場舞台對話採用。') }}</p></details>
         </div>
         <div class="greeting-main">
           <IdleGreetingEditor :profile="profile" :disabled="busy" />
         </div>
       </div>
       <p v-if="validation" class="feedback" role="status">{{ validation }}</p>
-      <div class="actions save-row"><span v-if="dirty">有尚未套用的招呼設定</span><button type="button" class="primary" :disabled="busy || Boolean(validation)" @click="save">{{ busy ? '處理中…' : '儲存並套用招呼設定' }}</button></div>
+      <div class="actions save-row"><span v-if="dirty">{{ t('有尚未套用的招呼設定') }}</span><button type="button" class="primary" :disabled="busy || Boolean(validation)" @click="save">{{ busy ? t('處理中…') : t('儲存並套用招呼設定') }}</button></div>
     </template>
   </section>
 </template>
 <script setup>
+import { t } from '../composables/useI18n.js'
 import { computed, onMounted, onUnmounted, ref, toRaw, watch } from 'vue'
 import IdleGreetingEditor from './IdleGreetingEditor.vue'
 import { useRoles } from '../composables/useRoles.js'
@@ -48,21 +49,21 @@ const snapshot = () => JSON.stringify({ profile: profile.value?.greeting, main: 
 const dirty = computed(() => Boolean(profile.value && snapshot() !== published.value))
 const intervalInvalid = computed(() => typeof seconds.value !== 'number' || !Number.isFinite(seconds.value) || seconds.value <= 0)
 const validation = computed(() => {
-  if (intervalInvalid.value) return '招呼間隔須為正數秒。'
+  if (intervalInvalid.value) return t('招呼間隔須為正數秒。')
   if (!profile.value) return ''
   const settings = profile.value.greeting
-  if (!Number.isInteger(settings.min_chars) || !Number.isInteger(settings.max_chars) || settings.min_chars < 1 || settings.max_chars < settings.min_chars) return '請填寫有效的正整數字數範圍。'
+  if (!Number.isInteger(settings.min_chars) || !Number.isInteger(settings.max_chars) || settings.min_chars < 1 || settings.max_chars < settings.min_chars) return t('請填寫有效的正整數字數範圍。')
   return enabled.value ? greetingError(settings) : ''
 })
 const statusText = computed(() => {
-  if (!runtime.stage.idle_greeting_enabled) return '自動招呼尚未啟用。'
-  const labels = { paused: '暫停／等待舞台、收音及有聲播放就緒', waiting: '等待閒置間隔', waiting_clear: '等待訪客清場及返回主角色', preparing: '準備招呼中', playing: '播放招呼中', failed: '本次已略過' }
-  return statuses.value.map(item => `${labels[item.status] || item.status}${item.error ? '：' + item.error : ''}`).join('；') || '尚無訪客舞台連線。啟動舞台並允許收音與有聲播放後才會倒數。'
+  if (!runtime.stage.idle_greeting_enabled) return t('自動招呼尚未啟用。')
+  const labels = { paused: t('暫停／等待舞台、收音及有聲播放就緒'), waiting: t('等待閒置間隔'), waiting_clear: t('等待訪客清場及返回主角色'), preparing: t('準備招呼中'), playing: t('播放招呼中'), failed: t('本次已略過') }
+  return statuses.value.map(item => `${labels[item.status] || item.status}${item.error ? t('：') + t(item.error) : ''}`).join(t('；')) || t('尚無訪客舞台連線。啟動舞台並允許收音與有聲播放後才會倒數。')
 })
 async function stageRequest(body) {
   const response = await fetch('/api/stage', body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { cache: 'no-store' })
   const result = await response.json()
-  if (!response.ok || result.code !== 0) throw Error(result.msg || '無法讀取或套用招呼設定')
+  if (!response.ok || result.code !== 0) throw Error(t(result.msg) || t('無法讀取或套用招呼設定'))
   Object.assign(runtime.stage, result.data)
   if (result.greetings) statuses.value = result.greetings
   return result.data
@@ -87,7 +88,7 @@ async function save() {
     // Disable first so an intentionally empty, disabled draft can be applied.
     if (!enabled.value && runtime.stage.idle_greeting_enabled) await stageRequest({ idle_greeting_enabled: false })
     const savedProfile = library.value.profiles.find(p => p.id === profile.value.id)
-    if (!savedProfile) throw Error('主數位人設定已變更，請重新載入。')
+    if (!savedProfile) throw Error(t('主數位人設定已變更，請重新載入。'))
     savedProfile.greeting = structuredClone(toRaw(profile.value.greeting))
     // Only the profile list is saved; the composition keeps its own revisions.
     const result = await roleRequest('', 'PUT', { profiles: library.value.profiles, expected_profiles_revision: library.value.profiles_revision })
@@ -96,9 +97,9 @@ async function save() {
     await roleRequest('/greeting/apply', 'POST', { profile_id: profile.value.id, expected_revision: library.value.revision })
     await stageRequest({ idle_greeting_enabled: enabled.value, idle_greeting_seconds: seconds.value })
     published.value = snapshot()
-    notice.value = '招呼設定已儲存，內容由下一場舞台對話採用；開關與間隔已更新。'
+    notice.value = t('招呼設定已儲存，內容由下一場舞台對話採用；開關與間隔已更新。')
     await refreshStatus()
-  } catch (e) { error.value = `${savedContent ? '招呼內容已儲存，尚未完成全部套用，請重試。' : ''}${e.message}` }
+  } catch (e) { error.value = `${savedContent ? t('招呼內容已儲存，尚未完成全部套用，請重試。') : ''}${e.message}` }
   finally { busy.value = false }
 }
 async function refreshStatus() {

@@ -6,6 +6,7 @@
 // Console voice-event reducer: applies server events to the console's chat,
 // board and voice state. Dependencies arrive through ctx so the handler can be
 // exercised without the App component.
+import { t } from '../composables/useI18n.js'
 import { receiveWebSearch } from '../webSearchState.js'
 import { applyConsoleBoardEvent } from './consoleBoardState.js'
 import { applyTurnCommitted } from './consoleTurnCommit.js'
@@ -15,7 +16,7 @@ export function createVoiceEventHandler(ctx) {
     composerRef, activeWebSearch, webByTurn, roleEvent, voiceTestPanelRef,
     voiceState, isRecordingVoice, isThinking, chatMessages, assistantStreamState,
     ragByTurn, captionEpoch, stageBoard,
-    scrollMessagesToEnd, addMessage, getCurrentTime, showNotification, t,
+    scrollMessagesToEnd, addMessage, getCurrentTime, showNotification,
     acknowledgeRenderedBoardItems
   } = ctx
 
@@ -39,7 +40,7 @@ export function createVoiceEventHandler(ctx) {
       return
     }
     roleEvent(event)
-    if (event.type === 'role_state' && event.error) showNotification(event.error, 'error')
+    if (event.type === 'role_state' && event.error) showNotification(t(event.error), 'error')
     if (event.type === 'role_clear') {
       captionEpoch.value += 1
       applyConsoleBoardEvent(stageBoard, { type: 'board_clear' })
@@ -50,7 +51,7 @@ export function createVoiceEventHandler(ctx) {
       chatMessages.value = chatMessages.value.filter(m => m.profileId !== event.reset_profile_id)
       return
     }
-    if (event.type === 'role_error') { showNotification(event.message, 'error'); return }
+    if (event.type === 'role_error') { showNotification(t(event.message), 'error'); return }
     if (event.type === 'role_handoff') {
       for (const message of chatMessages.value) {
         if ([event.source_turn_id, event.target_turn_id].includes(message.voiceTurnId)) message.handoffId = event.handoff_id
@@ -62,12 +63,12 @@ export function createVoiceEventHandler(ctx) {
     if (event.type === 'conversation_settings_error') {
       const code = event.error_code || event.error || event.reason || ''
       const errorKey = {
-        google_credentials_not_ready: 'notifications.googleCredentialsNotReady',
+        google_credentials_not_ready: 'Google Cloud TTS 伺服器端憑證尚未就緒，請先完成伺服器憑證設定',
       }[code]
       if (errorKey) {
         showNotification(t(errorKey), 'error')
-      } else if (event.error_message || event.msg || code) {
-        showNotification(event.error_message || event.msg || code, 'error')
+      } else if (t(event.error_message) || t(event.msg) || code) {
+        showNotification(t(event.error_message) || t(event.msg) || code, 'error')
       }
       return
     }
@@ -78,14 +79,14 @@ export function createVoiceEventHandler(ctx) {
       if (event.state === 'error' && (event.error || event.error_code)) {
         const code = event.error_code || event.error
         const errorKey = {
-          tts_error_before_commit: 'notifications.ttsErrorBeforeCommit',
-          tts_error_after_commit: 'notifications.ttsErrorAfterCommit',
-          playback_error_before_commit: 'notifications.playbackErrorBeforeCommit',
-          playback_error_after_commit: 'notifications.playbackErrorAfterCommit',
-          pipeline_error: 'notifications.pipelineError',
-          google_credentials_not_ready: 'notifications.googleCredentialsNotReady',
+          tts_error_before_commit: '回覆語音還沒開始就失敗，未出聲的文字已移除',
+          tts_error_after_commit: '回覆語音中途失敗，只保留已唸出的內容',
+          playback_error_before_commit: '回覆還沒出聲就中斷，未出聲的文字已移除',
+          playback_error_after_commit: '回覆播放中途中斷，只保留已唸出的內容',
+          pipeline_error: '這一輪回覆處理失敗',
+          google_credentials_not_ready: 'Google Cloud TTS 伺服器端憑證尚未就緒，請先完成伺服器憑證設定',
         }[code]
-        showNotification(errorKey ? t(errorKey) : (event.error_message || code), 'error')
+        showNotification(errorKey ? t(errorKey) : (t(event.error_message) || code), 'error')
       }
       return
     }
@@ -198,7 +199,7 @@ export function createVoiceEventHandler(ctx) {
 
   const handleVoiceTestFinished = (record) => {
     showNotification(
-      record.passed ? '語音測試已通過並保存紀錄' : '語音測試完成，但有指標未通過',
+      record.passed ? t('語音測試已通過並保存紀錄') : t('語音測試完成，但有指標未通過'),
       record.passed ? 'success' : 'warning'
     )
   }

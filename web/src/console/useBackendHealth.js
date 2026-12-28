@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Derived from Kedreamix/Linly-Talker-Stream (Apache-2.0); split out of web/src/App.vue.
 // Modified by HongXian0903, 2026. See LICENSE and NOTICE.
+import { t } from '../composables/useI18n.js'
 import { ref } from 'vue'
 import { readBackendHealth } from '../systemStatus.js'
 
@@ -11,7 +12,7 @@ const REFRESH_MS = 30000
 
 // Backend readiness for the console. start() begins the startup poll and
 // stop() clears every timer it created (call it on unmount).
-export function useBackendHealth({ showNotification, t }) {
+export function useBackendHealth({ showNotification }) {
   const backendReady = ref(false)  // 後端是否就緒
   const modelReady = ref(false)    // 是否已套用數字人引擎
   const llmPartialGpu = ref(false) // 本機 LLM 未全 GPU 執行（回覆會明顯變慢）
@@ -60,7 +61,7 @@ export function useBackendHealth({ showNotification, t }) {
         clearInterval(readyPoll)
         clearTimeout(readyTimeout)
         readyPoll = null
-        showNotification(t('notifications.backendReady'), 'success')
+        showNotification(t('後端已就緒，可以開始連線'), 'success')
         // A model switch can move the LLM off the GPU; keep the warning current.
         healthRefresh = setInterval(checkBackendReady, REFRESH_MS)
       }
@@ -71,7 +72,7 @@ export function useBackendHealth({ showNotification, t }) {
       if (!backendReady.value) {
         clearInterval(readyPoll)
         readyPoll = null
-        showNotification(t('notifications.backendTimeout'), 'error')
+        showNotification(t('後端啟動逾時，請檢查服務狀態'), 'error')
       }
     }, READY_TIMEOUT_MS)
   }

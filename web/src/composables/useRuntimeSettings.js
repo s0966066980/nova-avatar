@@ -5,7 +5,6 @@ import { composerSettings } from '../conversationAttachments.js'
 import { ref, watch } from 'vue'
 import { hooks, parseJson, runtime } from '../settings/shared.js'
 import {
-  applyingStage,
   backgrounds,
   selectedStageCaptionMaxChars,
   selectedVisitorResetSeconds,
@@ -30,7 +29,6 @@ import {
   selectedMicPreset,
   stageCaptionLengthError,
   visitorResetError,
-  applyingVisitor,
   visitorError,
   visitorDirty,
   applyVisitorSettings,
@@ -76,7 +74,6 @@ import {
   speech,
   sttDraft,
   applyingStt,
-  applyingVad,
   vadDirty,
   sttDirty,
   sttEngineOptions,
@@ -183,7 +180,6 @@ export function useRuntimeSettings() {
   return {
     runtime,
     loadingSettings,
-    applyingStage,
     backgrounds,
     loadBackgrounds,
     uploadBackground,
@@ -203,7 +199,6 @@ export function useRuntimeSettings() {
     visitorResetError,
     visitorDirty,
     visitorError,
-    applyingVisitor,
     applyVisitorSettings,
     selectedCaptionX,
     selectedCaptionY,
@@ -247,7 +242,6 @@ export function useRuntimeSettings() {
     vad,
     vadDraft,
     vadDirty,
-    applyingVad,
     loadVadSettings,
     applyVadSettings,
     speech,

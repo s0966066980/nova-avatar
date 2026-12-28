@@ -7,19 +7,18 @@
        1. 設計 token：字型、間距、圓角、動態
        ══════════════════════════════════════════════════════════════ */
     :root {
-      /* Plus Jakarta Sans 與 JetBrains Mono 由 npm 打包（main.js）；中文用
-         Noto Sans TC，本機未安裝時退回系統的 Noto Sans CJK TC。 */
+      /* 內文用 Noto Sans TC，本機未安裝時退回系統的 Noto Sans CJK TC；
+         等寬字 JetBrains Mono 由 npm 打包（main.js）。 */
       --font-cjk: "Noto Sans TC", "Noto Sans CJK TC", "WenQuanYi Zen Hei", "PingFang TC", "Microsoft JhengHei", sans-serif;
-      --font-latin: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       --font-mono: "JetBrains Mono", "Noto Sans Mono CJK TC", "SF Mono", Consolas, monospace;
-      --font-main: var(--font-latin), var(--font-cjk);
+      --font-main: var(--font-cjk);
 
       /* 4px 間距階 */
       --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px;
 
-      --radius-sm: 6px;
-      --radius-md: 10px;
-      --radius-lg: 14px;
+      --radius-sm: 11px;
+      --radius-md: 16px;
+      --radius-lg: 22px;
 
       --anim-fast: 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
       --anim-normal: 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -29,7 +28,7 @@
        2. 色彩 token（淺色與深色一處定義）
        light-dark() 依 color-scheme 取值：預設跟隨系統；
        <html data-theme="light|dark"> 釘選主題（consoleTheme.js）。
-       深色沿用舞台背景黑，品牌色為舞台「說話中」藍 #7c9cff。
+       深色沿用舞台底色，品牌色為舞台「說話中」藍 #8ab4ff。
        一般文字與表面的對比在兩套主題都至少 4.5:1
        （tests/console-theme-tokens.test.js 檢查）。
        ══════════════════════════════════════════════════════════════ */
@@ -38,43 +37,52 @@
     :root[data-theme="dark"] { color-scheme: dark; }
 
     :root {
-      --bg-page: light-dark(#f3f5f9, #08090c);
-      --bg-surface: light-dark(#ffffff, #10141c);
-      --bg-raised: light-dark(#f7f8fb, #161b25);
-      --bg-sunken: light-dark(#edf0f5, #0b0e14);
-      --bg-input: light-dark(#ffffff, #0c1017);
-      --bg-hover: light-dark(#e8ecf3, #1d2431);
+      /* 頁面底色與四團固定光暈；面板半透明，所以對比要連光暈一起算 */
+      --bg-page: light-dark(#eef1f8, #0b0d13);
+      --glow-1: light-dark(#c4d5ff, #24418c);
+      --glow-2: light-dark(#dccdf8, #4a2f86);
+      --glow-3: light-dark(#bde5ec, #125a6b);
+      --glow-4: light-dark(#d5cef6, #33296e);
 
-      --border: light-dark(#d6dce6, #262e3c);
-      --border-strong: light-dark(#aeb8c8, #3e4a5e);
+      --bg-surface: light-dark(rgb(255 255 255 / .7), rgb(16 18 26 / .64));
+      --bg-raised: light-dark(rgb(16 24 48 / .05), rgb(255 255 255 / .08));
+      --bg-hover: light-dark(rgb(16 24 48 / .1), rgb(255 255 255 / .15));
+      --bg-sunken: light-dark(rgb(16 24 48 / .07), rgb(0 0 0 / .3));
+      --bg-input: light-dark(rgb(255 255 255 / .75), rgb(0 0 0 / .3));
+      /* 浮在其他內容上的層：不透明的對話框與選單，和會模糊底下內容的導覽列 */
+      --bg-solid: light-dark(#ffffff, #262b38);
+      --bg-float: light-dark(rgb(255 255 255 / .82), rgb(24 27 38 / .78));
 
-      --text: light-dark(#111827, #eef1f6);
-      --text-2: light-dark(#3b4556, #b9c2d0);
-      --text-3: light-dark(#5b6577, #8c97a8);
+      --border: light-dark(rgb(16 24 48 / .13), rgb(255 255 255 / .11));
+      --border-strong: light-dark(rgb(16 24 48 / .5), rgb(255 255 255 / .42));
+      --shine: light-dark(rgb(255 255 255 / .8), rgb(255 255 255 / .07));
 
-      --brand: light-dark(#3b5bdb, #7c9cff);
-      --brand-hover: light-dark(#2f4ac0, #9ab3ff);
-      --brand-surface: light-dark(#edf1ff, #1c2440);
-      --brand-ink: light-dark(#2a44b0, #a9bdff);
-      --on-brand: light-dark(#ffffff, #0a0f1f);
+      --text: light-dark(#10162a, #f1f3f8);
+      --text-2: light-dark(#333c54, #d6dae5);
+      --text-3: light-dark(#465069, #bac0ce);
+
+      --brand: light-dark(#2456c8, #8ab4ff);
+      --brand-hover: light-dark(#1c47a8, #a9c8ff);
+      --brand-surface: light-dark(rgb(36 86 200 / .12), rgb(138 180 255 / .15));
+      --brand-ink: light-dark(#1f4bb0, #a9c8ff);
+      --on-brand: light-dark(#ffffff, #0b1526);
       --focus-ring: var(--brand);
 
-      --ok: light-dark(#0b7a4b, #3ddc97);
-      --ok-surface: light-dark(#e6f6ee, #0f2a22);
-      --ok-border: light-dark(#9ed9bc, #1f6b4c);
-      --warn: light-dark(#8a5300, #f2b544);
-      --warn-bar: light-dark(#e3a43a, #f2b544);
-      --warn-surface: light-dark(#fff4dc, #2a2414);
-      --warn-border: light-dark(#f0c46b, #725b26);
-      --danger: light-dark(#b42318, #ff6b6b);
-      --danger-surface: light-dark(#fdecea, #2d1a20);
-      --danger-border: light-dark(#f3a49c, #7d3a40);
-      --on-danger: light-dark(#ffffff, #1f0808);
-      --idle: light-dark(#64748b, #8fa3bf);
+      --ok: light-dark(#07532f, #7fdc9a);
+      --ok-surface: light-dark(rgb(10 101 64 / .1), rgb(127 220 154 / .12));
+      --ok-border: light-dark(rgb(10 101 64 / .45), rgb(127 220 154 / .45));
+      --warn: light-dark(#774700, #ffd166);
+      --warn-bar: light-dark(#b87400, #ffd166);
+      --warn-surface: light-dark(rgb(184 116 0 / .12), rgb(255 209 102 / .1));
+      --warn-border: light-dark(rgb(184 116 0 / .5), rgb(255 209 102 / .45));
+      --danger: light-dark(#a51d12, #ff9c92);
+      --danger-surface: light-dark(rgb(165 29 18 / .1), rgb(255 156 146 / .12));
+      --danger-border: light-dark(rgb(165 29 18 / .5), rgb(255 156 146 / .55));
+      --on-danger: light-dark(#ffffff, #2a0b08);
+      --idle: light-dark(#5b6577, #bac0ce);
 
-      --shadow-color: light-dark(rgba(16, 24, 40, 0.08), rgba(0, 0, 0, 0.4));
-      --shadow-1: 0 1px 2px var(--shadow-color), 0 1px 3px var(--shadow-color);
-      --shadow-2: 0 10px 30px light-dark(rgba(16, 24, 40, 0.16), rgba(0, 0, 0, 0.6));
+      --shadow-1: inset 0 1px var(--shine), 0 12px 32px light-dark(rgb(30 45 90 / .09), rgb(0 0 0 / .18));
+      --shadow-2: 0 16px 48px light-dark(rgb(30 45 90 / .25), rgb(0 0 0 / .5));
       --scrim: light-dark(rgba(16, 24, 40, 0.45), rgba(0, 0, 0, 0.7));
 
       /* 舊名稱：元件樣式仍使用，統一指向上面的 token */
@@ -117,16 +125,26 @@
     html, body {
       height: 100%;
       font-family: var(--font-main);
-      background-color: var(--bg-page);
       color: var(--text-primary);
       font-size: 14px;
-      line-height: 1.5;
-      letter-spacing: 0.01em;
+      line-height: 1.55;
+      font-variant-numeric: tabular-nums;
       -webkit-font-smoothing: antialiased;
       -moz-osx-font-smoothing: grayscale;
       text-rendering: optimizeLegibility;
       overflow: hidden;
     }
+
+    html {
+      background:
+        radial-gradient(60% 75% at 12% 0%, var(--glow-1), transparent),
+        radial-gradient(55% 70% at 92% 12%, var(--glow-2), transparent),
+        radial-gradient(65% 70% at 75% 105%, var(--glow-3), transparent),
+        radial-gradient(50% 60% at 15% 100%, var(--glow-4), transparent),
+        var(--bg-page);
+      background-attachment: fixed;
+    }
+    body { background: none; }
 
     /* 數字與 ID 用等寬字 */
     code, kbd, samp, .mono, .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
@@ -1036,10 +1054,6 @@
     }
     /* 卡片太窄時套用按鈕換到標題下方，不擠壓標題 */
     .card-title-row > :first-child { flex: 1 1 13rem; min-width: 0; }
-    .card-title-row .btn-apply-primary.btn-apply-compact {
-      padding: 6px 14px;
-      font-size: 12px;
-    }
     /* 卡片內的分段（上方細線分隔） */
     .card-section {
       border-top: 1px solid var(--border-subtle);

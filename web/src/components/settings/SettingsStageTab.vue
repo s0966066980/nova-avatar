@@ -11,16 +11,16 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
     <section class="setting-card">
       <div class="card-title-row">
         <div>
-          <div class="card-title-text"><i class="bi bi-image"></i> 演播場景背景</div>
-          <div class="card-subtitle-desc">共用同一場景；圖片、循環影片及 GIF 均可作為背景。講話中也可切換。</div>
+          <div class="card-title-text"><i class="bi bi-image"></i> {{ t('演播場景背景') }}</div>
+          <div class="card-subtitle-desc">{{ t('共用同一場景；圖片、循環影片及 GIF 均可作為背景。講話中也可切換。') }}</div>
         </div>
         <button type="button" class="btn-secondary" :disabled="backgrounds.busy || !backgrounds.background_id"
-          @click="handleSelectBackground('')">顯示原始綠幕</button>
+          @click="handleSelectBackground('')">{{ t('顯示原始綠幕') }}</button>
       </div>
       <div class="background-upload-row">
-        <input ref="backgroundFileInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/quicktime,video/webm" aria-label="選擇舞台背景">
-        <button type="button" class="btn-apply-primary" :disabled="backgrounds.busy" @click="handleUploadBackground">上傳背景</button>
-        <small v-if="backgrounds.error" role="alert" class="form-error-text">{{ backgrounds.error }}</small>
+        <FilePicker ref="backgroundFileInput" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/quicktime,video/webm" :aria-label="t('選擇舞台背景')" />
+        <button type="button" class="btn-apply-primary" :disabled="backgrounds.busy" @click="handleUploadBackground">{{ t('上傳背景') }}</button>
+        <small v-if="backgrounds.error" role="alert" class="form-error-text">{{ t(backgrounds.error) }}</small>
       </div>
       <div class="background-grid">
         <div v-for="item in backgrounds.items" :key="item.id" class="background-item">
@@ -28,18 +28,18 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
             :class="{ selected: backgrounds.background_id === item.id }"
             :disabled="backgrounds.busy" @click="handleSelectBackground(item.id)">
             <img v-if="item.preview_url" :src="item.preview_url" :alt="item.label" class="background-thumb">
-            <span class="opt-title background-label">{{ item.label }}</span>
-            <small>{{ item.kind === 'video' ? '循環影片' : item.kind === 'gif' ? 'GIF' : '圖片' }}</small>
+            <span class="opt-title background-label">{{ t(item.label) }}</span>
+            <small>{{ item.kind === 'video' ? t('循環影片') : item.kind === 'gif' ? 'GIF' : t('圖片') }}</small>
           </button>
           <button type="button" class="btn-secondary background-delete"
             :disabled="backgrounds.busy || backgrounds.background_id === item.id"
-            :title="backgrounds.background_id === item.id ? '請先切換背景再刪除' : `刪除 ${item.label}`"
-            @click="requestDeleteBackground(item)">刪除背景</button>
+            :title="backgrounds.background_id === item.id ? t('請先切換背景再刪除') : t('刪除 {0}', item.label)"
+            @click="requestDeleteBackground(item)">{{ t('刪除背景') }}</button>
         </div>
       </div>
-      <p v-if="!backgrounds.items.length && !backgrounds.loading" class="card-footnote">尚無背景，請先上傳。</p>
+      <p v-if="!backgrounds.items.length && !backgrounds.loading" class="card-footnote">{{ t('尚無背景，請先上傳。') }}</p>
       <SettingsRecycleBin
-        title="背景回收區"
+        :title="t('背景回收區')"
         :rows="backgrounds.archivedItems"
         :busy="backgrounds.busy"
         @restore="item => handleRestoreBackground(item.archive_name)" />
@@ -49,17 +49,9 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
     <section class="setting-card">
       <div class="card-title-row">
         <div>
-          <div class="card-title-text"><i class="bi bi-layout-wtf"></i> 看板視覺風格樣式</div>
-          <div class="card-subtitle-desc">設定浮動看板的材質外觀、尺寸、透明度與字幕上限。</div>
+          <div class="card-title-text"><i class="bi bi-layout-wtf"></i> {{ t('看板視覺風格樣式') }}</div>
+          <div class="card-subtitle-desc">{{ t('設定浮動看板的材質外觀、尺寸、透明度與字幕上限。') }}</div>
         </div>
-        <button
-          type="button"
-          class="btn-apply-primary btn-apply-compact"
-          :disabled="applyingStage"
-          @click="handleApplyStage"
-        >
-          <i class="bi bi-check2" :class="{ spin: applyingStage }"></i> 套用舞台設定
-        </button>
       </div>
 
       <!-- 看板風格卡片: glass / slate / cue -->
@@ -72,15 +64,15 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
           :class="{ selected: selectedBoardStyle === style.id }"
           @click="selectedBoardStyle = style.id"
         >
-          <span class="opt-title"><i :class="style.icon" aria-hidden="true"></i> {{ style.label }}</span>
-          <span class="opt-detail">{{ style.desc }}</span>
+          <span class="opt-title"><i :class="style.icon" aria-hidden="true"></i> {{ t(style.label) }}</span>
+          <span class="opt-detail">{{ t(style.desc) }}</span>
         </div>
       </div>
 
       <div class="setting-form-row">
         <div class="field-label-group">
-          <label class="field-main-label">看板寬度 (Width px)</label>
-          <span class="field-sub-hint">舞台畫布內的橫向尺寸 (200–720px)</span>
+          <label class="field-main-label">{{ t('看板寬度 (Width px)') }}</label>
+          <span class="field-sub-hint">{{ t('舞台畫布內的橫向尺寸 (200–720px)') }}</span>
         </div>
         <div class="field-control-area">
           <div class="std-slider-combo">
@@ -99,8 +91,8 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
 
       <div class="setting-form-row">
         <div class="field-label-group">
-          <label class="field-main-label">看板高度 (Height px)</label>
-          <span class="field-sub-hint">條列項目展開的縱向高度 (180–720px)</span>
+          <label class="field-main-label">{{ t('看板高度 (Height px)') }}</label>
+          <span class="field-sub-hint">{{ t('條列項目展開的縱向高度 (180–720px)') }}</span>
         </div>
         <div class="field-control-area">
           <div class="std-slider-combo">
@@ -119,8 +111,8 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
 
       <div class="setting-form-row">
         <div class="field-label-group">
-          <label class="field-main-label">背景半透明度 (%)</label>
-          <span class="field-sub-hint">透出人物背景同時維持字型對比</span>
+          <label class="field-main-label">{{ t('背景半透明度 (%)') }}</label>
+          <span class="field-sub-hint">{{ t('透出人物背景同時維持字型對比') }}</span>
         </div>
         <div class="field-control-area">
           <div class="std-slider-combo">
@@ -139,8 +131,8 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
 
       <div class="setting-form-row">
         <div class="field-label-group">
-          <label for="stage-caption-max-chars" class="field-main-label">舞台字幕上限</label>
-          <span class="field-sub-hint">保留最新字幕片段的最大字元數 (20–2000)</span>
+          <label for="stage-caption-max-chars" class="field-main-label">{{ t('舞台字幕上限') }}</label>
+          <span class="field-sub-hint">{{ t('保留最新字幕片段的最大字元數 (20–2000)') }}</span>
         </div>
         <div class="field-control-area">
           <div class="std-slider-combo">
@@ -153,15 +145,15 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
               step="10"
               v-model.number="selectedStageCaptionMaxChars"
             >
-            <span class="std-val-pill">{{ selectedStageCaptionMaxChars }} 字</span>
+            <span class="std-val-pill">{{ t('{0} 字', selectedStageCaptionMaxChars) }}</span>
           </div>
         </div>
       </div>
 
       <div class="setting-form-row">
         <div class="field-label-group">
-          <label for="stage-board-preview" class="field-main-label">常態預覽看板</label>
-          <span class="field-sub-hint">在舞台與控制台中預設顯示示範看板</span>
+          <label for="stage-board-preview" class="field-main-label">{{ t('常態預覽看板') }}</label>
+          <span class="field-sub-hint">{{ t('在舞台與控制台中預設顯示示範看板') }}</span>
         </div>
         <div class="field-control-area">
           <label class="std-switch">
@@ -181,30 +173,30 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
   <section class="setting-card">
     <div class="card-title-row">
       <div>
-        <div class="card-title-text"><i class="bi bi-arrows-move"></i> 舞台元素位置</div>
-        <div class="card-subtitle-desc">可直接拖曳右側預覽，或用滑桿精準調整；按「套用舞台設定」或底部儲存後生效。</div>
+        <div class="card-title-text"><i class="bi bi-arrows-move"></i> {{ t('舞台元素位置') }}</div>
+        <div class="card-subtitle-desc">{{ t('可直接拖曳右側預覽，或用滑桿精準調整；按底部「儲存並套用本頁設定」後生效。') }}</div>
       </div>
     </div>
 
     <div class="stage-caption-controls">
       <span class="card-section-title">
-        <i class="bi bi-badge-cc-fill" aria-hidden="true"></i> 即時字幕帶展示區域
+        <i class="bi bi-badge-cc-fill" aria-hidden="true"></i> {{ t('即時字幕帶展示區域') }}
       </span>
       <div class="stage-position-sliders">
-        <label for="stage-caption-x">水平位置 {{ selectedCaptionX }}%</label>
+        <label for="stage-caption-x">{{ t('水平位置 {0}%', selectedCaptionX) }}</label>
         <input id="stage-caption-x" type="range" class="std-range" min="0" max="100" step="1" v-model.number="selectedCaptionX">
-        <label for="stage-caption-y">垂直位置 {{ selectedCaptionY }}%</label>
+        <label for="stage-caption-y">{{ t('垂直位置 {0}%', selectedCaptionY) }}</label>
         <input id="stage-caption-y" type="range" class="std-range" min="0" max="100" step="1" v-model.number="selectedCaptionY">
-        <label for="stage-caption-width">展示寬度 {{ selectedCaptionWidth }}%</label>
+        <label for="stage-caption-width">{{ t('展示寬度 {0}%', selectedCaptionWidth) }}</label>
         <input id="stage-caption-width" type="range" class="std-range" min="40" max="100" step="1" v-model.number="selectedCaptionWidth">
       </div>
-      <span class="field-sub-hint">可在右側舞台直接拖曳字幕帶；滑桿可精準調整位置與寬度。</span>
+      <span class="field-sub-hint">{{ t('可在右側舞台直接拖曳字幕帶；滑桿可精準調整位置與寬度。') }}</span>
     </div>
 
     <!-- 九宮格定位器 -->
     <div class="card-section">
       <span class="card-section-title">
-        <i class="bi bi-grid-3x3" aria-hidden="true"></i> 舞台位置九宮格快速對齊
+        <i class="bi bi-grid-3x3" aria-hidden="true"></i> {{ t('舞台位置九宮格快速對齊') }}
       </span>
       <div class="position-alignment-box">
         <div class="grid-9-matrix" id="gridMatrix9">
@@ -215,19 +207,19 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
             class="matrix-btn"
             :class="{ active: selectedBoardPreset === preset.id }"
             @click="selectBoardPreset(preset.id)"
-            :title="t(preset.labelKey)"
+            :title="t(preset.label)"
           ></button>
         </div>
         <div class="stage-hint-text">
-          點選九宮格定位，即時觀察右側 9:16 大尺寸舞台縮圖連動。<br>
-          預設為「右上」，避免遮擋人物臉頰與底部字幕帶。
+          {{ t('點選九宮格定位，即時觀察右側 9:16 大尺寸舞台縮圖連動。') }}<br>
+          {{ t('預設為「右上」，避免遮擋人物臉頰與底部字幕帶。') }}
         </div>
       </div>
     </div>
 
     <div class="stage-mic-controls card-section">
       <span class="card-section-title">
-        <i class="bi bi-mic-fill" aria-hidden="true"></i> 麥克風位置
+        <i class="bi bi-mic-fill" aria-hidden="true"></i> {{ t('麥克風位置') }}
       </span>
       <div class="position-alignment-box">
         <div class="grid-9-matrix" id="stageMicGridMatrix">
@@ -237,46 +229,46 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
             type="button"
             class="matrix-btn"
             :class="{ active: selectedMicPreset === preset.id }"
-            :aria-label="`麥克風：${t(preset.labelKey)}`"
+            :aria-label="t('麥克風：{0}', t(preset.label))"
             @click="selectMicPreset(preset.id)"
           ></button>
         </div>
         <div class="stage-hint-text">
-          麥克風按鈕的位置會與右側舞台預覽同步，避免遮擋人物或看板。
+          {{ t('麥克風按鈕的位置會與右側舞台預覽同步，避免遮擋人物或看板。') }}
         </div>
       </div>
       <div class="stage-position-sliders">
-        <label for="stage-mic-x">水平位置 {{ selectedMicX }}%</label>
+        <label for="stage-mic-x">{{ t('水平位置 {0}%', selectedMicX) }}</label>
         <input id="stage-mic-x" type="range" class="std-range" min="0" max="100" step="1" v-model.number="selectedMicX" @input="markMicPositionCustom">
-        <label for="stage-mic-y">垂直位置 {{ selectedMicY }}%</label>
+        <label for="stage-mic-y">{{ t('垂直位置 {0}%', selectedMicY) }}</label>
         <input id="stage-mic-y" type="range" class="std-range" min="0" max="100" step="1" v-model.number="selectedMicY" @input="markMicPositionCustom">
       </div>
     </div>
 
     <div class="stage-open-board-controls card-section">
       <span class="card-section-title">
-        <i class="bi bi-layout-sidebar-inset-reverse" aria-hidden="true"></i> 展開看板按鈕位置
+        <i class="bi bi-layout-sidebar-inset-reverse" aria-hidden="true"></i> {{ t('展開看板按鈕位置') }}
       </span>
       <div class="stage-position-sliders">
-        <label for="stage-board-open-x">水平位置 {{ selectedBoardOpenX }}%</label>
+        <label for="stage-board-open-x">{{ t('水平位置 {0}%', selectedBoardOpenX) }}</label>
         <input id="stage-board-open-x" type="range" class="std-range" min="0" max="100" step="1" v-model.number="selectedBoardOpenX">
-        <label for="stage-board-open-y">垂直位置 {{ selectedBoardOpenY }}%</label>
+        <label for="stage-board-open-y">{{ t('垂直位置 {0}%', selectedBoardOpenY) }}</label>
         <input id="stage-board-open-y" type="range" class="std-range" min="0" max="100" step="1" v-model.number="selectedBoardOpenY">
       </div>
     </div>
 
     <div class="stage-composer-controls card-section">
-      <label class="field-main-label"><input type="checkbox" v-model="composerDraft.composer_enabled"> 開啟舞台文字與附件輸入</label>
-      <p class="field-sub-hint">套用所有舞台；各場對話與附件互相獨立。高度隨舞台等比縮放，內容較多時在框內捲動；預覽與舞台都會避開回覆文字區。</p>
+      <label class="field-main-label"><input type="checkbox" v-model="composerDraft.composer_enabled"> {{ t('開啟舞台文字與附件輸入') }}</label>
+      <p class="field-sub-hint">{{ t('套用所有舞台；各場對話與附件互相獨立。高度隨舞台等比縮放，內容較多時在框內捲動；預覽與舞台都會避開回覆文字區。') }}</p>
       <div class="stage-position-sliders">
         <template v-for="field in composerFields" :key="field.key">
-          <label :for="field.key">{{ field.label }} {{ composerDraft[field.key] }}{{ field.unit }}</label>
+          <label :for="field.key">{{ t(field.label) }} {{ composerDraft[field.key] }}{{ field.unit }}</label>
           <input :id="field.key" type="range" class="std-range" :min="field.min" :max="field.max" step="1" v-model.number="composerDraft[field.key]">
         </template>
       </div>
-      <label for="composer-placeholder-zh" class="field-main-label">中文輸入提示</label>
+      <label for="composer-placeholder-zh" class="field-main-label">{{ t('中文輸入提示') }}</label>
       <input id="composer-placeholder-zh" class="std-input" maxlength="200" v-model="composerDraft.composer_placeholder_zh">
-      <label for="composer-placeholder-en" class="field-main-label">英文輸入提示</label>
+      <label for="composer-placeholder-en" class="field-main-label">{{ t('英文輸入提示') }}</label>
       <input id="composer-placeholder-en" class="std-input" maxlength="200" v-model="composerDraft.composer_placeholder_en">
     </div>
   </section>
@@ -289,18 +281,17 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
 // The 9:16 preview is its own component, rendered next to this one by the panel.
 import { ref } from 'vue'
 import SettingsRecycleBin from './SettingsRecycleBin.vue'
-import { useI18n } from '../../composables/useI18n'
+import { t } from '../../composables/useI18n.js'
+import FilePicker from '../FilePicker.vue'
 import { useRuntimeSettings } from '../../composables/useRuntimeSettings'
 
 defineProps({
   requestDeleteBackground: { type: Function, required: true },
   handleRestoreBackground: { type: Function, required: true }
 })
-const emit = defineEmits(['apply', 'notification'])
+const emit = defineEmits(['notification'])
 
-const { t } = useI18n()
 const {
-  applyingStage,
   backgrounds,
   uploadBackground,
   selectBackground,
@@ -332,15 +323,15 @@ const stageBoardStyles = [
 ]
 
 const boardPresets = [
-  { id: 'tl', labelKey: 'settings.stage.posTl' },
-  { id: 'tc', labelKey: 'settings.stage.posTc' },
-  { id: 'tr', labelKey: 'settings.stage.posTr' },
-  { id: 'ml', labelKey: 'settings.stage.posMl' },
-  { id: 'mc', labelKey: 'settings.stage.posMc' },
-  { id: 'mr', labelKey: 'settings.stage.posMr' },
-  { id: 'bl', labelKey: 'settings.stage.posBl' },
-  { id: 'bc', labelKey: 'settings.stage.posBc' },
-  { id: 'br', labelKey: 'settings.stage.posBr' }
+  { id: 'tl', label: '左上' },
+  { id: 'tc', label: '上方中央' },
+  { id: 'tr', label: '右上' },
+  { id: 'ml', label: '左側中央' },
+  { id: 'mc', label: '正中央' },
+  { id: 'mr', label: '右側中央' },
+  { id: 'bl', label: '左下' },
+  { id: 'bc', label: '下方中央' },
+  { id: 'br', label: '右下' }
 ]
 
 const composerFields = [
@@ -352,17 +343,16 @@ const composerFields = [
   { key:'composer_opacity', label:'輸入框背景不透明度', min:0, max:100, unit:'%' }
 ]
 
-const handleApplyStage = () => emit('apply')
 
 const backgroundFileInput = ref(null)
 
 const handleUploadBackground = async () => {
   try {
-    const file = backgroundFileInput.value?.files?.[0]
+    const file = backgroundFileInput.value?.file()
     const item = await uploadBackground(file)
     await selectBackground(item.id)
-    if (backgroundFileInput.value) backgroundFileInput.value.value = ''
-    emit('notification', '背景已上傳並套用', 'success')
+    backgroundFileInput.value?.clear()
+    emit('notification', t('背景已上傳並套用'), 'success')
   } catch (error) {
     emit('notification', error.message, 'error')
   }
@@ -371,7 +361,7 @@ const handleUploadBackground = async () => {
 const handleSelectBackground = async (id) => {
   try {
     await selectBackground(id)
-    emit('notification', id ? '背景已切換' : '已顯示原始畫面', 'success')
+    emit('notification', id ? t('背景已切換') : t('已顯示原始畫面'), 'success')
   } catch (error) {
     emit('notification', error.message, 'error')
   }
@@ -389,7 +379,6 @@ const handleSelectBackground = async (id) => {
   flex-wrap: wrap;
   align-items: center;
 }
-.background-upload-row input[type="file"] { min-width: 0; max-width: 100%; }
 .form-error-text { color: var(--danger); font-weight: 600; }
 .background-grid {
   display: grid;

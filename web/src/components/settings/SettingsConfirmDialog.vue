@@ -17,13 +17,13 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
           {{ message }}
         </div>
         <div class="confirm-footer">
-          <button type="button" class="btn-secondary" @click="emit('cancel')">{{ t('settings.cancel') }}</button>
+          <button type="button" class="btn-secondary" @click="emit('cancel')">{{ t('取消') }}</button>
           <button
             type="button"
             :class="danger ? 'btn-danger' : 'btn-primary'"
             @click="emit('confirm')"
           >
-            {{ t('settings.confirm') }}
+            {{ t('確定') }}
           </button>
         </div>
       </div>
@@ -32,7 +32,7 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
 </template>
 
 <script setup>
-import { useI18n } from '../../composables/useI18n'
+import { t } from '../../composables/useI18n.js'
 
 defineProps({
   open: { type: Boolean, default: false },
@@ -42,7 +42,6 @@ defineProps({
 })
 
 const emit = defineEmits(['confirm', 'cancel'])
-const { t } = useI18n()
 </script>
 
 <style scoped src="./settingsButtons.css"></style>

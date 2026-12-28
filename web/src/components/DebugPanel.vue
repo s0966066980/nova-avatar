@@ -4,36 +4,37 @@
   <div v-if="showDebug" class="debug-panel">
     <div class="debug-header" @click="toggleCollapse">
       <i class="bi" :class="collapsed ? 'bi-chevron-down' : 'bi-chevron-up'"></i>
-      除錯資訊
+      {{ t('除錯資訊') }}
     </div>
     <div v-show="!collapsed" class="debug-content">
       <div class="debug-item">
-        <strong>後端協議:</strong>
-        <span class="text-success">即時影音</span>
+        <strong>{{ t('後端協議:') }}</strong>
+        <span class="text-success">{{ t('即時影音') }}</span>
       </div>
       <div class="debug-item">
-        <strong>連線狀態:</strong> {{ connectionStatus }}
+        <strong>{{ t('連線狀態:') }}</strong> {{ connectionStatus }}
       </div>
       <div class="debug-item">
-        <strong>會話ID:</strong> {{ sessionId }}
+        <strong>{{ t('會話ID:') }}</strong> {{ sessionId }}
       </div>
       <div class="debug-item">
-        <strong>後端API:</strong> localhost:8010
+        <strong>{{ t('後端API:') }}</strong> localhost:8010
       </div>
       <div class="debug-item">
-        <strong>Video元素:</strong> 
+        <strong>{{ t('Video元素:') }}</strong>
         <span :class="videoExists ? 'text-success' : 'text-danger'">
-          {{ videoExists ? '✅ 存在' : '❌ 不存在' }}
+          {{ videoExists ? t('✅ 存在') : t('❌ 不存在') }}
         </span>
       </div>
       <div class="debug-item">
-        <strong>瀏覽器:</strong> {{ userAgent }}
+        <strong>{{ t('瀏覽器:') }}</strong> {{ userAgent }}
       </div>
     </div>
   </div>
 </template>
 
 <script setup>
+import { t } from '../composables/useI18n.js'
 import { ref, onMounted } from 'vue'
 
 defineProps({

@@ -51,7 +51,6 @@ test('控制台提供獨立舞台字幕設定與套用操作', () => {
   assert.match(settingsPanel, /id: 'stage'/)
   assert.match(settingsPanel, /id="settings-panel-stage"/)
   assert.match(settingsPanel, /id="stage-caption-max-chars"/)
-  assert.match(settingsPanel, /@click="handleApplyStage"/)
   assert.match(settingsPanel, /min="20"/)
   assert.match(settingsPanel, /max="2000"/)
   assert.match(settingsPanel, /stage-board-style-\$\{style\.id\}/)

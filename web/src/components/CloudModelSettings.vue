@@ -2,8 +2,8 @@
 <template>
   <div v-if="endpoint" class="cloud-model-settings" :aria-busy="busy">
     <template v-if="endpoint.cloud">
-      <p>雲端端點會收到本輪文字、語音轉寫、相關對話歷史、角色 Prompt 與回覆規則。原始錄音、附件及附件萃取內容留在本機。模型請求可能計費。</p>
-      <p id="answer-model-key-status" aria-live="polite">API Key：{{ credentialLabel }}</p>
+      <p>{{ t('雲端端點會收到本輪文字、語音轉寫、相關對話歷史、角色 Prompt 與回覆規則。原始錄音、附件及附件萃取內容留在本機。模型請求可能計費。') }}</p>
+      <p id="answer-model-key-status" aria-live="polite">API Key{{ t('：') }}{{ credentialLabel }}</p>
       <label v-if="status.credential_source !== 'server'">API Key
         <input v-model="key" :type="showKey ? 'text' : 'password'" maxlength="4096"
           autocomplete="off" spellcheck="false" autocapitalize="none"
@@ -11,26 +11,27 @@
           :disabled="busy || disabled">
       </label>
       <div class="cloud-model-actions">
-        <button v-if="status.credential_source !== 'server'" type="button" :disabled="!key || busy || disabled" :aria-pressed="showKey" @click="showKey = !showKey">{{ showKey ? '隱藏金鑰' : '顯示金鑰' }}</button>
-        <button v-if="status.credential_source !== 'server'" type="button" :disabled="!key.trim() || busy || disabled" @click="findModelsForKey">查詢此金鑰的模型</button>
-        <button v-if="status.credential_source !== 'server'" type="button" :disabled="!key.trim() || !model.trim() || busy || disabled" @click="saveKey">測試並儲存金鑰</button>
-        <button v-if="status.credential_source === 'console'" type="button" :disabled="busy || disabled" @click="removeKey">移除金鑰</button>
-        <button type="button" :disabled="!model.trim() || busy || disabled" @click="testConnection">測試連線</button>
+        <button v-if="status.credential_source !== 'server'" type="button" :disabled="!key || busy || disabled" :aria-pressed="showKey" @click="showKey = !showKey">{{ showKey ? t('隱藏金鑰') : t('顯示金鑰') }}</button>
+        <button v-if="status.credential_source !== 'server'" type="button" :disabled="!key.trim() || busy || disabled" @click="findModelsForKey">{{ t('查詢此金鑰的模型') }}</button>
+        <button v-if="status.credential_source !== 'server'" type="button" :disabled="!key.trim() || !model.trim() || busy || disabled" @click="saveKey">{{ t('測試並儲存金鑰') }}</button>
+        <button v-if="status.credential_source === 'console'" type="button" :disabled="busy || disabled" @click="removeKey">{{ t('移除金鑰') }}</button>
+        <button type="button" :disabled="!model.trim() || busy || disabled" @click="testConnection">{{ t('測試連線') }}</button>
       </div>
       <label class="cloud-model-check">
         <input type="checkbox" :checked="status.allow_knowledge" :disabled="busy || disabled" @change="setDisclosure($event.target)">
-        允許將此數位人知識範圍的相關摘錄送至此端點
+        {{ t('允許將此數位人知識範圍的相關摘錄送至此端點') }}
       </label>
     </template>
     <div class="cloud-model-actions">
-      <button type="button" :disabled="!sessionId || !model.trim() || busy || disabled" @click="tryModel">套用至目前控制台對話</button>
-      <span v-if="!sessionId">請先連線到控制台對話。</span>
+      <button type="button" :disabled="!sessionId || !model.trim() || busy || disabled" @click="tryModel">{{ t('套用至目前控制台對話') }}</button>
+      <span v-if="!sessionId">{{ t('請先連線到控制台對話。') }}</span>
     </div>
     <p id="cloud-model-feedback" :role="failed ? 'alert' : 'status'">{{ feedback }}</p>
   </div>
 </template>
 
 <script setup>
+import { t } from '../composables/useI18n.js'
 import { computed, ref, watch } from 'vue'
 
 const props = defineProps({
@@ -49,8 +50,8 @@ const status = ref({})
 const endpointStatus = new Map()
 let revision = 0
 const credentialLabel = computed(() => ({
-  server: '由伺服器設定', console: '已設定', missing: '未設定'
-})[status.value.credential_source] || '未設定')
+  server: t('由伺服器設定'), console: t('已設定'), missing: t('未設定')
+})[status.value.credential_source] || t('未設定'))
 
 watch(() => props.endpoint, endpoint => {
   revision++
@@ -68,7 +69,7 @@ async function request(path, method, body) {
     ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {})
   })
   const response = await result.json()
-  if (!result.ok || response.code !== 0) throw Error(response.msg || '操作失敗，請再試一次')
+  if (!result.ok || response.code !== 0) throw Error(t(response.msg) || t('操作失敗，請再試一次'))
   return response
 }
 
@@ -87,7 +88,7 @@ async function run(action) {
     }
     if (result.models) emit('models', { endpoint: props.endpoint.name, models: result.models })
     if (result.credentials) emit('credentials', { endpoint: props.endpoint.name, source: result.data.credential_source })
-    feedback.value = result.msg
+    feedback.value = t(result.msg)
   } catch (error) {
     if (current === revision) {
       failed.value = true
@@ -107,7 +108,7 @@ function saveKey() {
   run(async () => ({
     ...(await request(endpointPath() + '/credentials', 'PUT', { api_key: replacement, model: props.model })),
     credentials: true,
-    msg: '串流測試通過，金鑰已儲存。'
+    msg: t('串流測試通過，金鑰已儲存。')
   }))
 }
 
@@ -116,8 +117,8 @@ function testConnection() {
 }
 
 function removeKey() {
-  if (!window.confirm('要移除此端點的 API Key 嗎？')) return
-  run(async () => ({ ...(await request(endpointPath() + '/credentials', 'DELETE')), credentials: true, msg: '金鑰已移除。' }))
+  if (!window.confirm(t('要移除此端點的 API Key 嗎？'))) return
+  run(async () => ({ ...(await request(endpointPath() + '/credentials', 'DELETE')), credentials: true, msg: t('金鑰已移除。') }))
 }
 
 function setDisclosure(checkbox) {
@@ -125,7 +126,7 @@ function setDisclosure(checkbox) {
   checkbox.checked = Boolean(status.value.allow_knowledge)
   run(async () => ({
     ...(await request(endpointPath() + '/disclosure', 'PUT', { allow_knowledge: allow })),
-    msg: allow ? '此端點已允許接收知識庫摘錄。' : '已停止送出知識庫摘錄及相關歷史。'
+    msg: allow ? t('此端點已允許接收知識庫摘錄。') : t('已停止送出知識庫摘錄及相關歷史。')
   }))
 }
 
@@ -133,17 +134,17 @@ function findModelsForKey() {
   run(async () => {
     const { data } = await request(endpointPath() + '/models', 'POST', { api_key: key.value.trim() })
     return { models: data.models, msg: data.models.length
-      ? '已更新回答模型清單，請選擇模型。' : '此端點沒有回傳可列出的模型，可手動輸入模型 ID。' }
+      ? t('已更新回答模型清單，請選擇模型。') : t('此端點沒有回傳可列出的模型，可手動輸入模型 ID。') }
   })
 }
 
 function tryModel() {
-  if (!window.confirm('要讓控制台目前的角色試用此回答模型嗎？更換端點會開始新的控制台對話。')) return
+  if (!window.confirm(t('要讓控制台目前的角色試用此回答模型嗎？更換端點會開始新的控制台對話。'))) return
   run(async () => {
     await request('/api/llm/console-model', 'POST', {
       endpoint: props.endpoint.name, model: props.model, sessionid: props.sessionId
     })
-    return { msg: '控制台目前的角色已開始試用此回答模型。' }
+    return { msg: t('控制台目前的角色已開始試用此回答模型。') }
   })
 }
 </script>

@@ -3,6 +3,7 @@
 
 // State and request plumbing shared by every settings module.
 
+import { t } from '../composables/useI18n.js'
 import { reactive } from 'vue'
 
 export const QUALITY_DEFAULTS = {
@@ -67,14 +68,14 @@ export async function parseJson(response) {
     data = await response.json()
   } catch (error) {
     if (response.status === 404) {
-      throw new Error('後端尚未更新設定介面，請重啟後端與前端服務')
+      throw new Error(t('後端尚未更新設定介面，請重啟後端與前端服務'))
     }
     throw error
   }
   if (!response.ok || data.code !== 0) {
-    const message = data.msg || (
+    const message = t(data.msg) || (
       response.status === 404
-        ? '後端尚未更新設定介面，請重啟後端與前端服務'
+        ? t('後端尚未更新設定介面，請重啟後端與前端服務')
         : `HTTP ${response.status}`
     )
     const error = new Error(message)

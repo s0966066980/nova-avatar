@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Derived from Kedreamix/Linly-Talker-Stream (Apache-2.0); split out of web/src/App.vue.
 // Modified by HongXian0903, 2026. See LICENSE and NOTICE.
+import { t } from '../composables/useI18n.js'
 import { computed, nextTick, reactive } from 'vue'
 import { createConsoleBoardState } from './consoleBoardState.js'
 import { boardReopenPresentation, placeStageBoard, STAGE_BOARD_PREVIEW_ITEMS, STAGE_BOARD_PREVIEW_TITLE } from '../stage/stageBoardLayout.js'
@@ -16,7 +17,7 @@ export function useConsoleBoard({ runtime, isStageConfiguring, selectedBoardPrev
 
   const visibleBoard = computed(() => {
     if (stageBoard.items.length) {
-      return { title: stageBoard.title || '核心優勢看板', items: stageBoard.items, preview: false }
+      return { title: stageBoard.title || t('核心優勢看板'), items: stageBoard.items, preview: false }
     }
     if (isStageConfiguring.value && (selectedBoardPreview.value || runtime.stage?.board_preview)) {
       return { title: STAGE_BOARD_PREVIEW_TITLE, items: STAGE_BOARD_PREVIEW_ITEMS, preview: true }

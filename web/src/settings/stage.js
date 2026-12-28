@@ -4,11 +4,10 @@
 // Stage settings: captions, boards, microphone and visitor timing, and the stage backgrounds.
 // The store in composables/useRuntimeSettings.js composes this with the other settings.
 
+import { t } from '../composables/useI18n.js'
 import { computed, reactive, ref } from 'vue'
 import { parseJson, runtime } from './shared.js'
 import { composerDefaults, composerSettings } from '../conversationAttachments.js'
-
-export const applyingStage = ref(false)
 
 export const backgrounds = reactive({ items: [], archivedItems: [], background_id: '', loading: false, busy: false, error: '' })
 
@@ -76,15 +75,12 @@ export const visitorResetError = computed(() => {
   return !Number.isInteger(value) || value < 3 || value > 300 || !Number.isInteger(selectedClearDisplaySeconds.value) || selectedClearDisplaySeconds.value < 1 || selectedClearDisplaySeconds.value > value
 })
 
-export const applyingVisitor = ref(false)
-
 export const visitorError = ref('')
 
 export const visitorDirty = computed(() => !visitorResetError.value && (selectedVisitorResetSeconds.value !== runtime.stage.idle_reset_seconds || selectedClearDisplaySeconds.value !== runtime.stage.clear_display_seconds))
 
 export async function applyVisitorSettings() {
-  if (visitorResetError.value) throw new Error('訪客對話重置時間必須介於 3–300 秒。')
-  applyingVisitor.value = true
+  if (visitorResetError.value) throw new Error(t('訪客對話重置時間必須介於 3–300 秒。'))
   visitorError.value = ''
   try {
     const data = await parseJson(await fetch('/api/stage', {
@@ -97,7 +93,6 @@ export async function applyVisitorSettings() {
     selectedClearDisplaySeconds.value = Number(data.clear_display_seconds ?? 15)
     return data
   } catch (error) { visitorError.value = error.message; throw error }
-  finally { applyingVisitor.value = false }
 }
 
 export const boardSizeError = computed(() => {
@@ -171,73 +166,68 @@ export function markMicPositionCustom() {
 export async function applyStageSettings(
   captionMaxChars = selectedStageCaptionMaxChars.value
 ) {
-  applyingStage.value = true
-  try {
-    const data = await parseJson(await fetch('/api/stage', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        ...composerDraft,
-        caption_max_chars: Number(captionMaxChars),
-        caption_x: Number(selectedCaptionX.value),
-        caption_y: Number(selectedCaptionY.value),
-        caption_width: Number(selectedCaptionWidth.value),
-        board_style: selectedBoardStyle.value,
-        board_width: Number(selectedBoardWidth.value),
-        board_height: Number(selectedBoardHeight.value),
-        board_transparency: Number(selectedBoardTransparency.value),
-        board_x: Number(selectedBoardX.value),
-        board_y: Number(selectedBoardY.value),
-        board_preset: selectedBoardPreset.value,
-        board_preview: Boolean(selectedBoardPreview.value),
-        board_open_x: Number(selectedBoardOpenX.value),
-        board_open_y: Number(selectedBoardOpenY.value),
-        mic_x: Number(selectedMicX.value),
-        mic_y: Number(selectedMicY.value),
-        mic_preset: selectedMicPreset.value
-      })
-    }))
-    Object.assign(runtime.stage, composerSettings(data))
-    Object.assign(composerDraft, composerSettings(data))
-    runtime.stage.caption_max_chars = Number(data.caption_max_chars)
-    runtime.stage.idle_reset_seconds = Number(data.idle_reset_seconds ?? selectedVisitorResetSeconds.value)
-    runtime.stage.caption_x = Number(data.caption_x ?? selectedCaptionX.value)
-    runtime.stage.caption_y = Number(data.caption_y ?? selectedCaptionY.value)
-    runtime.stage.caption_width = Number(data.caption_width ?? selectedCaptionWidth.value)
-    runtime.stage.board_style = data.board_style
-    runtime.stage.board_width = Number(data.board_width)
-    runtime.stage.board_height = Number(data.board_height)
-    runtime.stage.board_transparency = Number(data.board_transparency)
-    runtime.stage.board_x = Number(data.board_x)
-    runtime.stage.board_y = Number(data.board_y)
-    runtime.stage.board_preset = data.board_preset
-    runtime.stage.board_preview = Boolean(data.board_preview)
-    runtime.stage.board_open_x = Number(data.board_open_x)
-    runtime.stage.board_open_y = Number(data.board_open_y)
-    selectedStageCaptionMaxChars.value = runtime.stage.caption_max_chars
-    selectedCaptionX.value = runtime.stage.caption_x
-    selectedCaptionY.value = runtime.stage.caption_y
-    selectedCaptionWidth.value = runtime.stage.caption_width
-    selectedBoardStyle.value = runtime.stage.board_style
-    selectedBoardWidth.value = runtime.stage.board_width
-    selectedBoardHeight.value = runtime.stage.board_height
-    selectedBoardTransparency.value = runtime.stage.board_transparency
-    selectedBoardX.value = runtime.stage.board_x
-    selectedBoardY.value = runtime.stage.board_y
-    selectedBoardPreset.value = runtime.stage.board_preset
-    selectedBoardPreview.value = runtime.stage.board_preview
-    selectedBoardOpenX.value = runtime.stage.board_open_x
-    selectedBoardOpenY.value = runtime.stage.board_open_y
-    runtime.stage.mic_x = Number(data.mic_x)
-    runtime.stage.mic_y = Number(data.mic_y)
-    runtime.stage.mic_preset = data.mic_preset
-    selectedMicX.value = runtime.stage.mic_x
-    selectedMicY.value = runtime.stage.mic_y
-    selectedMicPreset.value = runtime.stage.mic_preset
-    return data
-  } finally {
-    applyingStage.value = false
-  }
+  const data = await parseJson(await fetch('/api/stage', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      ...composerDraft,
+      caption_max_chars: Number(captionMaxChars),
+      caption_x: Number(selectedCaptionX.value),
+      caption_y: Number(selectedCaptionY.value),
+      caption_width: Number(selectedCaptionWidth.value),
+      board_style: selectedBoardStyle.value,
+      board_width: Number(selectedBoardWidth.value),
+      board_height: Number(selectedBoardHeight.value),
+      board_transparency: Number(selectedBoardTransparency.value),
+      board_x: Number(selectedBoardX.value),
+      board_y: Number(selectedBoardY.value),
+      board_preset: selectedBoardPreset.value,
+      board_preview: Boolean(selectedBoardPreview.value),
+      board_open_x: Number(selectedBoardOpenX.value),
+      board_open_y: Number(selectedBoardOpenY.value),
+      mic_x: Number(selectedMicX.value),
+      mic_y: Number(selectedMicY.value),
+      mic_preset: selectedMicPreset.value
+    })
+  }))
+  Object.assign(runtime.stage, composerSettings(data))
+  Object.assign(composerDraft, composerSettings(data))
+  runtime.stage.caption_max_chars = Number(data.caption_max_chars)
+  runtime.stage.idle_reset_seconds = Number(data.idle_reset_seconds ?? selectedVisitorResetSeconds.value)
+  runtime.stage.caption_x = Number(data.caption_x ?? selectedCaptionX.value)
+  runtime.stage.caption_y = Number(data.caption_y ?? selectedCaptionY.value)
+  runtime.stage.caption_width = Number(data.caption_width ?? selectedCaptionWidth.value)
+  runtime.stage.board_style = data.board_style
+  runtime.stage.board_width = Number(data.board_width)
+  runtime.stage.board_height = Number(data.board_height)
+  runtime.stage.board_transparency = Number(data.board_transparency)
+  runtime.stage.board_x = Number(data.board_x)
+  runtime.stage.board_y = Number(data.board_y)
+  runtime.stage.board_preset = data.board_preset
+  runtime.stage.board_preview = Boolean(data.board_preview)
+  runtime.stage.board_open_x = Number(data.board_open_x)
+  runtime.stage.board_open_y = Number(data.board_open_y)
+  selectedStageCaptionMaxChars.value = runtime.stage.caption_max_chars
+  selectedCaptionX.value = runtime.stage.caption_x
+  selectedCaptionY.value = runtime.stage.caption_y
+  selectedCaptionWidth.value = runtime.stage.caption_width
+  selectedBoardStyle.value = runtime.stage.board_style
+  selectedBoardWidth.value = runtime.stage.board_width
+  selectedBoardHeight.value = runtime.stage.board_height
+  selectedBoardTransparency.value = runtime.stage.board_transparency
+  selectedBoardX.value = runtime.stage.board_x
+  selectedBoardY.value = runtime.stage.board_y
+  selectedBoardPreset.value = runtime.stage.board_preset
+  selectedBoardPreview.value = runtime.stage.board_preview
+  selectedBoardOpenX.value = runtime.stage.board_open_x
+  selectedBoardOpenY.value = runtime.stage.board_open_y
+  runtime.stage.mic_x = Number(data.mic_x)
+  runtime.stage.mic_y = Number(data.mic_y)
+  runtime.stage.mic_preset = data.mic_preset
+  selectedMicX.value = runtime.stage.mic_x
+  selectedMicY.value = runtime.stage.mic_y
+  selectedMicPreset.value = runtime.stage.mic_preset
+  return data
 }
 
 async function trackBackgrounds(flag, work) {
@@ -285,7 +275,7 @@ export const restoreBackground = (archiveName) => trackBackgrounds('busy', async
 })
 
 export async function uploadBackground(file) {
-  if (!file) throw new Error('請先選擇背景檔案')
+  if (!file) throw new Error(t('請先選擇背景檔案'))
   return trackBackgrounds('busy', async () => {
     const form = new FormData()
     form.append('background', file)

@@ -9,7 +9,6 @@ import { assignWeights } from '../src/settings/avatar.js'
 
 const AvatarTab = await loadComponent(new URL('../src/components/settings/SettingsAvatarTab.vue', import.meta.url), {
   '../../composables/useRuntimeSettings': { useRuntimeSettings },
-  '../../composables/useI18n': { useI18n: () => ({ t: key => key }) },
   '../../composables/useRoles.js': { useRoles: () => ({ roleLibrary: { value: null } }) },
   './SettingsRecycleBin.vue': { default: { setup: () => () => h('div') } }
 })

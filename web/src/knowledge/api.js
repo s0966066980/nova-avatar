@@ -1,6 +1,7 @@
 // Copyright (c) 2026 HongXian0903
 // SPDX-License-Identifier: Apache-2.0
 
+import { t } from '../composables/useI18n.js'
 // Client of the admin-only /api/knowledge routes. Every route answers
 // {code, msg, data}; failures throw KnowledgeApiError carrying the
 // Traditional Chinese reason.
@@ -32,10 +33,10 @@ export function createKnowledgeApi(fetchImpl = (...args) => globalThis.fetch(...
     try {
       body = await response.json()
     } catch {
-      throw new KnowledgeApiError(`伺服器回應格式錯誤（HTTP ${response.status}）`, { status: response.status })
+      throw new KnowledgeApiError(t('伺服器回應格式錯誤（HTTP {0}）', response.status), { status: response.status })
     }
     if (!response.ok || body?.code !== 0) {
-      throw new KnowledgeApiError(body?.msg || `請求失敗（HTTP ${response.status}）`, { status: response.status })
+      throw new KnowledgeApiError(t(body?.msg) || t('請求失敗（HTTP {0}）', response.status), { status: response.status })
     }
     return body.data
   }

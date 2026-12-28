@@ -8,13 +8,12 @@ import { applyThemePreference, readThemePreference, saveThemePreference } from '
 export const DEFAULT_PREFERENCES = {
   showDebugPanel: false,
   showTimestamp: true,
-  theme: 'system',
-  uiLanguage: 'zh-TW'
+  theme: 'system'
 }
 
-// Console-side application settings pushed by the settings panel: theme,
-// UI language and the toggles the console reads directly.
-export function useConsolePreferences({ setLocale }) {
+// Console-side application settings pushed by the settings panel: theme
+// and the toggles the console reads directly.
+export function useConsolePreferences() {
   const appSettings = ref({ ...DEFAULT_PREFERENCES })
 
   // 跟隨系統、淺色或深色；配色全在 console-prototype.css 的 token
@@ -31,11 +30,6 @@ export function useConsolePreferences({ setLocale }) {
 
     // 更新主題
     if (newSettings.theme) setThemePreference(newSettings.theme)
-
-    // 更新介面語言
-    if (newSettings.uiLanguage) {
-      setLocale(newSettings.uiLanguage)
-    }
   }
 
   return { appSettings, themePreference, setThemePreference, onSettingsChanged }

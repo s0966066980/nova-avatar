@@ -1,6 +1,7 @@
 // Copyright (c) 2026 HongXian0903
 // SPDX-License-Identifier: Apache-2.0
 
+import { t } from '../composables/useI18n.js'
 // 當次角色組合 in the console (ADR 0023): one draft per scope (the main
 // avatar, each specialist, the transitions), each saved on its own with its
 // own revision so a conflict only affects that scope.
@@ -110,8 +111,8 @@ export function savePlan(item, library) {
 
 export function readFailure(error) {
   const data = error?.data || {}
-  return { message: error?.message || '儲存失敗', field: data.field || '', conflict: data.conflict || null,
-    reasons: data.reasons || [], disableRequired: data.disable_required || [] }
+  return { message: error?.message || t('儲存失敗'), field: data.field || '', conflict: data.conflict || null,
+    reasons: (data.reasons || []).map(reason => t(reason)), disableRequired: data.disable_required || [] }
 }
 
 // Members that take part in handoffs: handoff on, enabled and compatible.

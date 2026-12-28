@@ -9,12 +9,13 @@
       <circle class="rc-ring" :cx="node.x" :cy="node.y" :r="node.r + 4" />
       <circle class="rc-body" :cx="node.x" :cy="node.y" :r="node.r" :fill="node.state === 'live' ? node.color : undefined" />
       <text class="rc-ini" :x="node.x" :y="node.y" aria-hidden="true">{{ node.initial }}</text>
-      <text :class="['rc-lbl', { dim: node.state !== 'live' }]" :x="node.lx" :y="node.ly" :text-anchor="node.anchor" aria-hidden="true">{{ node.name }}<tspan v-if="node.main" class="rc-tg" dx="5">開場／兜底</tspan></text>
+      <text :class="['rc-lbl', { dim: node.state !== 'live' }]" :x="node.lx" :y="node.ly" :text-anchor="node.anchor" aria-hidden="true">{{ node.name }}<tspan v-if="node.main" class="rc-tg" dx="5">{{ t('開場／兜底') }}</tspan></text>
     </g>
   </svg>
 </template>
 
 <script setup>
+import { t } from '../composables/useI18n.js'
 import { computed } from 'vue'
 import { ringLayout } from '../roles/roleComposition.js'
 
@@ -29,8 +30,8 @@ const placed = computed(() => {
     const label = node.main
       ? { lx: at.x, ly: at.y - 31, anchor: 'middle' }
       : { lx: at.x + at.cos * 24, ly: at.y + at.sin * 24 + (at.sin > 0.5 ? 4 : 0), anchor: Math.abs(at.cos) < 0.3 ? 'middle' : at.cos > 0 ? 'start' : 'end' }
-    const state = { live: '已啟用', off: '未啟用', bad: '不相容', new: '尚未儲存', empty: '' }[node.state]
-    const spoken = node.state === 'empty' ? `${node.name}，加入專門數位人` : `編輯${node.name}${node.main ? '（主數位人，開場／兜底）' : `，${state}`}`
+    const state = { live: t('已啟用'), off: t('未啟用'), bad: t('不相容'), new: t('尚未儲存'), empty: '' }[node.state]
+    const spoken = node.state === 'empty' ? t('{0}，加入專門數位人', node.name) : t('編輯{0}{1}', node.name, node.main ? t('（主數位人，開場／兜底）') : `${t('，')}${state}`)
     return { ...node, ...label, x: +at.x.toFixed(1), y: +at.y.toFixed(1), r, label: spoken }
   })
 })

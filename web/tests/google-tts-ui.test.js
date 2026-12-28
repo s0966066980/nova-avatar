@@ -85,7 +85,5 @@ test('Google TTS 憑證未就緒時，舞台只顯示不提計費的訪客提示
   assert.match(enMsg, /voice.*administrator/i)
   assert.doesNotMatch(enMsg, /GCP|billing|Google/i)
   assert.equal(stageErrorMessage({ type: 'state', state: 'error', error: code }), STAGE_TURN_ERROR_MESSAGE)
-  for (const file of ['../src/locales/zh-TW.js', '../src/locales/en-US.js']) {
-    assert.match(readFileSync(new URL(file, import.meta.url), 'utf8'), /googleCredentialsNotReady:/)
-  }
+  assert.match(readFileSync(new URL('../src/console/consoleVoiceEvents.js', import.meta.url), 'utf8'), /google_credentials_not_ready: '[^']*憑證尚未就緒/)
 })

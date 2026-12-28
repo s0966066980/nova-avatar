@@ -1,6 +1,7 @@
 // Copyright (c) 2026 HongXian0903
 // SPDX-License-Identifier: Apache-2.0
 
+import { t } from './composables/useI18n.js'
 /** Pure helpers for Google Cloud TTS voice labels and credentials hints. */
 
 const TIER_PATTERNS = [
@@ -28,7 +29,7 @@ export function classifyGoogleVoiceTier(voiceName) {
 export function formatGoogleVoiceOptionLabel(voice) {
   if (!voice) return ''
   const name = voice.name || voice.id || ''
-  const genderLabel = voice.gender === 'female' ? '女聲' : voice.gender === 'male' ? '男聲' : '中性'
+  const genderLabel = voice.gender === 'female' ? t('女聲') : voice.gender === 'male' ? t('男聲') : t('中性')
   const tier = voice.tier || classifyGoogleVoiceTier(voice.id || name)
-  return `${name}（${genderLabel} · ${tier}）`
+  return t('{0}（{1} · {2}）', name, genderLabel, tier)
 }

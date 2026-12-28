@@ -7,9 +7,9 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
 -->
 <template>
   <section class="rail-status" aria-labelledby="railStatusTitle">
-    <h2 id="railStatusTitle" class="rail-status-title">系統狀態</h2>
+    <h2 id="railStatusTitle" class="rail-status-title">{{ t('系統狀態') }}</h2>
     <ul class="rail-status-list" aria-live="polite">
-      <li v-for="row in systemStatus" :key="row.id" class="sys-row" :data-tone="row.tone" :title="`${row.name}：${row.text}`">
+      <li v-for="row in systemStatus" :key="row.id" class="sys-row" :data-tone="row.tone" :title="`${row.name}${t('：')}${row.text}`">
         <i :class="[row.icon, { spin: row.tone === 'busy' && row.icon.includes('arrow-repeat') }]" aria-hidden="true"></i>
         <div><b>{{ row.name }}</b><span>{{ row.text }}</span></div>
       </li>
@@ -21,6 +21,7 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
 // The status list under the settings rail. The rows come from the pure
 // `systemStatusRows`; the connection and settings-load state arrive as props, the
 // runtime and speech state from the shared runtime settings.
+import { t } from '../../composables/useI18n.js'
 import { computed } from 'vue'
 import { useRuntimeSettings } from '../../composables/useRuntimeSettings'
 import { systemStatusRows } from '../../systemStatus.js'

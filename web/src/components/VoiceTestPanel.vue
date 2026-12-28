@@ -7,26 +7,26 @@ SPDX-License-Identifier: Apache-2.0
     <header class="test-header">
       <div>
         <div class="test-eyebrow">LIVE PIPELINE VALIDATION</div>
-        <h2 id="voiceTestTitle"><i class="bi bi-speedometer2"></i> 語音一鍵驗證</h2>
-        <p>以目前 LLM、TTS、數字人與 WebRTC 設定實際播放，並保存每次結果。</p>
+        <h2 id="voiceTestTitle"><i class="bi bi-speedometer2"></i> {{ t('語音一鍵驗證') }}</h2>
+        <p>{{ t('以目前 LLM、TTS、數字人與 WebRTC 設定實際播放，並保存每次結果。') }}</p>
       </div>
-      <button class="icon-button" type="button" title="收合面板" aria-label="收合測試面板" @click="$emit('close')">
+      <button class="icon-button" type="button" :title="t('收合面板')" :aria-label="t('收合測試面板')" @click="$emit('close')">
         <i class="bi bi-x-lg"></i>
       </button>
     </header>
 
     <div class="test-grid">
       <form class="test-form" @submit.prevent="runTest">
-        <label for="voiceTestLabel">測試名稱（選填）</label>
+        <label for="voiceTestLabel">{{ t('測試名稱（選填）') }}</label>
         <input
           id="voiceTestLabel"
           v-model.trim="label"
           maxlength="80"
-          placeholder="例如：MuseTalk 首音複驗"
+          :placeholder="t('例如：MuseTalk 首音複驗')"
         >
 
         <div class="field-heading">
-          <label for="voiceTestPrompt">測試 Prompt</label>
+          <label for="voiceTestPrompt">{{ t('測試 Prompt') }}</label>
           <span>{{ prompt.length }} / 2000</span>
         </div>
         <textarea
@@ -34,11 +34,11 @@ SPDX-License-Identifier: Apache-2.0
           v-model="prompt"
           maxlength="2000"
           rows="5"
-          placeholder="輸入要讓數字人實際回答的內容"
+          :placeholder="t('輸入要讓數字人實際回答的內容')"
           required
         ></textarea>
 
-        <div class="preset-row" aria-label="Prompt 範本">
+        <div class="preset-row" :aria-label="t('Prompt 範本')">
           <button
             v-for="preset in presets"
             :key="preset.label"
@@ -46,13 +46,13 @@ SPDX-License-Identifier: Apache-2.0
             class="preset-button"
             @click="prompt = preset.prompt"
           >
-            {{ preset.label }}
+            {{ t(preset.label) }}
           </button>
         </div>
 
         <div v-if="runningTurnId" class="run-progress" role="status" aria-live="polite">
           <span class="progress-spinner" aria-hidden="true"></span>
-          <span><strong>{{ voicePhaseLabel(voiceState) }}</strong><small>請等待數字人完整播放，結果會自動寫入。</small></span>
+          <span><strong>{{ voicePhaseLabel(voiceState) }}</strong><small>{{ t('請等待數字人完整播放，結果會自動寫入。') }}</small></span>
         </div>
         <p v-if="errorMessage" class="error-message" role="alert">{{ errorMessage }}</p>
 
@@ -63,20 +63,20 @@ SPDX-License-Identifier: Apache-2.0
           :title="runDisabledReason"
         >
           <i class="bi" :class="runningTurnId ? 'bi-hourglass-split' : 'bi-play-fill'"></i>
-          {{ runningTurnId ? '測試執行中' : '執行一次完整測試' }}
+          {{ runningTurnId ? t('測試執行中') : t('執行一次完整測試') }}
         </button>
-        <p class="privacy-note"><i class="bi bi-database-lock"></i> Prompt 與實際播放文字會保存在伺服器本機；不保存音訊檔。</p>
+        <p class="privacy-note"><i class="bi bi-database-lock"></i> {{ t('Prompt 與實際播放文字會保存在伺服器本機；不保存音訊檔。') }}</p>
       </form>
 
       <div class="baseline-card">
-        <div class="card-title"><i class="bi bi-bullseye"></i> 既有驗收 Gate</div>
+        <div class="card-title"><i class="bi bi-bullseye"></i> {{ t('既有驗收 Gate') }}</div>
         <dl>
-          <div><dt>首音延遲</dt><dd>≤ 2.5 s</dd></div>
-          <div><dt>A/V 偏差</dt><dd>≤ 0.08 s</dd></div>
-          <div><dt>媒體債務</dt><dd>≤ 2.0 s</dd></div>
+          <div><dt>{{ t('首音延遲') }}</dt><dd>≤ 2.5 s</dd></div>
+          <div><dt>{{ t('A/V 偏差') }}</dt><dd>≤ 0.08 s</dd></div>
+          <div><dt>{{ t('媒體債務') }}</dt><dd>≤ 2.0 s</dd></div>
           <div><dt>stale output</dt><dd>= 0</dd></div>
         </dl>
-        <p>單次測試以 P95 Gate 判定。插話停止與恢復收音需多輪情境測試，本頁標示為不適用。</p>
+        <p>{{ t('單次測試以 P95 Gate 判定。插話停止與恢復收音需多輪情境測試，本頁標示為不適用。') }}</p>
       </div>
     </div>
 
@@ -87,22 +87,22 @@ SPDX-License-Identifier: Apache-2.0
             <i class="bi" :class="statusIcon(selectedResult.status)"></i>
             {{ statusLabel(selectedResult.status) }}
           </span>
-          <h3>{{ selectedResult.label || '未命名測試' }}</h3>
+          <h3>{{ selectedResult.label || t('未命名測試') }}</h3>
         </div>
         <time>{{ formatDate(selectedResult.started_at) }}</time>
       </div>
 
       <div class="metric-grid">
-        <div><span>首音</span><strong>{{ formatSeconds(selectedResult.metrics?.first_audio_seconds) }}</strong></div>
-        <div><span>LLM 首字</span><strong>{{ formatSeconds(selectedResult.metrics?.stage_seconds?.llm_first_token) }}</strong></div>
-        <div><span>TTS 首 PCM</span><strong>{{ formatSeconds(selectedResult.metrics?.stage_seconds?.tts_first_pcm) }}</strong></div>
-        <div><span>A/V 最大偏差</span><strong>{{ formatSeconds(selectedResult.metrics?.max_abs_av_offset_seconds) }}</strong></div>
-        <div><span>最大媒體債務</span><strong>{{ formatSeconds(selectedResult.metrics?.max_media_debt_seconds) }}</strong></div>
+        <div><span>{{ t('首音') }}</span><strong>{{ formatSeconds(selectedResult.metrics?.first_audio_seconds) }}</strong></div>
+        <div><span>{{ t('LLM 首字') }}</span><strong>{{ formatSeconds(selectedResult.metrics?.stage_seconds?.llm_first_token) }}</strong></div>
+        <div><span>{{ t('TTS 首 PCM') }}</span><strong>{{ formatSeconds(selectedResult.metrics?.stage_seconds?.tts_first_pcm) }}</strong></div>
+        <div><span>{{ t('A/V 最大偏差') }}</span><strong>{{ formatSeconds(selectedResult.metrics?.max_abs_av_offset_seconds) }}</strong></div>
+        <div><span>{{ t('最大媒體債務') }}</span><strong>{{ formatSeconds(selectedResult.metrics?.max_media_debt_seconds) }}</strong></div>
       </div>
 
       <div class="content-pair">
         <div><span>Prompt</span><p>{{ selectedResult.prompt }}</p></div>
-        <div><span>實際播放回覆</span><p>{{ selectedResult.assistant_response || '尚無播放內容' }}</p></div>
+        <div><span>{{ t('實際播放回覆') }}</span><p>{{ selectedResult.assistant_response || t('尚無播放內容') }}</p></div>
       </div>
 
       <div class="checks-grid">
@@ -112,17 +112,17 @@ SPDX-License-Identifier: Apache-2.0
           class="check-row"
         >
           <i class="bi" :class="checkIcon(check)"></i>
-          <span>{{ check.label }}</span>
+          <span>{{ t(check.label) }}</span>
           <strong>{{ checkSummary(check) }}</strong>
         </div>
       </div>
 
       <details>
-        <summary>查看完整階段延遲與執行環境</summary>
+        <summary>{{ t('查看完整階段延遲與執行環境') }}</summary>
         <div class="detail-grid">
           <div class="stage-list">
             <div v-for="stage in stageRows(selectedResult.metrics)" :key="stage.key">
-              <span>{{ stage.label }}</span><strong>{{ formatSeconds(stage.value) }}</strong>
+              <span>{{ t(stage.label) }}</span><strong>{{ formatSeconds(stage.value) }}</strong>
             </div>
           </div>
           <dl class="environment-list">
@@ -137,17 +137,17 @@ SPDX-License-Identifier: Apache-2.0
     <section class="history-section" aria-labelledby="voiceTestHistoryTitle">
       <div class="history-heading">
         <div>
-          <h3 id="voiceTestHistoryTitle">測試紀錄</h3>
-          <span>最近 {{ results.length }} 筆，伺服器最多保留 200 筆</span>
+          <h3 id="voiceTestHistoryTitle">{{ t('測試紀錄') }}</h3>
+          <span>{{ t('最近 {0} 筆，伺服器最多保留 200 筆', results.length) }}</span>
         </div>
         <div class="history-actions">
-          <button type="button" :disabled="loading" @click="loadHistory"><i class="bi bi-arrow-clockwise"></i> 重新整理</button>
-          <button type="button" class="danger-button" :disabled="!results.length || Boolean(runningTurnId)" @click="clearHistory"><i class="bi bi-trash3"></i> 清除</button>
+          <button type="button" :disabled="loading" @click="loadHistory"><i class="bi bi-arrow-clockwise"></i> {{ t('重新整理') }}</button>
+          <button type="button" class="danger-button" :disabled="!results.length || Boolean(runningTurnId)" @click="clearHistory"><i class="bi bi-trash3"></i> {{ t('清除') }}</button>
         </div>
       </div>
 
-      <p v-if="loading" class="empty-state" role="status">正在讀取測試紀錄…</p>
-      <p v-else-if="!results.length" class="empty-state">尚無紀錄。連線後執行第一筆完整測試。</p>
+      <p v-if="loading" class="empty-state" role="status">{{ t('正在讀取測試紀錄…') }}</p>
+      <p v-else-if="!results.length" class="empty-state">{{ t('尚無紀錄。連線後執行第一筆完整測試。') }}</p>
       <div v-else class="history-list">
         <button
           v-for="record in results"
@@ -171,6 +171,7 @@ SPDX-License-Identifier: Apache-2.0
 </template>
 
 <script setup>
+import { t, useI18n } from '../composables/useI18n.js'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { formatSeconds, stageRows, statusLabel, voicePhaseLabel } from '../voiceTestMetrics.js'
 
@@ -189,6 +190,7 @@ const presets = [
   { label: '長句完整性', prompt: '請用三句完整的話說明即時語音數字人的延遲、同步與穩定性。' },
 ]
 const prompt = ref(presets[0].prompt)
+const { locale } = useI18n()
 const label = ref('')
 const results = ref([])
 const selectedId = ref('')
@@ -205,10 +207,10 @@ const canRun = computed(() => (
   props.connected && props.sessionId > 0 && !props.busy && !runningTurnId.value && prompt.value.trim()
 ))
 const runDisabledReason = computed(() => {
-  if (!props.connected || props.sessionId <= 0) return '請先建立 WebRTC 連線'
-  if (props.busy) return '目前對話尚未完成'
-  if (runningTurnId.value) return '測試正在執行'
-  if (!prompt.value.trim()) return '請輸入測試 Prompt'
+  if (!props.connected || props.sessionId <= 0) return t('請先建立 WebRTC 連線')
+  if (props.busy) return t('目前對話尚未完成')
+  if (runningTurnId.value) return t('測試正在執行')
+  if (!prompt.value.trim()) return t('請輸入測試 Prompt')
   return ''
 })
 
@@ -223,11 +225,11 @@ async function loadHistory() {
   try {
     const response = await fetch('/api/voice-tests?limit=50')
     const data = await responsePayload(response)
-    if (!response.ok || data.code !== 0) throw new Error(data.msg || `HTTP ${response.status}`)
+    if (!response.ok || data.code !== 0) throw new Error(t(data.msg) || `HTTP ${response.status}`)
     results.value = data.results || []
     if (!selectedId.value && results.value.length) selectedId.value = results.value[0].id
   } catch (error) {
-    errorMessage.value = `讀取測試紀錄失敗：${error.message}`
+    errorMessage.value = t('讀取測試紀錄失敗：{0}', error.message)
   } finally {
     loading.value = false
   }
@@ -247,20 +249,20 @@ async function runTest() {
       }),
     })
     const data = await responsePayload(response)
-    if (!response.ok || data.code !== 0) throw new Error(data.msg || `HTTP ${response.status}`)
+    if (!response.ok || data.code !== 0) throw new Error(t(data.msg) || `HTTP ${response.status}`)
     runningTurnId.value = data.turn_id
     results.value = [data.record, ...results.value.filter(item => item.id !== data.record.id)]
     selectedId.value = data.record.id
     emit('started', { prompt: data.record.prompt, turnId: data.turn_id })
     timeoutId = window.setTimeout(async () => {
-      errorMessage.value = '等待結果超過 120 秒；後端仍會在輪次結束後保存紀錄，可稍後重新整理。'
+      errorMessage.value = t('等待結果超過 120 秒；後端仍會在輪次結束後保存紀錄，可稍後重新整理。')
       runningTurnId.value = ''
       clearRunTimers()
       await loadHistory()
     }, 120000)
     pollId = window.setInterval(refreshRunningResult, 1500)
   } catch (error) {
-    errorMessage.value = `無法開始測試：${error.message}`
+    errorMessage.value = t('無法開始測試：{0}', error.message)
     emit('notification', errorMessage.value, 'error')
   }
 }
@@ -298,22 +300,22 @@ function clearRunTimers() {
 }
 
 async function clearHistory() {
-  if (!window.confirm('確定清除所有語音測試紀錄？此操作無法復原。')) return
+  if (!window.confirm(t('確定清除所有語音測試紀錄？此操作無法復原。'))) return
   try {
     const response = await fetch('/api/voice-tests', { method: 'DELETE' })
     const data = await responsePayload(response)
-    if (!response.ok || data.code !== 0) throw new Error(data.msg || `HTTP ${response.status}`)
+    if (!response.ok || data.code !== 0) throw new Error(t(data.msg) || `HTTP ${response.status}`)
     results.value = []
     selectedId.value = ''
-    emit('notification', `已清除 ${data.cleared} 筆測試紀錄`, 'success')
+    emit('notification', t('已清除 {0} 筆測試紀錄', data.cleared), 'success')
   } catch (error) {
-    errorMessage.value = `清除測試紀錄失敗：${error.message}`
+    errorMessage.value = t('清除測試紀錄失敗：{0}', error.message)
   }
 }
 
 function formatDate(value) {
   if (!value) return '—'
-  return new Intl.DateTimeFormat('zh-TW', {
+  return new Intl.DateTimeFormat(locale.value, {
     dateStyle: 'short',
     timeStyle: 'medium',
   }).format(new Date(value))
@@ -335,8 +337,8 @@ function checkIcon(check) {
 }
 
 function checkSummary(check) {
-  if (check.operator === 'info') return `觀測值：${check.value ?? '—'}（不計入 Gate）`
-  if (!check.applicable) return `不適用（Gate ${check.operator} ${check.threshold}${check.unit || ''}）`
+  if (check.operator === 'info') return t('觀測值：{0}（不計入 Gate）', check.value ?? '—')
+  if (!check.applicable) return t('不適用（Gate {0} {1}{2}）', check.operator, check.threshold, check.unit || '')
   const value = typeof check.value === 'number'
     ? `${Number(check.value).toFixed(3)}${check.unit || ''}`
     : String(check.value ?? '—')
@@ -347,8 +349,8 @@ function environmentLabel(key) {
   return {
     llm: 'LLM provider',
     llm_model: 'LLM model',
-    avatar: '數字人引擎',
-    avatar_id: '角色',
+    avatar: t('數字人引擎'),
+    avatar_id: t('角色'),
     asr: 'ASR',
     tts: 'TTS',
   }[key] || key

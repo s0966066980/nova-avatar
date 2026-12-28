@@ -40,8 +40,7 @@ function setup(t, { backendReady = true, modelReady = true, vad = false, open } 
     avatarSpeaking: computed(() => voiceState.value === 'avatar_speaking'),
     backendReady: ref(backendReady),
     modelReady: ref(modelReady),
-    showNotification: (message, type) => messages.push([message, type]),
-    t: (key) => key
+    showNotification: (message, type) => messages.push([message, type])
   })
   return { api, messages, captures, calls, connectionStatus, sessionId, voiceState, isRecordingVoice, handsFreeTalk, roleInputAllowed, release }
 }
@@ -50,7 +49,7 @@ test('後端未就緒時不連線並警告', async (t) => {
   const { api, messages, connectionStatus } = setup(t, { backendReady: false })
   await api.handleStartConnection()
   assert.equal(connectionStatus.value, 'disconnected')
-  assert.deepEqual(messages, [['notifications.backendNotReady', 'warning']])
+  assert.deepEqual(messages, [['後端尚未完全啟動，請稍候...', 'warning']])
 })
 
 test('連線成功取得 session 並暫停免持收音', async (t) => {
@@ -59,14 +58,14 @@ test('連線成功取得 session 並暫停免持收音', async (t) => {
   assert.equal(sessionId.value, 9)
   assert.equal(connectionStatus.value, 'connecting')
   assert.equal(api.handsFreePaused.value, true)
-  assert.deepEqual(messages, [['notifications.connectSuccess', 'success']])
+  assert.deepEqual(messages, [['連線成功！現在你可以開始和我對話了。', 'success']])
 })
 
 test('連線失敗恢復為未連線並通知', async (t) => {
   const { api, messages, connectionStatus } = setup(t, { open: async () => { throw new Error('x') } })
   await api.handleStartConnection()
   assert.equal(connectionStatus.value, 'disconnected')
-  assert.deepEqual(messages, [['notifications.connectFailed', 'error']])
+  assert.deepEqual(messages, [['連線失敗，請稍後再試', 'error']])
 })
 
 test('中斷連線重設狀態並停止播放', async (t) => {

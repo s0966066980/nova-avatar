@@ -16,7 +16,6 @@ const AvatarTab = await loadComponent(new URL('../src/components/settings/Settin
       importCharacter: async options => { imports.push(options); return { avatar_id: 'new' } }
     })
   },
-  '../../composables/useI18n': { useI18n: () => ({ t: key => key }) },
   '../../composables/useRoles.js': { useRoles: () => ({ roleLibrary: { value: null } }) },
   './SettingsRecycleBin.vue': { default: { setup: () => () => h('div') } }
 })

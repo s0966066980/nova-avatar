@@ -27,7 +27,6 @@ const StagePreview = await loadComponent(new URL('../src/components/settings/Set
 // The real interaction cards; they read the same settings singleton as the panel and emit `apply`.
 const cardStubs = {
   '../../composables/useRuntimeSettings': { useRuntimeSettings },
-  '../../composables/useI18n': { useI18n: () => ({ t: key => key, setLocale() {} }) }
 }
 const VisitorCard = await loadComponent(new URL('../src/components/settings/SettingsVisitorCard.vue', import.meta.url), cardStubs)
 const VadCard = await loadComponent(new URL('../src/components/settings/SettingsVadCard.vue', import.meta.url), cardStubs)
@@ -38,6 +37,7 @@ const tabStubs = { ...cardStubs, './SettingsRecycleBin.vue': { default: { props:
 const AvatarTab = await loadComponent(new URL('../src/components/settings/SettingsAvatarTab.vue', import.meta.url), tabStubs)
 const StageTab = await loadComponent(new URL('../src/components/settings/SettingsStageTab.vue', import.meta.url), tabStubs)
 const ExperienceTab = await loadComponent(new URL('../src/components/settings/SettingsExperienceTab.vue', import.meta.url), cardStubs)
+const MouthQuality = await loadComponent(new URL('../src/components/settings/SettingsMouthQuality.vue', import.meta.url), cardStubs)
 const Footer = await loadComponent(new URL('../src/components/settings/SettingsFooter.vue', import.meta.url))
 const Panel = await loadComponent(new URL('../src/components/SettingsPanel.vue', import.meta.url), {
   './ConversationComposer.vue': { default: { setup: () => () => h('div', '舞台文字輸入預覽') } },
@@ -52,11 +52,11 @@ const Panel = await loadComponent(new URL('../src/components/SettingsPanel.vue',
   './settings/SettingsSttCard.vue': { default: SttCard },
   './settings/SettingsAvatarTab.vue': { default: AvatarTab },
   './settings/SettingsStageTab.vue': { default: StageTab },
+  './settings/SettingsMouthQuality.vue': { default: MouthQuality },
   './settings/SettingsExperienceTab.vue': { default: ExperienceTab },
   './settings/SettingsFooter.vue': { default: Footer },
   './settings/SettingsConfirmDialog.vue': { default: { props: ['open', 'title', 'message', 'danger'], emits: ['confirm', 'cancel'], setup: () => () => h('div') } },
   './settings/SettingsRecycleBin.vue': { default: { props: ['title', 'rows', 'labelKey', 'busy', 'purgeable'], emits: ['restore', 'purge'], setup: () => () => h('div') } },
-  '../composables/useI18n': { useI18n: () => ({ t: key => key, setLocale() {} }) },
   '../composables/useRuntimeSettings': { useRuntimeSettings: () => ({ ...useRuntimeSettings(),
     loadRuntimeSettings: async () => {},
     loadBackgrounds: async () => {}, loadArchivedCharacters: async () => {},
@@ -228,15 +228,65 @@ test('語音辨識併入訪客互動頁，依後端引擎資料呈現，且不�
   assert.ok(!saves.includes('stage'))
 })
 
-test('Avatar模型僅顯示人物素材管理、MuseTalk 權重與素材製作', async t => {
+test('Avatar模型顯示人物素材管理、MuseTalk 權重、推論畫質與素材製作', async t => {
   const restore = stubPanelGlobals()
   const view = mount(Panel, { initialTab: 'avatar' })
   t.after(() => { view.unmount(); restore() })
   await settle()
   const navigation = all(view.root, node => node.props['aria-label'] === 'Avatar模型')[0]
   assert.deepEqual(all(navigation, node => node.type === 'button').map(textContent),
-    ['人物素材管理', 'MuseTalk 權重', 'MuseTalk 素材製作'])
+    ['人物素材管理', 'MuseTalk 權重', 'MuseTalk 推論畫質', 'MuseTalk 素材製作'])
   button(view.root, 'MuseTalk 素材製作').props.onClick()
   await settle()
   assert.equal(button(view.root, 'MuseTalk 素材製作').props['aria-pressed'], true)
+})
+
+test('每個設定頁只有頁尾一個儲存按鈕；系統偏好隨變更儲存，沒有儲存按鈕', async t => {
+  const restore = stubPanelGlobals()
+  t.after(restore)
+  for (const [tab, panelId, count] of [['stage', 'settings-panel-stage', 1], ['interaction', 'catPanel-interaction', 1], ['experience', 'catPanel-experience', 0]]) {
+    const view = mount(Panel, { initialTab: tab })
+    await settle()
+    const inside = all(view.root, node => node.props.id === panelId)[0]
+    assert.equal(all(inside, node => node.type === 'button' && /^\s*(儲存|套用)/.test(textContent(node))).length, 0, tab)
+    assert.equal(all(view.root, node => node.type === 'button' && textContent(node).includes('儲存並套用本頁設定')).length, count, tab)
+    view.unmount()
+  }
+})
+
+test('推論畫質只改所選設定檔的 mouth_quality，儲存後套用；設定檔頁有草稿時不送出', async t => {
+  const profile = (id, name) => ({ id, name, engine: 'musetalk', avatar_id: 'a' })
+  let library = { revision: 5, profiles_revision: 3, composition: { main: { profile_id: 'main' }, members: [] },
+    profiles: [profile('main', '接待員'), profile('weather', '氣象員')] }
+  const writes = [], notes = []
+  const restore = stubPanelGlobals(async (path, options = {}) => {
+    if (options.method === 'PUT') {
+      const body = JSON.parse(options.body); writes.push(body)
+      library = { ...library, profiles: body.profiles, revision: 6, profiles_revision: 4 }
+    }
+    if (path.endsWith('/apply')) writes.push('apply')
+    return { ok: true, json: async () => ({ code: 0, library, runtime: { profiles_applied: true, active_revision: writes.includes('apply') ? 6 : 5 } }) }
+  })
+  const { useRoles } = await import('../src/composables/useRoles.js')
+  await useRoles().roleRequest()
+  const view = mount(MouthQuality, { profilesDirty: false, onNotification: message => notes.push(message) })
+  t.after(() => { view.unmount(); restore(); useRoles().roleLibrary.value = null })
+  await settle()
+  const save = () => button(view.root, '儲存並套用')
+  assert.equal(save().props.disabled, true, '沒有修改時不能儲存')
+  all(view.root, n => n.props.id === 'quality-profile')[0].props['onUpdate:modelValue']('weather')
+  await settle()
+  all(view.root, n => n.props.id === 'quality-sharpen')[0].props.onInput({ target: { valueAsNumber: 1.2 } })
+  view.props.profilesDirty = true
+  await settle()
+  assert.equal(save().props.disabled, true)
+  view.props.profilesDirty = false
+  await settle()
+  await save().props.onClick()
+  await settle()
+  assert.equal(writes[0].expected_profiles_revision, 3)
+  assert.deepEqual(writes[0].profiles.map(p => p.mouth_quality), [undefined, { paste_interpolation: 'lanczos', mouth_sharpen: 1.2 }])
+  assert.equal(writes[1], 'apply')
+  assert.match(notes[0], /推論畫質已儲存/)
+  assert.equal(save().props.disabled, true)
 })

@@ -50,7 +50,8 @@ class BrandingComplianceTests(unittest.TestCase):
             "web/src/App.vue",
             "web/src/components/SettingsPanel.vue",
             "web/src/locales/en-US.js",
-            "web/src/locales/zh-TW.js",
+            "web/src/locales/ja-JP.js",
+            "web/src/locales/ko-KR.js",
             "config/prompt_en.txt",
         )
         for relative in files:

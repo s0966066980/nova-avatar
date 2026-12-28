@@ -14,7 +14,6 @@
   },
   "dependencies": {
     "@fontsource/jetbrains-mono": "5.3.0",
-    "@fontsource/plus-jakarta-sans": "5.3.0",
     "bootstrap": "^5.3.0",
     "bootstrap-icons": "^1.11.0",
     "dompurify": "3.5.1",

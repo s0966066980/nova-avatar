@@ -1,6 +1,7 @@
 // Copyright (c) 2026 HongXian0903
 // SPDX-License-Identifier: Apache-2.0
 
+import { t } from './composables/useI18n.js'
 // Voice choices of an avatar profile: Edge TTS and Google Cloud TTS each name a server-side voice.
 
 export const DEFAULT_EDGE_VOICE = 'zh-TW-HsiaoChenNeural'
@@ -61,12 +62,12 @@ export function switchTtsEngine(tts, engine, engines) {
 export function ttsVoiceProblem(tts, engines = []) {
   const source = voiceSourceOf(engines, tts?.type)
   if (source === VOICE_SOURCE.GOOGLE) {
-    if (!tts?.ref_file) return '請選擇 Google Cloud TTS 聲線'
+    if (!tts?.ref_file) return t('請選擇 Google Cloud TTS 聲線')
     const rawRate = tts.speaking_rate
     if (rawRate !== undefined && rawRate !== null && rawRate !== '') {
       const rate = Number(rawRate)
       if (typeof rawRate === 'boolean' || !Number.isFinite(rate) || rate < 0.25 || rate > 4.0) {
-        return '語速倍率須介於 0.25 到 4.0 之間'
+        return t('語速倍率須介於 0.25 到 4.0 之間')
       }
     }
   }

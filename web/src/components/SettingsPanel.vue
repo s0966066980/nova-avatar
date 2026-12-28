@@ -8,11 +8,11 @@
       <div class="rail-header">
         <div class="rail-title">
           <i class="bi bi-sliders2" aria-hidden="true"></i>
-          <span>{{ t('settings.systemSettings') }}</span>
+          <span>{{ t('系統設定') }}</span>
         </div>
-        <div class="rail-desc">管理數位人的回答、知識與舞台體驗</div>
+        <div class="rail-desc">{{ t('管理數位人的回答、知識與舞台體驗') }}</div>
       </div>
-      <nav class="rail-nav-list" role="tablist" :aria-label="t('settings.tabs.label')">
+      <nav class="rail-nav-list" role="tablist" :aria-label="t('設定分類')">
         <button
           v-for="(tab, index) in settingsTabs"
           :key="tab.id"
@@ -29,7 +29,7 @@
         >
           <div class="rail-item-left">
             <i :class="tab.icon"></i>
-            <span>{{ tab.label }}</span>
+            <span>{{ t(tab.label) }}</span>
           </div>
         </button>
       </nav>
@@ -49,28 +49,27 @@
 
         <div v-if="loadingSettings" class="runtime-state-banner status-banner" role="status">
           <i class="bi bi-arrow-repeat spin" aria-hidden="true"></i>
-          <span>正在載入目前 Prompt、數位人與執行設定…</span>
+          <span>{{ t('正在載入目前 Prompt、數位人與執行設定…') }}</span>
         </div>
         <div v-else-if="settingsError" class="runtime-state-banner status-banner is-danger" role="alert">
           <i class="bi bi-exclamation-octagon-fill" aria-hidden="true"></i>
-          <span>無法讀取目前設定：{{ settingsError }}</span>
-          <button type="button" class="btn-retry" @click="loadRuntimePanel">重新載入</button>
+          <span>{{ t('無法讀取目前設定：{0}', settingsError) }}</span>
+          <button type="button" class="btn-retry" @click="loadRuntimePanel">{{ t('重新載入') }}</button>
         </div>
 
         <p v-if="runtime.pending_settings?.items?.length" role="status" class="settings-error-banner status-banner is-warn">
           <i class="bi bi-clock-history" aria-hidden="true"></i>
-          <span>待套用：{{ runtime.pending_settings.items.join('、') }}。設定已儲存，控制台與舞台皆斷線後才更新。
-          {{ runtime.pending_settings.error }}</span>
+          <span>{{ t('待套用：{0}。設定已儲存，控制台與舞台皆斷線後才更新。 {1}', runtime.pending_settings.items.map(item => t(item)).join(t('、')), t(runtime.pending_settings.error)) }}</span>
         </p>
 
         <div v-show="activeSettingsTab === 'roles'" class="settings-category-panel unified-role-panel role-workspace"
           id="catPanel-roles" role="tabpanel" aria-labelledby="railTab-roles">
           <header class="role-page-head">
             <div class="role-page-title">
-              <h2>數位人、AI 與知識設定</h2>
-              <p>先建立數位人設定檔，再組成當次角色組合；每位成員（含主數位人）的交接設定與工具各自儲存，角色轉場另外統一設定。</p>
+              <h2>{{ t('數位人、AI 與知識設定') }}</h2>
+              <p>{{ t('先建立數位人設定檔，再組成當次角色組合；每位成員（含主數位人）有各自的交接設定與工具，角色轉場統一設定。') }}</p>
             </div>
-            <div class="role-segs" role="tablist" aria-label="設定範圍">
+            <div class="role-segs" role="tablist" :aria-label="t('設定範圍')">
               <button
                 v-for="(segment, index) in roleSegments"
                 :key="segment.id"
@@ -83,8 +82,8 @@
                 @click="selectRoleSegment(segment.id)"
                 @keydown="handleSegmentKeydown($event, index)"
               >
-                <i :class="segment.icon" aria-hidden="true"></i>{{ segment.label }}
-                <span v-if="segment.id === 'compose' && compositionDirtyCount" class="role-seg-count" :aria-label="`${compositionDirtyCount} 處未儲存`">{{ compositionDirtyCount }}</span>
+                <i :class="segment.icon" aria-hidden="true"></i>{{ t(segment.label) }}
+                <span v-if="segment.id === 'compose' && compositionDirtyCount" class="role-seg-count" :aria-label="t('{0} 處未儲存', compositionDirtyCount)">{{ compositionDirtyCount }}</span>
               </button>
             </div>
           </header>
@@ -95,9 +94,9 @@
             <RoleComposition v-if="composeVisited" ref="compositionRef" @edit-profile="editRoleProfile" @notification="(message, type) => emit('notification', message, type)" />
           </div>
           <div v-show="roleSegment === 'interaction'" class="settings-category-panel role-seg-panel" id="catPanel-interaction" role="tabpanel" aria-labelledby="roleSegTab-interaction">
-            <SettingsVisitorCard @apply="handleApplyVisitorSettings" />
-            <SettingsVadCard @apply="handleApplyVad" />
-            <SettingsSttCard @apply="applySttChange" />
+            <SettingsVisitorCard />
+            <SettingsVadCard />
+            <SettingsSttCard />
           </div>
         </div>
 
@@ -111,9 +110,9 @@
 
         <div v-show="activeSettingsTab === 'avatar'" class="settings-category-panel" id="catPanel-avatar"
           role="tabpanel" aria-labelledby="railTab-avatar">
-          <div class="role-segs avatar-segs" role="group" aria-label="Avatar模型">
+          <div class="role-segs avatar-segs" role="group" :aria-label="t('Avatar模型')">
             <button v-for="page in modelPages" :key="page.id" type="button"
-              :aria-pressed="modelPage === page.id" @click="modelPage = page.id">{{ page.label }}</button>
+              :aria-pressed="modelPage === page.id" @click="modelPage = page.id">{{ t(page.label) }}</button>
           </div>
           <SettingsAvatarTab :page="modelPage"
             :request-delete-avatar="requestDeleteAvatar"
@@ -122,6 +121,8 @@
             @make="modelPage = 'make'" @profiles="openProfiles"
             @notification="(message, type) => emit('notification', message, type)"
           />
+          <SettingsMouthQuality v-show="modelPage === 'quality'" :profiles-dirty="Boolean(profilesRef?.dirty)"
+            @notification="(message, type) => emit('notification', message, type)" />
         </div>
 
         <!-- ── 分類 3：舞台與看板排版（背景與看板樣式｜元素位置｜9:16 預覽） ── -->
@@ -135,7 +136,6 @@
           <SettingsStageTab
             :request-delete-background="requestDeleteBackground"
             :handle-restore-background="handleRestoreBackground"
-            @apply="handleApplyStage"
             @notification="(message, type) => emit('notification', message, type)"
           />
 
@@ -191,7 +191,7 @@
 
 <script setup>
 import { computed, defineAsyncComponent, ref, watch, onMounted } from 'vue'
-import { useI18n } from '../composables/useI18n'
+import { t } from '../composables/useI18n.js'
 import { useRuntimeSettings } from '../composables/useRuntimeSettings'
 import SettingsConfirmDialog from './settings/SettingsConfirmDialog.vue'
 import { useAssetTrash } from '../composables/useAssetTrash.js'
@@ -204,6 +204,7 @@ import SettingsVisitorCard from './settings/SettingsVisitorCard.vue'
 import SettingsVadCard from './settings/SettingsVadCard.vue'
 import SettingsSttCard from './settings/SettingsSttCard.vue'
 import SettingsAvatarTab from './settings/SettingsAvatarTab.vue'
+import SettingsMouthQuality from './settings/SettingsMouthQuality.vue'
 import SettingsStageTab from './settings/SettingsStageTab.vue'
 import SettingsExperienceTab from './settings/SettingsExperienceTab.vue'
 import SettingsFooter from './settings/SettingsFooter.vue'
@@ -212,7 +213,6 @@ import { useKnowledgeStatus } from '../composables/useKnowledgeStatus.js'
 
 const KnowledgeWorkbench = defineAsyncComponent(() => import('./KnowledgeWorkbench.vue'))
 
-const { t } = useI18n()
 const props = defineProps({
   sessionId: { type: Number, default: 0 },
   isConnected: {
@@ -245,6 +245,7 @@ const emit = defineEmits([
 const modelPages = [
   { id: 'library', label: '人物素材管理' },
   { id: 'weights', label: 'MuseTalk 權重' },
+  { id: 'quality', label: 'MuseTalk 推論畫質' },
   { id: 'make', label: 'MuseTalk 素材製作' }
 ]
 const modelPage = ref('library')
@@ -275,7 +276,7 @@ const {
   handleTabKeydown
 } = useSettingsNavigation({ initialTab: props.initialTab, settingsContentRef })
 
-// The panel keeps the only handle on the apply actions; the cards and tabs emit `apply`.
+// The page footer is the only save action of the stage and interaction pages.
 const {
   runtime,
   loadingSettings,
@@ -310,46 +311,6 @@ const editRoleProfile = (profileId, section) => {
   profilesRef.value?.openProfile(profileId, section)
 }
 
-const handleApplyStage = async () => {
-  try {
-    await applyStageSettings()
-    emit('notification', t('notifications.stageSettingsUpdated'), 'success')
-  } catch (error) { notifyError(error) }
-}
-
-const handleApplyVisitorSettings = async () => {
-  try {
-    await applyVisitorSettings()
-    emit('notification', '訪客清場時間已套用', 'success')
-  } catch (error) { notifyError(error) }
-}
-
-const handleApplyVad = async () => {
-  try {
-    const data = await applyVadSettings()
-    if (data.pending) {
-      emit('notification', '收音設定已儲存，待兩端斷線後套用。', 'success')
-      return
-    }
-    if (data.warmup_error) {
-      emit('notification', data.warmup_error, 'warning')
-      return
-    }
-    emit('notification', `${t('notifications.vadSwitched')}: Silero VAD`, 'success')
-  } catch (error) { notifyError(error) }
-}
-
-const applySttChange = async () => {
-  try {
-    const data = await applySttSettings()
-    if (data.pending) {
-      emit('notification', '設定已儲存，待控制台與舞台皆斷線後套用。', 'success')
-      return
-    }
-    emit('notification', t('settings.speech.sttApplied'), 'success')
-  } catch (error) { notifyError(error) }
-}
-
 const savingSettings = ref(false)
 const pageInvalid = computed(() => (activePage.value === 'interaction' && visitorResetError.value) || (activePage.value === 'stage' && (stageCaptionLengthError.value || boardSizeError.value)))
 const hasUnsavedChanges = computed(() => {
@@ -366,15 +327,17 @@ const saveActiveSettings = async () => {
   if (savingSettings.value) return
   savingSettings.value = true
   try {
-    const tab = activePage.value
-    if (tab === 'stage' && stageDirty.value) await applyStageSettings()
-    if (tab === 'interaction') {
-      if (visitorDirty.value) await applyVisitorSettings()
-      if (vadDirty.value) await applyVadSettings()
-      if (sttDirty.value) await applySttSettings()
+    const results = []
+    if (activePage.value === 'stage' && stageDirty.value) results.push(await applyStageSettings())
+    if (activePage.value === 'interaction') {
+      if (visitorDirty.value) results.push(await applyVisitorSettings())
+      if (vadDirty.value) results.push(await applyVadSettings())
+      if (sttDirty.value) results.push(await applySttSettings())
     }
-    if (tab === 'experience') experienceRef.value?.persistLocalSettings()
-    emit('notification', '本頁設定已儲存並套用', 'success')
+    const warning = results.find(result => result?.warmup_error)?.warmup_error
+    if (warning) emit('notification', t(warning), 'warning')
+    else if (results.some(result => result?.pending)) emit('notification', t('設定已儲存，待控制台與舞台皆斷線後套用。'), 'success')
+    else emit('notification', t('本頁設定已儲存並套用'), 'success')
   } catch (error) { notifyError(error) }
   finally { savingSettings.value = false }
 }
@@ -392,7 +355,6 @@ const {
   handleRestoreAvatar,
   requestPermanentlyDeleteAvatar
 } = useAssetTrash({
-  t,
   notify: (message, type) => emit('notification', message, type),
   deleteBackground,
   restoreBackground,

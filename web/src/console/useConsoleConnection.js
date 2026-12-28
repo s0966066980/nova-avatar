@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Derived from Kedreamix/Linly-Talker-Stream (Apache-2.0); split out of web/src/App.vue.
 // Modified by HongXian0903, 2026. See LICENSE and NOTICE.
+import { t } from '../composables/useI18n.js'
 import { ref, watch } from 'vue'
 
 // Connect/disconnect and microphone controls of the console. `webrtc` is the
@@ -20,8 +21,7 @@ export function useConsoleConnection({
   avatarSpeaking,
   backendReady,
   modelReady,
-  showNotification,
-  t
+  showNotification
 }) {
   const handsFreePaused = ref(false)
   let connectionAttempt = 0
@@ -32,11 +32,11 @@ export function useConsoleConnection({
 
     // 再次確認後端是否就緒
     if (!backendReady.value) {
-      showNotification(t('notifications.backendNotReady'), 'warning')
+      showNotification(t('後端尚未完全啟動，請稍候...'), 'warning')
       return
     }
     if (!modelReady.value) {
-      showNotification(t('notifications.selectAvatarFirst'), 'warning')
+      showNotification(t('請先在設定中選擇並套用數位人引擎與角色'), 'warning')
       return
     }
 
@@ -50,13 +50,13 @@ export function useConsoleConnection({
       const newSessionId = await openSession()
       if (newSessionId) {
         sessionId.value = newSessionId
-        showNotification(t('notifications.connectSuccess'), 'success')
+        showNotification(t('連線成功！現在你可以開始和我對話了。'), 'success')
       }
     } catch (error) {
       if (attempt !== connectionAttempt || error.name === 'AbortError') return
       console.error('連線失敗:', error)
       connectionStatus.value = 'disconnected'
-      showNotification(t('notifications.connectFailed'), 'error')
+      showNotification(t('連線失敗，請稍後再試'), 'error')
     }
   }
 
@@ -69,7 +69,7 @@ export function useConsoleConnection({
     voiceState.value = 'disconnected'
     isRecordingVoice.value = false
     connectionStatus.value = 'disconnected'
-    showNotification(t('notifications.disconnected'), 'info')
+    showNotification(t('連線已中斷'), 'info')
   }
 
   // WebRTC microphone controls; server-side Silero owns endpointing and STT.
