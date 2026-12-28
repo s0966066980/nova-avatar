@@ -16,7 +16,20 @@ from src.avatars.catalog import (
     archive_avatar, delete_archived_avatar, list_archived_avatars,
     resolve_preview_path, restore_avatar,
 )
-from src.server.deferred_settings import defer_when_connected, snapshot as pending_snapshot
+from src.avatars.face_detectors import S3FD
+from src.avatars.weights import (
+    discard_staging,
+    install_weights,
+    list_archived_weights,
+    purge_weights,
+    restore_weights,
+    staging_dir,
+)
+from src.server.deferred_settings import (
+    defer_when_connected,
+    pending_payload,
+    snapshot as pending_snapshot,
+)
 from src.server.import_jobs import VIDEO_EXTS, get_job, import_in_progress, start_import_job
 from src.server.runtime_settings import (
     apply_video_settings,
@@ -25,13 +38,16 @@ from src.server.runtime_settings import (
     apply_llm_model,
     apply_llm_behavior,
     apply_mouth_quality,
+    apply_musetalk_weights,
     apply_stt_settings,
     apply_tts_settings,
     apply_vad_settings,
     apply_stage_settings,
     apply_stage_background,
     current_snapshot,
+    delete_musetalk_weights,
     fetch_llm_catalog,
+    musetalk_weights_snapshot,
     quality_from_model,
     vad_snapshot,
     speech_snapshot,
@@ -460,6 +476,126 @@ async def set_avatar(request):
         return _json({"code": -1, "msg": str(exc)}, status=500)
 
 
+@defer_when_connected("MuseTalk 權重", musetalk_weights_snapshot)
+async def set_musetalk_weights(request):
+    if not state.config:
+        return _json({"code": -1, "msg": "服務尚未就緒"}, status=503)
+    try:
+        params = await request.json()
+        result = await asyncio.to_thread(
+            apply_musetalk_weights,
+            state.config,
+            params.get("weights"),
+            session_count=_active_session_count(),
+        )
+        return _json({"code": 0, "msg": "ok", "data": result})
+    except SettingsError as exc:
+        return _json({"code": -1, "msg": exc.message, **exc.extra}, status=exc.status)
+    except Exception:
+        logger.exception("切換 MuseTalk 權重失敗")
+        return _json({"code": -1, "msg": "切換 MuseTalk 權重失敗，請查看伺服器日誌"}, status=500)
+
+
+async def get_musetalk_weights(request):
+    if not state.config:
+        return _json({"code": -1, "msg": "服務尚未就緒"}, status=503)
+    data = await asyncio.to_thread(musetalk_weights_snapshot, state.config)
+    return _json({"code": 0, "data": data})
+
+
+MAX_UNET_BYTES = 8 * 1024**3
+
+
+async def upload_musetalk_weights(request):
+    """Add a set of UNet weights; the large ``unet`` part is streamed to disk."""
+    if not state.config:
+        return _json({"code": -1, "msg": "服務尚未就緒"}, status=503)
+    staging = None
+    try:
+        fields = {"name": "", "description": ""}
+        limits = {"config": ("musetalk.json", 1024**2), "unet": ("unet.pth", MAX_UNET_BYTES)}
+        reader = await request.multipart()
+        staging = await asyncio.to_thread(staging_dir)
+        while part := await reader.next():
+            if part.name in fields:
+                value = bytearray()
+                while chunk := await part.read_chunk(4096):
+                    value.extend(chunk)
+                    if len(value) > 4096:
+                        return _json({"code": -1, "msg": "名稱或說明過長"}, status=413)
+                fields[part.name] = value.decode("utf-8", "replace").strip()
+            elif part.name in limits:
+                filename, limit = limits[part.name]
+                size = 0
+                with (staging / filename).open("wb") as handle:
+                    while chunk := await part.read_chunk(1024**2):
+                        size += len(chunk)
+                        if size > limit:
+                            return _json({"code": -1, "msg": f"{filename} 超過大小限制"}, status=413)
+                        await asyncio.to_thread(handle.write, chunk)
+        await asyncio.to_thread(
+            install_weights, staging, fields["name"], fields["description"][:300]
+        )
+        data = await asyncio.to_thread(musetalk_weights_snapshot, state.config)
+        return _json({"code": 0, "msg": "ok", "data": data})
+    except ValueError as exc:
+        return _json({"code": -1, "msg": str(exc)}, status=400)
+    except Exception:
+        logger.exception("新增 MuseTalk 權重失敗")
+        return _json({"code": -1, "msg": "新增 MuseTalk 權重失敗，請查看伺服器日誌"}, status=500)
+    finally:
+        # A published upload has been renamed away, so this finds nothing.
+        if staging is not None:
+            await asyncio.to_thread(discard_staging, staging)
+
+
+async def remove_musetalk_weights(request):
+    if not state.config:
+        return _json({"code": -1, "msg": "服務尚未就緒"}, status=503)
+    try:
+        data = await asyncio.to_thread(
+            delete_musetalk_weights,
+            state.config,
+            request.match_info.get("weights_id", ""),
+            pending_id=pending_payload("MuseTalk 權重").get("weights", ""),
+        )
+        return _json({"code": 0, "msg": "ok", "data": data})
+    except SettingsError as exc:
+        return _json({"code": -1, "msg": exc.message}, status=exc.status)
+    except Exception:
+        logger.exception("刪除 MuseTalk 權重失敗")
+        return _json({"code": -1, "msg": "刪除 MuseTalk 權重失敗，請查看伺服器日誌"}, status=500)
+
+
+async def archived_musetalk_weights(request):
+    if not state.config:
+        return _json({"code": -1, "msg": "服務尚未就緒"}, status=503)
+    items = await asyncio.to_thread(list_archived_weights)
+    return _json({"code": 0, "data": {"items": items}})
+
+
+async def _change_weights_bin(request, change):
+    if not state.config:
+        return _json({"code": -1, "msg": "服務尚未就緒"}, status=503)
+    try:
+        await asyncio.to_thread(change, request.match_info.get("archive_name", ""))
+        data = await asyncio.to_thread(musetalk_weights_snapshot, state.config)
+        return _json({"code": 0, "msg": "ok", "data": data})
+    except ValueError as exc:
+        return _json({"code": -1, "msg": str(exc)}, status=409)
+    except Exception:
+        logger.exception("MuseTalk 權重回收桶操作失敗")
+        return _json({"code": -1, "msg": "回收桶操作失敗，請查看伺服器日誌"}, status=500)
+
+
+async def restore_archived_musetalk_weights(request):
+    return await _change_weights_bin(request, restore_weights)
+
+
+async def purge_archived_musetalk_weights(request):
+    return await _change_weights_bin(request, purge_weights)
+
+
 async def set_video_output(request):
     if not state.config:
         return _json({"code": -1, "msg": "服務尚未就緒"}, status=503)
@@ -571,6 +707,7 @@ async def import_avatar(request):
         avatar_id = ""
         overwrite = False
         green_screen = False
+        face_detector = S3FD
         quality = None
         video_path = None
         original_name = "upload.mp4"
@@ -587,6 +724,8 @@ async def import_avatar(request):
                 overwrite = (await part.text()).strip().lower() in {"1", "true", "yes"}
             elif part.name == "green_screen":
                 green_screen = (await part.text()).strip().lower() in {"1", "true", "yes"}
+            elif part.name == "face_detector":
+                face_detector = (await part.text()).strip() or S3FD
             elif part.name == "quality":
                 raw = (await part.text()).strip()
                 if not raw:
@@ -630,6 +769,7 @@ async def import_avatar(request):
             session_count=_active_session_count(),
             quality=quality,
             green_screen=green_screen,
+            face_detector=face_detector,
         )
         return _json({"code": 0, "msg": "ok", "data": job.to_dict()})
     except SettingsError as exc:

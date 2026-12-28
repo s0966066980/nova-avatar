@@ -19,6 +19,12 @@ from src.avatars.catalog import (
 )
 from src.avatars.mouth_quality import QualityError, apply_quality_to_model, quality_from_model
 from src.avatars.video_output import output_dimensions
+from src.avatars.weights import (
+    delete_weights,
+    list_archived_weights,
+    list_weights,
+    weights_files,
+)
 from src.server.settings.common import (
     _SWITCH_LOCK,
     SettingsError,
@@ -127,6 +133,76 @@ def apply_avatar(config, engine: str, avatar_id: str, *, session_count: int) -> 
         lock.release()
 
 
+def musetalk_weights_snapshot(config) -> Dict[str, Any]:
+    """Return active, available, and archived MuseTalk UNet weights."""
+    return {
+        "active": str(getattr(getattr(config.model, "musetalk", None), "weights", "") or ""),
+        "items": list_weights(),
+        "archived": list_archived_weights(),
+    }
+
+
+def apply_musetalk_weights(config, weights_id: Any, *, session_count: int) -> Dict[str, Any]:
+    """Switch every MuseTalk avatar to another set of UNet weights."""
+    if not isinstance(weights_id, str):
+        raise SettingsError("找不到這組 MuseTalk 權重")
+    if weights_id != "":
+        try:
+            weights_files(weights_id)
+        except ValueError as exc:
+            raise SettingsError(str(exc)) from exc
+
+    from src.server.state import state
+
+    in_use = config.model.type == "musetalk"
+    if weights_id == config.model.musetalk.weights and (not in_use or state.model_ready):
+        return musetalk_weights_snapshot(config)
+    if session_count > 0:
+        raise SettingsError(
+            "請先斷開當前連線，再切換 MuseTalk 權重",
+            status=409,
+            extra={"sessions": session_count, "need_disconnect": True},
+        )
+    lock = resolve_dep("_SWITCH_LOCK", _SWITCH_LOCK)
+    if not lock.acquire(blocking=False):
+        raise SettingsError("正在切換數字人，請稍候", status=409)
+    try:
+        if in_use:
+            resolve_dep("_reload_avatar", _reload_avatar)(
+                config, "musetalk", config.model.avatar_id, weights_id=weights_id
+            )
+        else:
+            # Another engine is loaded; the choice takes effect with MuseTalk.
+            previous = config.model.musetalk.weights
+            config.model.musetalk.weights = weights_id
+            try:
+                persist_overrides(config)
+            except Exception:
+                config.model.musetalk.weights = previous
+                raise
+    finally:
+        lock.release()
+    return musetalk_weights_snapshot(config)
+
+
+def delete_musetalk_weights(config, weights_id: str, *, pending_id: str) -> Dict[str, Any]:
+    """Move an unused custom set of UNet weights to the recycle bin."""
+    lock = resolve_dep("_SWITCH_LOCK", _SWITCH_LOCK)
+    if not lock.acquire(blocking=False):
+        raise SettingsError("正在切換數字人，請稍候", status=409)
+    try:
+        active = str(getattr(getattr(config.model, "musetalk", None), "weights", "") or "")
+        if weights_id == "" or weights_id in (active, pending_id):
+            raise SettingsError("原始、使用中或等待套用的權重不能刪除，請先改用其他權重", status=409)
+        try:
+            delete_weights(weights_id)
+        except ValueError as exc:
+            raise SettingsError(str(exc), status=404) from exc
+    finally:
+        lock.release()
+    return musetalk_weights_snapshot(config)
+
+
 def apply_mouth_quality(config, params: Dict[str, Any]) -> Dict[str, Any]:
     """Validate and persist mouth paste-back / character-build quality settings."""
     try:
@@ -137,7 +213,9 @@ def apply_mouth_quality(config, params: Dict[str, Any]) -> Dict[str, Any]:
     return quality
 
 
-def _reload_avatar(config, engine: str, avatar_id: str) -> Dict[str, Any]:
+def _reload_avatar(
+    config, engine: str, avatar_id: str, *, weights_id: str | None = None
+) -> Dict[str, Any]:
     from src.avatars.factory import load_avatar_data, prepare_avatar_model
     from src.scene.service import scene_service
     from src.server.state import state
@@ -151,12 +229,15 @@ def _reload_avatar(config, engine: str, avatar_id: str) -> Dict[str, Any]:
         config.model.type != engine
         or state.model is None
     )
+    load_model = type_changed or weights_id is not None
+    if weights_id is not None:
+        pending.model.musetalk.weights = weights_id
     old_settings = deepcopy(config.model)
     scene_changed = False
 
     state.switching = True
     try:
-        if type_changed:
+        if load_model:
             new_model, new_avatar = prepare_avatar_model(pending)
         else:
             new_model, new_avatar = state.model, load_avatar_data(pending)
@@ -166,13 +247,15 @@ def _reload_avatar(config, engine: str, avatar_id: str) -> Dict[str, Any]:
         apply_engine_paths(config, engine, avatar_id)
         config.model.type = engine
         config.model.avatar_id = avatar_id
+        if weights_id is not None:
+            config.model.musetalk.weights = weights_id
         persist_overrides(config)
 
         old_model, old_avatar = state.model, state.avatar
         state.model, state.avatar = new_model, new_avatar
         state.model_ready = new_avatar is not None and new_model is not None
 
-        if type_changed and old_model is not new_model:
+        if load_model and old_model is not new_model:
             del old_model, old_avatar
             resolve_dep("_release_gpu_resources", _release_gpu_resources)(clear_state=False)
 

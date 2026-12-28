@@ -243,6 +243,19 @@ def create_app():
     app.router.add_get("/api/llm/rules", routes.get_llm_rules)
     app.router.add_put("/api/llm/rules", routes.set_llm_rules)
     app.router.add_post("/api/avatar", routes.set_avatar)
+    app.router.add_get("/api/avatar/musetalk/weights", routes.get_musetalk_weights)
+    app.router.add_post("/api/avatar/musetalk/weights", routes.set_musetalk_weights)
+    app.router.add_post("/api/avatar/musetalk/weights/upload", routes.upload_musetalk_weights)
+    app.router.add_get("/api/avatar/musetalk/weights/deleted", routes.archived_musetalk_weights)
+    app.router.add_post(
+        "/api/avatar/musetalk/weights/deleted/{archive_name}/restore",
+        routes.restore_archived_musetalk_weights,
+    )
+    app.router.add_delete(
+        "/api/avatar/musetalk/weights/deleted/{archive_name}",
+        routes.purge_archived_musetalk_weights,
+    )
+    app.router.add_delete("/api/avatar/musetalk/weights/{weights_id}", routes.remove_musetalk_weights)
     app.router.add_post("/api/avatar/quality", routes.set_mouth_quality)
     app.router.add_post("/api/avatar/output", routes.set_video_output)
     app.router.add_get("/api/vad", routes.get_vad_settings)
