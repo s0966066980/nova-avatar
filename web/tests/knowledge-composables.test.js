@@ -101,3 +101,21 @@ test('models: local models get dimension overrides', async () => {
   await models.loadModels()
   assert.deepEqual({ ...models.localOverrides.l }, { dim: 768, pooling: 'mean' })
 })
+
+test('單庫或批次重建只要有文件失敗，就要清除舊成功提示並顯示失敗數', async () => {
+  const ds = { id: 'one', name: '展館', needs_reindex: true }
+  const feedback = useWorkbenchFeedback()
+  const api = {
+    reindexDataset: async () => ({ dataset: ds, indexed_documents: 1, failed_documents: 2 }),
+    reindexAll: async () => ({ datasets: [ds], indexed_documents: 0, failed_documents: 3 }),
+    getStatus: async () => ({ ready: true })
+  }
+  const data = useKnowledgeData({ feedback, api })
+  feedback.setNotice('完成')
+  await data.reindexDataset(ds)
+  assert.equal(feedback.notice.value, '')
+  assert.match(feedback.errorSummary.value.message, /失敗 2 份/)
+  await data.reindexAllDatasets()
+  assert.equal(feedback.notice.value, '')
+  assert.match(feedback.errorSummary.value.message, /失敗 3 份/)
+})

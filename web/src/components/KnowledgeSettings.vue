@@ -47,7 +47,7 @@
               </span>
             </label>
             <div v-if="dataset.needs_reindex" class="rag-alert rag-reindex-alert" role="status">
-              <span>此知識庫嵌入模型與目前設定不符，需重建索引後才能檢索。</span>
+              <span>此知識庫索引不完整或嵌入模型不符，需重建索引後才能檢索。</span>
               <button type="button" :disabled="disabled" @click="emit('open-workbench')">前往工作台重建</button>
             </div>
           </div>

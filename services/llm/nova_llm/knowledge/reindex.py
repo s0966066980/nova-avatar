@@ -51,6 +51,10 @@ class Reindexer:
 
             old_dim = int(dataset.get("embedding_dim") or 0)
             dims = {emb.dim, old_dim}
+            # Persist before the first destructive write. A restart or switching
+            # back to the old model must not make a partial index searchable.
+            dataset["index_incomplete"] = True
+            self._registry.save(registry)
             self._index.delete_chunks(dataset_id=request.dataset_id, dims=dims)
 
             indexed_documents = 0
@@ -109,6 +113,7 @@ class Reindexer:
                 total_chunks += chunks
 
             if failed_documents == 0:
+                dataset.pop("index_incomplete", None)
                 dataset["embedding_model"] = emb.model_id
                 dataset["embedding_dim"] = emb.dim
             self._registry.save(registry)

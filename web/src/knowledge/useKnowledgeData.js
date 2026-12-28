@@ -137,6 +137,16 @@ export function useKnowledgeData({ feedback, onStatusUpdated = () => {}, api = k
     }
   }
 
+  function reportReindex(result, success) {
+    if (result.failed_documents > 0) {
+      feedback.clearNotice()
+      setErrorSummary('索引重建未完成',
+        `成功 ${result.indexed_documents ?? 0} 份，失敗 ${result.failed_documents} 份。請檢查失敗文件並重新建立索引。`)
+    } else {
+      setNotice(success)
+    }
+  }
+
   async function reindexDataset(ds) {
     reindexingDatasetIds.add(ds.id)
     clearErrorSummary()
@@ -148,7 +158,7 @@ export function useKnowledgeData({ feedback, onStatusUpdated = () => {}, api = k
       if (selectedDatasetId.value === ds.id) {
         await loadDocuments(ds.id)
       }
-      setNotice(`已完成「${ds.name}」索引重建（${result.indexed_documents ?? 0} 份文件、${result.chunk_count ?? 0} 片段）。`)
+      reportReindex(result, `已完成「${ds.name}」索引重建（${result.indexed_documents ?? 0} 份文件、${result.chunk_count ?? 0} 片段）。`)
       await loadStatus()
     } catch (error) {
       setErrorSummary('重建索引失敗', error.message)
@@ -171,7 +181,7 @@ export function useKnowledgeData({ feedback, onStatusUpdated = () => {}, api = k
       if (selectedDatasetId.value) {
         await loadDocuments(selectedDatasetId.value)
       }
-      setNotice(`已完成 ${result.reindexed_datasets ?? 0} 個知識庫批次重建索引。`)
+      reportReindex(result, `已完成 ${result.reindexed_datasets ?? 0} 個知識庫批次重建索引。`)
       await loadStatus()
     } catch (error) {
       setErrorSummary('批次重建索引失敗', error.message)

@@ -126,7 +126,7 @@
           </div>
 
           <div v-if="ds.needs_reindex" class="kw-reindex-strip" role="status">
-            <span>嵌入模型不符，需重建索引後才能檢索。</span>
+            <span>索引不完整或嵌入模型不符，需重建索引後才能檢索。</span>
             <button
               type="button"
               class="kw-btn small primary"

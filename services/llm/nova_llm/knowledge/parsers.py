@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 
 from docx import Document as DocxDocument
+from docx.text.paragraph import Paragraph
 from haystack import Document
 from haystack.components.preprocessors import DocumentSplitter
 from pypdf import PdfReader
@@ -93,13 +94,14 @@ def _parse_docx(data: bytes) -> str:
     try:
         doc = DocxDocument(io.BytesIO(data))
         parts: list[str] = []
-        for paragraph in doc.paragraphs:
-            text = paragraph.text.strip()
-            if text:
-                level = _docx_heading_level(paragraph)
-                parts.append(f"{'#' * level} {text}" if level else text)
-        for table in doc.tables:
-            for row in table.rows:
+        for block in doc.iter_inner_content():
+            if isinstance(block, Paragraph):
+                text = block.text.strip()
+                if text:
+                    level = _docx_heading_level(block)
+                    parts.append(f"{'#' * level} {text}" if level else text)
+                continue
+            for row in block.rows:
                 cells = [cell.text.strip() for cell in row.cells if cell.text.strip()]
                 if cells:
                     parts.append(" | ".join(cells))

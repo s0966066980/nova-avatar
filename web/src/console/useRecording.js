@@ -10,95 +10,60 @@ export function useRecording({ sessionId, showNotification, t }) {
   const isRecording = ref(false)
   const lastRecordFile = ref(null)  // 最後一次錄製的檔案資訊
 
-  // The server discards an unfinished recording when its session ends.
+  let pending = null
+
+  // Old responses must never change the state of a reconnected console.
   watch(sessionId, () => {
+    pending = null
     if (!isRecording.value) return
     isRecording.value = false
     showNotification(t('notifications.recordInterrupted'), 'warning')
-  })
+  }, { flush: 'sync' })
 
-  const startRecord = async () => {
+  async function record(start) {
     if (!sessionId.value) {
-      console.error('無法錄製：sessionId 為空')
       showNotification(t('notifications.connectFirst'), 'warning')
       return
     }
-
-    console.log('🔴 開始錄製，sessionId:', sessionId.value)
-
+    if (pending) return
+    const request = Symbol()
+    pending = request
+    const failure = start ? 'notifications.recordStartFailed' : 'notifications.recordStopFailed'
     try {
       const response = await fetch('/record', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          type: 'start_record',
-          sessionid: sessionId.value
-        })
+        body: JSON.stringify({ type: start ? 'start_record' : 'end_record', sessionid: sessionId.value })
       })
-
-      console.log('錄製請求響應狀態:', response.status)
-
-      if (response.ok) {
-        const data = await response.json()
-        console.log('錄製開始成功:', data)
-        isRecording.value = true
+      if (!response.ok) {
+        if (!start && pending === request) isRecording.value = false
+        throw Error(String(response.status))
+      }
+      const data = await response.json()
+      if (pending !== request) return
+      if (data.code && data.code !== 0) {
+        if (!start) isRecording.value = false
+        throw Error(data.msg || String(data.code))
+      }
+      isRecording.value = start
+      if (start) {
         showNotification(t('notifications.recordStart'), 'success')
+      } else if (data.filename) {
+        lastRecordFile.value = { filename: data.filename, filepath: data.filepath }
+        showNotification(t('notifications.recordStop'), 'success')
       } else {
-        const errorText = await response.text()
-        console.error('錄製開始失敗:', response.status, errorText)
-        showNotification(`${t('notifications.recordStartFailed')}: ${response.status}`, 'error')
+        showNotification(t('notifications.recordSaveFailed'), 'error')
       }
     } catch (error) {
-      console.error('Failed to start recording:', error)
-      showNotification(`${t('notifications.recordStartFailed')}: ${error.message}`, 'error')
+      if (pending !== request) return
+      showNotification(`${t(failure)}: ${error.message}`, 'error')
+    } finally {
+      if (pending === request) pending = null
     }
   }
 
-  const stopRecord = async () => {
-    if (!sessionId.value) {
-      console.error('無法停止錄製：sessionId 為空')
-      return
-    }
-
-    console.log('⏹️ 停止錄製，sessionId:', sessionId.value)
-
-    try {
-      const response = await fetch('/record', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          type: 'end_record',
-          sessionid: sessionId.value
-        })
-      })
-
-      console.log('停止錄製響應狀態:', response.status)
-
-      if (response.ok) {
-        const data = await response.json()
-        console.log('錄製停止成功:', data)
-        isRecording.value = false
-
-        // 儲存檔案資訊
-        if (data.filename) {
-          lastRecordFile.value = {
-            filename: data.filename,
-            filepath: data.filepath
-          }
-          showNotification(t('notifications.recordStop'), 'success')
-        } else {
-          showNotification(t('notifications.recordStopSimple'), 'success')
-        }
-      } else {
-        const errorText = await response.text()
-        console.error('停止錄製失敗:', response.status, errorText)
-        showNotification(`${t('notifications.recordStopFailed')}: ${response.status}`, 'error')
-      }
-    } catch (error) {
-      console.error('Failed to stop recording:', error)
-      showNotification(`${t('notifications.recordStopFailed')}: ${error.message}`, 'error')
-    }
-  }
+  const startRecord = () => record(true)
+  const stopRecord = () => record(false)
 
   const downloadRecord = async () => {
     if (!lastRecordFile.value) {

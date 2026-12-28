@@ -4,14 +4,14 @@
 # Existing third-party author notices remain applicable.
 
 import os
-import cv2
+import torch
 from torch.utils.model_zoo import load_url
 
 from ..core import FaceDetector
 
 from .net_s3fd import s3fd
-from .bbox import *
-from .detect import *
+from .bbox import nms
+from .detect import detect
 
 models_urls = {
     's3fd': 'https://www.adrianbulat.com/downloads/python-fan/s3fd-619a316812.pth',
@@ -42,14 +42,6 @@ class SFDDetector(FaceDetector):
         bboxlist = [x for x in bboxlist if x[-1] > 0.5]
 
         return bboxlist
-
-    def detect_from_batch(self, images):
-        bboxlists = batch_detect(self.face_detector, images, device=self.device)
-        keeps = [nms(bboxlists[:, i, :], 0.3) for i in range(bboxlists.shape[1])]
-        bboxlists = [bboxlists[keep, i, :] for i, keep in enumerate(keeps)]
-        bboxlists = [[x for x in bboxlist if x[-1] > 0.5] for bboxlist in bboxlists]
-
-        return bboxlists
 
     @property
     def reference_scale(self):

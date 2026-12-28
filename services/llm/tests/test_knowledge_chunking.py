@@ -128,3 +128,15 @@ def test_word_headings_split_like_markdown_ones():
 
     assert split_by_heading(parse_document_bytes("手冊.docx", data.getvalue())) == [
         "展館手冊 > 票價\n全票 280 元。"]
+
+
+def test_word_tables_stay_under_their_own_headings():
+    doc = DocxDocument()
+    doc.add_heading("展館票價", 1)
+    doc.add_table(rows=1, cols=1).cell(0, 0).text = "全票 100 元"
+    doc.add_heading("接駁車", 1)
+    doc.add_paragraph("免費搭乘")
+    data = BytesIO()
+    doc.save(data)
+    text = parse_document_bytes("導覽.docx", data.getvalue())
+    assert split_by_heading(text) == ["展館票價\n全票 100 元", "接駁車\n免費搭乘"]

@@ -15,6 +15,7 @@ import os
 import shutil
 import threading
 from collections.abc import Callable
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -202,8 +203,9 @@ class DocumentOperations:
             if self._registry.dataset_needs_reindex(dataset, emb):
                 if dataset.get("documents"):
                     raise KnowledgeError(
-                        "此知識庫的嵌入模型與目前設定不符，請先執行重建索引後再上傳文件"
+                        "此知識庫索引不完整或嵌入模型與目前設定不符，請先執行重建索引後再上傳文件"
                     )
+                dataset.pop("index_incomplete", None)
                 dataset["embedding_model"] = emb.model_id
                 dataset["embedding_dim"] = emb.dim
 
@@ -349,7 +351,7 @@ class DocumentOperations:
             # Cases 2 & 3 require re-indexing into the active embedding space.
             if self._registry.dataset_needs_reindex(dataset, emb):
                 raise KnowledgeError(
-                    "此知識庫的嵌入模型與目前設定不符，請先執行重建索引後再更新文件"
+                    "此知識庫索引不完整或嵌入模型與目前設定不符，請先執行重建索引後再更新文件"
                 )
 
             old_name = str(doc_record["name"])
@@ -374,36 +376,42 @@ class DocumentOperations:
                     emb=emb,
                 )
 
-            dims = {emb.dim, int(dataset.get("embedding_dim") or 0)}
-            self._index.delete_chunks(
-                dataset_id=request.dataset_id,
-                document_id=request.document_id,
-                dims=dims,
-            )
-            if embedded_docs:
-                store = self._index.store(emb.dim)
-                store.write_documents(embedded_docs)
+            store = self._index.store(emb.dim)
+            filters = scope_filter(request.dataset_id, request.document_id)
+            previous = store.filter_documents(filters=filters)
 
-            new_stored_rel = self._swap_stored_file(
-                request,
-                new_ext=new_ext,
-                raw_bytes=replacement.raw_bytes,
-                old_stored_path=old_stored_path,
-                old_name=old_name,
-            )
+            def restore_vectors():
+                store.delete_by_filter(filters=filters)
+                if previous:
+                    store.write_documents(previous)
 
-            chunk_count = len(embedded_docs)
-            doc_record["name"] = display_name
-            doc_record["stored_rel"] = new_stored_rel
-            doc_record["size_bytes"] = len(replacement.raw_bytes)
-            doc_record["chunk_count"] = chunk_count
-            if not text:
-                doc_record["status"] = "empty"
-                doc_record["error"] = _empty_text_error(new_ext)
-            else:
-                doc_record["status"] = "ready" if chunk_count > 0 else "empty"
-                doc_record["error"] = ""
+            # The on-disk guard survives an interrupted update or failed rollback.
+            dataset["index_incomplete"] = True
             self._registry.save(registry)
+            rollback = ExitStack()
+            try:
+                rel = self._swap_stored_file(
+                    request, new_ext=new_ext, raw_bytes=replacement.raw_bytes,
+                    old_stored_path=old_stored_path, old_name=old_name, rollback=rollback,
+                )
+                rollback.callback(restore_vectors)
+                store.delete_by_filter(filters=filters)
+                if embedded_docs:
+                    store.write_documents(embedded_docs)
+                doc_record.update(
+                    name=display_name, stored_rel=rel,
+                    size_bytes=len(replacement.raw_bytes), chunk_count=len(embedded_docs),
+                    status="ready" if embedded_docs else "empty",
+                    error="" if text else _empty_text_error(new_ext),
+                )
+                dataset.pop("index_incomplete")
+                self._registry.save(registry)
+            except Exception as exc:
+                rollback.close()
+                original = self._registry.load()
+                original["datasets"][request.dataset_id].pop("index_incomplete", None)
+                self._registry.save(original)
+                raise KnowledgeError("文件更新失敗，已還原原始內容。", status_code=500) from exc
             return self._registry.document_summary(doc_record)
 
     def _rename_only(
@@ -496,44 +504,33 @@ class DocumentOperations:
         raw_bytes: bytes,
         old_stored_path: Path | None,
         old_name: str,
+        rollback: ExitStack,
     ) -> str:
-        """Write the new file, archiving the previous one; returns the new ``stored_rel``.
-
-        Order is write tmp -> archive -> os.replace so no user content is lost.
-        """
-        new_stored_rel = f"{request.dataset_id}/{request.document_id}{new_ext}"
-        new_stored_path = self._registry.files_dir / new_stored_rel
-        new_stored_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp_file = new_stored_path.with_name(f".{new_stored_path.name}.tmp")
+        """Archive the original and restore it if the index or registry write fails."""
+        rel = f"{request.dataset_id}/{request.document_id}{new_ext}"
+        path = self._registry.files_dir / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f".{path.name}.tmp")
+        backup = None
         try:
-            with tmp_file.open("wb") as handle:
+            with tmp.open("wb") as handle:
                 handle.write(raw_bytes)
                 handle.flush()
                 os.fsync(handle.fileno())
             if old_stored_path is not None and old_stored_path.is_file():
-                if old_stored_path == new_stored_path:
-                    # Archive previous version before atomic replacement so no user content is lost.
-                    self._registry.archive(
-                        old_stored_path,
-                        request.document_id,
-                        name=old_name,
-                        copy=True,
-                    )
-                    os.replace(tmp_file, new_stored_path)
-                else:
-                    os.replace(tmp_file, new_stored_path)
-                    self._registry.archive(
-                        old_stored_path,
-                        request.document_id,
-                        name=old_name,
-                        copy=False,
-                    )
-            else:
-                os.replace(tmp_file, new_stored_path)
-        except Exception:
-            tmp_file.unlink(missing_ok=True)
-            raise
-        return new_stored_rel
+                backup = self._registry.archive(
+                    old_stored_path, request.document_id, name=old_name, copy=True,
+                )
+            os.replace(tmp, path)
+            if old_stored_path != path or backup is None:
+                rollback.callback(path.unlink, missing_ok=True)
+            if backup is not None:
+                rollback.callback(os.replace, backup, old_stored_path)
+                if old_stored_path != path:
+                    old_stored_path.unlink()
+            return rel
+        finally:
+            tmp.unlink(missing_ok=True)
 
     def get_document_chunks(self, query: DocumentChunksQuery) -> DocumentChunks:
         with self._lock:

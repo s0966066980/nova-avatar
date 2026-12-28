@@ -73,3 +73,45 @@ test('沒有錄影檔時下載會警告', async (t) => {
   await api.downloadRecord()
   assert.deepEqual(messages, [['notifications.noRecordFile', 'warning']])
 })
+
+test('舊連線的錄製回應不得改變新連線的狀態', async t => {
+  let finish
+  const { api, messages, session } = setup(t, { respond: () => new Promise(r => { finish = r }) })
+  const start = api.startRecord()
+  session.value = 8
+  finish({ ok: true, json: async () => ({ code: 0 }) })
+  await start
+  assert.equal(api.isRecording.value, false)
+  assert.deepEqual(messages, [])
+})
+
+test('舊連線停止錄製的結果不能結束新錄影或取代下載檔', async t => {
+  let finish
+  let count = 0
+  const { api, messages, session } = setup(t, { respond: () => ++count === 2
+    ? new Promise(r => { finish = r })
+    : { ok: true, json: async () => ({ code: 0 }) } })
+  await api.startRecord()
+  const stop = api.stopRecord()
+  session.value = 8
+  await api.startRecord()
+  finish({ ok: true, json: async () => ({ filename: 'old.mp4' }) })
+  await stop
+  assert.equal(api.isRecording.value, true)
+  assert.equal(api.lastRecordFile.value, null)
+  assert.equal(messages.at(-1)[0], 'notifications.recordStart')
+})
+
+test('停止錄影若未產生影片，顯示錯誤並結束錄影狀態', async t => {
+  let response
+  const { api, messages } = setup(t, { respond: () => response })
+  for (const result of [{ ok: false, status: 500 }, { ok: true, json: async () => ({ code: 0 }) }]) {
+    response = { ok: true, json: async () => ({ code: 0 }) }
+    await api.startRecord()
+    response = result
+    await api.stopRecord()
+    assert.equal(api.isRecording.value, false)
+    assert.equal(api.lastRecordFile.value, null)
+    assert.equal(messages.at(-1)[1], 'error')
+  }
+})

@@ -140,3 +140,33 @@ test('stop 之後才回來的就緒結果不啟動任何東西', async (t) => {
   t.mock.timers.tick(120000)
   assert.equal(pending.length, before)
 })
+
+test('後端失去就緒狀態、離線或 HTTP 失敗時清除過期狀態，恢復時可再連線', async t => {
+  const health = { current: { ready: true, model_ready: true, llm_full_gpu: false } }
+  const { api } = setup(t, health)
+  const online = globalThis.fetch
+  for (const offline of [
+    async () => ({ ok: true, json: async () => ({ ready: false, model_ready: true }) }),
+    async () => ({ ok: false }),
+    async () => { throw Error('offline') }
+  ]) {
+    globalThis.fetch = online
+    assert.equal(await api.checkBackendReady(), true)
+    globalThis.fetch = offline
+    assert.equal(await api.checkBackendReady(), false)
+    assert.equal(api.backendReady.value, false)
+    assert.equal(api.modelReady.value, false)
+    assert.equal(api.llmPartialGpu.value, false)
+  }
+})
+
+test('過期的就緒回應不得蓋掉後來的離線狀態', async t => {
+  const { api, pending, release } = setupDeferred(t)
+  const first = api.checkBackendReady()
+  const second = api.checkBackendReady()
+  pending[1]({ ok: false })
+  await second
+  await release(0)
+  await first
+  assert.equal(api.backendReady.value, false)
+})

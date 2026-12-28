@@ -1164,3 +1164,98 @@ def test_the_match_threshold_follows_the_embedding_model_unless_configured(monke
     assert config.threshold_for("unmeasured-model") == 0.2
     monkeypatch.setenv("NOVA_KNOWLEDGE_SIMILARITY_THRESHOLD", "0.1")
     assert KnowledgeConfig.from_environment().threshold_for("bge-m3") == 0.1
+
+
+def test_long_chinese_filename_can_be_archived(tmp_path, embedding_server):
+    service = _make_service(tmp_path, embedding_server)
+    try:
+        ds = asyncio.run(service.create_dataset(CreateDatasetRequest(name="展館")))
+        doc = asyncio.run(service.create_text_document(CreateTextDocumentRequest(
+            dataset_id=ds.id, name="票" * 75 + ".md", content="舊票價",
+        )))
+        result = asyncio.run(service.update_document(UpdateDocumentRequest(
+            dataset_id=ds.id, document_id=doc.id, content="新票價",
+        )))
+        assert result.name == doc.name
+        backup, = (tmp_path / "knowledge" / ".deleted").glob("*.md")
+        assert backup.read_text() == "舊票價"
+        chunks = asyncio.run(service.get_document_chunks(DocumentChunksQuery(
+            dataset_id=ds.id, document_id=doc.id,
+        )))
+        assert chunks.chunks[0].content == "新票價"
+    finally:
+        service.close()
+
+
+@pytest.mark.parametrize("failure", ["archive", "vectors", "registry"])
+def test_failed_update_restores_document_and_vectors(tmp_path, embedding_server, monkeypatch, failure):
+    service = _make_service(tmp_path, embedding_server)
+    original = "展館票價 100 元"
+    try:
+        ds = asyncio.run(service.create_dataset(CreateDatasetRequest(name="展館")))
+        doc = asyncio.run(service.create_text_document(CreateTextDocumentRequest(
+            dataset_id=ds.id, name="票價.md", content=original,
+        )))
+        ids = dict(dataset_id=ds.id, document_id=doc.id)
+        owner, method = {
+            "archive": (service._registry, "archive"),
+            "vectors": (service._index.store(32), "write_documents"),
+            "registry": (service._registry, "save"),
+        }[failure]
+        real = getattr(owner, method)
+
+        def fail_once(*args, **kwargs):
+            if failure == "registry" and args[0]["datasets"][ds.id].get("index_incomplete"):
+                return real(*args, **kwargs)
+            monkeypatch.setattr(owner, method, real)
+            if failure == "vectors":
+                real(*args, **kwargs)
+            raise OSError("disk error")
+
+        monkeypatch.setattr(owner, method, fail_once)
+        with pytest.raises(KnowledgeError, match="已還原"):
+            asyncio.run(service.update_document(UpdateDocumentRequest(
+                **ids, name="票價.txt" if failure == "registry" else "票價.md", content="全票 200 元",
+            )))
+    finally:
+        service.close()
+
+    service = _make_service(tmp_path, embedding_server)
+    try:
+        content = asyncio.run(service.get_document_content(DocumentContentQuery(**ids)))
+        assert (content.name, content.content) == ("票價.md", original)
+        result = asyncio.run(service.retrieve(RetrievalRequest(question=original, dataset_ids=(ds.id,))))
+        assert [item.content for item in result.sources] == [original]
+    finally:
+        service.close()
+
+
+def test_partial_reindex_blocks_the_old_model_until_repaired(tmp_path, embedding_server):
+    service = _make_service(tmp_path, embedding_server)
+    try:
+        ds = asyncio.run(service.create_dataset(CreateDatasetRequest(name="展館")))
+        for name in ("A", "B"):
+            doc = asyncio.run(service.create_text_document(CreateTextDocumentRequest(
+                dataset_id=ds.id, name=name + ".md", content=name + " 館導覽",
+            )))
+    finally:
+        service.close()
+    missing = tmp_path / "knowledge" / "files" / ds.id / f"{doc.id}.md"
+    missing.rename(tmp_path / "held.md")
+    service = _make_service(tmp_path, embedding_server, model="other", dim=32)
+    try:
+        result = asyncio.run(service.reindex_dataset(ReindexDatasetRequest(dataset_id=ds.id)))
+        assert (result.indexed_documents, result.failed_documents) == (1, 1)
+    finally:
+        service.close()
+    service = _make_service(tmp_path, embedding_server)
+    try:
+        assert asyncio.run(service.list_datasets()).datasets[0].needs_reindex
+        query = RetrievalRequest(question="A 館導覽", dataset_ids=(ds.id,))
+        with pytest.raises(KnowledgeError, match="重建索引"):
+            asyncio.run(service.retrieve(query))
+        (tmp_path / "held.md").rename(missing)
+        assert asyncio.run(service.reindex_all()).indexed_documents == 2
+        assert asyncio.run(service.retrieve(query)).status == "matched"
+    finally:
+        service.close()

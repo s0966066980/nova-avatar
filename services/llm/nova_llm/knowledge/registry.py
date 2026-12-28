@@ -101,7 +101,11 @@ class KnowledgeRegistry:
         stamp = utc_trash_stamp()
         if name:
             safe_name = Path(re.sub(r"[\x00-\x1f\x7f/\\]", "_", name)).name or source.name
-            tail = f"-{safe_name}"
+            # Reserve room for the timestamp, ID and optional collision suffix.
+            suffix = Path(safe_name).suffix
+            limit = 255 - len(f"{stamp}-{item_id}-abcdef-{suffix}".encode())
+            stem = Path(safe_name).stem.encode()[:limit].decode(errors="ignore")
+            tail = f"-{stem}{suffix}"
         else:
             tail = source.suffix if source.is_file() else ""
         base_name = f"{stamp}-{item_id}"
@@ -121,7 +125,9 @@ class KnowledgeRegistry:
     @staticmethod
     def dataset_needs_reindex(record: dict[str, Any], emb: ActiveEmbeddingConfig) -> bool:
         return (
-            record.get("embedding_model") != emb.model_id
+            bool(record.get("index_incomplete"))
+            or any(doc.get("status") == "failed" for doc in record.get("documents", {}).values())
+            or record.get("embedding_model") != emb.model_id
             or int(record.get("embedding_dim") or 0) != emb.dim
         )
 

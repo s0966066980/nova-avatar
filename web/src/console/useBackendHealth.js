@@ -20,27 +20,28 @@ export function useBackendHealth({ showNotification, t }) {
   let healthRefresh = null
   let stopped = false
 
+  let sequence = 0
+  let applied = 0
   const checkBackendReady = async () => {
+    const id = ++sequence
+    let health
     try {
       const response = await fetch('/health')
-      if (response.ok) {
-        const health = readBackendHealth(await response.json())
-        llmPartialGpu.value = health.llmPartialGpu
-        if (health.ready) {
-          backendReady.value = true
-          modelReady.value = health.modelReady
-          console.log('✅ 後端已就緒, model_ready=', modelReady.value)
-          return true
-        }
-      }
+      if (response.ok) health = readBackendHealth(await response.json())
     } catch {
-      console.log('⏳ 等待後端啟動...')
+      // A failed poll also invalidates the previous readiness snapshot.
     }
-    return false
+    if (id <= applied) return false
+    applied = id
+    backendReady.value = Boolean(health?.ready)
+    modelReady.value = backendReady.value && health.modelReady
+    llmPartialGpu.value = backendReady.value && health.llmPartialGpu
+    return backendReady.value
   }
 
   const stop = () => {
     stopped = true
+    applied = sequence
     clearInterval(readyPoll)
     clearTimeout(readyTimeout)
     clearInterval(healthRefresh)
@@ -57,6 +58,7 @@ export function useBackendHealth({ showNotification, t }) {
       // (unmount) or an already running refresh makes it a no-op.
       if (ready && !stopped && healthRefresh === null) {
         clearInterval(readyPoll)
+        clearTimeout(readyTimeout)
         readyPoll = null
         showNotification(t('notifications.backendReady'), 'success')
         // A model switch can move the LLM off the GPU; keep the warning current.

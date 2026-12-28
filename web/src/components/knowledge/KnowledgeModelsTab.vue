@@ -66,7 +66,7 @@
         <div v-if="needsReindexDatasets.length" class="status-banner is-warn kw-reindex-all-banner" role="status">
           <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
           <div class="kw-reindex-all-copy">
-            <strong>有 {{ needsReindexDatasets.length }} 個知識庫使用舊嵌入模型，需重建索引</strong>
+            <strong>有 {{ needsReindexDatasets.length }} 個知識庫需重建索引</strong>
             <p>{{ needsReindexDatasets.map(d => d.name).join('、') }}</p>
           </div>
           <button

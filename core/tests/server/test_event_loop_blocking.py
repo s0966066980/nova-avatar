@@ -247,3 +247,45 @@ def test_switching_the_avatar_does_not_block_the_loop(server, monkeypatch):
                 "/api/avatar", json={"type": "musetalk", "avatar_id": "a"}, headers=same_origin(client)))
             assert response.status == 200
     asyncio.run(run())
+
+
+def test_recordings_finished_in_same_second_keep_both_files(tmp_path, monkeypatch):
+    now = avatar_base.datetime.now()
+    monkeypatch.setattr(avatar_base, "datetime", SimpleNamespace(now=lambda: now))
+    first, _ = recording_avatar(tmp_path, monkeypatch)
+    second, _ = recording_avatar(tmp_path, monkeypatch)
+    fake_merge(monkeypatch)
+    first_path = Path(asyncio.run(first.stop_recording()))
+    first_path.write_bytes(b"first")
+    second_path = Path(asyncio.run(second.stop_recording()))
+    assert first_path != second_path
+    assert first_path.read_bytes() == b"first"
+    assert second_path.read_bytes() == b"merged"
+
+
+def test_record_route_reports_missing_frames_instead_of_reusing_previous_file(server):
+    avatar = bare_avatar()
+    avatar.current_record_file = "old.mp4"
+    state.avatar_streams[SESSION] = session_avatar(avatar)
+
+    async def run():
+        async with access_client() as client:
+            response = await client.post("/record", json={"sessionid": SESSION, "type": "start_record"})
+            assert response.status == 200
+            for _ in range(2):
+                response = await client.post("/record", json={"sessionid": SESSION, "type": "end_record"})
+                body = await response.json()
+                assert response.status >= 400 and body["code"] == -1
+                assert "filename" not in body
+    asyncio.run(run())
+
+
+def test_merge_failure_removes_incomplete_output(tmp_path, monkeypatch):
+    avatar, _ = recording_avatar(tmp_path, monkeypatch)
+
+    async def fail(*args):
+        return 1
+
+    monkeypatch.setattr(avatar_base, "_run_ffmpeg", fail)
+    assert asyncio.run(avatar.stop_recording()) is None
+    assert not list((tmp_path / "records").iterdir())

@@ -38,23 +38,21 @@ async def record(request):
         
         if params['type'] == 'start_record':
             logger.info(f'[錄製API] 開始錄製 sessionid={sessionid}')
-            avatar_stream.start_recording()
+            await asyncio.to_thread(avatar_stream.start_recording)
             logger.info(f'[錄製API] start_recording 呼叫完成，當前 recording 狀態: {avatar_stream.recording}')
             return web.json_response({"code": 0, "msg": "ok"})
         elif params['type'] == 'end_record':
             logger.info(f'[錄製API] 停止錄製 sessionid={sessionid}')
             # Waits for ffmpeg in worker threads and an argv subprocess.
-            await avatar_stream.stop_recording()
-            logger.info(f'[錄製API] stop_recording 呼叫完成')
-            
-            response_data = {"code": 0, "msg": "ok"}
-            if avatar_stream.current_record_file:
-                filename = os.path.basename(avatar_stream.current_record_file)
-                response_data['filename'] = filename
-                response_data['filepath'] = avatar_stream.current_record_file
-                logger.info(f'[錄製API] 返回檔案資訊: {filename}')
-            
-            return web.json_response(response_data)
+            output = await avatar_stream.stop_recording()
+            if not output:
+                return web.json_response(
+                    {"code": -1, "msg": "錄影已停止，但未能儲存影片。"}, status=500
+                )
+            return web.json_response({
+                "code": 0, "msg": "ok", "filename": os.path.basename(output), "filepath": output,
+            })
+        return web.json_response({"code": -1, "msg": "未知的錄影操作。"}, status=400)
     except Exception as e:
         logger.exception('[錄製API] 錄製異常:')
         return web.json_response({"code": -1, "msg": str(e)}, status=500)

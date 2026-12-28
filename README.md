@@ -136,6 +136,8 @@ bash scripts/create_ssl_certs.sh
      --avatar_id musetalk_avatar1 --file /path/to/silent_video.mp4
    ```
 
+   指令只建立新人物素材。若 ID 已存在，請改用其他 ID，以保留原有素材。
+
 4. **TensorRT GPU 加速（選用）**：
 
    ```bash

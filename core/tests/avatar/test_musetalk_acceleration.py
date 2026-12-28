@@ -270,3 +270,58 @@ def test_renderer_limits_output_height_without_stretching_or_upscaling(
         assert [frame.samples for frame in audio.items] == [320, 320]
 
     asyncio.run(run())
+
+
+def test_cli_never_reuses_an_existing_avatar_directory(tmp_path, monkeypatch):
+    from nova_render.musetalk import genavatar_musetalk as cli
+
+    monkeypatch.setattr(cli, "project_root", tmp_path)
+    existing = tmp_path / "data" / "avatars" / "nova"
+    existing.mkdir(parents=True)
+    metadata = existing / "avator_info.json"
+    metadata.write_text("original")
+    for source in (tmp_path, tmp_path / "missing.mp4"):
+        with pytest.raises(FileExistsError):
+            cli.create_musetalk_human(str(source), "nova")
+    assert metadata.read_text() == "original"
+    assert list(existing.iterdir()) == [metadata]
+
+
+def test_cli_publishes_only_finished_material(tmp_path, monkeypatch):
+    from nova_render.musetalk import genavatar_musetalk as cli
+
+    monkeypatch.setattr(cli, "project_root", tmp_path)
+    dest = tmp_path / "data" / "avatars" / "nova"
+    with pytest.raises(FileNotFoundError):
+        cli.create_musetalk_human(str(tmp_path / "missing.mp4"), "nova")
+    with pytest.raises(ValueError):
+        cli.create_musetalk_human(str(tmp_path), "../invalid")
+
+    def build(source, avatar_id, work):
+        from pathlib import Path
+
+        assert not dest.exists()
+        (Path(work) / "avator_info.json").write_text("ready")
+        if fail:
+            raise ValueError("interrupted")
+
+    monkeypatch.setattr(cli, "_build_material", build)
+    fail = True
+    with pytest.raises(ValueError, match="interrupted"):
+        cli.create_musetalk_human(str(tmp_path), "nova")
+    assert not list(dest.parent.iterdir())
+    fail = False
+    cli.create_musetalk_human(str(tmp_path), "nova")
+    assert (dest / "avator_info.json").read_text() == "ready"
+
+
+def test_s3fd_detects_a_single_frame_without_weights():
+    from nova_render.musetalk.utils.preprocessing import SFDDetector
+
+    detector = SFDDetector.__new__(SFDDetector)
+    detector.device = "cpu"
+    detector.face_detector = lambda frame: [
+        torch.tensor([0., 10.]).reshape(1, 2, 1, 1), torch.zeros(1, 4, 1, 1)
+    ]
+    faces = detector.detect_from_image(np.zeros((32, 32, 3), dtype=np.uint8))
+    assert len(faces) == 1 and faces[0][4] > 0.99

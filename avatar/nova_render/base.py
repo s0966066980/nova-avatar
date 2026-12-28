@@ -676,10 +676,19 @@ class BaseAvatar:
         if directory is not None:
             await asyncio.to_thread(shutil.rmtree, directory, ignore_errors=True)
 
+    def _reserve_recording(self) -> Path:
+        RECORDS_DIR.mkdir(parents=True, exist_ok=True)
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        prefix = f'record_{timestamp}_session{self.config.sessionid}_'
+        with tempfile.NamedTemporaryFile(
+            dir=RECORDS_DIR, prefix=prefix, suffix='.mp4', delete=False
+        ) as file:
+            return Path(file.name)
+
     async def stop_recording(self):
         """停止錄製並合併音影片；回傳輸出檔路徑，失敗時為 None。"""
         logger.info(f'[錄製] stop_recording 被呼叫, sessionid={self.config.sessionid}')
-        detached = self._detach_recording()
+        detached = await asyncio.to_thread(self._detach_recording)
         if detached is None:
             logger.warning(f'[錄製] 當前未在錄製狀態，忽略停止請求')
             return None
@@ -691,17 +700,20 @@ class BaseAvatar:
             if not video_file.is_file() or not audio_file.is_file():
                 logger.error(f'[錄製] ffmpeg 未產生暫存檔（可能尚未收到第一幀資料）')
                 return None
-            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            await asyncio.to_thread(RECORDS_DIR.mkdir, parents=True, exist_ok=True)
-            output_file = RECORDS_DIR / f'record_{timestamp}_session{self.config.sessionid}.mp4'
-            returncode = await _run_ffmpeg(
-                '-y', '-i', str(audio_file), '-i', str(video_file),
-                '-c:v', 'copy', '-c:a', 'copy', str(output_file),
-            )
-            if returncode != 0 or not output_file.is_file():
-                logger.error(f'[錄製] ✗ 合併失敗 returncode={returncode}: {output_file}')
+            output_file = await asyncio.to_thread(self._reserve_recording)
+            try:
+                # -y replaces only our exclusively created empty file.
+                returncode = await _run_ffmpeg(
+                    '-y', '-i', str(audio_file), '-i', str(video_file),
+                    '-c:v', 'copy', '-c:a', 'copy', str(output_file),
+                )
+                if returncode != 0 or not output_file.stat().st_size:
+                    logger.error(f'[錄製] ✗ 合併失敗 returncode={returncode}: {output_file}')
+                    output_file.unlink(missing_ok=True)
+                    return None
+            except BaseException:
                 output_file.unlink(missing_ok=True)
-                return None
+                raise
             logger.info(f'[錄製] ✓ 錄製完成! 輸出檔案: {output_file}')
             self.current_record_file = str(output_file)
             return self.current_record_file
@@ -710,7 +722,7 @@ class BaseAvatar:
 
     async def discard_recording(self):
         """Stop an unfinished recording without keeping it (the session is closing)."""
-        detached = self._detach_recording()
+        detached = await asyncio.to_thread(self._detach_recording)
         if detached is None:
             return
         pipes, directory = detached

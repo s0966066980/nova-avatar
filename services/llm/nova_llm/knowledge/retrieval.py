@@ -58,7 +58,7 @@ class Retriever:
             if mismatched:
                 names = "、".join(mismatched)
                 raise KnowledgeError(
-                    f"知識庫（{names}）使用的嵌入模型與目前設定不符，請先至控制台重建索引"
+                    f"知識庫（{names}）索引不完整或嵌入模型與目前設定不符，請先至控制台重建索引"
                 )
 
             query_embedding = self._embed(question, emb)
