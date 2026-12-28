@@ -4,7 +4,6 @@
 """掃描本地數字人素材，判斷引擎型別與預覽圖。"""
 from __future__ import annotations
 
-from importlib.util import find_spec
 
 import json
 import shutil
@@ -20,10 +19,6 @@ ENGINE_META: Dict[str, Dict[str, str]] = {
     "musetalk": {
         "label": "MuseTalk (Supported / Commercial)",
         "description": "MIT code；高質量唇形同步，模型與依賴需另行核對授權",
-    },
-    "feathertalk": {
-        "label": "FeatherTalk",
-        "description": "使用角色專屬權重即時驅動唇形，需要預處理影格與關鍵點",
     },
 }
 
@@ -42,12 +37,6 @@ def avatars_root() -> Path:
     return get_data_dir() / "avatars"
 
 
-def stays_inside(root: Path, *paths: Path) -> bool:
-    """True when every path resolves to a location under ``root`` (symlinks followed)."""
-    base = root.resolve()
-    return all(path.resolve().is_relative_to(base) for path in paths)
-
-
 def detect_avatar_type(avatar_dir: Path) -> Optional[str]:
     """根據目錄內容判斷數字人引擎，無法判斷時回退到目錄名字首。"""
     if not avatar_dir.is_dir():
@@ -55,20 +44,6 @@ def detect_avatar_type(avatar_dir: Path) -> Optional[str]:
 
     if (avatar_dir / "latents.pt").exists() and (avatar_dir / "mask").is_dir():
         return "musetalk"
-
-    if (
-        not avatar_dir.is_symlink()
-        and (avatar_dir / "last.pth").is_file()
-        and (avatar_dir / "full_body_img" / "0.jpg").is_file()
-        and (avatar_dir / "landmarks" / "0.lms").is_file()
-        and stays_inside(
-            avatar_dir,
-            avatar_dir / "last.pth",
-            avatar_dir / "full_body_img",
-            avatar_dir / "landmarks",
-        )
-    ):
-        return "feathertalk"
 
     if avatar_dir.name.lower().startswith("musetalk"):
         return "musetalk"
@@ -83,8 +58,6 @@ def find_preview_image(avatar_dir: Path) -> Optional[Path]:
         candidates.extend(full_imgs.glob("*.[Pp][Nn][Gg]"))
         candidates.extend(full_imgs.glob("*.[Jj][Pp][Gg]"))
         candidates.extend(full_imgs.glob("*.[Jj][Pp][Ee][Gg]"))
-    if not candidates and (avatar_dir / "full_body_img" / "0.jpg").is_file():
-        return avatar_dir / "full_body_img" / "0.jpg"
     if not candidates:
         for pattern in ("*.png", "*.jpg", "*.jpeg", "full_imgs/*.png"):
             candidates.extend(avatar_dir.glob(pattern))
@@ -160,7 +133,10 @@ def restore_avatar(archive_name: str) -> str:
     destination = avatars_root() / avatar_id
     if destination.exists() or destination.is_symlink():
         raise ValueError("同名數字人已存在，無法復原")
-    shutil.move(str(avatars_root() / ".deleted" / archive_name), str(destination))
+    source = avatars_root() / ".deleted" / archive_name
+    if detect_avatar_type(source) is None:
+        raise ValueError("封存素材的推理引擎已不支援，無法復原")
+    shutil.move(str(source), str(destination))
     return avatar_id
 
 
@@ -212,17 +188,11 @@ def engine_ready(engine: str, characters: Optional[List[Dict[str, Any]]] = None)
     has_character = any(item["type"] == engine for item in characters)
     weights_ok, reason = _engine_weights_ready(engine)
     available = has_character and weights_ok
-    can_import = engine in IMPORTABLE_ENGINES and (
-        weights_ok if engine == "musetalk" else True
-    )
+    can_import = engine in IMPORTABLE_ENGINES and weights_ok
     if not has_character and not weights_ok:
         message = "尚未安裝模型權重與角色素材"
     elif not has_character:
-        message = (
-            "尚未安裝角色的 last.pth、影格與關鍵點"
-            if engine == "feathertalk"
-            else "尚未準備角色素材，可從設定匯入影片製作"
-        )
+        message = "尚未準備角色素材，可從設定匯入影片製作"
     elif not weights_ok:
         message = reason
     else:
@@ -272,12 +242,6 @@ def _engine_weights_ready(engine: str) -> tuple[bool, str]:
         if unet.exists():
             return True, ""
         return False, "缺少 MuseTalk 權重 (models/musetalk)"
-    if engine == "feathertalk":
-        if find_spec("feathertalk") is None:
-            return False, "尚未在 Nova Avatar 的 Python 環境安裝 FeatherTalk"
-        if (models / "feathertalk" / "feather_hubert.pth").is_file():
-            return True, ""
-        return False, "缺少 FeatherHuBERT 權重 (models/feathertalk/feather_hubert.pth)"
     return False, "未知引擎"
 
 

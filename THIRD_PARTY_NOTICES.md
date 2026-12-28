@@ -34,7 +34,6 @@ the root Apache-2.0 license.
 | TTS | Edge TTS | **Development only** | Still the development default. A non-public Microsoft endpoint with no formal commercial license, and it needs Internet access. Must not be used in a commercial deployment. |
 | TTS | Google Cloud Text-to-Speech (`googletts` engine) | Optional paid cloud engine; needs server-side credentials ([details](#google-cloud-text-to-speech)) | **Paid API**: usage, billing and commercial terms follow the operator's Google Cloud Platform service agreement. |
 | Avatar | MuseTalk | Supported; the path recommended by the review profile | Code is MIT; models and dependencies carry their own terms. |
-| Avatar | [FeatherTalk](https://github.com/anliyuan/FeatherTalk) | Optional external installation for streaming and offline character training | Upstream repository code is Apache-2.0. Review preprocessing and training weights, audio weights and each character’s sources and models separately. Nova Avatar does not distribute these files. |
 | Scene | Server-side green-screen compositing (`avatar/nova_render/scene/`) | Supported for MuseTalk green-screen avatars | Background images, videos, GIFs and source assets need a separate rights review. |
 | Retrieval | Embedded Haystack (`haystack-ai`) with local Qdrant (`qdrant-haystack`) and CPU llama.cpp BGE-M3 embedding | Optional, disabled by default | Embedded in `services/llm/`; Haystack and Qdrant are Apache-2.0, `pypdf` is BSD-3-Clause, `python-docx` is MIT; review BGE-M3 and document rights. See [services/llm/README.md](services/llm/README.md). |
 
@@ -158,8 +157,7 @@ in a distribution.
 ## Anime face detector (optional)
 
 - Role: finds the face when an administrator builds a MuseTalk avatar from an
-  anime-style video, or trains a FeatherTalk character, and chooses this
-  detector; not used at conversation time
+  anime-style video and chooses this detector; not used at conversation time
 - Model: `face_detect_v1.4_s/model.onnx` of `deepghs/anime_face_detection`,
   revision `784dc4c0bb692351ddcdbe6131a050b17d3025d5`
 - Source: <https://huggingface.co/deepghs/anime_face_detection>

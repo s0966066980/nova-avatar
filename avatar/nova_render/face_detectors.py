@@ -1,10 +1,9 @@
 # Copyright (c) 2026 HongXian0903
 # SPDX-License-Identifier: Apache-2.0
 
-"""Face detectors an administrator can choose when building a MuseTalk avatar
-or training a FeatherTalk character.
+"""Face detectors an administrator can choose when building a MuseTalk avatar.
 
-S3FD is the bundled default; FeatherTalk's preprocessing then keeps its own SCRFD. The anime detector is ``face_detect_v1.4_s`` of
+S3FD is the bundled default. The anime detector is ``face_detect_v1.4_s`` of
 ``deepghs/anime_face_detection``, an optional download.
 """
 from __future__ import annotations

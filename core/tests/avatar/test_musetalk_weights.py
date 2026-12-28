@@ -110,7 +110,7 @@ def test_connected_peers_and_other_engines_do_not_reload(running):
     with pytest.raises(SettingsError) as refused:
         apply_musetalk_weights(config, "anime", session_count=1, avatars=avatars)
     assert refused.value.status == 409
-    config.model.type = "feathertalk"
+    config.model.type = "fake"
     apply_musetalk_weights(config, "anime", session_count=0, avatars=avatars)
     assert config.model.musetalk.weights == "anime"
     avatars.prepare_model.assert_not_called()

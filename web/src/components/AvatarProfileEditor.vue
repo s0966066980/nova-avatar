@@ -10,7 +10,7 @@
       <div class="profile-grid">
         <label>顯示名稱<input v-model="profile.name" required maxlength="80"></label>
         <label>人物素材<select v-model="profile.avatar_id" :disabled="!engineAvatars.length && !profile.avatar_id"><option v-for="a in engineAvatars" :key="a.id" :value="a.id">{{ a.label || a.name || a.id }}</option><option v-if="!engineAvatars.some(a => a.id === profile.avatar_id)" :value="profile.avatar_id">{{ profile.avatar_id ? `${profile.avatar_id}（不屬於此推理引擎）` : '此推理引擎尚無人物素材' }}</option></select></label>
-        <label>推理引擎<select v-model="profile.engine"><option value="musetalk">MuseTalk</option><option value="feathertalk">FeatherTalk</option><option v-if="!['musetalk', 'feathertalk'].includes(profile.engine)" :value="profile.engine">{{ profile.engine }}</option></select></label>
+        <label>推理引擎<select v-model="profile.engine"><option value="musetalk">MuseTalk</option><option v-if="profile.engine !== 'musetalk'" :value="profile.engine">不支援的推理引擎</option></select></label>
         <label>助手自稱<input v-model="profile.assistant_profile.assistant_name" maxlength="200"></label>
       </div>
       <div v-if="profile.engine === 'musetalk'" class="quality-box">

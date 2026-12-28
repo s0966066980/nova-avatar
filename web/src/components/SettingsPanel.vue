@@ -63,11 +63,6 @@
           {{ runtime.pending_settings.error }}</span>
         </p>
 
-        <div v-show="activeSettingsTab === 'conversation'" class="settings-category-panel unified-role-panel"
-          id="catPanel-conversation" role="tabpanel" aria-labelledby="railTab-conversation">
-          <ConversationPanel :session-id="sessionId" @session-summary="emit('conversation-summary', $event)" />
-        </div>
-
         <div v-show="activeSettingsTab === 'roles'" class="settings-category-panel unified-role-panel role-workspace"
           id="catPanel-roles" role="tabpanel" aria-labelledby="railTab-roles">
           <header class="role-page-head">
@@ -120,8 +115,6 @@
             <button v-for="page in modelPages" :key="page.id" type="button"
               :aria-pressed="modelPage === page.id" @click="modelPage = page.id">{{ page.label }}</button>
           </div>
-          <TrainingWorkbench v-if="modelPage === 'training'" :active="activeSettingsTab === 'avatar'"
-            @profiles="openProfiles" />
           <SettingsAvatarTab :page="modelPage"
             :request-delete-avatar="requestDeleteAvatar"
             :handle-restore-avatar="handleRestoreAvatar"
@@ -197,7 +190,6 @@
 </template>
 
 <script setup>
-import ConversationPanel from './ConversationPanel.vue'
 import { computed, defineAsyncComponent, ref, watch, onMounted } from 'vue'
 import { useI18n } from '../composables/useI18n'
 import { useRuntimeSettings } from '../composables/useRuntimeSettings'
@@ -212,7 +204,6 @@ import SettingsVisitorCard from './settings/SettingsVisitorCard.vue'
 import SettingsVadCard from './settings/SettingsVadCard.vue'
 import SettingsSttCard from './settings/SettingsSttCard.vue'
 import SettingsAvatarTab from './settings/SettingsAvatarTab.vue'
-import TrainingWorkbench from './settings/TrainingWorkbench.vue'
 import SettingsStageTab from './settings/SettingsStageTab.vue'
 import SettingsExperienceTab from './settings/SettingsExperienceTab.vue'
 import SettingsFooter from './settings/SettingsFooter.vue'
@@ -248,15 +239,13 @@ const props = defineProps({
 
 const emit = defineEmits([
   'settings-changed',
-  'notification',
-  'conversation-summary'
+  'notification'
 ])
 
 const modelPages = [
   { id: 'library', label: '人物素材管理' },
   { id: 'weights', label: 'MuseTalk 權重' },
-  { id: 'make', label: 'MuseTalk 素材製作' },
-  { id: 'training', label: 'FeatherTalk 角色訓練' }
+  { id: 'make', label: 'MuseTalk 素材製作' }
 ]
 const modelPage = ref('library')
 function openProfiles() {
@@ -440,7 +429,6 @@ watch(activeSettingsTab, (tab) => {
 /* 16:9 一屏版面：整頁元件填滿分頁高度，由元件內的區塊各自捲動 */
 @media (min-width: 1280px) and (min-height: 640px) {
   .unified-role-panel { display: flex; flex-direction: column; }
-  .unified-role-panel > .conversation-panel { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
   .unified-role-panel > .role-settings,
   .role-workspace > .role-page-head { flex: none; }
   /* These pages own an inner flex: 1 1 0 body; they must fill the panel or it collapses to zero height. */

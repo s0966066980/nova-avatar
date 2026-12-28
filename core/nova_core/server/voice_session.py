@@ -2041,9 +2041,6 @@ class VoiceTurnSession:
         self._emit("turn_cancelled", turn_id=turn_id, reason="greeting_cancelled")
         self._refresh_gate(refresh_greetings=False)
 
-    def can_enter_maintenance(self) -> bool:
-        return self._is_conversation_idle() and not self._conversation_dirty
-
     def has_active_turn(self) -> bool:
         """Whether speech is being heard, answered or played right now."""
         return bool(

@@ -18,7 +18,7 @@ SPDX-License-Identifier: Apache-2.0
 | 檔案 | 進 git | 用途 |
 | --- | --- | --- |
 | `config.yaml` | 是 | 出廠預設：服務埠、SSL、允許的主機名稱、Avatar、VAD、STT、LLM 端點、TTS、字幕與回覆串流設定 |
-| `config_musetalk.yaml`、`config_commercial.yaml` | 是 | 引擎專用與商業審查設定檔（商業審查設定檔只列授權可散布的元件） |
+| `config_musetalk.yaml`、`config_commercial.yaml` | 是 | MuseTalk 設定檔與商業審查設定檔。授權與外部模型限制見 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md#commercial-review-profile) |
 | `avatar_profiles.defaults.yaml` | 是 | 首次啟動建立主角色的預設 |
 | `prompt_en.txt` | 是 | 英文系統提示詞範本 |
 | `runtime_overrides.yaml` | **否** | 控制台儲存的設定，優先於 `config.yaml` |
@@ -36,7 +36,9 @@ SPDX-License-Identifier: Apache-2.0
 
 - 用 `git check-ignore -v config/<檔案>` 確認機密檔已被忽略，推送前再看一次 `git status`。
 - 可用的 LLM 端點只能在 `config.yaml` 的 `llm.endpoints` 編輯，控制台只能選端點名稱。
-- 切換 Avatar、STT 或 TTS 引擎前，先中斷目前的 WebRTC 會話。
+- 場域的 `model.type` 使用 `musetalk`。若曾儲存舊引擎設定，請一併檢查 `runtime_overrides.yaml` 與已套用的數位人設定檔。舊素材的處理步驟見[渲染層升級說明](../avatar/README.md#從舊版升級至-musetalk)。
+- 伺服器以 `conversation.history_max_messages` 設定新對話的歷史訊息保留上限，預設為 20 則。若 `runtime_overrides.yaml` 已保存同欄位，該值優先。手動更新檔案後，重新啟動服務以載入設定。
+- 更換 MuseTalk 權重或需要重載的共用資源時，應先中斷目前的 WebRTC 會話。
 
 ## 測試
 

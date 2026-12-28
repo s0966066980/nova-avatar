@@ -119,7 +119,6 @@ See LICENSE and NOTICE.
 
             <div class="role-console-controls" role="group" aria-label="目前控制台對話的角色操作">
               <span>{{ activeRoleName }}<template v-if="roleRuntime.enabled"> · {{ rolePhaseLabel(roleRuntime.phase) }}</template></span>
-              <span class="console-locale-summary">回覆語系：{{ consoleLocaleLabel }}</span>
               <button v-if="roleRuntime.can_return" type="button" class="sample-btn" :disabled="roleBusy || !canRoleReturn(roleRuntime)" @click="roleAction('/return')">返回主數位人</button>
               <button v-if="roleRuntime.enabled" type="button" class="sample-btn" :disabled="roleBusy || roleRuntime.phase === 'transition'" @click="roleAction('/stop')">停止回答</button>
               <label v-if="roleRuntime.enabled && activeMode === 'chat'">對話紀錄
@@ -425,7 +424,6 @@ See LICENSE and NOTICE.
           :connection-status="connectionStatus"
           :llm-partial-gpu="llmPartialGpu"
           :session-id="sessionId"
-          @conversation-summary="conversationSummary = $event"
           @settings-changed="onSettingsChanged"
           @notification="showNotification"
         />
@@ -514,12 +512,6 @@ const selectMode = (mode) => {
   if (mode === 'validation') voiceTestVisited.value = true
   activeMode.value = mode
 }
-const conversationSummary = ref(null)
-const consoleLocaleLabel = computed(() => {
-  if (!sessionId.value) return '待連線'
-  if (conversationSummary.value?.sessionId !== sessionId.value) return '讀取中'
-  return conversationSummary.value.locale === 'en-US' ? 'English' : '繁體中文'
-})
 const chatInput = ref('')
 const composerRef = ref(null)
 const onComposerSubmitting = ({ text, requestId }) => {
@@ -824,7 +816,6 @@ onMounted(async () => {
   font-size: 12px;
 }
 .role-console-controls label { display: flex; align-items: center; gap: 6px; }
-.console-locale-summary { color: var(--text-secondary); }
 .console-toolbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .tts-mode-workspace { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; padding: 18px; gap: 12px; overflow: auto; }
 .tts-mode-workspace .std-textarea { min-height: 100px; }

@@ -53,9 +53,6 @@ def require_frontend(frontend_dir: Path | None = None) -> Path:
 
 @web.middleware
 async def profile_settings_guard(request, handler):
-    if (state.training and request.method not in {'GET', 'HEAD'}
-            and not request.path.startswith('/api/training')):
-        return web.json_response({"code": -1, "msg": "角色訓練中，系統維護中"}, status=503)
     roles = getattr(state, "roles", None)
     if (
         roles and getattr(roles, "profiles_applied", False)
@@ -119,8 +116,6 @@ def create_app(*, frontend_dir: Path | None = None):
     install_access(app, getattr(getattr(state.config, "app", None), "allowed_hosts", ()))
     from nova_core.server.routes.attachments import register as register_attachments
     register_attachments(app)
-    from nova_core.server.training_api import register_training
-    register_training(app)
     from nova_core.server import conversations
     app.router.add_get('/api/conversations', conversations.list_conversations)
     app.router.add_post('/api/conversations/defaults', conversations.save_defaults)

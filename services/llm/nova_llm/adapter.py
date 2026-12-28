@@ -597,34 +597,6 @@ CloudModelError = cloud.CloudModelError
 cloud_models = cloud.models
 
 
-def training_server_is_external(settings: LocalServerSettings) -> bool:
-    """Reuse a compatible unmanaged server without changing its state."""
-    status = llamacpp.server_status(settings.host, settings.port)
-    if not status["running"] or status["owned"]:
-        return False
-    if not llamacpp._same_external_model(settings.host, settings.port, settings.model):
-        raise ServiceError("本機連接埠已有外部回答模型服務，請選擇該服務已載入的模型。")
-    return True
-
-
-def training_passage(endpoint, model: str, prompt: str) -> str:
-    """Generate one script passage on a worker, without conversation state."""
-    settings = SimpleNamespace(
-        provider=endpoint.provider if endpoint.cloud else "openai",
-        base_url=endpoint.base_url, api_key=endpoint.effective()[0], model=model,
-    )
-    messages = [{"role": "user", "content": prompt}]
-    for attempt in range(2):
-        try:
-            text = "".join(cloud.stream(settings, messages, 3072, timeout=90)).strip()
-            if text:
-                return text
-        except CloudModelError:
-            if attempt:
-                raise
-    raise CloudModelError("回答模型沒有產生講稿，請檢查生成指令。")
-
-
 def managed_endpoint(llm, name):
     endpoint = resolve_endpoint(llm, name)
     if not endpoint.cloud:
@@ -655,5 +627,5 @@ def update_cloud_endpoint(endpoint, **patch):
     return endpoint.cloud_status()
 
 
-__all__ = ["InProcessLlmService", "create_llm_service", "CloudModelError", "training_passage", "training_server_is_external",
+__all__ = ["InProcessLlmService", "create_llm_service", "CloudModelError",
            "cloud_models", "managed_endpoint", "test_cloud_model", "update_cloud_endpoint"]

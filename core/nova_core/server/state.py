@@ -50,7 +50,6 @@ class ServerState:
         self.server_ready = False
         self.prewarm_status = {}
         self.model_ready = False
-        self.training = False
         self.switching = False
         self.settings_applying = False
         self.removing_llm_keys: set[str] = set()

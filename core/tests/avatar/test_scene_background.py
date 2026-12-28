@@ -317,28 +317,25 @@ def test_background_bomb_upload_answers_400(tmp_path, monkeypatch):
     assert not any((tmp_path / "backgrounds").iterdir())
 
 
-def _make_feathertalk_avatar(root: Path, avatar_id: str, info: dict | None) -> None:
+def _make_musetalk_avatar(root: Path, avatar_id: str, info: dict | None) -> None:
     avatar = root / avatar_id
-    (avatar / "full_body_img").mkdir(parents=True)
-    (avatar / "landmarks").mkdir()
-    (avatar / "last.pth").write_bytes(b"w")
-    (avatar / "full_body_img" / "0.jpg").write_bytes(b"i")
-    (avatar / "landmarks" / "0.lms").write_text("0 0")
+    (avatar / "mask").mkdir(parents=True)
+    (avatar / "latents.pt").write_bytes(b"w")
     if info is not None:
         (avatar / "avator_info.json").write_text(json.dumps(info), encoding="utf-8")
 
 
-def test_green_screen_follows_the_asset_flag_for_any_engine(tmp_path, monkeypatch):
+def test_green_screen_follows_the_asset_flag_for_musetalk(tmp_path, monkeypatch):
     monkeypatch.setattr(catalog, "avatars_root", lambda: tmp_path)
-    _make_feathertalk_avatar(tmp_path, "ft_green", {"green_screen": True})
-    _make_feathertalk_avatar(tmp_path, "ft_plain", {})
-    _make_feathertalk_avatar(tmp_path, "ft_noinfo", None)
+    _make_musetalk_avatar(tmp_path, "custom_green", {"green_screen": True})
+    _make_musetalk_avatar(tmp_path, "custom_plain", {})
+    _make_musetalk_avatar(tmp_path, "custom_noinfo", None)
 
-    assert catalog.avatar_uses_green_screen("ft_green")
-    assert not catalog.avatar_uses_green_screen("ft_plain")
-    assert not catalog.avatar_uses_green_screen("ft_noinfo")
+    assert catalog.avatar_uses_green_screen("custom_green")
+    assert not catalog.avatar_uses_green_screen("custom_plain")
+    assert not catalog.avatar_uses_green_screen("custom_noinfo")
     flags = {item["id"]: item["green_screen"] for item in catalog.list_avatar_characters()}
-    assert flags == {"ft_green": True, "ft_plain": False, "ft_noinfo": False}
+    assert flags == {"custom_green": True, "custom_plain": False, "custom_noinfo": False}
 
 
 @pytest.mark.parametrize("flag", [True, False])
@@ -346,9 +343,9 @@ def test_base_avatar_applies_the_background_by_asset_flag(tmp_path, monkeypatch,
     from nova_render.base import BaseAvatar
 
     monkeypatch.setattr(catalog, "avatars_root", lambda: tmp_path)
-    _make_feathertalk_avatar(tmp_path, "ft", {"green_screen": flag})
+    _make_musetalk_avatar(tmp_path, "custom", {"green_screen": flag})
     config = SimpleNamespace(
-        model=SimpleNamespace(type="feathertalk", avatar_id="ft"),
+        model=SimpleNamespace(type="musetalk", avatar_id="custom"),
         audio=SimpleNamespace(fps=50),
         sessionid=1,
     )

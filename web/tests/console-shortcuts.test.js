@@ -12,10 +12,6 @@ const Composer = await loadComponent(new URL('../src/components/ConversationComp
 const VoiceTestPanel = await loadComponent(new URL('../src/components/VoiceTestPanel.vue', import.meta.url), { vue: lifecycle }, { inlineTemplate: false })
 const WebSearchSources = await loadComponent(new URL('../src/components/WebSearchSources.vue', import.meta.url))
 const empty = { default: { render: () => null } }
-const Settings = { props: ['sessionId'], emits: ['conversation-summary'], setup: (props, { emit }) => {
-  return () => vue.h('section', [vue.h('span', 'roles'),
-    vue.h('button', { onClick: () => emit('conversation-summary', { sessionId: props.sessionId, locale: 'en-US' }) }, '更新語系摘要')])
-} }
 
 async function consoleView(t, { connected = true, rolePhase = 'disabled', humanResponse, voiceResponse } = {}) {
   let transport
@@ -35,9 +31,8 @@ async function consoleView(t, { connected = true, rolePhase = 'disabled', humanR
     vue: lifecycle,
     './components/ConversationComposer.vue': { default: Composer },
     './components/WebSearchSources.vue': { default: WebSearchSources },
-    './components/ConversationPanel.vue': { default: { render: () => vue.h('section', '對話記憶與語系') } },
     './components/DebugPanel.vue': empty,
-    './components/SettingsPanel.vue': { default: Settings },
+    './components/SettingsPanel.vue': { default: { render: () => vue.h('section', 'roles') } },
     './components/VoiceTestPanel.vue': { default: VoiceTestPanel },
     './composables/useI18n': { useI18n: () => ({ t: key => key, setLocale() {}, loadLocale() {} }) },
     './composables/useRoles.js': { useRoles: () => ({ roleRuntime: vue.reactive({ enabled: false, phase: rolePhase }),
@@ -159,9 +154,7 @@ test('設定中心往返保留目前模式與草稿', async t => {
   const settings = all(view.root, node => node.props.id === 'viewSettings')[0]
   assert.match(settings.props.class, /active/)
   assert.match(textContent(settings), /roles/)
-  button(view.root, '更新語系摘要').props.onClick()
-  await settle()
-  assert.match(textContent(all(view.root, node => node.props.class === 'console-locale-summary')[0]), /English/)
+  assert.doesNotMatch(textContent(view.root), /回覆語系：/)
   all(view.root, node => node.props.id === 'btnViewConsole')[0].props.onClick()
   await settle()
   assert.match(all(view.root, node => node.props.id === 'viewConsole')[0].props.class, /active/)

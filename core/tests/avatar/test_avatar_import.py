@@ -291,11 +291,10 @@ def post_import(form: aiohttp.FormData):
     return asyncio.run(run())
 
 
-@pytest.mark.parametrize("busy", ["training", "switching"])
-def test_import_does_not_start_while_training_holds_the_gpu(import_server, monkeypatch, busy):
+def test_import_does_not_start_while_switching_avatars(import_server, monkeypatch):
     from nova_core.server.import_jobs import validate_import_request
 
-    monkeypatch.setattr(state, busy, True)
+    monkeypatch.setattr(state, "switching", True)
     with pytest.raises(SettingsError) as refused:
         validate_import_request(engine="musetalk", avatar_id="new", original_name="clip.mp4",
                                 overwrite=False, session_count=0)

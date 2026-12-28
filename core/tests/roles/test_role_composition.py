@@ -476,15 +476,15 @@ def test_a_composition_without_members_has_only_the_main_avatar(store):
     assert profile_ids(library) == {"main"}
 
 
-def test_members_must_share_the_main_avatars_engine_whatever_it_is(store):
+def test_members_must_share_the_main_avatars_engine(store):
     library = store.load()
     profiles = deepcopy(library["profiles"])
     for profile in profiles:
-        profile["engine"] = "feathertalk" if profile["id"] in {"s1", "s2"} else profile["engine"]
-    profiles[0]["engine"] = "feathertalk"
+        profile["engine"] = "other-engine" if profile["id"] in {"s1", "s2"} else profile["engine"]
+    profiles[0]["engine"] = "other-engine"
     library = store.save_profiles(profiles, expected_revision=library["profiles_revision"])
     main = next(p for p in library["profiles"] if p["id"] == library["composition"]["main"]["profile_id"])
     report = compatibility_report(library)
-    assert main["engine"] == "feathertalk"
+    assert main["engine"] == "other-engine"
     assert report["s1"] == [] and report["s2"] == []
     assert report["s3"] == ["即時角色組合需與主數位人使用相同的推理引擎"]

@@ -159,6 +159,16 @@ def test_an_archived_avatar_is_named_by_its_archive_and_restores(avatars, tmp_pa
     assert avatars.restore_avatar(archive_name) == "angela"
 
 
+def test_unsupported_archived_assets_cannot_be_restored(avatars, tmp_path):
+    name = "legacy-000000000000"
+    archive = tmp_path / "avatars" / ".deleted" / name
+    archive.mkdir(parents=True)
+    with pytest.raises(ServiceError, match="已不支援"):
+        avatars.restore_avatar(name)
+    assert archive.is_dir()
+    assert not (tmp_path / "avatars" / "legacy").exists()
+
+
 def test_the_source_and_output_size_come_from_the_avatar_preview(avatars, tmp_path):
     _install_avatar(tmp_path, "angela", size=(720, 1280))
 
@@ -306,7 +316,7 @@ def stage(avatars):
 
 def test_the_fake_engine_boots_from_config_but_is_not_a_console_choice(avatars):
     assert avatars.bootable("fake", "any") == AvatarBootCheck(bootable=True)
-    assert [engine["id"] for engine in avatars.list_engines()] == ["musetalk", "feathertalk"]
+    assert [engine["id"] for engine in avatars.list_engines()] == ["musetalk"]
     assert not avatars.knows_engine("fake") and not avatars.can_import("fake")
     assert not avatars.uses_green_screen("any")
 

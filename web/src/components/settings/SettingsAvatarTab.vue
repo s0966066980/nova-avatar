@@ -25,7 +25,7 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
         </div>
         <div class="avatar-meta-row">
           <div class="avatar-name-txt">{{ char.label || char.name || char.id }}</div>
-          <div class="avatar-specs-txt">{{ char.resolution || '1080x1920' }} · {{ char.fps || 25 }}fps · {{ char.type === 'musetalk' ? 'MuseTalk' : 'FeatherTalk' }}</div>
+          <div class="avatar-specs-txt">{{ char.resolution || '1080x1920' }} · {{ char.fps || 25 }}fps · MuseTalk</div>
         </div>
         <div class="avatar-card-footer">
           <small>{{ char.green_screen ? '綠幕角色 · 可換背景' : '既有角色' }}</small>

@@ -56,12 +56,25 @@ avatar/
 | 引擎 | `model.type` | 備註 |
 |---|---|---|
 | MuseTalk | `musetalk` | 授權為 MIT（Tencent Music Entertainment Group 著作權）；模型與相依套件各有授權，見 [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) |
-| FeatherTalk | `feathertalk` | 選用的單角色串流渲染器，每位角色需要專屬視覺權重 |
 | fake | `fake` | 只供測試，輸出固定畫面，不出現在控制台 |
 
 Wav2Lip 整合已於 2026-11-24 移除、不再內建；它的上游程式與權重屬 **Research / Non-commercial**，不得進入商用發行版，細節見 `THIRD_PARTY_NOTICES.md`。
 
 `nova_render/musetalk/` 帶著自己的 `pyproject.toml`（套件 `nova-avatar-musetalk`，OpenMMLab 等重型依賴），由 `nova-render` 的 `musetalk` extra 引用；其中 `utils/`、`whisper/` 是 MuseTalk 上游衍生程式，保留各檔的上游授權標示與 `Modified by HongXian0903, 2026`。
+
+<a id="feathertalk-即時串流"></a>
+<a id="從-musetalk-製作-feathertalk-角色"></a>
+
+## 從舊版升級至 MuseTalk
+
+舊版 FeatherTalk 即時渲染、角色訓練、品質比較和角色 ZIP 匯入匯出已移除。升級前先備份仍需保留的來源影片與訓練成果，並備妥可用的 MuseTalk 素材。
+
+1. 在「設定中心 → Avatar模型 → MuseTalk 素材製作」匯入正面閉嘴的來源影片。已有可用的 MuseTalk 素材時，可直接選用。
+2. 在「數位人、AI 與知識設定 → 數位人設定檔」將原本使用舊引擎的角色改選 MuseTalk 與相容的人物素材，再按「儲存並套用」。若同時編輯角色組合，請儲存各成員設定，再按「套用組合」。
+3. 部署若直接從設定檔選角，請檢查實際生效的 `model.type` 與 `model.avatar_id`。設定來源見[設定檔說明](../config/README.md#注意)。
+4. 重新連線後確認 `/health` 回報 `model_ready: true`，再從控制台送出文字並確認嘴型與聲音。
+
+舊的角色權重與 ZIP 無法直接作為 MuseTalk 素材。舊素材若留在人物素材回收桶，可保留作備份或自行刪除，控制台無法復原為可使用的素材。
 
 ## 選擇臉部偵測器
 
@@ -79,8 +92,6 @@ bash avatar/scripts/download_musetalk_weights.sh --anime-face
 ```
 
 選擇會記在該份人物素材 `avator_info.json` 的 `face_detector`，製作後不能更換；要改用另一種，請以原影片重新匯入。`genavatar_musetalk.py` 固定使用 S3FD。
-
-「角色訓練」建立 FeatherTalk 角色時也可以選擇，每次預設真人臉。選擇套用在兩處：上傳新的閉嘴影片時製作 MuseTalk 素材，以及 FeatherTalk 前處理找臉。真人臉在前處理沿用 FeatherTalk 內建的 SCRFD；動漫臉改用動漫臉偵測器的框，再由 FeatherTalk 內建的模型標出 110 個關鍵點。該模型以真人臉訓練，正面的動漫臉可用，側臉和非人角色的關鍵點不準。
 
 模型的授權尚待確認，見 [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md#anime-face-detector-optional)。
 
@@ -100,40 +111,8 @@ models/musetalk/weights/<名稱>/
 - 以原始權重建立的 TensorRT UNet 引擎不適用其他權重，切換後 UNet 改用 PyTorch；VAE 引擎不受影響。
 - 控制台新增時上傳 `unet.pth`（上限 8 GiB）和 `musetalk.json`，不會覆蓋同名權重。
 - 刪除只移到 `models/musetalk/weights/.deleted/`，使用中、等待套用和原始權重不能刪。控制台的「權重回收桶」可以復原或永久刪除，永久刪除後才釋放磁碟空間。
-- 人物素材製作與 FeatherTalk 角色訓練固定使用原始權重。
+- 人物素材製作固定使用原始權重。
 - 只放入可信來源的檔案，並自行確認權重授權。
-
-## FeatherTalk 即時串流
-
-從 Nova Avatar 根目錄將 FeatherTalk 專案安裝至既有虛擬環境。
-
-```bash
-uv pip install --python .venv/bin/python --no-deps -e "/path/to/FeatherTalk"
-```
-
-將共用音訊權重 `feather_hubert.pth` 放在 `models/feathertalk/`。
-在 `data/avatars/<角色 ID>/` 放入該角色的 `last.pth`、`full_body_img/` 與
-`landmarks/`，影格及關鍵點須從 0 連續編號。角色資料可用 FeatherTalk 的
-`data_utils/process.py` 產生，專屬權重由 `train.py` 產生。
-
-重新啟動 Nova Avatar 後，在控制台的「數位人設定檔」編輯主數位人，將推理引擎選為
-FeatherTalk 並選擇對應的人物素材。儲存後到「角色組合與交接」停用專門數位人，
-再按「套用組合」。尚未套用設定檔的環境，也可直接從推理引擎設定切換。
-語音以 20 ms 的 PCM 音訊幀輸入，
-使用最多約 400 ms 的首段前瞻緩衝，並以每秒 25 張影格配對輸出到 WebRTC。
-測試首音延遲時須另外計入文字生成、TTS 與 WebRTC 開銷。
-
-## 從 MuseTalk 製作 FeatherTalk 角色
-
-在控制台開啟「數位人與畫質」→「角色訓練」。主機須有 CUDA、FFmpeg、MuseTalk 權重及上方安裝的 FeatherTalk 原始碼。依 FeatherTalk 的安裝說明備妥訓練依賴、VGG19 權重，以及 `data_utils/` 中的 `scrfd_2.5g_kps.onnx`、`checkpoint_epoch_335.pth.tar` 和 `mean_face.txt`。
-
-1. 選擇已有的 MuseTalk 人物素材，或上傳正面、自然閉嘴、會眨眼微動的影片。原片為綠幕時勾選綠幕。控制台會保留原背景，讓角色日後能搭配其他舞台背景。
-2. 指定秒數、回答模型、語音合成引擎與聲線，或上傳長度相符的 WAV／MP3。自動講稿可加生成指令，也可自行貼上講稿。Google Cloud TTS 的用量與對話計入同一份 Google Cloud 帳單。使用雲端模型時，生成指令會傳送至所選服務，請確認素材與服務的使用條件。
-3. 選擇 FeatherTalk 或 MobileOne。預設產生 180 秒、25 FPS 的訓練影片，訓練 60 輪、批次大小 8。第一次製作可選分階段模式，聽取配音並檢查影片後再繼續。工作交由後端執行，開始後舞台暫停服務，整批結束再恢復。
-4. 在「訓練佇列」查看進度。暫停訓練會等到檢查點完成，續訓時指定的輪數包含已訓練輪數。完整紀錄與產物存放在 `data/training/`，清理前處理快取後可由訓練影片重建。
-5. 在「品質比較」同步播放兩個引擎產生的影片。離線速度包含編碼，FeatherTalk 使用已算好的語音特徵。請再以數位人設定檔試講，確認待機、開口及回答收尾效果後套用。新版本使用原片的待機動作，既有未標記的說話素材維持固定待機影格。
-
-「角色版本」可匯出與匯入部署用 ZIP。目的主機仍須安裝 FeatherTalk 與共用音訊權重。若需續訓，請保留原主機上的訓練紀錄與檢查點。
 
 ## 依賴
 

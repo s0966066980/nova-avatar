@@ -41,10 +41,6 @@ const ExperienceTab = await loadComponent(new URL('../src/components/settings/Se
 const Footer = await loadComponent(new URL('../src/components/settings/SettingsFooter.vue', import.meta.url))
 const Panel = await loadComponent(new URL('../src/components/SettingsPanel.vue', import.meta.url), {
   './ConversationComposer.vue': { default: { setup: () => () => h('div', '舞台文字輸入預覽') } },
-  './ConversationPanel.vue': { default: { props: ['sessionId'], emits: ['session-summary'], setup: (props, { emit }) => {
-    emit('session-summary', { sessionId: props.sessionId, locale: 'en-US' })
-    return () => h('div', `對話記憶設定 #${props.sessionId}`)
-  } } },
   './AvatarProfiles.vue': Profiles,
   './KnowledgeWorkbench.vue': { default: { props: ['active'], emits: ['status-updated', 'notification'], setup: () => () => h('div', '知識庫工作台元件') } },
   './RoleComposition.vue': { default: { setup: (_, { expose }) => { expose({ dirtyCount: 2 }); return () => h('div', '角色組合與交接編輯器') } } },
@@ -83,7 +79,9 @@ test('設定導覽直接提供閒置招呼；訪客互動是數位人設定的�
   assert.ok(button(view.root, '閒置招呼'), '側欄應有可直接找到的閒置招呼入口')
   const rail = all(view.root, node => node.props.class === 'rail-nav-list')[0]
   assert.deepEqual(all(rail, node => node.type === 'button').map(node => node.props.id), [
-    'railTab-conversation', 'railTab-roles', 'railTab-knowledge', 'railTab-greeting', 'railTab-avatar', 'railTab-stage', 'railTab-experience'])
+    'railTab-roles', 'railTab-knowledge', 'railTab-greeting', 'railTab-avatar', 'railTab-stage', 'railTab-experience'])
+  assert.doesNotMatch(textContent(view.root), /對話記憶與語系|調整保留上限與語音/)
+  assert.equal(all(view.root, node => node.props.id === 'catPanel-conversation').length, 0)
   assert.ok(!button(rail, '訪客互動'), '訪客互動與語音辨識不在左側選單')
   // 知識庫與檢索 is its own category and opens its workbench on first visit without page-save footer.
   assert.doesNotMatch(textContent(all(view.root, node => node.props.id === 'catPanel-knowledge')[0]), /知識庫工作台元件/, '尚未造訪時不載入知識庫工作台')
@@ -129,21 +127,6 @@ test('儲存排版頁只套用本頁，不提交訪客設定且不離開目前�
   assert.deepEqual(saves, ['stage'])
   assert.equal(button(view.root, '舞台與看板排版').props['aria-selected'], true)
   assert.equal(settings.selectedVisitorResetSeconds.value, 120)
-})
-
-test('對話設定分類沿用目前場次、轉送摘要，設定中心不再有返回控制台按鈕', async t => {
-  const restore = stubPanelGlobals()
-  const summaries = []
-  const view = mount(Panel, { initialTab: 'conversation', sessionId: 7,
-    onConversationSummary: value => summaries.push(value) })
-  t.after(() => { view.unmount(); restore() })
-  await settle()
-  assert.equal(button(view.root, '對話記憶與語系').props['aria-selected'], true)
-  assert.match(textContent(all(view.root, node => node.props.id === 'catPanel-conversation')[0]), /對話記憶設定 #7/)
-  assert.deepEqual(summaries, [{ sessionId: 7, locale: 'en-US' }])
-  assert.equal(all(view.root, node => node.props.class === 'settings-fixed-footer')[0].style.display, 'none',
-    '記憶與語系沿用自己的套用操作，不顯示其他分類的儲存鈕')
-  assert.ok(!button(view.root, '返回控制台'), '回到控制台改用頂列的檢視切換')
 })
 
 test('數位人、AI 與知識設定分成三個分頁，方向鍵切換，組合分頁顯示未儲存數', async t => {
@@ -245,27 +228,15 @@ test('語音辨識併入訪客互動頁，依後端引擎資料呈現，且不�
   assert.ok(!saves.includes('stage'))
 })
 
-test('角色訓練位於 Avatar模型內，展開才載入佇列並隱藏一般設定儲存鈕', async t => {
-  let calls = 0
-  const restore = stubPanelGlobals(async url => {
-    if (url === '/api/training') {
-      calls++
-      return { ok: true, json: async () => ({ jobs: [], avatars: [] }) }
-    }
-    return { ok: true, json: async () => ({ code: 0, data: { endpoints: [] } }) }
-  })
+test('Avatar模型僅顯示人物素材管理、MuseTalk 權重與素材製作', async t => {
+  const restore = stubPanelGlobals()
   const view = mount(Panel, { initialTab: 'avatar' })
   t.after(() => { view.unmount(); restore() })
   await settle()
-  assert.equal(calls, 0)
-  assert.equal(button(view.root, '人物素材管理').props['aria-pressed'], true)
+  const navigation = all(view.root, node => node.props['aria-label'] === 'Avatar模型')[0]
+  assert.deepEqual(all(navigation, node => node.type === 'button').map(textContent),
+    ['人物素材管理', 'MuseTalk 權重', 'MuseTalk 素材製作'])
   button(view.root, 'MuseTalk 素材製作').props.onClick()
   await settle()
-  assert.equal(calls, 0)
   assert.equal(button(view.root, 'MuseTalk 素材製作').props['aria-pressed'], true)
-  button(view.root, 'FeatherTalk 角色訓練').props.onClick()
-  await settle()
-  assert.equal(calls, 1)
-  assert.ok(button(view.root, '訓練佇列'))
-  assert.ok(!button(view.root, '儲存並套用本頁設定'))
 })

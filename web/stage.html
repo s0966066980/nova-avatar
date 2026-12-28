@@ -736,24 +736,10 @@ import {
     }catch{ /* 後台不可達時維持現有模式 */ }
   }
 
-  let maintenance = false;
   async function syncStageSettings(){
     try{
       const {ok, data:payload} = await fetchJsonWithTimeout('/api/stage', {cache:'no-store'}, STAGE_POLL_TIMEOUT_MS);
       if(!ok) return;
-      if (payload.maintenance) {
-        if (!maintenance) {
-          maintenance = true;
-          teardown();
-          showVeil('系統維護中', '角色訓練結束後將自動恢復連線。', {btn:'', onBtn:null});
-          veilBtn.hidden = true;
-        }
-        return;
-      }
-      if (maintenance) {
-        maintenance = false;
-        scheduleReconnect();
-      }
       const data = payload?.data || {};
       composerState.settings={...composerSettings(data), idle_reset_seconds:Number(data.idle_reset_seconds || 60)}; composerState.enabled=Boolean(data.composer_enabled);
       const next = Number(data.caption_max_chars);
@@ -931,7 +917,7 @@ import {
     autoPaused = false;
     entryLanguages.hidden=true;
     await syncStageSettings();
-    if(stale() || maintenance) return;
+    if(stale()) return;
     showVeil('連線中', '正在建立與數字人的即時通道。', {btn:'', onBtn:null});
     veilBtn.hidden = true;
 

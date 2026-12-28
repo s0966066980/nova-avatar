@@ -22,7 +22,7 @@ from nova_core.server.routes.settings.shared import _json
 async def get_stage_settings(request):
     if not state.config:
         return _json({"code": -1, "msg": "服務尚未就緒"}, status=503)
-    return _json({"code": 0, "data": stage_snapshot(state.config), "maintenance": state.training,
+    return _json({"code": 0, "data": stage_snapshot(state.config),
                   "greetings": [{"sessionid": v.sessionid, "status": v.greetings.status,
                                  "error": v.greetings.error}
                                 for v in state.voice_sessions.values()

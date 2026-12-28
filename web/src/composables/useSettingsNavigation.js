@@ -9,7 +9,7 @@ import { computed, nextTick, ref } from 'vue'
 
 export function useSettingsNavigation({ initialTab, settingsContentRef }) {
   // 訪客互動與語音辨識 is the third segment of the roles page; 'interaction' still opens it.
-  const activeSettingsTab = ref(['ai', 'rag', 'roles', 'interaction'].includes(initialTab) ? 'roles' : initialTab || 'roles')
+  const activeSettingsTab = ref(['ai', 'rag', 'roles', 'interaction', 'conversation'].includes(initialTab) ? 'roles' : initialTab || 'roles')
   const roleSegment = ref(initialTab === 'interaction' ? 'interaction' : 'profiles')
   const composeVisited = ref(false)
   const roleSegments = [
@@ -24,7 +24,6 @@ export function useSettingsNavigation({ initialTab, settingsContentRef }) {
   const roleInitialSection = ref(initialTab === 'rag' ? 'rag' : initialTab === 'ai' ? 'model' : 'identity')
 
   const settingsTabs = computed(() => [
-    { id: 'conversation', icon: 'bi bi-chat-square-text', label: '對話記憶與語系' },
     { id: 'roles', icon: 'bi bi-people-fill', label: '數位人、AI 與知識設定' },
     { id: 'knowledge', icon: 'bi bi-database-fill-gear', label: '知識庫與檢索' },
     { id: 'greeting', icon: 'bi bi-chat-heart', label: '閒置招呼' },

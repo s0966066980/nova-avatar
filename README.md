@@ -15,6 +15,7 @@ Nova Avatar 是即時對話數位人系統。瀏覽器透過 WebRTC 雙向傳輸
 - [運作流程](#運作流程)
 - [安裝](#安裝)
 - [首次設定](#首次設定)
+- [既有部署升級](#既有部署升級)
 - [啟動與使用](#啟動與使用)
 - [開發與檢查](#開發與檢查)
 - [授權與來源](#授權與來源)
@@ -33,7 +34,7 @@ nova-avatar/
 │   ├── stt/          nova_stt：語音轉文字（faster-whisper）
 │   ├── llm/          nova_llm：回答模型、交接路由、天氣工具、Haystack+Qdrant 知識庫、網頁搜尋
 │   └── tts/          nova_tts：語音合成（Edge TTS、Google Cloud TTS）
-├── avatar/           nova_render：MuseTalk／FeatherTalk 數位人渲染與綠幕演播場景合成
+├── avatar/           nova_render：MuseTalk 數位人渲染與綠幕演播場景合成
 ├── web/              控制台與數位人舞台前端（Vue 3 + Vite）
 ├── config/           執行設定檔範本與預設值（機密、執行期覆寫另存）
 ├── scripts/          跨層安裝、啟動、憑證與驗證腳本
@@ -47,7 +48,7 @@ nova-avatar/
 
 | 層級 | 預設引擎 | 可選項目 | 備註 |
 | --- | --- | --- | --- |
-| 數位人渲染 | MuseTalk（支援選用 TensorRT）、FeatherTalk（輕量串流渲染） | — | 同一時間只常駐一個推理引擎；綠幕去背與背景合成於伺服器端完成，與引擎無關 |
+| 數位人渲染 | MuseTalk（支援選用 TensorRT） | — | 綠幕去背與背景合成在伺服器端完成 |
 | 端點偵測（VAD） | Silero VAD（服務端串流） | — | 支援免按對話、按住說話與插話打斷 |
 | 語音辨識（STT） | faster-whisper `small` | 其他 Whisper 大小 | 中英文自動偵測 |
 | 回答模型（LLM） | llama.cpp（`models/llm/` GGUF，預設 Gemma 4 E2B） | Ollama、Claude、OpenAI GPT、Gemini、NVIDIA NIM、自訂 OpenAI 相容端點 | 核心受控啟停 `Owned llama-server` |
@@ -65,7 +66,7 @@ nova-avatar/
         ├─▶（並行）角色路由判斷 ──▶ 需交接時播放交接說明、執行轉場並切換角色回答
         ├─▶（並行）Haystack + Qdrant 本機知識庫檢索（預算 300 ms，逾時自動降級）
         └─▶ 回答模型串流生成（口語 / 看板協定）
-              └─▶ 語意片段切分 ──▶ TTS 合成 PCM ──▶ 數位人嘴型渲染（MuseTalk／FeatherTalk，音訊主時鐘）──▶ WebRTC 輸出
+              └─▶ 語意片段切分 ──▶ TTS 合成 PCM ──▶ 數位人嘴型渲染（MuseTalk，音訊主時鐘）──▶ WebRTC 輸出
 ```
 
 - **輪次隔離與已播提交**：取消或插話即丟棄未播放片段，僅將實際送出音訊的內容寫入角色對話記憶。
@@ -81,7 +82,7 @@ nova-avatar/
 
 ### 3. 角色組合、對話附件與網頁搜尋
 
-- **角色組合與交接**：由 1 位主數位人與最多 5 位專門數位人組成。每位角色可在設定檔選擇回答模型與聲音，包含語音合成引擎和中英文聲線。角色可以共用任一選項；組合內所有角色須使用同一個推理引擎，且人物素材皆為綠幕素材（非綠幕素材只能單獨作為單一角色）；切換引擎只能在管理端「套用組合」時進行，會先載入新引擎、成功後才釋放舊引擎；交接說明由目前角色播放，目的角色以自己的模型和聲音繼續回答。支援任意角色直接交接、轉場特效／影片及中央氣象署（CWA）天氣工具。
+- **角色組合與交接**：由 1 位主數位人與最多 5 位專門數位人組成。每位角色可在設定檔選擇回答模型與聲音，包含語音合成引擎和中英文聲線。所有組合成員都使用 MuseTalk 與綠幕素材。非綠幕素材可作為單一角色使用。交接說明由目前角色播放，目的角色以自己的模型和聲音繼續回答。支援任意角色直接交接、轉場特效／影片及中央氣象署（CWA）天氣工具。
 - **對話附件**：支援 PDF、JPG、PNG、WebP 問答（本機 PDFium 擷取、Tesseract OCR 與相容 `mmproj` 視覺模型分析），附件僅屬於單場對話，不寫入永久知識庫。
 - **網頁搜尋（選用）**：可按角色開啟並限制允許網域；商用請設定 Brave Search API 金鑰（`uv run python services/llm/scripts/configure-brave.py`）。
 
@@ -152,6 +153,10 @@ bash scripts/create_ssl_certs.sh
    - 中央氣象署 CWA：`uv run python services/llm/scripts/configure-cwa.py`
    - Brave Search API：`uv run python services/llm/scripts/configure-brave.py`
 
+## 既有部署升級
+
+場域人物渲染統一使用 MuseTalk。若原本使用 FeatherTalk，請先依[舊素材升級步驟](avatar/README.md#從舊版升級至-musetalk)備妥 MuseTalk 素材並重新套用角色組合。升級後用 `bash scripts/start-all.sh` 重新建置前端並啟動後端。
+
 ## 啟動與使用
 
 ### 一鍵啟動
@@ -172,7 +177,9 @@ bash scripts/start-all.sh
 | 數位人舞台 | `https://localhost:8010/stage.html` | **無密碼**：連得到伺服器的人都能開啟 |
 | 健康檢查 | `https://localhost:8010/health` | 公開 |
 
-先開啟健康檢查，確認服務有回應。再到控制台連線並送出文字，確認能聽見回覆及看見嘴型與字幕。最後開啟舞台，允許麥克風權限，測試語音對話。
+先開啟健康檢查，確認 `ready` 和 `model_ready` 都是 `true`。再到控制台連線並送出文字，確認能聽見回覆及看見嘴型與字幕。最後開啟舞台，允許麥克風權限，測試語音對話。
+
+管理者可在控制台清空目前對話紀錄，並在數位人設定檔調整聲線。對話語系可於舞台切換。詳見[控制台與舞台操作](web/README.md#控制台與舞台操作)。
 
 ### 人物素材與 MuseTalk 權重
 
@@ -182,7 +189,7 @@ bash scripts/start-all.sh
 | [MuseTalk 權重](avatar/README.md#切換-musetalk-權重) | 在「Avatar模型」上傳 `unet.pth` 與 `musetalk.json`，選取後按「套用權重」 | 所有 MuseTalk 人物共用。控制台與舞台都斷線後才切換 |
 | 嘴部銳化、貼回插值 | 在數位人設定檔調整推論畫質 | 依各角色設定套用 |
 
-使用自訂權重時，UNet 改用 PyTorch 推論。要恢復原始 TensorRT UNet，請切回原始權重。FeatherTalk 角色另依[角色訓練流程](avatar/README.md#從-musetalk-製作-feathertalk-角色)準備專屬權重。
+使用自訂權重時，UNet 改用 PyTorch 推論。要恢復原始 TensorRT UNet，請切回原始權重。
 
 ### 選用雲端回答模型
 

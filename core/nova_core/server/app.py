@@ -111,7 +111,7 @@ def _load_startup_avatar() -> None:
 
 def _avatar_prewarm_status(enabled: bool) -> bool | None:
     """Whether the preloaded real-time avatar is ready; None when not prewarmed."""
-    if enabled and state.config.model.type in {"musetalk", "feathertalk"}:
+    if enabled and state.config.model.type == "musetalk":
         return state.model_ready
     return None
 

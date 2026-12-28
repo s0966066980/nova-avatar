@@ -72,20 +72,6 @@ const library = {
 }
 const compatibility = { weather: [], guide: [], transit: ['即時角色組合需要 MuseTalk 數位人'], shop: [], english: [] }
 
-const session = (sessionid, role) => ({
-  sessionid, role, locale: 'zh-TW', history_max_messages: 20, voice_zh_tw: 'zh-TW-HsiaoChenNeural',
-  voice_en_us: 'en-US-JennyNeural', idle_reset_seconds: 15, full_reset_seconds: 60,
-  profiles: [{ id: 'main', name: '接待員', memory: {
-    retained_messages: 12, max_messages: 20, evicted_messages: 4, oldest_message_number: 5,
-    oldest_message: { role: 'user', content: longText('請問展場怎麼走？', 4) },
-    context: {
-      estimated: false, input_tokens: 2100, reserved_output_tokens: 512, capacity: 8192, history_tokens: 1300,
-      other_input_tokens: 800, remaining_tokens: 5580, usage_percent: 32, model: 'local-model', source: 'llama.cpp',
-      observed_at: 1767225600
-    }
-  } }]
-})
-
 const responses = {
   '/health': { ready: true, model_ready: true, llm_full_gpu: true },
   '/api/settings': { code: 0, data: {
@@ -131,12 +117,6 @@ const responses = {
   })) } },
   '/api/backgrounds/deleted': { code: 0, data: { items: [{ archive_name: 'old-bg', label: '舊背景' }] } },
   '/api/avatars/deleted': { code: 0, data: { items: [{ archive_name: 'old-avatar', avatar_id: 'old_avatar' }] } },
-  '/api/conversations': { code: 0, data: {
-    sessions: [session(11, 'console'), session(12, 'stage')],
-    voices: { 'zh-TW': [{ id: 'zh-TW-HsiaoChenNeural', label: '曉臻' }], 'en-US': [{ id: 'en-US-JennyNeural', label: 'Jenny' }] },
-    defaults: { locale: 'zh-TW', history_max_messages: 20, voice_zh_tw: 'zh-TW-HsiaoChenNeural', voice_en_us: 'en-US-JennyNeural' },
-    model_context: { capacity: 8192 }
-  } },
   '/api/knowledge/status': { code: 0, data: {
     configured: true, ready: true, engine: 'Haystack + Qdrant',
     dataset_count: 2, document_count: 3, chunk_count: 14,

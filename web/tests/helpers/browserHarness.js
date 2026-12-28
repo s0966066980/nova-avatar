@@ -55,7 +55,6 @@ export async function stubBackend(page) {
 // order in one page.
 const compose = '.rc-list-card, .rc-editor, .rc-aside'
 export const settingsStates = [
-  { id: 'conversation', select: ['#catPanel-conversation select', '11'], blocks: '.conversation-panel' },
   { id: 'roles', tab: '數位人設定檔', blocks: '.role-list, .role-editor-card' },
   { id: 'roles', view: 'voice', tab: '數位人設定檔', open: ['聲音'], blocks: '.role-list, .role-editor-card' },
   { id: 'roles', view: 'compose', tab: '角色組合與交接', click: ['.rc-slots .rc-slot >> nth=0'], blocks: compose },
@@ -76,6 +75,5 @@ export async function openSettingsState(page, state) {
   if (state.tab) await page.getByRole('tab', { name: state.tab }).click()
   for (const label of state.open || []) await page.getByRole('button', { name: label, exact: true }).click()
   for (const selector of state.click || []) await page.click(selector)
-  if (state.select) await page.selectOption(...state.select)
   await page.waitForTimeout(300)
 }

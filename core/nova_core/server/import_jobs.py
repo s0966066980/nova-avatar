@@ -90,8 +90,8 @@ def validate_import_request(
     if not avatars.can_import(engine):
         raise SettingsError("目前只有 MuseTalk 能從影片製作角色")
     check_face_detector(face_detector)
-    if state.training or state.switching:
-        raise SettingsError("角色訓練或切換中，請稍後再試", status=409)
+    if state.switching:
+        raise SettingsError("人物素材切換中，請稍後再試", status=409)
     if session_count > 0:
         raise SettingsError(
             "製作角色會佔用 GPU，請先斷開當前連線",

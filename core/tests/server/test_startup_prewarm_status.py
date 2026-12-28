@@ -11,9 +11,8 @@ from nova_core.server import app
 pytestmark = pytest.mark.runtime
 
 
-@pytest.mark.parametrize("engine", ["musetalk", "feathertalk"])
-def test_prewarm_status_reports_the_avatar_of_every_real_time_engine(engine):
-    config = SimpleNamespace(model=SimpleNamespace(type=engine))
+def test_prewarm_status_reports_musetalk_readiness():
+    config = SimpleNamespace(model=SimpleNamespace(type="musetalk"))
     with patch.object(app, "state", SimpleNamespace(config=config, model_ready=True)):
         assert app._avatar_prewarm_status(True) is True
         assert app._avatar_prewarm_status(False) is None
