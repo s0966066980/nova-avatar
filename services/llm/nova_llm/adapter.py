@@ -107,7 +107,7 @@ from nova_llm.endpoints import LLMEndpoint, resolve_endpoint
 from nova_llm.handoff import HandoffContext, RoleCandidate, RoutingClients, RoutingError, route
 from nova_llm.prewarm import prewarm_local_llm
 from nova_llm.reply_events import review_fragment
-from nova_llm.request_context import RequestQuestion
+from nova_llm.request_context import RequestQuestion, with_activation_rule
 from nova_llm.service import EngineFactory, LlmSessions
 from nova_llm.engines import DEFAULT_ENGINE, ENGINES
 from nova_llm.knowledge.service import KnowledgeError, KnowledgeService, retrieval_prompt
@@ -177,6 +177,8 @@ class InProcessLlmService:
         if greeting:
             rag_context += "\n最近一次實際播出的招呼（只供理解訪客追問）：\n" + greeting
         message = _message(request)
+        if request.reply_mode == "auto" or request.reply_mode is None and request.report_mode:
+            message = with_activation_rule(message, request.rules.activation)
         turn_id = request.turn_id or uuid4().hex
         transaction = llm.begin_history_turn(message, turn_id=turn_id)
         if config.llm.allow_knowledge and (request.retrieval or llm._history.has_knowledge()
