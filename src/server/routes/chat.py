@@ -53,7 +53,11 @@ async def human(request):
                     getattr(state.config.stage, 'recommended_prompts', []),
                     max_items=None,
                 )
-                if selection or text_value not in recommended:
+                session_recommended = normalize_recommended_prompts(
+                    getattr(voice_session, '_stage_recommended_prompts', []),
+                    max_items=None,
+                )
+                if selection or text_value not in {*recommended, *session_recommended}:
                     raise web.HTTPConflict(text='composer_disabled')
             try:
                 if store:
