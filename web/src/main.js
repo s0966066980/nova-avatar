@@ -13,6 +13,8 @@ import 'bootstrap/dist/css/bootstrap.min.css'
 import 'bootstrap-icons/font/bootstrap-icons.min.css'
 import '@fontsource/jetbrains-mono/latin-400.css'
 import '@fontsource/jetbrains-mono/latin-500.css'
+import './stage/stageIcons.css'
+import './stage/stageControls.css'
 import './console-prototype.css'
 import './console-glass.css'
 

@@ -142,11 +142,11 @@ test('瀏覽器拒絕有聲播放時露出按鈕，點一下開始播放後收�
   const stage = stageHarness({ soundBlocked: () => blocked })
   await stage.connect()
   await flush()
-  assert.equal(stage.element('soundBtn').hidden, false)
+  assert.equal(stage.element('soundVeil').hidden, false)
   blocked = false
   stage.element('soundBtn').dispatch('click')
   await flush()
-  assert.equal(stage.element('soundBtn').hidden, true)
+  assert.equal(stage.element('soundVeil').hidden, true)
   assert.equal(stage.sent.filter(message => message.type === 'stage_ready').at(-1).audible, true)
 })
 
@@ -155,14 +155,14 @@ test('自動重連後再次要求播放；被拒絕時同樣露出按鈕', async
   const stage = stageHarness({ soundBlocked: () => blocked })
   await stage.connect()
   await flush()
-  assert.equal(stage.element('soundBtn').hidden, true)
+  assert.equal(stage.element('soundVeil').hidden, true)
   stage.channel.onclose()
   blocked = true
   stage.element('video').paused = true
   await stage.elapse(RETRY_MS)
   await flush()
   assert.equal(offerCount(stage), 2)
-  assert.equal(stage.element('soundBtn').hidden, false)
+  assert.equal(stage.element('soundVeil').hidden, false)
 })
 
 test('逾時提示有英文介面文字', () => {
@@ -173,7 +173,7 @@ test('逾時提示有英文介面文字', () => {
 
 test('舞台文字與錯誤代碼有四種語言，並可由任一語言切換到另一種', () => {
   const locales = ['zh-TW', 'en-US', 'ja-JP', 'ko-KR']
-  for (const text of ['舞台語系', '按住說話', STAGE_TURN_ERROR_MESSAGE, KIOSK_UNAVAILABLE_TEXT, 'context_capacity', 'tts_error:offline']) {
+  for (const text of ['舞台語系', '按住說話', '文字輸入', STAGE_TURN_ERROR_MESSAGE, KIOSK_UNAVAILABLE_TEXT, 'context_capacity', 'tts_error:offline']) {
     const shown = locales.map(locale => stageText(text, locale))
     assert.equal(new Set(shown).size, 4, text)
     if (text.startsWith('tts_error')) continue

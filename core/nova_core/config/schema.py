@@ -6,6 +6,8 @@
 from dataclasses import dataclass, field
 from typing import Optional, List, Dict, Any
 
+from nova_core.config.stage_ask import default_ask_sets
+
 # The speech layers own their configuration sections; the core only composes them.
 from nova_stt.config_section import ASRConfig
 from nova_tts.config_section import TTSConfig
@@ -234,7 +236,6 @@ class GreetingConfig:
 class StageConfig:
     """數字人舞台顯示配置。"""
     background_id: str = ""
-    caption_max_chars: int = 120
     idle_reset_seconds: int = 60
     idle_greeting_enabled: bool = False
     idle_greeting_seconds: float = 30.0
@@ -248,9 +249,6 @@ class StageConfig:
     composer_opacity: int = 92
     composer_placeholder_zh: str = '輸入問題，或附上 PDF／圖片'
     composer_placeholder_en: str = 'Ask a question or attach a PDF / image'
-    caption_x: int = 50
-    caption_y: int = 90
-    caption_width: int = 100
     board_style: str = "glass"
     board_width: int = 252
     board_height: int = 300
@@ -261,9 +259,9 @@ class StageConfig:
     board_preview: bool = False
     board_open_x: int = 50
     board_open_y: int = 8
-    mic_x: int = 50
-    mic_y: int = 62
-    mic_preset: str = "custom"
+    # The sets of four questions beside the microphone, and the one in use.
+    ask_sets: list = field(default_factory=default_ask_sets)
+    ask_set: int = 0
 
 
 @dataclass

@@ -23,6 +23,7 @@ DEFAULT_SIMILARITY_THRESHOLD = 0.2
 # keep every answer above it too (50 questions, lowest 0.48).
 # shortcut: other models keep the permissive default, measure one before adding it here.
 MODEL_SIMILARITY_THRESHOLDS = {"bge-m3": 0.42}
+MODEL_CONFIDENT_SCORES = {"bge-m3": 0.47}
 DEFAULT_MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]

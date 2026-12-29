@@ -73,41 +73,35 @@ test('聲線只能從伺服器清單選擇，不再開本機路徑選擇器', ()
 test('套用舞台設定時會送出看板視窗樣式', () => {
   assert.match(settings, /board_style:\s*selectedBoardStyle\.value/)
   assert.match(settings, /board_preview:\s*Boolean\(selectedBoardPreview\.value\)/)
-  assert.match(settings, /mic_x:\s*Number\(selectedMicX\.value\)/)
   assert.match(panel, /selectedBoardStyle = style\.id/)
 })
 
-test('舞台預覽共用看板、麥克風與展開看板按鈕的位置，控制台右側不重複顯示麥克風', () => {
+test('舞台預覽共用看板與展開看板按鈕的位置，控制台右側不重複顯示麥克風', () => {
   assert.match(app, /:style="consoleBoardStyle"/)
   assert.match(app, /:style="consoleBoardOpenPresentation\.style"/)
   assert.doesNotMatch(app, /class="stage-mic-control"/)
   assert.doesNotMatch(app, /const consoleMicStyle/)
   assert.match(panel, /:style="stagePreviewBoardStyle"/)
-  assert.match(panel, /:style="stagePreviewMicStyle"/)
   assert.match(panel, /:style="stagePreviewBoardOpenPresentation\.style"/)
   assert.match(panel, /startStageDirectEdit\('board-open'/)
   assert.match(settings, /board_open_x:\s*Number\(selectedBoardOpenX\.value\)/)
   assert.match(settings, /board_open_y:\s*Number\(selectedBoardOpenY\.value\)/)
 })
 
-test('舞台預覽麥克風尺寸與 stage.html 一致', () => {
-  assert.match(consoleCss, /\.stage-preview-mic\s*\{[\s\S]*?width:\s*104px;[\s\S]*?height:\s*104px;/)
-  assert.match(consoleCss, /\.stage-preview-ring\s*\{[\s\S]*?inset:\s*-14px;/)
-  assert.match(standaloneStage, /\.mic\{[\s\S]*?width:\s*104px;\s*height:\s*104px;/)
+test('舞台與控制台預覽共用同一份麥克風、圖示與字幕版面', () => {
+  const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8')
+  for (const sheet of ['stageControls.css', 'stageIcons.css']) {
+    assert.ok(main.includes(`./stage/${sheet}`), sheet)
+    assert.ok(standaloneStage.includes(`/src/stage/${sheet}`), sheet)
+  }
+  for (const name of ['stage-controls-grid', 'ask-pictures', 'follow-ups', 'stage-mic', 'stage-caption']) {
+    assert.ok(panel.includes(name), name)
+    assert.ok(standaloneStage.includes(name), name)
+  }
 })
 
-test('展開看板按鈕在預覽與 stage.html 都會依左右邊緣切換圖示', () => {
-  assert.match(app, /consoleBoardOpenPresentation\.icon/)
-  assert.match(panel, /stagePreviewBoardOpenPresentation\.icon/)
-  assert.match(panel, /stagePreviewBoardOpenPresentation\.style/)
-  assert.match(standaloneStage, /boardOpenPresentation/)
-  assert.match(standaloneStage, /boardReopenIcon\.textContent/)
-})
-
-test('展開看板按鈕在各舞台位置都維持單行且不被壓縮', () => {
+test('控制台的展開看板按鈕維持單行且不被壓縮', () => {
   assert.match(consoleCss, /\.board-open-pill\s*\{[\s\S]*?display:\s*inline-flex;[\s\S]*?flex:\s*0 0 auto;[\s\S]*?white-space:\s*nowrap;/)
-  assert.match(consoleCss, /\.stage-preview-board-open\s*\{[\s\S]*?display:\s*inline-flex;[\s\S]*?flex:\s*0 0 auto;[\s\S]*?white-space:\s*nowrap;/)
-  assert.match(standaloneStage, /\.board-reopen\s*\{[\s\S]*?display:inline-flex;[\s\S]*?flex:0 0 auto;[\s\S]*?white-space:nowrap;/)
 })
 
 test('展開看板按鈕可在開啟與關閉間切換，並宣告目前狀態', () => {
@@ -115,23 +109,8 @@ test('展開看板按鈕可在開啟與關閉間切換，並宣告目前狀態',
   assert.match(app, /:aria-pressed="!stageBoard\.hidden"/)
   assert.match(app, /@click="stageBoard\.hidden = !stageBoard\.hidden"/)
   assert.match(app, /stageBoard\.hidden \? t\('展開看板'\) : t\('收合看板'\)/)
-  assert.match(standaloneStage, /boardReopen\.hidden=!hasItems/)
-  assert.match(standaloneStage, /boardReopen\.setAttribute\('aria-pressed', String\(!liveBoard\.hidden\)\)/)
-  assert.match(standaloneStage, /liveBoard\.hidden=!liveBoard\.hidden; applyBoardLayout\(\);/)
-})
-
-test('即時字幕帶可用滑桿或直接拖曳調整展示區域並持久化', () => {
-  assert.match(panel, /id="stage-caption-x"/)
-  assert.match(panel, /id="stage-caption-y"/)
-  assert.match(panel, /id="stage-caption-width"/)
-  assert.match(panel, /startStageDirectEdit\('caption'/)
-  assert.match(panel, /target === 'caption'/)
-  assert.match(settings, /caption_x:\s*Number\(selectedCaptionX\.value\)/)
-  assert.match(settings, /caption_y:\s*Number\(selectedCaptionY\.value\)/)
-  assert.match(settings, /caption_width:\s*Number\(selectedCaptionWidth\.value\)/)
-  assert.match(standaloneStage, /data\.caption_x/)
-  assert.match(standaloneStage, /data\.caption_y/)
-  assert.match(standaloneStage, /data\.caption_width/)
+  assert.match(standaloneStage, /boardReopen\.hidden=!hasItems \|\| show/)
+  assert.match(standaloneStage, /liveBoard\.hidden=false; applyBoardLayout\(\);/)
 })
 
 test('舞台直接編輯提供拖曳與滑桿兩種調整方式', () => {
@@ -145,16 +124,12 @@ test('舞台直接編輯提供拖曳與滑桿兩種調整方式', () => {
 
 test('所見即所得預覽以獨立 stage.html 的舞台結構呈現', () => {
   assert.match(panel, /class="interactive-large-stage stage-direct-editor standalone-stage-preview"/)
-  assert.match(panel, /class="stage-preview-mode"/)
-  assert.match(panel, /class="stage-preview-mic-wrap"/)
-  assert.match(panel, /class="stage-preview-captions"/)
   assert.match(panel, /class="mini-board-rect stage-preview-float-board"/)
   assert.match(panel, /stagePreviewSize/)
   assert.match(panel, /STAGE_CAPTION_RATIO/)
   assert.match(panel, /previewScale\(stageWidth, stageHeight\)/)
   assert.match(panel, /width: `\$\{box\.width\}px`/)
   assert.match(standaloneStage, /class="stage" id="stage"/)
-  assert.match(standaloneStage, /class="mic-wrap" id="micWrap"/)
   assert.match(standaloneStage, /class="float-board" id="board"/)
   assert.match(standaloneStage, /previewScale\(stage\.clientWidth, stage\.clientHeight\)/)
 })
@@ -164,7 +139,7 @@ test('獨立 stage.html 套用展開看板按鈕位置', () => {
   assert.match(standaloneStage, /data\.board_open_x/)
   assert.match(standaloneStage, /data\.board_open_y/)
   assert.match(standaloneStage, /boardReopenPresentation\(boardOpenLayout\.x, boardOpenLayout\.y\)/)
-  assert.match(standaloneStage, /Object\.assign\(boardReopen\.style, boardOpenPresentation\.style\)/)
+  assert.match(standaloneStage, /Object\.assign\(boardReopen\.style, reopen\.style\)/)
 })
 
 test('設定面板不再提供回覆模式，串流是唯一的回覆模式', () => {
@@ -186,20 +161,15 @@ test('設定中心顯示載入失敗與角色空狀態', () => {
   assert.match(panel, /v-else-if="!runtime\.characters\?\.length && !loadingSettings"/)
 })
 
-test('舞台設定保留麥克風定位並以真實數位人預覽 9:16 對照畫面', () => {
-  assert.match(panel, /id="stage-mic-x"[\s\S]*type="range"/)
-  assert.match(panel, /id="stage-mic-y"[\s\S]*type="range"/)
-  assert.match(panel, /@click="selectMicPreset\(preset\.id\)"/)
-  assert.match(panel, /@input="markMicPositionCustom"/)
+test('舞台設定以真實數位人預覽 9:16 對照畫面', () => {
   assert.match(panel, /class="stage-preview-avatar"/)
-  assert.match(panel, /class="stage-preview-mic"/)
   assert.match(panel, /placeStageBoard/)
+  assert.match(panel, /id: 'typing', label: '文字輸入'/)
 })
 
-test('放大的 9:16 舞台可直接拖曳看板與麥克風並保存位置', () => {
+test('放大的 9:16 舞台可直接拖曳看板並保存位置', () => {
   assert.match(panel, /class="interactive-large-stage stage-direct-editor standalone-stage-preview"/)
   assert.match(panel, /@pointerdown\.stop\.prevent="startStageDirectEdit\('board', \$event\)"/)
-  assert.match(panel, /@pointerdown\.stop\.prevent="startStageDirectEdit\('mic', \$event\)"/)
   assert.match(panel, /const moveStageDirectEdit = \(event\)/)
   assert.match(panel, /await applyStageSettings\(\)/)
   assert.match(panel, /舞台位置已套用/)

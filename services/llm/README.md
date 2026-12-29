@@ -40,6 +40,7 @@ services/llm/
 │   ├── engines/       openai（含 llama.cpp、Ollama）與測試用 fake
 │   ├── llamacpp.py、endpoints.py、model_profile.py   本機模型伺服器與端點
 │   ├── router.py、handoff.py           角色路由與交接判斷
+│   ├── follow_ups.py                   回答後的延伸詢問
 │   ├── rules.py、prompts.py、response_protocol.py   回覆規則與口語／看板協定
 │   ├── history.py、context_usage.py    對話歷史與 Context 用量
 │   ├── knowledge/     Haystack + Qdrant 本機知識庫與檢索管線
@@ -52,7 +53,7 @@ services/llm/
 
 ## 對外介面
 
-- `nova_llm.adapter.create_llm_service()`：回傳 `nova_contracts.llm.LlmService`（`reply`、`review_fragment`、`route_handoff`、`generate_greeting`、`weather_tool` 等）。
+- `nova_llm.adapter.create_llm_service()`：回傳 `nova_contracts.llm.LlmService`（`reply`、`review_fragment`、`route_handoff`、`generate_greeting`、`suggest_follow_ups`、`weather_tool` 等）。
 - `nova_llm.config_section`：核心的設定載入器用它遷移、驗證與匯出 `llm` 設定段落，並建立 `LlmSettings`、`LlmSession`。
 - 其餘模組是內部實作，核心不得 import（import-linter 契約 `llm-internals-private`）。
 - 型別與 loopback HTTP 形狀（拆成行程後使用）在 [`nova_contracts.llm`](../../contracts/README.md)。

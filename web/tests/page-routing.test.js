@@ -23,42 +23,22 @@ test('整合啟動建置前端時，Vite 設定可安靜載入', () => {
   assert.match(viteConfig, /process\.env\.VITE_CONFIG_QUIET/)
 })
 
-test('舞台字幕只接受播放提交事件並取消舊淡出計時', () => {
+test('舞台字幕只接受播放提交事件，取消時立即清除', () => {
   assert.doesNotMatch(stage, /ev\.type === 'assistant_text'/)
   assert.match(stage, /ev\.type === 'assistant_fragment'/)
-  assert.match(
-    stage,
-    /function showReply\(text, turnId\)\{[\s\S]*?clearTimeout\(replyTimer\);[\s\S]*?replyRevision\+\+;/
-  )
-  assert.match(
-    stage,
-    /function fadeReply\(turnId=replyTurnId\)\{[\s\S]*?revision === replyRevision[\s\S]*?turnId === replyTurnId/
-  )
-  assert.match(
-    stage,
-    /if\(ev\.type === 'turn_cancelled'\)\{[\s\S]*?clearReply\(\);[\s\S]*?\}/
-  )
-  assert.match(stage, /StageCaptionWindow/)
-  assert.match(stage, /StageCaptionView/)
+  assert.match(stage, /if\(ev\.type === 'turn_cancelled'\)\{[\s\S]*?clearReply\(\);[\s\S]*?\}/)
   assert.match(stage, /fetchJsonWithTimeout\('\/api\/stage'/)
-  assert.doesNotMatch(stage, /reply\.scrollTop\s*=/)
-  assert.match(stage, /overflow:clip/)
-  assert.match(stage, /reply-exit-layer/)
-  assert.doesNotMatch(stage, /overflow-y:auto/)
 })
 
-test('控制台提供獨立舞台字幕設定與套用操作', () => {
+test('控制台提供看板樣式與點圖提問設定', () => {
   assert.match(settingsPanel, /id: 'stage'/)
   assert.match(settingsPanel, /id="settings-panel-stage"/)
-  assert.match(settingsPanel, /id="stage-caption-max-chars"/)
-  assert.match(settingsPanel, /min="20"/)
-  assert.match(settingsPanel, /max="2000"/)
   assert.match(settingsPanel, /stage-board-style-\$\{style\.id\}/)
   assert.match(settingsPanel, /id: 'glass'/)
   assert.match(settingsPanel, /id: 'slate'/)
   assert.match(settingsPanel, /id: 'cue'/)
   assert.match(settingsPanel, /id="stage-board-preview"/)
-  assert.match(settingsPanel, /id="stage-mic-x"/)
+  assert.match(settingsPanel, /id="stage-ask-name"/)
   assert.match(settingsPanel, /stage-layout-preview/)
 })
 
@@ -67,7 +47,6 @@ test('舞台讀取控制台套用的看板視窗樣式', () => {
   assert.match(stage, /board_style/)
   assert.match(stage, /data-board-style/)
   assert.match(stage, /board_begin/)
-  assert.match(stage, /micLayout/)
   assert.match(stage, /STAGE_BOARD_PREVIEW_ITEMS/)
   assert.match(stage, /placeStageBoard/)
 })

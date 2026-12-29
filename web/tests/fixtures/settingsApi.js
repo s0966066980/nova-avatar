@@ -8,12 +8,14 @@
 const longText = (seed, repeat) => Array.from({ length: repeat }, (_, i) => `${seed}第 ${i + 1} 段說明。`).join('')
 
 const stage = {
-  background_id: 'bg-1', caption_max_chars: 120, idle_reset_seconds: 60, clear_display_seconds: 15,
+  background_id: 'bg-1', idle_reset_seconds: 60, clear_display_seconds: 15,
   idle_greeting_enabled: true, idle_greeting_seconds: 30,
-  caption_x: 50, caption_y: 90, caption_width: 100,
   board_style: 'glass', board_width: 252, board_height: 300, board_transparency: 28,
   board_x: 100, board_y: 0, board_preset: 'tr', board_preview: true,
-  board_open_x: 50, board_open_y: 8, mic_x: 50, mic_y: 62, mic_preset: 'custom',
+  board_open_x: 50, board_open_y: 8,
+  ask_set: 0, ask_sets: ['福爾摩沙遊艇酒店', '一般展場'].map(name => ({ name, items: [
+    { icon: 'sailboat', color: '#2a56b0', question: '搭遊艇要怎麼安排？' }, { icon: 'pool', color: '#168a93', question: '介紹一下泳池' },
+    { icon: 'fork-knife', color: '#e58422', question: '飯店裡有哪些餐廳？' }, { icon: 'restroom', color: '#2f9e62', question: '洗手間在哪裡？' }] })),
   composer_enabled: true
 }
 

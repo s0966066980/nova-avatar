@@ -56,6 +56,7 @@ core/
 
 - **HTTP**：沒有登入，連得到伺服器的人可使用所有路由；`nova_core/server/access.py` 只檢查 Host 名稱與同源（ADR 0038，見 `AGENTS.md` 的 Trust boundary）。
 - **對話 API**：`GET /api/conversations` 和更新預設、套用場次設定、清空場次的路由仍由核心提供。控制台已移除場次設定表單。對話附件與舞台語系仍由各自介面操作。舊角色訓練與角色包路由已移除（ADR 0041）。
+- **舞台提問**：舞台以 `voice-events` 資料通道送出 `{"type": "ask", "text": …}`；只接受使用中版本的四個問句與目前顯示的延伸詢問，其他文字一律拒絕。延伸詢問由 `nova_core/server/follow_ups.py` 在回答播放時準備，以 `follow_ups` 事件送出。
 - **回答前的階段**：附件、知識庫檢索與網頁搜尋是 `nova_core/server/answer_stages/` 下各自獨立的階段模組，`voice_session` 只照 `INPUT_STAGES`（路由前，可與路由並行）與 `ANSWER_STAGES`（也可與路由並行，但對外搜尋與播音要等路由確定角色）兩份清單執行。新增這類功能就寫一個階段模組並加進清單，拿掉就從清單移除；階段只透過 `StageContext` 取用 LLM 服務、角色設定、事件與計時，不直接碰 `VoiceTurnSession`。天氣仍由角色路由的計畫帶入，尚未改成階段。
 - **啟動入口**：`uv run python core/nova_core/server/app.py --config config/config.yaml`（`scripts/start-backend.sh`、`scripts/start-all.sh` 都這樣啟動）。
 - **對處理層**：核心只經由各層的 `adapter` 與 `config_section` 使用該層（import-linter 契約 `*-internals-private`），型別來自 [`nova_contracts`](../contracts/README.md)。

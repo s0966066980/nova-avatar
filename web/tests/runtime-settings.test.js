@@ -18,13 +18,14 @@ function stubFetch(t, answer) {
 
 test('讀取目前設定只需要設定快照，不再讀取沒有畫面使用的全域回覆規則', async t => {
   const requests = stubFetch(t, url => url === '/api/settings'
-    ? { code: 0, data: { llm: { model: 'local-model' }, stage: { caption_x: 40 }, avatar: { type: 'musetalk', avatar_id: 'host' } } }
+    ? { code: 0, data: { llm: { model: 'local-model' }, stage: { board_x: 40, ask_set: 0, ask_sets: [{ name: '飯店', items: [] }] }, avatar: { type: 'musetalk', avatar_id: 'host' } } }
     : { status: 500, code: -1, msg: '規則檔損毀' })
   const settings = useRuntimeSettings()
   await settings.loadRuntimeSettings()
   assert.deepEqual(requests.map(r => r.url), ['/api/settings'])
   assert.equal(settings.settingsError.value, '')
-  assert.equal(settings.selectedCaptionX.value, 40)
+  assert.equal(settings.selectedBoardX.value, 40)
+  assert.equal(settings.askDraft.sets[0].name, '飯店')
   assert.equal(settings.selectedAvatarId.value, 'host')
   assert.equal(settings.runtime.llm.model, 'local-model')
 })

@@ -4,11 +4,12 @@
 import { webSearchState, receiveWebSearch } from '../../src/webSearchState.js'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
-import { stageLocaleOf, stageText, stageItemCount } from '../../src/stage/stageLocale.js'
+import { stageLocaleOf, stageText } from '../../src/stage/stageLocale.js'
 import { composerSettings } from '../../src/conversationAttachments.js'
-import { stageErrorMessage } from '../../src/stage/stageErrorMessage.js'
+import { stageErrorMessage, STAGE_TURN_ERROR_MESSAGE } from '../../src/stage/stageErrorMessage.js'
 import { canRoleInput, canRoleReturn } from '../../src/roles/roleState.js'
-import { StageCaptionWindow } from '../../src/stage/stageCaptionWindow.js'
+import { createCaptionLine } from '../../src/stage/stageCaptionLine.js'
+import { activeAskItems, askPictures, followUpBoxes } from '../../src/stage/stageAsk.js'
 import {
   isKioskMode,
   kioskReconnectDelayMs,
@@ -54,8 +55,9 @@ export function stageHarness({
         clientWidth: 360,
         clientHeight: 640,
         addEventListener(type, handler) { handlers.set(type, handler) },
-        dispatch(type) { handlers.get(type)?.({ preventDefault() {} }) },
+        dispatch(type, event = {}) { handlers.get(type)?.({ preventDefault() {}, ...event }) },
         setAttribute() {},
+        querySelector: () => null,
         paused: true, muted: false, volume: 1,
         async play() {
           if (soundBlocked()) throw Object.assign(new Error('play() refused'), { name: 'NotAllowedError' })
@@ -89,16 +91,18 @@ export function stageHarness({
   }
   const defaultResponse = (url) => ({ ok: true, status: 200, json: async () => {
     if (url === '/api/vad') return { data: { enabled: true } }
-    if (url === '/api/stage') return { data: { composer_enabled: composerEnabled } }
+    if (url === '/api/stage') return { data: { composer_enabled: composerEnabled, ask_set: 0, ask_sets: [{ name: '飯店', items: [
+      { icon: 'pool', color: '#168a93', question: '介紹一下泳池' }] }] } }
     return { sessionid: 7, sdp: 'answer', type: 'answer' }
   } })
   const stream = { getAudioTracks: () => [track], getTracks: () => [track] }
   const context = {
-    stageLocaleOf, stageText, stageItemCount, composerSettings, webSearchState, receiveWebSearch,
+    stageLocaleOf, stageText, composerSettings, webSearchState, receiveWebSearch,
     WebSearchSources: {},
     createSurround: () => showSurround,
     reactive: value => value, createApp: () => ({ mount() {} }), h: () => null,
     queueMicrotask,
+    requestAnimationFrame: fn => queueMicrotask(fn),
     document: { getElementById: element },
     window: { ResizeObserver: null, location: { search } },
     navigator: { mediaDevices: { getUserMedia: async options => {
@@ -110,16 +114,10 @@ export function stageHarness({
     RTCPeerConnection: Peer,
     RTCSessionDescription: class { constructor(value) { Object.assign(this, value) } },
     MediaStream: class { getTracks() { return [] } addTrack() {} },
-    StageCaptionWindow,
-    StageCaptionView: class {
-      constructor({ container, captionWindow }) { this.container = container; this.window = captionWindow }
-      append(text, turnId) { this.window.append(text, turnId); this.container.textContent = this.window.text }
-      clear() { this.container.textContent = '' }
-      destroy() {}
-    },
-    DEFAULT_STAGE_CAPTION_MAX_CHARS: 200,
-    shouldFadeStageReply: () => false,
+    createCaptionLine: show => createCaptionLine(show, { setTimer: context.setTimeout, clearTimer: context.clearTimeout }),
+    activeAskItems, askPictures, followUpBoxes,
     stageErrorMessage,
+    STAGE_TURN_ERROR_MESSAGE,
     canRoleInput,
     canRoleReturn,
     isKioskMode,
@@ -134,7 +132,6 @@ export function stageHarness({
     }),
     console,
     boardReopenPresentation: () => ({ style: {}, edge: 'top', icon: '▣' }),
-    captionStyle: () => ({}),
     previewScale: () => 1,
     STAGE_CAPTION_RATIO: 0.9,
     STAGE_BOARD_PREVIEW_ITEMS: [],

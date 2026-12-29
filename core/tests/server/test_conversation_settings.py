@@ -62,6 +62,18 @@ def test_history_limit_defers_and_never_restores_evicted_messages():
     assert history.info()['evicted_messages'] == 0
 
 
+def test_follow_ups_in_the_old_language_are_withdrawn_on_a_language_switch(env):
+    _, create = env
+    async def run():
+        session, _llm = create(1)
+        session._follow_ups.questions = ('有兒童池嗎？',)
+        await session.apply_conversation({'history_max_messages': 12})
+        assert session._follow_ups.questions == ('有兒童池嗎？',)
+        await session.apply_conversation({'locale': 'en-US'})
+        assert session._follow_ups.questions == ()
+    asyncio.run(run())
+
+
 def test_language_switch_preserves_played_history_and_other_sessions(env):
     _, create = env
     async def run():

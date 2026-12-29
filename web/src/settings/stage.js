@@ -1,7 +1,7 @@
 // Copyright (c) 2026 HongXian0903
 // SPDX-License-Identifier: Apache-2.0
 
-// Stage settings: captions, boards, microphone and visitor timing, and the stage backgrounds.
+// Stage settings: the questions behind the pictures, boards and visitor timing, and the stage backgrounds.
 // The store in composables/useRuntimeSettings.js composes this with the other settings.
 
 import { t } from '../composables/useI18n.js'
@@ -11,19 +11,27 @@ import { composerDefaults, composerSettings } from '../conversationAttachments.j
 
 export const backgrounds = reactive({ items: [], archivedItems: [], background_id: '', loading: false, busy: false, error: '' })
 
-export const selectedStageCaptionMaxChars = ref(120)
-
 export const selectedVisitorResetSeconds = ref(60)
 
 export const selectedClearDisplaySeconds = ref(15)
 
 export const composerDraft = reactive({ ...composerDefaults })
 
-export const selectedCaptionX = ref(50)
+// 點圖提問：各版本的四張圖，以及使用中的版本。
+export const askDraft = reactive({ sets: [], active: 0 })
 
-export const selectedCaptionY = ref(90)
+const askSnapshot = (sets, active) => JSON.stringify([sets, active])
 
-export const selectedCaptionWidth = ref(100)
+export function assignAskSets(stage) {
+  runtime.stage.ask_sets = stage?.ask_sets || []
+  runtime.stage.ask_set = stage?.ask_set || 0
+  askDraft.sets = JSON.parse(JSON.stringify(runtime.stage.ask_sets))
+  askDraft.active = runtime.stage.ask_set
+}
+
+export const askError = computed(() => (askDraft.sets.some(set =>
+  !set.name.trim() || set.items.some(item => !item.question.trim()))
+  ? t('點圖提問的版本名稱與四個問句都要填寫。') : ''))
 
 export const selectedBoardStyle = ref('glass')
 
@@ -47,12 +55,6 @@ export const selectedBoardOpenX = ref(50)
 
 export const selectedBoardOpenY = ref(8)
 
-export const selectedMicX = ref(50)
-
-export const selectedMicY = ref(62)
-
-export const selectedMicPreset = ref('custom')
-
 export const BOARD_PRESETS = {
   tl: [0, 0],
   tc: [50, 0],
@@ -64,11 +66,6 @@ export const BOARD_PRESETS = {
   bc: [50, 100],
   br: [100, 100]
 }
-
-export const stageCaptionLengthError = computed(() => {
-  const value = Number(selectedStageCaptionMaxChars.value)
-  return !Number.isInteger(value) || value < 20 || value > 2000
-})
 
 export const visitorResetError = computed(() => {
   const value = Number(selectedVisitorResetSeconds.value)
@@ -101,30 +98,20 @@ export const boardSizeError = computed(() => {
   const transparency = Number(selectedBoardTransparency.value)
   const x = Number(selectedBoardX.value)
   const y = Number(selectedBoardY.value)
-  const captionX = Number(selectedCaptionX.value)
-  const captionY = Number(selectedCaptionY.value)
-  const captionWidth = Number(selectedCaptionWidth.value)
   return (
     !Number.isInteger(width) || width < 200 || width > 720 ||
     !Number.isInteger(height) || height < 180 || height > 720 ||
     !Number.isInteger(transparency) || transparency < 0 || transparency > 100 ||
     !Number.isInteger(x) || x < 0 || x > 100 ||
-    !Number.isInteger(y) || y < 0 || y > 100 ||
-    !Number.isInteger(captionX) || captionX < 0 || captionX > 100 ||
-    !Number.isInteger(captionY) || captionY < 0 || captionY > 100 ||
-    !Number.isInteger(captionWidth) || captionWidth < 40 || captionWidth > 100
+    !Number.isInteger(y) || y < 0 || y > 100
   )
 })
 
 export const stageDirty = computed(() => (
     Object.keys(composerDefaults).some(key => composerDraft[key] !== (runtime.stage[key] ?? composerDefaults[key])) ||
-  !stageCaptionLengthError.value &&
+  askSnapshot(askDraft.sets, askDraft.active) !== askSnapshot(runtime.stage.ask_sets || [], runtime.stage.ask_set || 0) ||
   !boardSizeError.value &&
   (
-    Number(selectedStageCaptionMaxChars.value) !== Number(runtime.stage.caption_max_chars ?? 120) ||
-    Number(selectedCaptionX.value) !== Number(runtime.stage.caption_x ?? 50) ||
-    Number(selectedCaptionY.value) !== Number(runtime.stage.caption_y ?? 90) ||
-    Number(selectedCaptionWidth.value) !== Number(runtime.stage.caption_width ?? 100) ||
     selectedBoardStyle.value !== (runtime.stage.board_style || 'glass') ||
     Number(selectedBoardWidth.value) !== Number(runtime.stage.board_width ?? 252) ||
     Number(selectedBoardHeight.value) !== Number(runtime.stage.board_height ?? 300) ||
@@ -134,10 +121,7 @@ export const stageDirty = computed(() => (
     selectedBoardPreset.value !== (runtime.stage.board_preset || 'tr') ||
     Boolean(selectedBoardPreview.value) !== Boolean(runtime.stage.board_preview) ||
     Number(selectedBoardOpenX.value) !== Number(runtime.stage.board_open_x ?? 50) ||
-    Number(selectedBoardOpenY.value) !== Number(runtime.stage.board_open_y ?? 8) ||
-    Number(selectedMicX.value) !== Number(runtime.stage.mic_x ?? 50) ||
-    Number(selectedMicY.value) !== Number(runtime.stage.mic_y ?? 62) ||
-    selectedMicPreset.value !== (runtime.stage.mic_preset || 'custom')
+    Number(selectedBoardOpenY.value) !== Number(runtime.stage.board_open_y ?? 8)
   )
 ))
 
@@ -150,31 +134,12 @@ export function selectBoardPreset(preset) {
   }
 }
 
-export function selectMicPreset(preset) {
-  selectedMicPreset.value = preset
-  const point = BOARD_PRESETS[preset]
-  if (point) {
-    selectedMicX.value = point[0]
-    selectedMicY.value = point[1]
-  }
-}
-
-export function markMicPositionCustom() {
-  selectedMicPreset.value = 'custom'
-}
-
-export async function applyStageSettings(
-  captionMaxChars = selectedStageCaptionMaxChars.value
-) {
+export async function applyStageSettings() {
   const data = await parseJson(await fetch('/api/stage', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       ...composerDraft,
-      caption_max_chars: Number(captionMaxChars),
-      caption_x: Number(selectedCaptionX.value),
-      caption_y: Number(selectedCaptionY.value),
-      caption_width: Number(selectedCaptionWidth.value),
       board_style: selectedBoardStyle.value,
       board_width: Number(selectedBoardWidth.value),
       board_height: Number(selectedBoardHeight.value),
@@ -185,18 +150,14 @@ export async function applyStageSettings(
       board_preview: Boolean(selectedBoardPreview.value),
       board_open_x: Number(selectedBoardOpenX.value),
       board_open_y: Number(selectedBoardOpenY.value),
-      mic_x: Number(selectedMicX.value),
-      mic_y: Number(selectedMicY.value),
-      mic_preset: selectedMicPreset.value
+      ask_sets: askDraft.sets,
+      ask_set: askDraft.active
     })
   }))
   Object.assign(runtime.stage, composerSettings(data))
   Object.assign(composerDraft, composerSettings(data))
-  runtime.stage.caption_max_chars = Number(data.caption_max_chars)
+  assignAskSets(data)
   runtime.stage.idle_reset_seconds = Number(data.idle_reset_seconds ?? selectedVisitorResetSeconds.value)
-  runtime.stage.caption_x = Number(data.caption_x ?? selectedCaptionX.value)
-  runtime.stage.caption_y = Number(data.caption_y ?? selectedCaptionY.value)
-  runtime.stage.caption_width = Number(data.caption_width ?? selectedCaptionWidth.value)
   runtime.stage.board_style = data.board_style
   runtime.stage.board_width = Number(data.board_width)
   runtime.stage.board_height = Number(data.board_height)
@@ -207,10 +168,6 @@ export async function applyStageSettings(
   runtime.stage.board_preview = Boolean(data.board_preview)
   runtime.stage.board_open_x = Number(data.board_open_x)
   runtime.stage.board_open_y = Number(data.board_open_y)
-  selectedStageCaptionMaxChars.value = runtime.stage.caption_max_chars
-  selectedCaptionX.value = runtime.stage.caption_x
-  selectedCaptionY.value = runtime.stage.caption_y
-  selectedCaptionWidth.value = runtime.stage.caption_width
   selectedBoardStyle.value = runtime.stage.board_style
   selectedBoardWidth.value = runtime.stage.board_width
   selectedBoardHeight.value = runtime.stage.board_height
@@ -221,12 +178,6 @@ export async function applyStageSettings(
   selectedBoardPreview.value = runtime.stage.board_preview
   selectedBoardOpenX.value = runtime.stage.board_open_x
   selectedBoardOpenY.value = runtime.stage.board_open_y
-  runtime.stage.mic_x = Number(data.mic_x)
-  runtime.stage.mic_y = Number(data.mic_y)
-  runtime.stage.mic_preset = data.mic_preset
-  selectedMicX.value = runtime.stage.mic_x
-  selectedMicY.value = runtime.stage.mic_y
-  selectedMicPreset.value = runtime.stage.mic_preset
   return data
 }
 

@@ -3,6 +3,7 @@
 
 // UI strings only: never run this over replies, transcripts or previous boards.
 const english = {
+  '文字輸入': 'Type a question', '關閉文字輸入': 'Close the text box',
   '數字人舞台': 'Avatar stage', '數位人舞台': 'Avatar stage',
   '無法連線': 'Unable to connect',
   '第一次展示，準備這四件事': 'Four steps to prepare your first presentation',
@@ -20,19 +21,16 @@ const english = {
   '啟用麥克風': 'Enable microphone', '點一下開啟聲音': 'Tap to turn on sound',
   '角色轉場中，請稍候': 'Switching avatars. Please wait.', '返回主數位人': 'Return to the main avatar',
   '關閉看板': 'Close board', '展開看板': 'Show board', '收合看板': 'Hide board',
-  '連線中': 'Connecting', '自動收音': 'Hands-free', '自動收音・已暫停': 'Hands-free · paused',
-  '按鍵收音': 'Push to talk', '點一下插話': 'Tap to interrupt',
-  '已暫停收音，點一下恢復': 'Paused · tap to resume', '直接說話': 'Speak naturally',
-  '放開送出': 'Release to send', '按住說話': 'Hold to speak', '預覽': 'Preview',
-  '控制台預覽 · 對位置與大小，非本輪回答': 'Layout preview from the console',
-  '本輪條列 · 可關閉後再展開': 'Answer details · hide and reopen anytime',
-  '重試': 'Retry', '重新連線': 'Reconnect', '開啟控制台': 'Open console',
+  '連線中': 'Connecting',
+  '點一下插話': 'Tap to interrupt',
+  '直接說話': 'Speak naturally',
+  '放開送出': 'Release to send', '按住說話': 'Hold to speak',
+  '重試': 'Retry', '重新連線': 'Reconnect',
   '正在建立與數字人的即時通道。': 'Connecting to the avatar.',
   '連線中斷': 'Disconnected', '與數字人的通道已斷開。': 'The connection to the avatar was lost.',
   '連線逾時': 'Connection timed out', '連線時間過長，正在自動重新連線。': 'Connecting took too long. Reconnecting automatically.',
   '切換呈現方式': 'Updating presentation',
   '正在準備數位人，完成後會自動重新連線。': 'Preparing the avatar. The stage will reconnect automatically.',
-  '麥克風無法使用，目前為純觀看': 'Microphone unavailable. You can still watch the avatar.',
   '數字人尚未就緒': 'Avatar not ready', '連線失敗': 'Connection failed',
   '連線已取消': 'Connection cancelled', '請重試或開啟控制台檢查設定。': 'Retry or open the console to check the settings.',
   '開始錄影': 'Start recording', '停止錄影': 'Stop recording', '正在匯出…': 'Exporting…',
@@ -55,6 +53,7 @@ const english = {
   '無法啟用麥克風，仍可使用文字與附件。': 'Microphone unavailable. Text and attachments are still available.',
 }
 const japanese = {
+  '文字輸入': '文字で入力', '關閉文字輸入': '文字入力を閉じる',
   '數字人舞台': 'アバターステージ',
   '數位人舞台': 'アバターステージ',
   '無法連線': '接続できません',
@@ -80,20 +79,12 @@ const japanese = {
   '展開看板': 'ボードを表示',
   '收合看板': 'ボードを隠す',
   '連線中': '接続中',
-  '自動收音': '自動で聞き取り',
-  '自動收音・已暫停': '自動で聞き取り・一時停止中',
-  '按鍵收音': '押して話す',
   '點一下插話': 'タップして割り込む',
-  '已暫停收音，點一下恢復': '一時停止中・タップで再開',
   '直接說話': 'そのままお話しください',
   '放開送出': '離すと送信',
   '按住說話': '押しながら話す',
-  '預覽': 'プレビュー',
-  '控制台預覽 · 對位置與大小，非本輪回答': 'コンソールのプレビュー · 位置と大きさの確認用です',
-  '本輪條列 · 可關閉後再展開': '今回の回答 · 閉じた後も開き直せます',
   '重試': '再試行',
   '重新連線': '再接続',
-  '開啟控制台': 'コンソールを開く',
   '正在建立與數字人的即時通道。': 'アバターに接続しています。',
   '連線中斷': '接続が切れました',
   '與數字人的通道已斷開。': 'アバターとの接続が切れました。',
@@ -101,7 +92,6 @@ const japanese = {
   '連線時間過長，正在自動重新連線。': '接続に時間がかかっています。自動で再接続します。',
   '切換呈現方式': '表示を切り替えています',
   '正在準備數位人，完成後會自動重新連線。': 'アバターを準備しています。完了すると自動で再接続します。',
-  '麥克風無法使用，目前為純觀看': 'マイクを使用できません。視聴のみ可能です',
   '數字人尚未就緒': 'アバターの準備ができていません',
   '連線失敗': '接続に失敗しました',
   '連線已取消': '接続をキャンセルしました',
@@ -130,6 +120,7 @@ const japanese = {
   '無法啟用麥克風，仍可使用文字與附件。': 'マイクを使用できません。文字入力と添付は利用できます。',
 }
 const korean = {
+  '文字輸入': '텍스트 입력', '關閉文字輸入': '텍스트 입력 닫기',
   '數字人舞台': '아바타 무대',
   '數位人舞台': '아바타 무대',
   '無法連線': '연결할 수 없습니다',
@@ -155,20 +146,12 @@ const korean = {
   '展開看板': '보드 보기',
   '收合看板': '보드 숨기기',
   '連線中': '연결 중',
-  '自動收音': '자동 듣기',
-  '自動收音・已暫停': '자동 듣기 · 일시 정지',
-  '按鍵收音': '눌러서 말하기',
   '點一下插話': '눌러서 끼어들기',
-  '已暫停收音，點一下恢復': '일시 정지됨 · 눌러서 다시 시작',
   '直接說話': '바로 말씀하세요',
   '放開送出': '놓으면 전송',
   '按住說話': '누른 채 말하기',
-  '預覽': '미리보기',
-  '控制台預覽 · 對位置與大小，非本輪回答': '콘솔 미리보기 · 위치와 크기 확인용입니다',
-  '本輪條列 · 可關閉後再展開': '이번 답변 · 닫은 뒤 다시 열 수 있습니다',
   '重試': '다시 시도',
   '重新連線': '다시 연결',
-  '開啟控制台': '콘솔 열기',
   '正在建立與數字人的即時通道。': '아바타에 연결하고 있습니다.',
   '連線中斷': '연결이 끊어졌습니다',
   '與數字人的通道已斷開。': '아바타와의 연결이 끊어졌습니다.',
@@ -176,7 +159,6 @@ const korean = {
   '連線時間過長，正在自動重新連線。': '연결이 오래 걸려 자동으로 다시 연결합니다.',
   '切換呈現方式': '화면을 전환하고 있습니다',
   '正在準備數位人，完成後會自動重新連線。': '아바타를 준비하고 있습니다. 완료되면 자동으로 다시 연결합니다.',
-  '麥克風無法使用，目前為純觀看': '마이크를 사용할 수 없어 보기만 가능합니다',
   '數字人尚未就緒': '아바타가 아직 준비되지 않았습니다',
   '連線失敗': '연결에 실패했습니다',
   '連線已取消': '연결을 취소했습니다',
@@ -225,8 +207,4 @@ export function stageText(text, locale = 'zh-TW') {
   const shown = english[text] ? null : [...Object.values(dictionaries), chineseErrors].find(messages => Object.values(messages).includes(text))
   const key = shown ? Object.keys(shown).find(key => shown[key] === text) : text
   return dictionaries[locale]?.[key] || chineseErrors[key] || key
-}
-export function stageItemCount(count, locale) {
-  if (locale === 'en-US') return `${count} ${count === 1 ? 'item' : 'items'}`
-  return { 'ja-JP': `${count} 件`, 'ko-KR': `${count}개` }[locale] || `${count} 項`
 }

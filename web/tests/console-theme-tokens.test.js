@@ -75,11 +75,10 @@ for (const theme of ['light', 'dark']) {
   })
 }
 
-test('深色主題與舞台頁用同一組底色、光暈與說話中藍', () => {
+test('深色主題與舞台頁用同一組底色與光暈', () => {
   const stage = readFileSync(new URL('../stage.html', import.meta.url), 'utf8')
   const dark = name => css.match(new RegExp(`--${name}: light-dark\\(#[0-9a-f]{6}, (#[0-9a-f]{6})\\)`))[1]
   assert.match(stage, new RegExp(`--bg:${dark('bg-page')};`))
-  assert.match(stage, new RegExp(`--speak:${dark('brand')};`))
   for (const glow of pages.slice(1)) assert.ok(stage.includes(`${dark(glow)}, transparent`), glow)
 })
 

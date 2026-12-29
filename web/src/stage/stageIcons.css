@@ -1,0 +1,7 @@
+/* Copyright (c) 2026 HongXian0903
+   SPDX-License-Identifier: Apache-2.0
+   Pictures the Bootstrap Icons font does not have, used the same way: <i class="bi bi-pool">. */
+.bi-restroom::before{content:"\f8f9\f8f8";letter-spacing:-.18em;margin-right:.18em} /* the font's two standing people, side by side */
+.bi-sailboat::before,.bi-pool::before{content:"";width:1em;height:1em;background:currentColor;mask:var(--picture) center/contain no-repeat;-webkit-mask:var(--picture) center/contain no-repeat}
+.bi-sailboat{--picture:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8.6.9v9.1h6.1C14.2 6.2 12 2.6 8.6.9ZM7.4 3.2C5 4.9 3 7.4 2.2 10h5.2V3.2ZM.9 11.2h14.2c-.5 2-1.9 3.6-3.8 3.6H4.7C2.8 14.8 1.4 13.2.9 11.2Z'/%3E%3C/svg%3E")}
+.bi-pool{--picture:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='12.6' cy='6.4' r='1.8'/%3E%3Cpath d='M2 9.7 7 6.8 5.2 4.9a1 1 0 0 1 .2-1.5L8.9 1a.95.95 0 1 1 1.1 1.6L7.6 4.2l4.2 4.9c-.9.7-1.8.8-2.7.4-1.2-.6-2.3-.6-3.4 0-1.2.6-2.5.8-3.7.2Z'/%3E%3Cpath d='M.9 12c1.2 0 1.8-.9 3.55-.9S6.8 12 8 12s1.8-.9 3.55-.9S13.9 12 15.1 12M.9 14.8c1.2 0 1.8-.9 3.55-.9s2.35.9 3.55.9 1.8-.9 3.55-.9 2.35.9 3.55.9' fill='none' stroke='%23000' stroke-width='1.25' stroke-linecap='round'/%3E%3C/svg%3E")}

@@ -31,18 +31,18 @@ test('舞台拒絕麥克風權限時仍可連線使用文字附件', async () =>
   assert.equal(stage.element('veil').hidden, true)
 })
 
-test('舞台暫停後重新進入會恢復自動收音', async () => {
+test('自動收音時點麥克風立刻有反應，但不會關閉收音', async () => {
   const stage = stageHarness()
   await stage.connect()
+  const captures = () => stage.sent.filter(message => message.type === 'capture').length
+  const before = captures()
   stage.element('mic').dispatch('pointerdown')
+  assert.equal(stage.element('stage').dataset.view, 'hearing')
   stage.element('mic').dispatch('pointerup')
-  assert.equal(stage.track.enabled, false)
-  stage.peerState('failed')
-  await stage.connect()
   assert.equal(stage.track.enabled, true)
-  assert.deepEqual(stage.sent.filter(message => message.type === 'capture').at(-1), {
-    type: 'capture', enabled: true, finalize: false, manual_pause: false
-  })
+  assert.equal(captures(), before)
+  await stage.elapse(2500)
+  assert.equal(stage.element('stage').dataset.view, 'idle')
 })
 
 test('舞台插話的按下與鬆開不會在多輪後關閉收音', async () => {
@@ -59,27 +59,6 @@ test('舞台插話的按下與鬆開不會在多輪後關閉收音', async () =>
     assert.equal(stage.track.enabled, true, `插話第 ${turn} 輪後音軌仍需收音`)
     assert.notEqual(stage.sent.at(-1)?.enabled, false, `插話第 ${turn} 輪後伺服器仍需收音`)
   }
-})
-
-test('暫停中的舞台插話會同步恢復前後端收音狀態', async () => {
-  const stage = stageHarness()
-  await stage.connect()
-  const mic = stage.element('mic')
-  mic.dispatch('pointerdown')
-  mic.dispatch('pointerup')
-  assert.equal(stage.track.enabled, false)
-
-  stage.event({ seq: 1, type: 'speaking_start', turn_id: 'text-turn' })
-  mic.dispatch('pointerdown')
-  stage.event({ seq: 2, type: 'turn_cancelled', turn_id: 'text-turn' })
-  mic.dispatch('pointerup')
-
-  assert.equal(stage.track.enabled, true)
-  assert.equal(stage.element('hint').textContent, '直接說話')
-  assert.deepEqual(stage.sent.slice(-2), [
-    { type: 'capture', enabled: true, finalize: false, manual_pause: false },
-    { type: 'interrupt' },
-  ])
 })
 
 test('一般開啟舞台時維持點擊進入，不會自動連線', async () => {
@@ -181,7 +160,7 @@ test('轉場清畫面後保留連線，返回主角色時隱藏返回按鈕', as
 })
 
 
-test('招呼就緒回報要求有聲播放、麥克風與未手動暫停，斷線立即撤銷', async () => {
+test('招呼就緒回報要求有聲播放與麥克風，斷線立即撤銷', async () => {
   const stage = stageHarness()
   await stage.connect()
   const ready = () => stage.sent.filter(message => message.type === 'stage_ready').at(-1)
@@ -193,10 +172,6 @@ test('招呼就緒回報要求有聲播放、麥克風與未手動暫停，斷�
   assert.equal(ready().audible, false)
   stage.element('video').muted = false
   stage.element('video').dispatch('playing')
-  stage.element('mic').dispatch('pointerup')
-  assert.equal(ready().interaction, false)
-  stage.element('mic').dispatch('pointerup')
-  assert.equal(ready().interaction, true)
   stage.track.readyState = 'ended'
   stage.element('video').dispatch('playing')
   assert.equal(ready().microphone, false)

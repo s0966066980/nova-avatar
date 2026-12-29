@@ -10,11 +10,17 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
     <span class="preview-title">
       <i class="bi bi-eye-fill" aria-hidden="true"></i> {{ t('9:16 舞台即時對照全景 (所見即所得)') }}
     </span>
+    <div class="mode-pills-wrap" role="group" :aria-label="t('預覽時機')">
+      <button v-for="item in moments" :key="item.id" type="button" class="mode-pill-btn" :class="{ active: moment === item.id }"
+        :aria-pressed="moment === item.id" @click="moment = item.id">{{ t(item.label) }}</button>
+    </div>
     <div class="stage-preview-viewport">
       <div
         ref="stagePreviewRef" data-composer-canvas
         class="interactive-large-stage stage-direct-editor standalone-stage-preview"
         :data-board-style="selectedBoardStyle"
+        :data-view="moment === 'speaking' ? 'speaking' : 'idle'"
+        :data-composer="moment === 'typing' ? 'open' : null"
         @pointermove="moveStageDirectEdit"
         @pointerup="finishStageDirectEdit"
         @pointercancel="finishStageDirectEdit"
@@ -26,9 +32,9 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
           :alt="t('{0} 數位人舞台預覽', stagePreviewAvatarName)"
         >
         <div v-else class="mini-avatar-shape"></div>
-        <div class="stage-preview-mode"><span class="stage-preview-mode-dot"></span><span>{{ t('點擊開始收音') }}</span></div>
         <!-- 即時同步的浮動看板 -->
         <div
+          v-show="moment === 'speaking'"
           class="mini-board-rect stage-preview-float-board"
           id="miniBoardRect"
           :class="`board-style-${selectedBoardStyle}`"
@@ -38,74 +44,55 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
           :aria-label="t('拖曳調整看板位置')"
           @pointerdown.stop.prevent="startStageDirectEdit('board', $event)"
         >
-          <div class="stage-preview-board-header">
-            <span>{{ t('回答看板') }}</span>
-            <span class="stage-preview-count-pill">{{ t('預覽') }}</span>
-          </div>
           <div class="stage-preview-board-content">
-            <span class="stage-preview-kicker">ON SCREEN</span>
             <strong>{{ t('第一次展示，準備這四件事') }}</strong>
-            <span class="stage-preview-source">{{ t('控制台預覽 · 對位置與大小') }}</span>
             <span class="stage-preview-item"><b>01</b> {{ t('選擇看板位置，避免遮擋人物與字幕。') }}</span>
             <span class="stage-preview-item"><b>02</b> {{ t('拖曳整張看板即可移動。') }}</span>
           </div>
         </div>
         <button
+          v-show="moment !== 'speaking'"
           type="button"
           class="stage-preview-board-open"
           :style="stagePreviewBoardOpenPresentation.style"
           :data-edge="stagePreviewBoardOpenPresentation.edge"
           :aria-label="t('拖曳調整展開看板按鈕位置')"
           @pointerdown.stop.prevent="startStageDirectEdit('board-open', $event)"
-        ><span class="stage-board-open-icon" aria-hidden="true">{{ stagePreviewBoardOpenPresentation.icon }}</span> {{ t('展開看板') }}</button>
-        <ConversationComposer v-if="composerDraft.composer_enabled" stage preview locale="zh-TW" :settings="composerDraft" :enabled="true"
+        ><i class="bi bi-card-list" aria-hidden="true"></i></button>
+        <ConversationComposer v-if="moment === 'typing'" stage preview locale="zh-TW" :settings="composerDraft" :enabled="true"
           style="z-index:6;cursor:grab;touch-action:none" @pointerdown.stop.prevent="startStageDirectEdit('composer', $event)" />
-        <div class="stage-preview-mic-wrap" :style="stagePreviewMicStyle">
-          <button
-            type="button"
-            class="stage-preview-mic"
-            :aria-label="t('拖曳調整麥克風位置')"
-            @pointerdown.stop.prevent="startStageDirectEdit('mic', $event)"
-          >
-            <span class="stage-preview-ring"></span><span class="stage-preview-ring second"></span>
-            <i class="bi bi-mic-fill"></i>
-          </button>
-          <span class="stage-preview-mic-hint">{{ t('直接說話') }}</span>
-        </div>
-        <div
-          class="stage-preview-captions"
-          :style="stagePreviewCaptionStyle"
-          role="button"
-          tabindex="0"
-          :aria-label="t('拖曳調整即時字幕帶展示區域')"
-          @pointerdown.stop.prevent="startStageDirectEdit('caption', $event)"
-        >
-          <span class="stage-preview-said">{{ t('準備好後，直接開始對話') }}</span>
-          <div class="stage-preview-reply">{{ t('「即時字幕帶展示區域」') }}</div>
+        <div class="stage-controls" inert>
+          <div class="stage-controls-grid">
+            <div class="follow-ups"><span class="follow-up">{{ t('回答後 AI 提供的延伸詢問') }}</span></div>
+            <div class="ask-pictures">
+              <span v-for="(item, index) in pictures" :key="index" class="ask-picture" :style="{ '--ask-color': item.color }"><i :class="`bi bi-${item.icon}`" aria-hidden="true"></i></span>
+            </div>
+            <span class="stage-mic">
+              <i class="bi bi-mic-fill mic-ready" aria-hidden="true"></i><i class="bi bi-stop-fill mic-stop" aria-hidden="true"></i>
+            </span>
+            <span class="stage-caption reply">{{ t('回答時，這裡顯示一行字幕') }}</span>
+          </div>
         </div>
       </div>
     </div>
     <span class="card-footnote">
-      {{ t('可直接拖曳看板、麥克風或展開看板按鈕；放開後會套用並保存到數位人舞台。亦可用左側滑桿微調。') }}
+      {{ t('可直接拖曳看板、看板圖示或輸入框；放開後會套用並保存到數位人舞台。亦可用左側滑桿微調。') }}
     </span>
   </section>
 </template>
 
 <script setup>
-// The 9:16 live stage preview of the stage tab. The board, microphone, caption and
-// composer can be dragged on it; the new position goes into the shared runtime
+// The 9:16 live stage preview of the stage tab. The board and composer can be dragged on it; the new position goes into the shared runtime
 // settings and is saved when the pointer is released. Saving stays with the panel
 // (`applyStageSettings`), which keeps its own handle on the runtime settings.
 import { t } from '../../composables/useI18n.js'
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import ConversationComposer from '../ConversationComposer.vue'
 import { useRuntimeSettings } from '../../composables/useRuntimeSettings'
 import { composerGeometry } from '../../conversationAttachments.js'
 import { avatarScenePreviewUrl } from '../../stage/scenePreview.js'
 import {
   boardReopenPresentation,
-  captionStyle,
-  micStyle,
   placeStageBoard,
   previewScale,
   STAGE_CAPTION_RATIO
@@ -121,9 +108,7 @@ const {
   runtime,
   selectedAvatarId,
   composerDraft,
-  selectedCaptionX,
-  selectedCaptionY,
-  selectedCaptionWidth,
+  askDraft,
   selectedBoardStyle,
   selectedBoardWidth,
   selectedBoardHeight,
@@ -132,13 +117,20 @@ const {
   selectedBoardY,
   selectedBoardPreset,
   selectedBoardOpenX,
-  selectedBoardOpenY,
-  selectedMicX,
-  selectedMicY,
-  selectedMicPreset
+  selectedBoardOpenY
 } = useRuntimeSettings()
 
 const stagePreviewRef = ref(null)
+const pictures = computed(() => askDraft.sets[askDraft.active]?.items || [])
+// The board, the pictures and the text box are never on the stage together: show the one being edited.
+const moment = ref('idle')
+const moments = computed(() => [
+  { id: 'idle', label: '等待提問' }, { id: 'speaking', label: '回答中' },
+  ...(composerDraft.composer_enabled ? [{ id: 'typing', label: '文字輸入' }] : [])
+])
+watch([selectedBoardStyle, selectedBoardWidth, selectedBoardHeight, selectedBoardTransparency, selectedBoardX, selectedBoardY], () => { moment.value = 'speaking' })
+watch(() => JSON.stringify([askDraft, selectedBoardOpenX.value, selectedBoardOpenY.value]), () => { moment.value = 'idle' })
+watch(() => JSON.stringify(composerDraft), () => { moment.value = composerDraft.composer_enabled ? 'typing' : 'idle' })
 const stagePreviewSize = ref({ width: 405, height: 720 })
 let stagePreviewObserver = null
 const stageDirectEditTarget = ref('')
@@ -179,17 +171,10 @@ const stagePreviewBoardStyle = computed(() => {
   }
 })
 
-const stagePreviewMicStyle = computed(() => micStyle(selectedMicX.value, selectedMicY.value))
 const stagePreviewBoardOpenPresentation = computed(() => boardReopenPresentation(
   selectedBoardOpenX.value,
   selectedBoardOpenY.value
 ))
-const stagePreviewCaptionStyle = computed(() => captionStyle(
-  selectedCaptionX.value,
-  selectedCaptionY.value,
-  selectedCaptionWidth.value
-))
-
 const measureStagePreview = () => {
   const stageNode = stagePreviewRef.value
   if (!stageNode?.clientWidth || !stageNode?.clientHeight) return
@@ -224,23 +209,11 @@ const moveStageDirectEdit = (event) => {
   }
   const x = ((event.clientX - rect.left) / rect.width) * 100
   const y = ((event.clientY - rect.top) / rect.height) * 100
-  if (target === 'mic') {
-    selectedMicX.value = clampPercent(x)
-    selectedMicY.value = clampPercent(y)
-    selectedMicPreset.value = 'custom'
-    return
-  }
   if (target === 'board-open') {
     selectedBoardOpenX.value = clampPercent(x)
     selectedBoardOpenY.value = clampPercent(y)
     return
   }
-  if (target === 'caption') {
-    selectedCaptionX.value = clampPercent(x)
-    selectedCaptionY.value = clampPercent(y)
-    return
-  }
-
   const stageWidth = rect.width
   const stageHeight = rect.height
   const scale = previewScale(stageWidth, stageHeight)
@@ -294,4 +267,5 @@ onUnmounted(() => {
   text-align: center;
 }
 .preview-title i { color: var(--brand); }
+.mode-pills-wrap { align-self: center; }
 </style>

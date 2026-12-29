@@ -1,12 +1,13 @@
 // Copyright (c) 2026 HongXian0903
 // SPDX-License-Identifier: Apache-2.0
 
-/** 9:16 舞台上，看板與麥克風的共用定位。控制台對照與獨立舞台必須用同一套公式。 */
+/** 9:16 舞台上，看板的共用定位。控制台對照與獨立舞台必須用同一套公式。 */
 
 export const STAGE_LAYOUT_REF_WIDTH = 405
 export const STAGE_LAYOUT_REF_HEIGHT = 720
 export const STAGE_BOARD_PAD = 12
-export const STAGE_CAPTION_RATIO = 0.2
+// The board ends above the microphone, so the visitor can always stop the answer.
+export const STAGE_CAPTION_RATIO = 0.29
 
 export const STAGE_BOARD_PREVIEW_ITEMS = [
   { title: '先定義展示目標', body: '選定一個主要情境，例如接待、導覽或常見問題。' },
@@ -50,17 +51,12 @@ export function previewScale(previewW, previewH) {
   return Math.min(previewW / STAGE_LAYOUT_REF_WIDTH, previewH / STAGE_LAYOUT_REF_HEIGHT)
 }
 
-export function micStyle(x, y) {
-  return {
-    left: `${clampPercent(x)}%`,
-    top: `${clampPercent(y)}%`,
-    transform: 'translate(-50%, -50%)'
-  }
-}
+// The lower half belongs to the pictures and the follow-up questions.
+const BOARD_OPEN_MAX_Y = 46
 
 export function boardReopenPresentation(x, y) {
   const horizontal = clampPercent(x)
-  const vertical = clampPercent(y)
+  const vertical = Math.min(BOARD_OPEN_MAX_Y, clampPercent(y))
   const edge = horizontal <= 8 ? 'left' : horizontal >= 92 ? 'right' : 'center'
   return {
     edge,
@@ -75,44 +71,6 @@ export function boardReopenPresentation(x, y) {
           : 'translate(-50%, -50%)'
     }
   }
-}
-
-export function captionStyle(x, y, width) {
-  const safeWidth = Math.max(40, Math.min(100, Number(width) || 100))
-  const halfWidth = safeWidth / 2
-  const horizontal = Math.max(halfWidth, Math.min(100 - halfWidth, clampPercent(x)))
-  return {
-    left: `${horizontal}%`,
-    top: `${clampPercent(y)}%`,
-    width: `${safeWidth}%`,
-    transform: 'translate(-50%, -50%)'
-  }
-}
-
-/** Keep the complete reply region clear of the fixed composer rectangle. */
-export function placeStageCaption({ stageW, stageH, x, y, width, captionH, composer }) {
-  const style = { ...captionStyle(x, y, width), maxHeight: '', overflow: '' }
-  if (!composer || !captionH) return style
-  const pad = Math.max(4, 12 * previewScale(stageW, stageH))
-  const gap = Math.max(8, 8 * previewScale(stageW, stageH))
-  const w = stageW * parseFloat(style.width) / 100
-  const left = stageW * parseFloat(style.left) / 100 - w / 2
-  const desired = stageH * clampPercent(y) / 100 - captionH / 2
-  if (left + w <= composer.left || left >= composer.left + composer.width ||
-      desired + captionH + gap <= composer.top || desired >= composer.top + composer.height + gap) return style
-  const candidates = [composer.top - gap - captionH, composer.top + composer.height + gap]
-    .filter(top => top >= pad && top + captionH <= stageH - pad)
-  let top
-  if (candidates.length) top = candidates.sort((a, b) => Math.abs(a - desired) - Math.abs(b - desired))[0]
-  else {
-    const above = Math.max(0, composer.top - gap - pad)
-    const below = Math.max(0, stageH - pad - composer.top - composer.height - gap)
-    const room = Math.max(above, below)
-    top = above >= below ? pad : composer.top + composer.height + gap
-    style.maxHeight = `${room}px`
-    style.overflow = 'hidden'
-  }
-  return { ...style, top: `${top}px`, transform: 'translate(-50%, 0)' }
 }
 
 function clampPercent(value) {

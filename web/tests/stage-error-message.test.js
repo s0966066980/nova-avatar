@@ -45,10 +45,10 @@ test('友善提示文字不含技術用語', () => {
 })
 
 test('獨立舞台以友善提示取代後端錯誤字串，技術細節只寫瀏覽器主控台', () => {
-  assert.match(stageHtml, /import \{ stageErrorMessage \} from '\/src\/stage\/stageErrorMessage\.js'/)
+  assert.match(stageHtml, /import \{ stageErrorMessage, STAGE_TURN_ERROR_MESSAGE \} from '\/src\/stage\/stageErrorMessage\.js'/)
   assert.doesNotMatch(stageHtml, /showReply\(String\(ev\.error\)/)
   assert.match(
     stageHtml,
-    /const friendly = stageErrorMessage\(ev\);[\s\S]*?console\.warn\([\s\S]*?showReply\(friendly, null\)/
+    /const friendly = stageErrorMessage\(ev\);[\s\S]*?console\.warn\([\s\S]*?showAlert\(friendly\)/
   )
 })

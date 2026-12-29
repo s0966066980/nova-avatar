@@ -339,7 +339,7 @@ for (const permissionBeforeRelease of [true, false]) {
     const up = stageSource.match(/ {2}mic\.addEventListener\('pointerup', \(e\) => \{([\s\S]*?)\n {2}\}\);/)[0]
     vm.runInNewContext(`
       let micStream=null, microphoneRequest=null, enablingMicrophonePress=false;
-      let autoPaused=true, autoMode=true, speaking=false, interruptedPress=false, holding=false;
+      let listenTimer=null, autoMode=true, speaking=false, interruptedPress=false, holding=false;
       const stageLocale='en-US';
       async function enableMicrophone(){${enable}\n}
       ${down}\n${up}
@@ -347,8 +347,8 @@ for (const permissionBeforeRelease of [true, false]) {
       mic: { disabled: false, addEventListener: (type, fn) => handlers.set(type, fn) },
       pc: { getTransceivers: () => [{ receiver: { track: { kind: 'audio' } }, sender: { async replaceTrack() {} } }] },
       navigator: { mediaDevices: { getUserMedia: () => permission.promise } },
-      setCapture: value => captures.push(value), setMode() {}, refreshAffordance() {},
-      showSaid() {}, interrupt() {}, release() {}, setVisual() {}
+      setCapture: value => captures.push(value), refreshAffordance() {}, setTimeout() {},
+      showAlert() {}, interrupt() {}, release() {}, setVisual() {}
     })
     const event = { preventDefault() {} }
     handlers.get('pointerdown')(event)
@@ -357,6 +357,6 @@ for (const permissionBeforeRelease of [true, false]) {
     if (!permissionBeforeRelease) { permission.resolve(stream); await settle() }
     assert.deepEqual(captures, [true])
     handlers.get('pointerdown')(event); handlers.get('pointerup')(event)
-    assert.deepEqual(captures, [true, false])
+    assert.deepEqual(captures, [true], 'a later tap never turns listening off')
   })
 }

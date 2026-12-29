@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   boardReopenPresentation,
-  captionStyle,
   placeStageBoard,
   previewScale,
   STAGE_LAYOUT_REF_WIDTH,
@@ -21,19 +20,10 @@ test('展開看板按鈕靠舞台邊緣時改用朝內圖示並避免溢出', ()
     style: { left: '100%', top: '20%', transform: 'translate(-100%, -50%)' }
   })
   assert.equal(boardReopenPresentation(50, 20).icon, '▣')
+  assert.equal(boardReopenPresentation(50, 90).style.top, '46%', '下半部保留給圖示與句子框')
 })
 
-test('字幕帶寬度與中心位置會限制在舞台可見範圍', () => {
-  assert.deepEqual(captionStyle(0, 75, 60), {
-    left: '30%',
-    top: '75%',
-    width: '60%',
-    transform: 'translate(-50%, -50%)'
-  })
-  assert.equal(captionStyle(100, 90, 60).left, '70%')
-})
-
-test('右上對齊時看板貼近影像右上，不進入字幕帶', () => {
+test('右上對齊時看板貼近影像右上，不蓋住麥克風', () => {
   const box = placeStageBoard({
     stageW: 405,
     stageH: 720,

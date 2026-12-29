@@ -1,26 +1,18 @@
 # Copyright (c) 2026 HongXian0903
 # SPDX-License-Identifier: Apache-2.0
 
-"""執行時設定：舞台（字幕、看板、麥克風、訪客重置時間）與舞台背景。"""
+"""執行時設定：舞台（看板、點圖提問、訪客重置時間）與舞台背景。"""
 from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import asdict
 from typing import Any, Dict
+from nova_core.config.stage_ask import default_ask_sets, validate_ask_set, validate_ask_sets
 from nova_core.greetings.content import validate_interval, validate_content
 from nova_contracts.avatar import AvatarService
 from nova_contracts.common import ServiceError
 from nova_core.server.runtime_settings import shared
 from nova_core.server.runtime_settings.shared import SettingsError, _validate_int_range
-
-
-DEFAULT_STAGE_CAPTION_MAX_CHARS = 120
-
-
-MIN_STAGE_CAPTION_MAX_CHARS = 20
-
-
-MAX_STAGE_CAPTION_MAX_CHARS = 2000
 
 
 DEFAULT_STAGE_IDLE_RESET_SECONDS = 60
@@ -30,18 +22,6 @@ MIN_STAGE_IDLE_RESET_SECONDS = 3
 
 
 MAX_STAGE_IDLE_RESET_SECONDS = 300
-
-
-DEFAULT_CAPTION_X = 50
-
-
-DEFAULT_CAPTION_Y = 90
-
-
-DEFAULT_CAPTION_WIDTH = 100
-
-
-MIN_CAPTION_WIDTH = 40
 
 
 BOARD_STYLES = ("glass", "slate", "cue")
@@ -77,15 +57,6 @@ DEFAULT_BOARD_OPEN_X = 50
 DEFAULT_BOARD_OPEN_Y = 8
 
 
-DEFAULT_MIC_X = 50
-
-
-DEFAULT_MIC_Y = 62
-
-
-DEFAULT_MIC_PRESET = "custom"
-
-
 MIN_BOARD_WIDTH = 200
 
 
@@ -96,12 +67,6 @@ MIN_BOARD_HEIGHT = 180
 
 
 MAX_BOARD_HEIGHT = 720
-
-
-def validate_stage_caption_max_chars(value) -> int:
-    """驗證舞台字幕顯示上限。"""
-    return _validate_int_range(value, field="舞台字幕顯示上限", minimum=MIN_STAGE_CAPTION_MAX_CHARS,
-                               maximum=MAX_STAGE_CAPTION_MAX_CHARS)
 
 
 def validate_board_style(value) -> str:
@@ -121,13 +86,12 @@ def validate_board_preset(value) -> str:
 def stage_snapshot(config) -> Dict[str, Any]:
     from nova_core.config.stage_composer import snapshot as composer_snapshot
     stage = getattr(config, "stage", None)
-    caption = getattr(stage, "caption_max_chars", DEFAULT_STAGE_CAPTION_MAX_CHARS)
+    ask_sets = validate_ask_sets(getattr(stage, "ask_sets", None) or default_ask_sets())
     return {
         **composer_snapshot(stage),
         "clear_display_seconds": int(getattr(stage, "clear_display_seconds", 15)),
         "full_reset_seconds": 120,
         "background_id": str(getattr(stage, "background_id", "") or ""),
-        "caption_max_chars": validate_stage_caption_max_chars(caption),
         "idle_greeting_enabled": bool(getattr(stage, "idle_greeting_enabled", False)),
         "idle_greeting_seconds": validate_interval(getattr(stage, "idle_greeting_seconds", 30)),
         "idle_reset_seconds": _validate_int_range(
@@ -135,24 +99,6 @@ def stage_snapshot(config) -> Dict[str, Any]:
             field="舞台閒置清場時間",
             minimum=MIN_STAGE_IDLE_RESET_SECONDS,
             maximum=MAX_STAGE_IDLE_RESET_SECONDS,
-        ),
-        "caption_x": _validate_int_range(
-            getattr(stage, "caption_x", DEFAULT_CAPTION_X),
-            field="字幕帶左右位置",
-            minimum=0,
-            maximum=100,
-        ),
-        "caption_y": _validate_int_range(
-            getattr(stage, "caption_y", DEFAULT_CAPTION_Y),
-            field="字幕帶上下位置",
-            minimum=0,
-            maximum=100,
-        ),
-        "caption_width": _validate_int_range(
-            getattr(stage, "caption_width", DEFAULT_CAPTION_WIDTH),
-            field="字幕帶寬度",
-            minimum=MIN_CAPTION_WIDTH,
-            maximum=100,
         ),
         "board_style": validate_board_style(
             getattr(stage, "board_style", DEFAULT_BOARD_STYLE)
@@ -203,21 +149,8 @@ def stage_snapshot(config) -> Dict[str, Any]:
             minimum=0,
             maximum=100,
         ),
-        "mic_x": _validate_int_range(
-            getattr(stage, "mic_x", DEFAULT_MIC_X),
-            field="麥克風左右位置",
-            minimum=0,
-            maximum=100,
-        ),
-        "mic_y": _validate_int_range(
-            getattr(stage, "mic_y", DEFAULT_MIC_Y),
-            field="麥克風上下位置",
-            minimum=0,
-            maximum=100,
-        ),
-        "mic_preset": validate_board_preset(
-            getattr(stage, "mic_preset", DEFAULT_MIC_PRESET)
-        ),
+        "ask_sets": ask_sets,
+        "ask_set": validate_ask_set(getattr(stage, "ask_set", 0), ask_sets),
     }
 
 
@@ -245,37 +178,12 @@ def apply_stage_settings(config, params: Dict[str, Any], *, greeting_content=Non
         if "clear_display_seconds" in payload:
             stage.clear_display_seconds = _validate_int_range(payload['clear_display_seconds'],
                 field='舞台畫面清除時間', minimum=1, maximum=3600)
-        if "caption_max_chars" in payload:
-            stage.caption_max_chars = validate_stage_caption_max_chars(
-                payload["caption_max_chars"]
-            )
         if "idle_reset_seconds" in payload:
             stage.idle_reset_seconds = _validate_int_range(
                 payload["idle_reset_seconds"],
                 field="舞台閒置清場時間",
                 minimum=MIN_STAGE_IDLE_RESET_SECONDS,
                 maximum=MAX_STAGE_IDLE_RESET_SECONDS,
-            )
-        if "caption_x" in payload:
-            stage.caption_x = _validate_int_range(
-                payload["caption_x"],
-                field="字幕帶左右位置",
-                minimum=0,
-                maximum=100,
-            )
-        if "caption_y" in payload:
-            stage.caption_y = _validate_int_range(
-                payload["caption_y"],
-                field="字幕帶上下位置",
-                minimum=0,
-                maximum=100,
-            )
-        if "caption_width" in payload:
-            stage.caption_width = _validate_int_range(
-                payload["caption_width"],
-                field="字幕帶寬度",
-                minimum=MIN_CAPTION_WIDTH,
-                maximum=100,
             )
         if "board_style" in payload:
             stage.board_style = validate_board_style(payload["board_style"])
@@ -332,22 +240,10 @@ def apply_stage_settings(config, params: Dict[str, Any], *, greeting_content=Non
                 minimum=0,
                 maximum=100,
             )
-        if "mic_x" in payload:
-            stage.mic_x = _validate_int_range(
-                payload["mic_x"],
-                field="麥克風左右位置",
-                minimum=0,
-                maximum=100,
-            )
-        if "mic_y" in payload:
-            stage.mic_y = _validate_int_range(
-                payload["mic_y"],
-                field="麥克風上下位置",
-                minimum=0,
-                maximum=100,
-            )
-        if "mic_preset" in payload:
-            stage.mic_preset = validate_board_preset(payload["mic_preset"])
+        if "ask_sets" in payload:
+            stage.ask_sets = validate_ask_sets(payload["ask_sets"])
+        # Checked even when only the sets changed: the one in use may be gone.
+        stage.ask_set = validate_ask_set(payload.get("ask_set", stage.ask_set), stage.ask_sets)
     except ValueError as exc:
         raise SettingsError(str(exc)) from exc
     for key, value in composer_values.items():

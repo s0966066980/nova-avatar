@@ -46,6 +46,8 @@ from nova_contracts.llm import (
     FragmentReviewRequest,
     FragmentVerdict,
     GpuOffload,
+    FollowUpRequest,
+    FollowUps,
     Greeting,
     GreetingReceipt,
     GreetingRequest,
@@ -99,7 +101,7 @@ from nova_contracts.llm import (
     WebSummary,
     WebSummaryRequest,
 )
-from nova_llm import cloud, greeting as greetings
+from nova_llm import cloud, follow_ups, greeting as greetings
 from nova_llm import llamacpp
 from nova_llm.context_usage import ContextCapacityError, deployed_capacity
 from nova_llm.cloud_settings import cloud_settings, CloudSettingsError
@@ -281,6 +283,21 @@ class InProcessLlmService:
         except greetings.GreetingGenerationError as exc:
             raise ServiceError(str(exc)) from exc
         return Greeting(text=text)
+
+    async def suggest_follow_ups(self, request: FollowUpRequest) -> FollowUps:
+        config = _settings_view(request.settings, locale=request.locale)
+        if config.llm.engine != DEFAULT_ENGINE:
+            return FollowUps()
+        # An endpoint without permission to read the knowledge base never receives its text.
+        shared = not cloud.is_cloud(config.llm.provider) or config.llm.allow_knowledge
+        try:
+            questions = await follow_ups.suggest_follow_ups(
+                config, question=request.question, answer=request.answer,
+                material=request.material if shared else (), asked=request.asked,
+                locale=request.locale, timeout=request.timeout_seconds)
+        except follow_ups.FollowUpError as exc:
+            raise ServiceError(str(exc)) from exc
+        return FollowUps(questions=tuple(questions))
 
     def weather_tool(self) -> WeatherTool:
         return WeatherTool(configured=bool(self._weather.configured))

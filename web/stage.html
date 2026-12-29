@@ -13,21 +13,46 @@ See LICENSE and NOTICE.
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="description" content="Nova Avatar 數位人舞台">
 <title>數位人舞台 · Nova Avatar</title>
+<link rel="stylesheet" href="/node_modules/bootstrap-icons/font/bootstrap-icons.min.css">
+<link rel="stylesheet" href="/src/stage/stageIcons.css">
+<link rel="stylesheet" href="/src/stage/stageControls.css">
 <style>
-.stage-language{position:absolute;right:12px;top:12px;z-index:6;display:flex;flex-direction:column;gap:4px;max-width:45%}.stage-language select{min-height:44px;background:var(--glass);color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:8px 14px}.stage-language option{background:#262b38}.stage-language-status{font-size:12px}.entry-languages{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
-  #stageWebSources{position:absolute;right:12px;top:82px;z-index:6;max-width:min(70%,360px);max-height:32%;overflow:auto;background:var(--glass);color:var(--ink);border-radius:16px;padding:0 10px}
-  .stage-language[hidden]{display:none}
+  /* 給螢幕閱讀器的文字；畫面上只用圖示與狀態表達 */
+  .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  /* 角落的次要按鈕：返回主角色、語系 */
+  :root{--corner:max(44px,min(4.8vh,8.5vw))}
+  .corner{
+    position:absolute; top:3%; z-index:6; width:var(--corner); height:var(--corner); border:1px solid var(--line); border-radius:50%;
+    background:var(--glass); color:var(--ink); display:grid; place-items:center; font-size:calc(var(--corner)*.46); line-height:1; cursor:pointer;
+  }
+  .corner:active{transform:scale(.92)}
+  .corner[hidden]{display:none}
+  .corner:disabled{opacity:.4}
+  #roleReturn{left:9.3%}
+  .stage-language{right:9.3%}
+  /* 透明的原生選單蓋住整顆按鈕，點一下就是系統的語言清單 */
+  .stage-language select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+  .stage-language option{color:#111;background:#fff}
+  .stage-language:has(select:focus-visible){outline:3px solid #fff;outline-offset:2px}
+  #stageWebSources{position:absolute;right:9.3%;top:calc(3% + var(--corner) + 10px);z-index:6;max-width:min(70%,360px);max-height:32%;overflow:auto;background:var(--glass);color:var(--ink);border-radius:22px;padding:0 10px}
+  #stageWebSources:not(:has(details)){display:none}
+  #stageWebSources [role=status]{display:none}
+  #stageWebSources summary{font-size:0;list-style:none;text-align:center}
+  #stageWebSources summary::before{content:"\f470";font:calc(var(--corner)*.46)/var(--corner) bootstrap-icons;padding:0 2px}
+  .composer-toggle{
+    grid-area:cap; place-self:center end; width:calc(var(--u)*5.8); height:calc(var(--u)*5.8); border-radius:50%;
+    background:var(--glass); color:var(--ink); font-size:calc(var(--u)*2.6); line-height:1;
+  }
+  .composer-toggle[hidden],.stage:is([data-view=thinking],[data-view=speaking],[data-greeting]):not([data-composer=open]) .composer-toggle{display:none}
+  .stage[data-composer=open] .stage-controls{z-index:7}
   :root{
     --bg:#0b0d13;
     --stage-shadow: 0 40px 120px -20px rgba(0,0,0,.9);
     --ink:#f1f3f8;
     --ink-dim:rgba(241,243,248,.55);
-    --idle:#bac0ce;
     --hear:#7fdc9a;
     --think:#ffd166;
-    --speak:#8ab4ff;
-    --halt:#6b7280;
-    --bad:#ff9c92;
+    --bad:#ff8a7e;
     --glass:rgb(24 27 38 / .78);
     --line:rgb(255 255 255 / .11);
   }
@@ -121,176 +146,29 @@ See LICENSE and NOTICE.
     .has-scene .veil{position:fixed}
   }
 
-  /* ── 中央收音按鈕 ─────────────────────────── */
-  .mic-wrap{
-    /* 臉部框底端在畫面 49.2%、嘴巴約 43.8%，按鈕中心壓到 62% 才不會擋住對嘴 */
-    position:absolute; top:62%; left:50%;
-    transform:translate(-50%,-50%);
-    z-index:3;
-    display:flex; flex-direction:column; align-items:center; gap:14px;
-  }
-  .mic{
-    position:relative;
-    width:104px; height:104px;
-    border-radius:50%;
-    border:1px solid rgb(255 255 255 / .42);
-    background:var(--glass);
-    color:var(--ink);
-    cursor:pointer;
-    display:grid; place-items:center;
-    transition:transform .18s cubic-bezier(.2,.8,.3,1), background .25s, border-color .25s, opacity .25s;
-    touch-action:none;
-    -webkit-tap-highlight-color:transparent;
-  }
-  .mic:disabled{opacity:.35; cursor:not-allowed}
-  .mic:active:not(:disabled){transform:scale(.94)}
-  .mic svg{width:38px;height:38px;fill:currentColor;pointer-events:none}
-
-  /* 呼吸光環：顏色就是狀態語言，不用文字狀態列 */
-  .ring{
-    position:absolute; inset:-14px;
-    border-radius:50%;
-    border:2px solid var(--ring, var(--idle));
-    opacity:.5;
-    pointer-events:none;
-    will-change:transform,opacity;
-    animation:breathe var(--ring-speed,3.4s) ease-in-out infinite;
-  }
-  .ring.b{inset:-26px; opacity:.22; animation-delay:-1.1s}
-  @keyframes breathe{
-    0%,100%{transform:scale(.94); opacity:.18}
-    50%    {transform:scale(1.06); opacity:.55}
-  }
-  .mic-hint{
-    font-size:12.5px; letter-spacing:.06em;
-    color:var(--ink);
-    background:var(--glass);
-    border:1px solid var(--line);
-    padding:5px 12px; border-radius:999px;
-    white-space:nowrap;
-    transition:opacity .25s;
-  }
-
-  /* 狀態配色 */
-  .stage[data-voice="idle"]      .mic-wrap{--ring:var(--idle)}
-  .stage[data-voice="hearing"]   .mic-wrap{--ring:var(--hear); --ring-speed:1.2s}
-  .stage[data-voice="thinking"]  .mic-wrap{--ring:var(--think); --ring-speed:1.8s}
-  .stage[data-voice="speaking"]  .mic-wrap{--ring:var(--speak); --ring-speed:2.2s}
-  .stage[data-voice="paused"]    .mic-wrap{--ring:var(--halt); --ring-speed:5s}
-  .stage[data-voice="hearing"] .mic{background:rgb(127 220 154 / .16); border-color:rgb(127 220 154 / .5)}
-  .stage[data-voice="speaking"] .mic{opacity:.42}
-  .stage[data-voice="speaking"] .mic:hover{opacity:1}
-
-  /* ── 字幕（正中間下方）───────────────────── */
-  .captions{
-    position:absolute; left:50%; top:90%; width:100%;
-    transform:translate(-50%,-50%);
-    z-index:2;
-    padding:0 20px 28px;
-    display:flex; flex-direction:column; align-items:center; gap:10px;
-    pointer-events:none; text-align:center;
-  }
-  .said{
-    font-size:12.5px; line-height:1.5;
-    color:var(--ink);
-    max-width:92%;
-    opacity:0; transform:translateY(6px);
-    transition:opacity .3s, transform .3s;
-    background:var(--glass);
-    backdrop-filter:blur(10px);
-    -webkit-backdrop-filter:blur(10px);
-    padding:4px 14px;
-    border-radius:999px;
-    border:1px solid var(--line);
-  }
-  .said.on{opacity:1; transform:none}
-  .said::before{content:"「"} .said::after{content:"」"}
-  .reply-wrap{
-    position:relative;
-    width:100%;
-    max-width:100%;
-    display:flex;
-    justify-content:center;
-    opacity:0;
-    transform:translateY(10px);
-    transition:opacity .35s cubic-bezier(.2,.8,.3,1), transform .35s cubic-bezier(.2,.8,.3,1);
-    background:var(--glass);
-    backdrop-filter:blur(16px) saturate(160%);
-    -webkit-backdrop-filter:blur(16px) saturate(160%);
-    border:1px solid var(--line);
-    box-shadow:0 12px 32px rgb(0 0 0 / .18), inset 0 1px rgb(255 255 255 / .07);
-    border-radius:22px;
-    padding:16px 20px;
-    pointer-events:none;
-  }
-  .reply-wrap:has(.reply.on),
-  .reply-wrap.on{
-    opacity:1;
-    transform:none;
-  }
-  .reply{
-    font-size:clamp(16px, 2.2vh, 21px);
-    line-height:1.62;
-    font-weight:500;
-    letter-spacing:.01em;
-    text-shadow:0 2px 14px rgba(0,0,0,.75);
-    --caption-lines:5;
-    max-height:calc(var(--caption-lines) * 1.62em);
-    overflow:clip;
-    width:100%;
-  }
-  .reply-fragment{
-    display:inline;
-  }
-  .reply-exit-layer{
-    position:absolute; inset:16px 20px;
-    pointer-events:none; text-align:center; z-index:1;
-  }
-  .reply-fragment-exit{
-    position:absolute; left:0; right:0;
-    opacity:1; transition:opacity .22s ease;
-  }
-  .reply-fragment-exit.is-exiting{
-    opacity:0;
-  }
-
-  /* ── 模式徽章 ─────────────────────────────── */
-  .mode{
-    position:absolute; top:16px; left:50%; transform:translateX(-50%);
-    z-index:3;
-    font-size:11.5px; letter-spacing:.1em;
-    padding:6px 14px; border-radius:999px;
-    background:var(--glass);
-    border:1px solid var(--line);
-    color:var(--ink);
-    display:flex; align-items:center; gap:7px;
-    white-space:nowrap;
-  }
-  .dot{width:6px;height:6px;border-radius:50%;background:var(--ring,var(--idle));
-       box-shadow:0 0 10px var(--ring,var(--idle))}
-
-  /* ── 覆蓋層（開場 / 錯誤）────────────────── */
-  .veil{
-    position:absolute; inset:0; z-index:5;
-    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px;
-    padding:32px; text-align:center;
-    background:rgb(11 13 19 / .82);
-    backdrop-filter:blur(8px);
-  }
+  /* ── 覆蓋層（開場 / 連線中 / 斷線 / 瀏覽器擋下聲音）：整面都是同一顆按鈕 ── */
+  .veil{position:absolute; inset:0; z-index:8; background:rgb(11 13 19 / .72); backdrop-filter:blur(8px)}
   .veil[hidden]{display:none}
-  .veil h1{font-size:20px; font-weight:600; letter-spacing:.02em}
-  .veil p{font-size:13.5px; line-height:1.7; color:var(--ink-dim); max-width:30ch}
-  .veil .err{color:var(--bad)}
-  .btn{
-    appearance:none; border:1px solid var(--line);
-    background:rgb(255 255 255 / .08); color:var(--ink);
-    padding:11px 26px; border-radius:999px;
-    font-size:14px; font-family:inherit; cursor:pointer;
-    transition:background .2s, transform .15s;
+  /* The sign sits where the microphone will be, at the same size, so the first tap teaches the second. */
+  .veil-hit{
+    position:absolute; inset:0; width:100%; height:100%; border:0; background:none; color:#12151d; cursor:pointer;
+    display:block; -webkit-tap-highlight-color:transparent;
   }
-  .btn:hover{background:rgb(255 255 255 / .15)}
-  .btn:active{transform:scale(.97)}
-  .btn.ghost{border-color:rgba(255,255,255,.12); background:transparent; color:var(--ink-dim); font-size:12.5px; padding:8px 18px}
+  .veil-hit[hidden]{display:none}
+  .veil-sign{
+    --u:min(1vh,1.7778vw); position:absolute; left:50%; bottom:calc(var(--u)*12.9); width:calc(var(--u)*15); height:calc(var(--u)*15); margin-left:calc(var(--u)*-7.5);
+    border-radius:50%; background:#fff; color:#12151d; display:grid; place-items:center; font-size:calc(var(--u)*6.8); line-height:1; box-shadow:0 12px 40px rgb(0 0 0 / .5);
+    transition:transform .2s;
+  }
+  .veil-hit:active .veil-sign{transform:scale(.9)}
+  .veil-hit:focus-visible{outline:none}
+  .veil-hit:focus-visible .veil-sign{outline:4px solid #fff; outline-offset:6px}
+  .veil-sign::after{content:""; position:absolute; inset:0; border-radius:50%; border:4px solid #fff; animation:stage-mic-call 2.4s ease-out infinite}
+  .veil[data-kind=problem] .veil-sign{background:var(--bad)}
+  .veil[data-kind=problem] .veil-sign .bi-hand-index-thumb-fill,.veil:not([data-kind=problem]) .bi-wifi-off{display:none}
+  .veil-wait{position:absolute; inset:0; margin:auto; width:72px; height:72px; border-radius:50%; border:6px solid rgb(255 255 255 / .22); border-top-color:#fff; animation:veil-spin 1s linear infinite}
+  .veil:has(.veil-hit:not([hidden])) .veil-wait{display:none}
+  @keyframes veil-spin{to{transform:rotate(1turn)}}
 
   /* ── 浮動看板（控制台套用後疊在影像上） ── */
   .float-board{
@@ -308,16 +186,13 @@ See LICENSE and NOTICE.
   }
   .board-close{
     border:0; background:transparent; color:rgba(255,255,255,.75);
-    width:28px; height:28px; border-radius:8px; cursor:pointer;
+    width:44px; height:44px; margin:-6px -8px -6px 0; flex-shrink:0; font-size:18px; cursor:pointer;
   }
   .board-reopen{
-    position:absolute; z-index:4;
-    display:inline-flex; align-items:center; flex:0 0 auto; white-space:nowrap;
-    transform:translate(-50%,-50%);
-    border:1px solid rgba(255,255,255,.18); background:rgba(12,16,26,.78);
-    color:var(--ink); padding:6px 12px; border-radius:999px; font-size:12px; cursor:pointer;
+    position:absolute; z-index:4; width:var(--corner); height:var(--corner); border-radius:50%;
+    display:grid; place-items:center; font-size:calc(var(--corner)*.46); line-height:1;
+    border:1px solid var(--line); background:var(--glass); color:var(--ink); cursor:pointer;
   }
-  .board-reopen-icon{display:inline-grid;min-width:1em;place-items:center;font-size:18px;line-height:.7}
   .board-reopen[hidden]{display:none!important}
   .float-board[hidden]{display:none!important}
   .float-board .board-head{
@@ -326,15 +201,8 @@ See LICENSE and NOTICE.
     border-bottom:1px solid rgba(255,255,255,.08);
     font-size:13px; font-weight:650; letter-spacing:.04em;
   }
-  .float-board .count-pill{
-    font-size:11px; padding:2px 8px; border-radius:999px;
-    background:rgba(61,220,151,.16); color:var(--hear);
-    border:1px solid rgba(61,220,151,.28);
-  }
-  .float-board .board-heading{padding:10px 14px 6px}
-  .float-board .board-kicker{font-size:10px; letter-spacing:1.4px; color:var(--hear); margin-bottom:4px}
-  .float-board .board-heading h3{font-size:16px; line-height:1.4; text-shadow:0 1px 4px #000b}
-  .float-board .board-source{font-size:11px; color:var(--ink-dim); margin-top:4px}
+  .float-board>*{zoom:var(--board-zoom,1)}  /* 文字跟著舞台放大，大螢幕才讀得到 */
+  .float-board h3{font-size:16px; line-height:1.4; text-shadow:0 1px 4px #000b}
   .float-board .board-scroll{min-height:0; flex:1; overflow:auto; padding:4px 14px 10px; scrollbar-color:#4a6277 transparent}
   .float-board .board-list{list-style:none}
   .float-board .board-item{display:flex; align-items:flex-start; gap:10px; padding:10px 0; border-bottom:1px solid rgba(255,255,255,.08)}
@@ -351,8 +219,7 @@ See LICENSE and NOTICE.
     background:rgb(8 9 12 / var(--board-alpha,.72));
     box-shadow:4px 0 0 var(--think) inset, 0 16px 40px rgba(0,0,0,.5);
   }
-  .stage[data-board-style="slate"] .float-board .board-head{background:rgba(242,181,68,.1); text-transform:uppercase; letter-spacing:.14em}
-  .stage[data-board-style="slate"] .float-board .board-kicker{color:var(--think)}
+  .stage[data-board-style="slate"] .float-board .board-head{background:rgba(242,181,68,.1)}
   .stage[data-board-style="slate"] .float-board .item-number{border-radius:0; background:var(--think); color:#1a1408; border:0; font-weight:700}
   .stage[data-board-style="slate"] .float-board .board-item{border-bottom:1px dashed rgba(242,181,68,.22)}
   .stage[data-board-style="cue"] .float-board{
@@ -366,10 +233,9 @@ See LICENSE and NOTICE.
 
   @media (max-width:520px){
     .stage{border-radius:0; height:100vh; max-width:100vw}
-    .mic{width:88px;height:88px}
   }
   @media (prefers-reduced-motion:reduce){
-    .ring{animation:none; opacity:.4}
+    .veil-sign::after{animation:none}
   }
 </style>
 </head>
@@ -379,61 +245,43 @@ See LICENSE and NOTICE.
   <main class="stage" id="stage" data-voice="idle">
     <video id="video" autoplay playsinline></video>
 
-    <div class="mode" id="mode"><span class="dot"></span><span id="modeText">連線中</span></div>
-
-    <div class="mic-wrap" id="micWrap">
-      <button class="mic" id="mic" disabled aria-label="收音">
-        <span class="ring"></span><span class="ring b"></span>
-        <svg id="micIcon" viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 1 0-7 0v6A3.5 3.5 0 0 0 12 15Z"/>
-          <path d="M18.5 11.5a.9.9 0 0 0-1.8 0 4.7 4.7 0 0 1-9.4 0 .9.9 0 0 0-1.8 0 6.5 6.5 0 0 0 5.6 6.43V21h-2.2a.9.9 0 0 0 0 1.8h6.2a.9.9 0 0 0 0-1.8h-2.2v-3.07a6.5 6.5 0 0 0 5.6-6.43Z"/>
-        </svg>
+    <div class="stage-controls"><div class="stage-controls-grid">
+      <div class="follow-ups" id="followUps"></div>
+      <div class="ask-pictures" id="askPictures"></div>
+      <button class="stage-mic" id="mic" type="button" disabled aria-label="收音" aria-describedby="hint">
+        <i class="bi bi-mic-fill mic-ready" aria-hidden="true"></i>
+        <span class="mic-bars"><i></i><i></i><i></i><i></i><i></i></span>
+        <span class="mic-dots"><i></i><i></i><i></i></span>
+        <i class="bi bi-stop-fill mic-stop" aria-hidden="true"></i>
+        <i class="bi bi-mic-mute-fill mic-off" aria-hidden="true"></i>
+        <i class="bi bi-exclamation-lg mic-error" aria-hidden="true"></i>
       </button>
-      <div class="mic-hint" id="hint">準備中</div>
-    </div>
-
-    <div class="captions" id="captions">
-      <div class="said" id="said"></div>
-      <div class="reply-wrap" id="replyWrap">
-        <div class="reply-exit-layer" id="replyExitLayer" aria-hidden="true"></div>
-        <div class="reply" id="reply"></div>
-      </div>
-    </div>
+      <div class="stage-caption said" id="said"></div>
+      <div class="stage-caption reply" id="reply"></div>
+      <button class="composer-toggle" id="composerToggle" type="button" hidden aria-expanded="false"><i class="bi bi-keyboard-fill" id="composerToggleIcon" aria-hidden="true"></i></button>
+    </div></div>
+    <span class="sr-only" id="hint" role="status">準備中</span>
 
     <section class="float-board" id="board" hidden aria-label="回答看板">
       <div class="board-head">
-        <span id="boardLabel">回答看板</span>
-        <span style="display:flex;align-items:center;gap:6px">
-          <span class="count-pill" id="boardBadge">0 項</span>
-          <button class="board-close" id="hideBoard" type="button" aria-label="關閉看板">✕</button>
-        </span>
-      </div>
-      <div class="board-heading">
-        <div class="board-kicker" id="boardKicker">DETAILS TO KEEP</div>
         <h3 id="boardTitle"></h3>
-        <p class="board-source" id="boardSource"></p>
+        <button class="board-close" id="hideBoard" type="button" aria-label="關閉看板"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
       </div>
       <div class="board-scroll">
         <ol class="board-list" id="boardList"></ol>
       </div>
     </section>
-    <button class="board-reopen" id="boardReopen" type="button" hidden aria-pressed="false"><span class="board-reopen-icon" id="boardReopenIcon" aria-hidden="true">▣</span> <span id="boardReopenLabel">展開看板</span></button>
-
-    <button class="btn" id="soundBtn" type="button" hidden
-      style="position:absolute;top:64px;left:50%;transform:translateX(-50%);z-index:5;min-height:44px;white-space:nowrap;background:rgba(12,16,26,.86)">點一下開啟聲音</button>
-
-    <button class="btn" id="roleReturn" type="button" hidden
-      style="position:absolute;top:16px;left:16px;z-index:10;min-height:44px;max-width:calc(100% - 32px)">返回主數位人</button>
+    <button class="board-reopen" id="boardReopen" type="button" hidden aria-label="展開看板"><i class="bi bi-card-list" aria-hidden="true"></i></button>
+    <button class="corner" id="roleReturn" type="button" hidden aria-label="返回主數位人"><i class="bi bi-arrow-left" aria-hidden="true"></i></button>
 
     <div id="conversationComposer"></div>
     <div id="stageWebSources"></div>
-    <div id="stageLanguage" class="stage-language" hidden><select id="stageLocale" aria-label="舞台語系"><option value="zh-TW" lang="zh-TW">繁體中文</option><option value="en-US" lang="en-US">English</option><option value="ja-JP" lang="ja-JP">日本語</option><option value="ko-KR" lang="ko-KR">한국어</option></select><span id="languageStatus" class="stage-language-status" role="status" aria-live="polite"></span></div>
-    <div class="veil" id="veil">
-      <h1 id="veilTitle">數字人舞台</h1>
-      <p id="veilText">點擊進入，瀏覽器會詢問麥克風權限。</p>
-      <div id="entryLanguages" class="entry-languages"><button class="btn" type="button" data-locale="zh-TW" lang="zh-TW">繁體中文</button><button class="btn" type="button" data-locale="en-US" lang="en-US">English</button><button class="btn" type="button" data-locale="ja-JP" lang="ja-JP">日本語</button><button class="btn" type="button" data-locale="ko-KR" lang="ko-KR">한국어</button></div>
-      <button class="btn" id="veilBtn" hidden>進入</button>
-      <button class="btn ghost" id="veilAlt" hidden>開啟控制台</button>
+    <div id="stageLanguage" class="corner stage-language" hidden><i class="bi bi-globe2" aria-hidden="true"></i><select id="stageLocale" aria-label="舞台語系"><option value="zh-TW" lang="zh-TW">繁體中文</option><option value="en-US" lang="en-US">English</option><option value="ja-JP" lang="ja-JP">日本語</option><option value="ko-KR" lang="ko-KR">한국어</option></select><span id="languageStatus" class="sr-only" role="status" aria-live="polite"></span></div>
+    <div class="veil" id="soundVeil" hidden><button class="veil-hit" id="soundBtn" type="button" aria-label="點一下開啟聲音"><span class="veil-sign"><i class="bi bi-volume-up-fill" aria-hidden="true"></i></span></button></div>
+    <div class="veil" id="veil" data-kind="enter">
+      <div class="sr-only" role="status"><h1 id="veilTitle">數字人舞台</h1><p id="veilText"></p></div>
+      <div class="veil-wait" aria-hidden="true"></div>
+      <button class="veil-hit" id="veilBtn" type="button" aria-label="進入"><span class="veil-sign"><i class="bi bi-hand-index-thumb-fill" aria-hidden="true"></i><i class="bi bi-wifi-off" aria-hidden="true"></i></span></button>
     </div>
   </main>
 </div>
@@ -444,15 +292,11 @@ import ConversationComposer from '/src/components/ConversationComposer.vue';
 import WebSearchSources from '/src/components/WebSearchSources.vue';
 import { webSearchState, receiveWebSearch } from '/src/webSearchState.js';
 import { composerSettings } from '/src/conversationAttachments.js';
-import { stageLocaleOf, stageText, stageItemCount } from '/src/stage/stageLocale.js';
+import { stageLocaleOf, stageText } from '/src/stage/stageLocale.js';
 import { canRoleInput, canRoleReturn } from '/src/roles/roleState.js';
-import {
-  DEFAULT_STAGE_CAPTION_MAX_CHARS,
-  StageCaptionWindow
-} from '/src/stage/stageCaptionWindow.js';
-import { StageCaptionView } from '/src/stage/stageCaptionView.js';
-import { shouldFadeStageReply } from '/src/stage/stageReplyLifecycle.js';
-import { stageErrorMessage } from '/src/stage/stageErrorMessage.js';
+import { createCaptionLine } from '/src/stage/stageCaptionLine.js';
+import { activeAskItems, askPictures, followUpBoxes } from '/src/stage/stageAsk.js';
+import { stageErrorMessage, STAGE_TURN_ERROR_MESSAGE } from '/src/stage/stageErrorMessage.js';
 import {
   isKioskMode, kioskReconnectDelayMs, KIOSK_UNAVAILABLE_TITLE, KIOSK_UNAVAILABLE_TEXT
 } from '/src/stage/stageKiosk.js';
@@ -462,7 +306,6 @@ import {
 import { createSurround } from '/src/stage/stageSurround.js';
 import {
   boardReopenPresentation,
-  captionStyle,
   previewScale,
   STAGE_CAPTION_RATIO,
   STAGE_BOARD_PREVIEW_ITEMS,
@@ -476,13 +319,11 @@ import {
   const $ = (id) => document.getElementById(id);
   const stage=$('stage'), video=$('video'), mic=$('mic'), hint=$('hint');
   const showSurround=createSurround($('room'));
-  const said=$('said'), replyWrap=$('replyWrap'), reply=$('reply'), replyExitLayer=$('replyExitLayer'), modeText=$('modeText');
+  const said=$('said'), reply=$('reply'), pictures=$('askPictures'), followUps=$('followUps');
   const veil=$('veil'), veilTitle=$('veilTitle'), veilText=$('veilText'),
-        veilBtn=$('veilBtn'), veilAlt=$('veilAlt');
-  const board=$('board'), boardList=$('boardList'), boardKicker=$('boardKicker'),
-        boardBadge=$('boardBadge'), captions=$('captions'), micWrap=$('micWrap'),
-        hideBoardBtn=$('hideBoard'), boardReopen=$('boardReopen'), boardReopenIcon=$('boardReopenIcon'), boardReopenLabel=$('boardReopenLabel'),
-        boardTitle=$('boardTitle'), boardSource=$('boardSource');
+        veilBtn=$('veilBtn');
+  const board=$('board'), boardList=$('boardList'), boardTitle=$('boardTitle'),
+        hideBoardBtn=$('hideBoard'), boardReopen=$('boardReopen');
 
   // ── 連線狀態 ────────────────────────────────
   let pc=null, chan=null, micStream=null;
@@ -490,17 +331,17 @@ import {
   let stageLocale='zh-TW', languageSwitching=false;
   const webSources = reactive(webSearchState());
   const webLocale = reactive({ value: stageLocale });
-  createApp({ render: () => h(WebSearchSources, { result: webSources.result, phase: webSources.phase, locale: webLocale.value }) }).mount('#stageWebSources');
-  let stageComposer=null, microphoneRequest=null, enablingMicrophonePress=false, composerCaptureBefore=null;
+  createApp({ render: () => h(WebSearchSources, { result: webSources.result, locale: webLocale.value }) }).mount('#stageWebSources');
+  let stageComposer=null, microphoneRequest=null, enablingMicrophonePress=false, composerCaptureBefore=null, composerAllowed=false;
   const composerState=reactive({stage:true, sessionId:0, connected:false, enabled:false,
     locale:'zh-TW', settings:composerSettings()});
   createApp({render:()=>h(ConversationComposer, {...composerState,
-    ref: instance=>{stageComposer=instance;}, onLayout:()=>queueMicrotask(applyBoardLayout), onAccepted:({text})=>showSaid(text),
+    ref: instance=>{stageComposer=instance;}, onLayout:()=>queueMicrotask(applyBoardLayout), onAccepted:({text})=>{showSaid(text);openComposer(false);},
     onEditing: editing=>{
       if(editing){ if(composerCaptureBefore === null) composerCaptureBefore=Boolean(micStream?.getAudioTracks()[0]?.enabled); setCapture(false); }
       else if(composerCaptureBefore !== null){setCapture(composerCaptureBefore);composerCaptureBefore=null;}
     }})}).mount('#conversationComposer');
-  const languageSelect=$('stageLocale'), languageStatus=$('languageStatus'), entryLanguages=$('entryLanguages');
+  const languageSelect=$('stageLocale'), languageStatus=$('languageStatus');
   const t = text => stageText(text, stageLocale);
   function applyLocale(locale){
     stageLocale = stageLocaleOf(locale);
@@ -513,47 +354,41 @@ import {
     mic.setAttribute('aria-label', t('收音'));
     board.setAttribute('aria-label', t('回答看板'));
     hideBoardBtn.setAttribute('aria-label', t('關閉看板'));
-    if($('boardLabel')) $('boardLabel').textContent=t('回答看板');
-    veilAlt.textContent=t('開啟控制台');
-    roleReturn.textContent=t('返回主數位人');
-    soundBtn.textContent=t('點一下開啟聲音');
-    setMode(); refreshAffordance(); renderBoardItems(); applyBoardLayout();
+    roleReturn.setAttribute('aria-label', t('返回主數位人'));
+    soundBtn.setAttribute('aria-label', t('點一下開啟聲音'));
+    refreshAffordance(); renderBoardItems(); applyBoardLayout();
   }
   function finishLanguageSwitch(locale, failed=false){
     languageSwitching=false;
     languageSelect.disabled=false;
     applyLocale(locale);
     languageStatus.textContent=failed ? t('語系切換失敗，已保留原設定') : '';
-    micStream?.getAudioTracks().forEach(track => { track.enabled=autoMode && !autoPaused && canRoleInput(roleState, 'stage'); });
+    micStream?.getAudioTracks().forEach(track => { track.enabled=autoMode && canRoleInput(roleState, 'stage'); });
     refreshAffordance();
   }
   let autoMode=false;        // 後台 VAD 開啟 → 自動收音
-  let autoPaused=false;      // 自動模式下使用者主動暫停收音
   let holding=false;         // 按鍵收音進行中
   let interruptedPress=false;// 插話按下後，鬆開仍屬於同一次操作
   let speaking=false;        // 數字人正在說話
+  let greeting=false;        // 正在播閒置招呼：圖示照常可點
+  let alertTimer=null, listenTimer=null;
+  let askItems=[], offered=[], silentEcho=null, asking=false;
   let roleState={enabled:false};
   let captureWanted=false;
-  const roleReturn=$('roleReturn'), soundBtn=$('soundBtn');
+  const roleReturn=$('roleReturn'), soundBtn=$('soundBtn'), soundVeil=$('soundVeil');
   roleReturn.addEventListener('click',()=>send({type:'role_return'}));
   const kiosk = isKioskMode(window.location.search);
   let reconnectTimer=null, reconnectAttempt=0;
   // 每次 connect/teardown 都換新編號：逾時後仍在等待的舊嘗試回來時直接丟棄。
   let connectAttempt=0, connectWatchdog=null, lostAttempt=-1;
   let live=false;
-  let replyTimer=null, saidTimer=null;
-  let replyTurnId=null, replyRevision=0;
-  let configuredCaptionMaxChars=DEFAULT_STAGE_CAPTION_MAX_CHARS;
-  let captionWindow=null;
-  let captionView=null;
-  const BOARD_KICKERS={glass:'DETAILS TO KEEP',slate:'CALL SHEET',cue:'ON SCREEN'};
+  let replyTurnId=null;
+  const captionLine=createCaptionLine(line=>{ reply.textContent=line; });
   const boardLayout={
     style:'glass', width:252, height:300, transparency:28,
     x:100, y:0, preset:'tr', preview:false
   };
-  const micLayout={x:50, y:62, preset:'custom'};
   const boardOpenLayout={x:50, y:8};
-  const captionLayout={x:50, y:90, width:100};
   const liveBoard={title:'', items:[], hidden:false, turnId:null};
   const displayedBoardReceipts=new Set();
 
@@ -587,10 +422,10 @@ import {
     boardList.innerHTML=shown.items.map((item,n)=>
       `<li class="board-item"><span class="item-number">${String(n+1).padStart(2,'0')}</span><div><div class="item-title">${escapeText(item.title)}</div><p class="item-body">${escapeText(item.body)}</p></div></li>`
     ).join('');
-    if(boardBadge) boardBadge.textContent=shown.preview ? t('預覽') : stageItemCount(shown.items.length,stageLocale);
-    if(boardTitle) boardTitle.textContent=shown.title;
-    if(boardSource) boardSource.textContent=shown.preview ? t('控制台預覽 · 對位置與大小，非本輪回答') : (shown.items.length ? t('本輪條列 · 可關閉後再展開') : '');
+    boardTitle.textContent=shown.title;
   }
+  // 說完或被打斷就把位置讓給圖示與句子框；看板收進圖示，想再看點一下即可。
+  function foldBoard(){ if(liveBoard.items.length){ liveBoard.hidden=true; applyBoardLayout(); } }
   function clearLiveBoard(){
     liveBoard.title='';
     liveBoard.items=[];
@@ -600,31 +435,16 @@ import {
     applyBoardLayout();
   }
   function applyBoardLayout(){
-    if(micWrap){
-      micWrap.style.left=`${micLayout.x}%`;
-      micWrap.style.top=`${micLayout.y}%`;
-      micWrap.style.transform='translate(-50%,-50%)';
-    }
-    if(boardReopen){
-      const boardOpenPresentation=boardReopenPresentation(boardOpenLayout.x, boardOpenLayout.y);
-      Object.assign(boardReopen.style, boardOpenPresentation.style);
-      boardReopen.dataset.edge=boardOpenPresentation.edge;
-      if(boardReopenIcon) boardReopenIcon.textContent=boardOpenPresentation.icon;
-    }
-    if(captions) Object.assign(captions.style, captionStyle(captionLayout.x, captionLayout.y, captionLayout.width));
-    if(!board || !captions) return;
+    const reopen=boardReopenPresentation(boardOpenLayout.x, boardOpenLayout.y);
+    Object.assign(boardReopen.style, reopen.style);
     stage.dataset.boardStyle=boardLayout.style || 'glass';
-    boardKicker.textContent=BOARD_KICKERS[boardLayout.style] || BOARD_KICKERS.glass;
     renderBoardItems();
-    const shown=displayBoard();
-    const hasItems=shown.items.length>0;
+    const hasItems=displayBoard().items.length>0;
     const show=hasItems && !liveBoard.hidden;
     board.hidden=!show;
-    if(boardReopen){
-      boardReopen.hidden=!hasItems;
-      boardReopen.setAttribute('aria-pressed', String(!liveBoard.hidden));
-      if(boardReopenLabel) boardReopenLabel.textContent=t(liveBoard.hidden ? '展開看板' : '收合看板');
-    }
+    stage.dataset.board=show ? 'open' : '';
+    boardReopen.hidden=!hasItems || show;
+    boardReopen.setAttribute('aria-label', t('展開看板'));
     if(!hasItems) return;
     const scale=previewScale(stage.clientWidth, stage.clientHeight);
     const box=placeStageBoard({
@@ -641,6 +461,7 @@ import {
       width:`${box.width}px`, height:`${box.height}px`,
       left:`${box.left}px`, top:`${box.top}px`
     });
+    board.style.setProperty('--board-zoom', Math.max(1, scale));
     board.style.setProperty('--board-alpha', 1-boardLayout.transparency/100);
     board.style.setProperty('--board-blur', `${(1-boardLayout.transparency/100)*12}px`);
   }
@@ -652,104 +473,92 @@ import {
     speech_detected:'hearing',
     stt:'thinking', search_planning:'thinking', searching:'thinking', summarizing:'thinking', llm:'thinking', tts_ready:'thinking',
     avatar_speaking:'speaking', tail_guard:'speaking',
-    paused:'paused'
+    paused:'idle'
   };
 
-  function setVisual(v){ stage.dataset.voice = v; }
+  // 剛送出的提問還沒開始處理前，被打斷的那一輪仍會送來收尾狀態：忽略它，圖示才不會閃一下。
+  function setVisual(v){
+    if(asking && v !== 'thinking') return;
+    asking=false; clearTimeout(listenTimer); stage.dataset.voice = v; refreshView(); }
+  // 麥克風的樣子就是狀態；圖示與句子框的顯示與否也由它決定（stageControls.css）。
+  function refreshView(){
+    const voice=stage.dataset.voice || 'idle';
+    stage.dataset.view = alertTimer ? 'error' : mic.disabled ? 'thinking'
+      : greeting && voice === 'speaking' || voice === 'idle' ? (micStream ? 'idle' : 'nomic') : voice;
+    if(greeting) stage.dataset.greeting=''; else delete stage.dataset.greeting;
+  }
+  // 出錯時麥克風變紅並搖一下，隨即恢復可用；文字只給螢幕閱讀器。
+  function showAlert(message){
+    asking=false; clearTimeout(alertTimer);
+    alertTimer=setTimeout(()=>{alertTimer=null; refreshAffordance();}, 1600);
+    stage.dataset.voice='idle'; refreshView();
+    hint.textContent=t(message);
+  }
 
   function refreshAffordance(){
-    composerState.connected=live && !languageSwitching && canRoleInput(roleState,'stage');
-    if(!live || languageSwitching){ mic.disabled=true; hint.textContent=t('準備中'); return; }
-    if(!canRoleInput(roleState,'stage')){
-      mic.disabled=true;
-      hint.textContent=t('角色轉場中，請稍候');
-      return;
-    }
-    mic.disabled=false;
-    if(!micStream){hint.textContent=t('啟用麥克風');return;}
-    if(speaking){ hint.textContent = t('點一下插話'); return; }
-    if(autoMode){ hint.textContent = t(autoPaused ? '已暫停收音，點一下恢復' : '直接說話'); return; }
-    hint.textContent = t(holding ? '放開送出' : '按住說話');
+    const ready=live && !languageSwitching && canRoleInput(roleState,'stage');
+    composerState.connected=ready;
+    mic.disabled=!ready;
+    refreshView();
+    if(alertTimer) return;
+    hint.textContent=t(!live || languageSwitching ? '準備中' : !ready ? '角色轉場中，請稍候'
+      : !micStream ? '啟用麥克風' : speaking ? '點一下插話'
+      : autoMode ? '直接說話' : holding ? '放開送出' : '按住說話');
   }
 
-  function setMode(){
-    modeText.textContent = t(!live ? '連線中'
-      : autoMode ? (autoPaused ? '自動收音・已暫停' : '自動收音')
-      : '按鍵收音');
+  function showReply(text, turnId=null){
+    if(turnId !== replyTurnId){ clearReply(); replyTurnId=turnId; }
+    captionLine.play(text);
   }
+  function clearReply(){ replyTurnId=null; captionLine.clear(); }
+  function showSaid(text){ said.textContent=text; }
 
-  function showReply(text, turnId){
-    clearTimeout(replyTimer);
-    const normalizedTurnId = turnId || null;
-    const newTurn = normalizedTurnId !== replyTurnId;
-    if(newTurn){
-      clearReply();
-      replyTurnId = normalizedTurnId;
-      captionWindow = new StageCaptionWindow(configuredCaptionMaxChars);
-      captionView = new StageCaptionView({
-        container:reply,
-        exitLayer:replyExitLayer,
-        captionWindow
-      });
-    }
-    if(!captionWindow || !captionView){
-      captionWindow = new StageCaptionWindow(configuredCaptionMaxChars);
-      captionView = new StageCaptionView({
-        container:reply,
-        exitLayer:replyExitLayer,
-        captionWindow
-      });
-      replyTurnId = normalizedTurnId;
-    }
-    captionView.append(text, normalizedTurnId);
-    replyRevision++;
-    reply.classList.add('on');
-    replyWrap?.classList.add('on');
+  // ── 點圖提問與延伸詢問 ──────────────────────
+  function renderPictures(items){
+    if(JSON.stringify(items) === JSON.stringify(askItems)) return;
+    askItems=items; pictures.innerHTML=askPictures(items);
   }
-  function fadeReply(turnId=replyTurnId){
-    clearTimeout(replyTimer);
-    const revision = replyRevision;
-    replyTimer = setTimeout(() => {
-      if(revision === replyRevision && turnId === replyTurnId){
-        reply.classList.remove('on');
-        replyWrap?.classList.remove('on');
-      }
-    }, 3000);
+  function offerFollowUps(questions){ offered=questions; followUps.innerHTML=followUpBoxes(questions); }
+  function ask(question, echo){
+    if(!question || mic.disabled || !send({type:'ask', text:question})) return;
+    // 預設問句是中文；其他語系的訪客只看到圖示開始處理。
+    silentEcho=echo ? null : question;
+    showSaid(echo ? question : '');
+    speaking=false; greeting=false; clearReply(); foldBoard(); setVisual('thinking'); asking=true; refreshAffordance();
   }
-  function clearReply(){
-    clearTimeout(replyTimer);
-    replyRevision++;
-    replyTurnId = null;
-    captionWindow = null;
-    captionView?.clear();
-    captionView?.destroy();
-    captionView = null;
-    reply.textContent = '';
-    replyExitLayer.textContent = '';
-    reply.classList.remove('on');
-    replyWrap?.classList.remove('on');
-  }
-  function showSaid(text){
-    clearTimeout(saidTimer);
-    said.textContent = text;
-    said.classList.add('on');
-    saidTimer = setTimeout(() => said.classList.remove('on'), 4500);
-  }
+  pictures.addEventListener('click', e=>{
+    const n=e.target.closest('[data-ask]')?.dataset.ask;
+    if(n !== undefined) ask(askItems[n]?.question, stageLocale === 'zh-TW');
+  });
+  followUps.addEventListener('click', e=>{
+    const n=e.target.closest('[data-follow]')?.dataset.follow;
+    if(n !== undefined) ask(offered[n], true);
+  });
 
-  function showVeil(title, text, {isError=false, btn='重試', onBtn=null, alt=false}={}){
+  // ── 文字與附件輸入：平常收在角落的鍵盤圖示裡 ──
+  const composerToggle=$('composerToggle'), composerToggleIcon=$('composerToggleIcon');
+  function openComposer(open){
+    composerState.enabled=composerAllowed && open;
+    stage.dataset.composer=composerState.enabled ? 'open' : '';
+    composerToggle.hidden=!composerAllowed;
+    composerToggle.setAttribute('aria-expanded', String(composerState.enabled));
+    composerToggle.setAttribute('aria-label', t(composerState.enabled ? '關閉文字輸入' : '文字輸入'));
+    composerToggleIcon.className=`bi ${composerState.enabled ? 'bi-x-lg' : 'bi-keyboard-fill'}`;
+    if(composerState.enabled) requestAnimationFrame(()=>$('conversationComposer').querySelector('textarea')?.focus());
+  }
+  composerToggle.addEventListener('click', ()=>openComposer(!composerState.enabled));
+
+  function showVeil(title, text, {btn='重試', onBtn=null}={}){
+    veil.dataset.kind=onBtn ? 'problem' : 'wait';
     veilTitle.textContent = t(title);
     veilText.textContent = t(text);
-    veilText.classList.toggle('err', isError);
-    veilBtn.textContent = t(btn);
+    veilBtn.setAttribute('aria-label', t(btn));
     veilBtn.hidden = !onBtn;
     veilBtn.onclick = onBtn;
-    veilAlt.hidden = !alt;
     veil.hidden = false;
     $('stageLanguage').hidden = true;
   }
   const hideVeil = () => { veil.hidden = true; $('stageLanguage').hidden = false; };
-
-  veilAlt.onclick = () => { window.location.href = '/'; };
 
   // ── 控制訊息 ────────────────────────────────
   function send(msg){
@@ -758,15 +567,15 @@ import {
     return true;
   }
   function reportStageReady(){
-    if(!video.paused) soundBtn.hidden=true;
+    if(!video.paused) soundVeil.hidden=true;
     send({type:'stage_ready', audible:live && !video.paused && !video.muted && video.volume > 0,
       microphone:Boolean(micStream?.getAudioTracks().some(t => t.readyState === 'live' && !t.muted)),
-      interaction:!autoPaused});
+      interaction:true});
   }
   // 瀏覽器可能拒絕未經點擊的有聲播放；露出按鈕，讓訪客點一下開始播放。
   async function resumePlayback(){
     try{ await video.play(); }
-    catch(error){ if(error?.name === 'NotAllowedError') soundBtn.hidden=false; }
+    catch(error){ if(error?.name === 'NotAllowedError') soundVeil.hidden=false; }
     reportStageReady();
   }
   soundBtn.addEventListener('click', resumePlayback);
@@ -775,12 +584,10 @@ import {
     captureWanted=Boolean(enabled);
     micStream?.getAudioTracks().forEach(t => { t.enabled = captureWanted && canRoleInput(roleState,'stage'); });
     reportStageReady();
-    return send({type:'capture', enabled:Boolean(enabled), finalize, manual_pause:autoPaused});
+    return send({type:'capture', enabled:Boolean(enabled), finalize, manual_pause:false});
   }
   function interrupt(){
-    autoPaused = false;
     setCapture(true);
-    setMode();
     return send({type:'interrupt'});
   }
 
@@ -792,10 +599,9 @@ import {
       const next = Boolean(payload?.data?.enabled);
       if(next === autoMode) return;
       autoMode = next;
-      autoPaused = false;
       holding = false;
       if(live) setCapture(autoMode && !speaking);
-      setMode(); refreshAffordance();
+      refreshAffordance();
     }catch{ /* 後台不可達時維持現有模式 */ }
   }
 
@@ -805,15 +611,9 @@ import {
       if(!ok) return;
       const data = payload?.data || {};
       showSurround(String(data.scene_background_id || ''));
-      composerState.settings={...composerSettings(data), idle_reset_seconds:Number(data.idle_reset_seconds || 60)}; composerState.enabled=Boolean(data.composer_enabled);
-      const next = Number(data.caption_max_chars);
-      if(Number.isInteger(next) && next >= 20 && next <= 2000){
-        configuredCaptionMaxChars = next;
-      }
-      const captionX=Number(data.caption_x), captionY=Number(data.caption_y), captionWidth=Number(data.caption_width);
-      if(Number.isInteger(captionX) && captionX>=0 && captionX<=100) captionLayout.x=captionX;
-      if(Number.isInteger(captionY) && captionY>=0 && captionY<=100) captionLayout.y=captionY;
-      if(Number.isInteger(captionWidth) && captionWidth>=40 && captionWidth<=100) captionLayout.width=captionWidth;
+      composerState.settings={...composerSettings(data), idle_reset_seconds:Number(data.idle_reset_seconds || 60)};
+      if(composerAllowed !== Boolean(data.composer_enabled)){ composerAllowed=!composerAllowed; openComposer(false); }
+      renderPictures(activeAskItems(data));
       const style = String(data.board_style || 'glass');
       if(['glass','slate','cue'].includes(style)) boardLayout.style = style;
       const width = Number(data.board_width);
@@ -831,10 +631,6 @@ import {
       const boardOpenX=Number(data.board_open_x), boardOpenY=Number(data.board_open_y);
       if(Number.isInteger(boardOpenX) && boardOpenX>=0 && boardOpenX<=100) boardOpenLayout.x=boardOpenX;
       if(Number.isInteger(boardOpenY) && boardOpenY>=0 && boardOpenY<=100) boardOpenLayout.y=boardOpenY;
-      const micX=Number(data.mic_x), micY=Number(data.mic_y);
-      if(Number.isInteger(micX) && micX>=0 && micX<=100) micLayout.x=micX;
-      if(Number.isInteger(micY) && micY>=0 && micY<=100) micLayout.y=micY;
-      if(typeof data.mic_preset === 'string') micLayout.preset=data.mic_preset;
       applyBoardLayout();
     }catch{ /* 後台不可達時維持現有舞台設定 */ }
   }
@@ -852,44 +648,44 @@ import {
     }
     if(ev.type === 'conversation_settings'){ finishLanguageSwitch(ev.locale); return; }
     if(ev.type === 'conversation_settings_error'){ finishLanguageSwitch(ev.locale || stageLocale,true); return; }
-    if(ev.type === 'answer_clear'){ clearReply(); said.textContent=''; said.classList.remove('on'); return; }
+    if(ev.type === 'answer_clear'){ clearReply(); showSaid(''); return; }
+    if(ev.type === 'follow_ups'){ offerFollowUps(Array.isArray(ev.questions) ? ev.questions : []); return; }
+    if(ev.type === 'assistant_response_start'){ greeting=ev.input_source === 'greeting'; refreshView(); return; }
     if(ev.type==='role_state'){
       roleState=ev;
-      if(ev.error) showSaid('角色暫時無法切換，請再試一次。');
+      if(ev.error) showAlert(STAGE_TURN_ERROR_MESSAGE);
       roleReturn.hidden=!(ev.enabled && ev.can_return);
       roleReturn.disabled=!canRoleReturn(ev);
       micStream?.getAudioTracks().forEach(t=>{t.enabled=captureWanted && canRoleInput(ev,'stage');});
       refreshAffordance();
       return;
     }
-    if(ev.type==='role_error'){showSaid('目前無法切換角色，請稍後再試。');return;}
+    if(ev.type==='role_error'){showAlert(STAGE_TURN_ERROR_MESSAGE);return;}
     if(ev.type==='role_clear'){
-      speaking=false;holding=false;interruptedPress=false;
-      clearTimeout(saidTimer);said.classList.remove('on');said.textContent='';
-      clearReply();clearLiveBoard();refreshAffordance();return;
+      speaking=false;greeting=false;holding=false;interruptedPress=false;
+      showSaid('');clearReply();offerFollowUps([]);clearLiveBoard();refreshAffordance();return;
     }
     if(ev.type === 'state'){
       if(ev.state === 'error' || ev.state === 'degraded'){
         const friendly = stageErrorMessage(ev);
         if(friendly){
           console.warn('[stage] voice session', ev.state, ev.error);
-          showReply(friendly, null);
+          showAlert(friendly);
         }
-        fadeReply();
       }
       const v = VISUAL[ev.state];
-      if(v) setVisual(v);
+      // 串流回覆時，後半段還在產生就已開口：說話中不退回思考畫面。
+      if(v) setVisual(speaking && v === 'thinking' ? 'speaking' : v);
       if(ev.state === 'listening'){ speaking = false; }
       refreshAffordance();
       return;
     }
-    if(ev.type === 'user_transcript' && ev.text){ showSaid(ev.text); return; }
+    if(ev.type === 'user_transcript' && ev.text){ showSaid(ev.text === silentEcho ? '' : ev.text); return; }
     if(ev.type === 'board_clear'){ clearLiveBoard(); return; }
     if(ev.type === 'conversation_reset' || ev.type === 'presentation_reset'){
-      clearTimeout(saidTimer);
-      said.classList.remove('on');
-      said.textContent = '';
+      showSaid('');
       clearReply();
+      offerFollowUps([]);
       clearLiveBoard();
       return;
     }
@@ -917,29 +713,15 @@ import {
     if(ev.type === 'assistant_fragment' && ev.text){
       showReply(ev.text, ev.turn_id); return;
     }
-    if(ev.type === 'assistant_fragment_end'){
-      return;
-    }
     if(ev.type === 'speaking_start'){
-      clearTimeout(replyTimer);
-      if(reply.textContent){
-        reply.classList.add('on');
-        replyWrap?.classList.add('on');
-      }
-      speaking = true; setVisual('speaking'); refreshAffordance(); return;
+      speaking = true; asking = false; setVisual('speaking'); refreshAffordance(); return;
     }
     if(ev.type === 'speaking_end'){
-      speaking = false;
-      if(shouldFadeStageReply(ev.type)) fadeReply(ev.turn_id);
-      setVisual(autoMode && !autoPaused ? 'idle' : 'paused');
-      refreshAffordance(); return;
-    }
-    if(ev.type === 'turn_committed'){
-      if(shouldFadeStageReply(ev.type)) fadeReply(ev.turn_id);
-      return;
+      speaking = false; greeting = false;
+      foldBoard(); setVisual('idle'); refreshAffordance(); return;
     }
     if(ev.type === 'turn_cancelled'){
-      speaking = false; clearReply(); refreshAffordance();
+      speaking = false; greeting = false; clearReply(); foldBoard(); refreshAffordance();
     }
   }
 
@@ -950,7 +732,7 @@ import {
     reconnectTimer = setTimeout(connect, kioskReconnectDelayMs(reconnectAttempt++));
   }
   function showKioskProblem(){
-    showVeil(KIOSK_UNAVAILABLE_TITLE, KIOSK_UNAVAILABLE_TEXT, {isError:true, btn:'重新連線', onBtn:connect});
+    showVeil(KIOSK_UNAVAILABLE_TITLE, KIOSK_UNAVAILABLE_TEXT, {btn:'重新連線', onBtn:connect});
     scheduleReconnect();
   }
   // 卡在「連線中」超過上限：拆掉這次嘗試，露出重試並自動重連。
@@ -958,16 +740,16 @@ import {
     if(attempt !== connectAttempt || live) return;
     teardown();
     if(kiosk){ showKioskProblem(); return; }
-    showVeil('連線逾時', '連線時間過長，正在自動重新連線。', {isError:true, btn:'重試', onBtn:connect, alt:true});
+    showVeil('連線逾時', '連線時間過長，正在自動重新連線。', {onBtn:connect});
     scheduleReconnect();
   }
   // 同一次連線的 peer 失敗與通道關閉只處理一次，避免重複排程拉長退避。
   function connectionLost(attempt, {auto=false}={}){
     if(attempt !== connectAttempt || lostAttempt === attempt) return;
     lostAttempt = attempt;
-    live = false; reportStageReady(); setMode(); refreshAffordance();
+    live = false; reportStageReady(); refreshAffordance();
     if(kiosk){ showKioskProblem(); return; }
-    showVeil('連線中斷', '與數字人的通道已斷開。', {isError:true, btn:'重新連線', onBtn:connect});
+    showVeil('連線中斷', '與數字人的通道已斷開。', {btn:'重新連線', onBtn:connect});
     if(auto) scheduleReconnect();
   }
 
@@ -978,12 +760,9 @@ import {
     const attempt = connectAttempt;
     const stale = () => attempt !== connectAttempt;
     connectWatchdog = setTimeout(() => connectTimedOut(attempt), STAGE_CONNECT_TIMEOUT_MS);
-    autoPaused = false;
-    entryLanguages.hidden=true;
     await syncStageSettings();
     if(stale()) return;
-    showVeil('連線中', '正在建立與數字人的即時通道。', {btn:'', onBtn:null});
-    veilBtn.hidden = true;
+    showVeil('連線中', '正在建立與數字人的即時通道。');
 
     const peer = pc = new RTCPeerConnection({iceServers:[]});
 
@@ -1000,7 +779,7 @@ import {
       if(s === 'connected'){
         live = true; lostAttempt = -1; reconnectAttempt = 0;
         clearTimeout(reconnectTimer); clearTimeout(connectWatchdog);
-        hideVeil(); setMode(); refreshAffordance(); reportStageReady();
+        hideVeil(); refreshAffordance(); reportStageReady();
       }
       if(s === 'failed' || s === 'disconnected') connectionLost(attempt);
     };
@@ -1032,8 +811,7 @@ import {
     }catch{
       if(stale()) return;
       micStream = null;
-      peer.addTransceiver('audio', {direction:composerState.enabled ? 'sendrecv' : 'recvonly'});
-      if(!composerState.enabled) showSaid(t('麥克風無法使用，目前為純觀看'));
+      peer.addTransceiver('audio', {direction:'sendrecv'});  // 之後點麥克風仍可補上音軌
     }
     peer.addTransceiver('video', {direction:'recvonly'});
 
@@ -1057,7 +835,7 @@ import {
         if(res.status === 409){
           teardown();
           if(kiosk) showKioskProblem();
-          else showVeil('數字人尚未就緒', m, {btn:'重試', onBtn:connect, alt:true});
+          else showVeil('數字人尚未就緒', m, {onBtn:connect});
           return;
         }
         throw new Error(m);
@@ -1073,19 +851,20 @@ import {
       if(err?.name === 'TimeoutError'){ connectTimedOut(attempt); return; }
       teardown();
       if(kiosk) showKioskProblem();
-      else showVeil('無法連線', String(err.message || err), {isError:true, btn:'重試', onBtn:connect});
+      else { console.warn('[stage] connect', err); showVeil('無法連線', String(err.message || err), {onBtn:connect}); };
     }
   }
 
   function teardown(){
     receiveWebSearch(webSources, { type: 'presentation_reset' });
     connectAttempt++;
+    clearTimeout(alertTimer); alertTimer=null; asking=false;
     clearTimeout(connectWatchdog);
     send({type:'stage_ready', audible:false, microphone:false, interaction:false});
     roleState={enabled:false};captureWanted=false;roleReturn.hidden=true;
     composerState.connected=false;
-    live = false; speaking = false; holding = false; interruptedPress = false; lastSeq = 0;
-    clearReply();
+    live = false; speaking = false; greeting = false; holding = false; interruptedPress = false; lastSeq = 0;
+    clearReply(); offerFollowUps([]);
     if(chan){ chan.onclose=null; chan.onerror=null; try{chan.close();}catch{ /* 已關閉 */ } }
     chan = null;
     if(pc){ try{pc.close();}catch{ /* 已關閉 */ } }
@@ -1093,12 +872,12 @@ import {
     micStream?.getTracks().forEach(t => t.stop());
     micStream = null;
     video.srcObject = null;
-    soundBtn.hidden = true;
+    soundVeil.hidden = true;
     setVisual('idle');
     refreshAffordance();
   }
 
-  // ── 中央按鈕：按鍵收音 / 自動模式開關 / 插話 ──
+  // ── 中央按鈕：按鍵收音 / 插話 ──
   async function enableMicrophone(){
     if(microphoneRequest || !pc) return;
     const peer=pc;
@@ -1109,9 +888,9 @@ import {
       const sender=peer.getTransceivers().find(item=>item.receiver.track.kind === 'audio')?.sender;
       if(!sender){stream.getTracks().forEach(track=>track.stop());throw new Error('Audio sender unavailable');}
       await sender.replaceTrack(stream.getAudioTracks()[0]);
-      micStream=stream; autoPaused=false;
-      setCapture(autoMode); setMode(); refreshAffordance();
-    }catch{showSaid(t('無法啟用麥克風，仍可使用文字與附件。'));}
+      micStream=stream;
+      setCapture(autoMode); refreshAffordance();
+    }catch{showAlert('無法啟用麥克風，仍可使用文字與附件。');}
     finally{microphoneRequest=null;}
   }
   mic.addEventListener('pointerdown', (e) => {
@@ -1120,7 +899,11 @@ import {
     if(!micStream){enablingMicrophonePress=true;enableMicrophone();return;}
     interruptedPress = false;
     if(speaking){ interruptedPress = true; interrupt(); return; }
-    if(autoMode) return;                 // 自動模式在 pointerup 才切換
+    if(autoMode){                        // 本來就在聽：立刻給「正在聽」的反應
+      setVisual('hearing');
+      listenTimer=setTimeout(()=>setVisual('idle'), 2500);
+      return;
+    }
     holding = true;
     setCapture(true);
     setVisual('hearing');
@@ -1141,13 +924,6 @@ import {
     if(enablingMicrophonePress){enablingMicrophonePress=false;return;}
     if(!micStream || microphoneRequest) return;
     if(interruptedPress){ interruptedPress = false; return; }
-    if(autoMode && !speaking){
-      autoPaused = !autoPaused;
-      setCapture(!autoPaused);
-      setVisual(autoPaused ? 'paused' : 'idle');
-      setMode(); refreshAffordance();
-      return;
-    }
     release();
   });
   mic.addEventListener('pointercancel', release);
@@ -1170,14 +946,13 @@ import {
   // ── 開場：需要一次使用者手勢才能自動播放帶聲音的影片 ──
   async function startSession(locale=stageLocale){
     if(typeof locale !== "string") locale=stageLocale;
-    applyLocale(locale); entryLanguages.hidden=true;
-    veilBtn.hidden = true;
+    applyLocale(locale);
+    showVeil('連線中', '正在建立與數字人的即時通道。');
     await syncVadMode();
     await syncStageSettings();
     await connect();
   }
   veilBtn.onclick = () => startSession();
-  entryLanguages.querySelectorAll('[data-locale]').forEach(button=>{button.onclick=()=>startSession(button.dataset.locale);});
   languageSelect.onchange=()=>{
     const locale=languageSelect.value;
     if(!live){applyLocale(locale);return;}
@@ -1194,8 +969,7 @@ import {
   addEventListener('resize', applyBoardLayout);
   if(window.ResizeObserver) new ResizeObserver(applyBoardLayout).observe(stage);
   hideBoardBtn?.addEventListener('click', () => { liveBoard.hidden=true; applyBoardLayout(); });
-  boardReopen?.addEventListener('click', () => { liveBoard.hidden=!liveBoard.hidden; applyBoardLayout(); });
-  setMode();
+  boardReopen?.addEventListener('click', () => { liveBoard.hidden=false; applyBoardLayout();  });
   applyBoardLayout();
   if(kiosk) startSession();
 })();

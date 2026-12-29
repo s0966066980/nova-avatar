@@ -1,0 +1,81 @@
+/* Copyright (c) 2026 HongXian0903
+   SPDX-License-Identifier: Apache-2.0
+   The controls of the 9:16 stage: the microphone, the four pictures around it, the follow-up
+   questions above and one caption line below. One grid, one cell per control, so nothing can
+   overlap. The stage and the console preview share this file; --u is 1 % of a 9:16 stage's height. */
+.stage-controls{position:absolute;inset:0;z-index:3;container-type:size;pointer-events:none}
+.stage-controls-grid{
+  --u:min(1cqh,1.7778cqw);
+  /* On wide screens the avatar fades out over the outer 9 % of the stage; nothing is placed there. */
+  position:absolute;bottom:calc(var(--u)*2);left:50%;width:calc(var(--u)*45.85);transform:translateX(-50%);
+  display:grid;
+  grid-template:"offer offer offer" calc(var(--u)*19) "q1 mic q3" calc(var(--u)*11.8) "q2 mic q4" calc(var(--u)*11.8) "cap cap cap" calc(var(--u)*6.6)/calc(var(--u)*10.8) 1fr calc(var(--u)*10.8);
+}
+.stage-controls button{appearance:none;border:0;padding:0;font-family:inherit;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;pointer-events:auto}
+.stage-controls button:focus-visible{outline:calc(var(--u)*.5) solid #fff;outline-offset:calc(var(--u)*.4)}
+.stage-controls .bi::before{display:inline-block;vertical-align:0}
+
+.ask-pictures{display:contents}
+.ask-picture{
+  width:calc(var(--u)*10.8);height:calc(var(--u)*10.8);place-self:center;display:grid;place-items:center;
+  border-radius:calc(var(--u)*3);background:var(--ask-color,#2a56b0);color:#fff;font-size:calc(var(--u)*5.6);line-height:1;
+  box-shadow:0 calc(var(--u)*1) calc(var(--u)*2.6) rgb(0 0 0/.35),inset 0 1px rgb(255 255 255/.35);
+  transition:opacity .3s,transform .2s cubic-bezier(.2,1.4,.4,1);
+}
+.ask-picture:nth-child(1){grid-area:q1}.ask-picture:nth-child(2){grid-area:q2}
+.ask-picture:nth-child(3){grid-area:q3}.ask-picture:nth-child(4){grid-area:q4}
+.ask-picture:active{transform:scale(.9)}
+.ask-picture .bi-restroom{font-size:.86em}
+
+.follow-ups{grid-area:offer;display:grid;gap:calc(var(--u)*.9);align-content:start;transition:opacity .3s}
+.follow-up{
+  display:grid;place-items:center;width:100%;height:calc(var(--u)*5.4);border-radius:calc(var(--u)*2.7);background:rgb(255 255 255/.95);color:#12151d;
+  /* --length is the question's width in Chinese characters: a long one is set smaller, never cut. */
+  font-size:min(calc(var(--u)*2.7),calc(var(--u)*42/var(--length,12)));font-weight:500;line-height:1.2;white-space:nowrap;
+  box-shadow:0 calc(var(--u)*.6) calc(var(--u)*1.8) rgb(0 0 0/.3);animation:follow-up-in .3s cubic-bezier(.2,.8,.3,1) backwards;transition:transform .2s;
+}
+.follow-up:active{transform:scale(.96)}
+@keyframes follow-up-in{from{transform:scale(.7);opacity:0}}
+
+.stage-mic{
+  position:relative;grid-area:mic;place-self:center;width:calc(var(--u)*15);height:calc(var(--u)*15);border-radius:50%;
+  background:#fff;color:#12151d;display:grid;place-items:center;font-size:calc(var(--u)*5.6);line-height:1;
+  box-shadow:0 calc(var(--u)*1) calc(var(--u)*3) rgb(0 0 0/.45);transition:background .16s,color .16s,transform .25s cubic-bezier(.2,1.4,.4,1);
+}
+.stage-mic:active{transform:scale(.9)}
+.stage-mic>*{grid-area:1/1;opacity:0;transform:scale(.4);transition:opacity .14s,transform .25s;pointer-events:none}
+.stage-mic::after{content:"";position:absolute;inset:0;border-radius:50%;border:calc(var(--u)*.35) solid var(--ring,#fff);opacity:0;pointer-events:none;animation:stage-mic-call 2.4s ease-out infinite}
+@keyframes stage-mic-call{0%{transform:scale(1);opacity:.75}70%,100%{transform:scale(1.2);opacity:0}}
+.mic-bars,.mic-dots{display:flex;align-items:center;gap:calc(var(--u)*.7)}
+.mic-bars{height:calc(var(--u)*6)}
+.mic-bars i{width:calc(var(--u)*.85);height:100%;border-radius:9em;background:currentColor;animation:stage-mic-bar .7s ease-in-out infinite alternate}
+.mic-bars i:nth-child(2n){animation-duration:.5s}.mic-bars i:nth-child(3){animation-duration:.4s}
+@keyframes stage-mic-bar{from{transform:scaleY(.25)}}
+.mic-dots i{width:calc(var(--u)*1.5);height:calc(var(--u)*1.5);border-radius:50%;background:currentColor;animation:stage-mic-dot 1s ease-in-out infinite}
+.mic-dots i:nth-child(2){animation-delay:.14s}.mic-dots i:nth-child(3){animation-delay:.28s}
+@keyframes stage-mic-dot{0%,60%,100%{transform:none;opacity:.35}30%{transform:translateY(-70%);opacity:1}}
+
+/* What the microphone shows is the state; there is no status text. */
+[data-view=idle] .mic-ready,[data-view=hearing] .mic-bars,[data-view=thinking] .mic-dots,[data-view=speaking] .mic-stop,
+[data-view=nomic] .mic-off,[data-view=error] .mic-error{opacity:1;transform:none}
+[data-view=hearing] .stage-mic{background:#7fdc9a;--ring:#7fdc9a}
+[data-view=thinking] .stage-mic{background:#ffd166}
+[data-view=speaking] .stage-mic{background:rgb(24 27 38/.78);color:#fff}
+:is([data-view=nomic],[data-view=error]) .stage-mic{background:#ff8a7e;--ring:#ff8a7e}
+[data-view=error] .stage-mic{animation:stage-mic-shake .42s linear 2}
+@keyframes stage-mic-shake{25%{translate:-6%}75%{translate:6%}}
+:is([data-view=thinking],[data-view=speaking]) .stage-mic::after{animation:none}
+
+/* One thing at a time: nothing to choose while the avatar thinks, speaks or shows a board. */
+:is([data-view=thinking],[data-view=speaking],[data-board=open],[data-composer=open]) :is(.ask-picture,.follow-ups){opacity:0;visibility:hidden;transition:opacity .16s,visibility 0s .16s}
+[data-composer=open] :is(.stage-mic,.stage-caption){visibility:hidden}
+
+.stage-caption{
+  grid-area:cap;align-self:center;overflow:hidden;text-align:center;white-space:nowrap;color:#fff;
+  font-size:calc(var(--u)*2);font-weight:500;line-height:1.5;text-shadow:0 0 .4em #000,0 .1em .2em #000;visibility:hidden;
+}
+:is([data-view=speaking],[data-greeting]) .stage-caption.reply,[data-view=thinking] .stage-caption.said{visibility:visible}
+
+@media (prefers-reduced-motion:reduce){
+  .stage-mic,.stage-mic::after,.stage-mic *,.follow-up{animation:none!important}
+}

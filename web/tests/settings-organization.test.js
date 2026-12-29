@@ -35,7 +35,10 @@ const SttCard = await loadComponent(new URL('../src/components/settings/Settings
 // the shared settings state and the recycle bin (stubbed like the panel's) are wired here.
 const tabStubs = { ...cardStubs, './SettingsRecycleBin.vue': { default: { props: ['title', 'rows', 'labelKey', 'busy', 'purgeable'], emits: ['restore', 'purge'], setup: () => () => h('div') } } }
 const AvatarTab = await loadComponent(new URL('../src/components/settings/SettingsAvatarTab.vue', import.meta.url), tabStubs)
-const StageTab = await loadComponent(new URL('../src/components/settings/SettingsStageTab.vue', import.meta.url), tabStubs)
+const StageAskCard = await loadComponent(new URL('../src/components/settings/SettingsStageAskCard.vue', import.meta.url), {
+  ...cardStubs, '../../stage/stageAsk.js': await import('../src/stage/stageAsk.js')
+})
+const StageTab = await loadComponent(new URL('../src/components/settings/SettingsStageTab.vue', import.meta.url), { ...tabStubs, './SettingsStageAskCard.vue': { default: StageAskCard } })
 const ExperienceTab = await loadComponent(new URL('../src/components/settings/SettingsExperienceTab.vue', import.meta.url), cardStubs)
 const MouthQuality = await loadComponent(new URL('../src/components/settings/SettingsMouthQuality.vue', import.meta.url), cardStubs)
 const Footer = await loadComponent(new URL('../src/components/settings/SettingsFooter.vue', import.meta.url))
@@ -111,14 +114,14 @@ test('設定導覽直接提供閒置招呼；訪客互動是數位人設定的�
 test('儲存排版頁只套用本頁，不提交訪客設定且不離開目前頁面', async t => {
   const restore = stubPanelGlobals()
   const settings = useRuntimeSettings()
-  const old = { captionX: settings.selectedCaptionX.value, reset: settings.selectedVisitorResetSeconds.value, threshold: settings.vadDraft.threshold }
-  settings.selectedCaptionX.value = 55
+  const old = { boardX: settings.selectedBoardX.value, reset: settings.selectedVisitorResetSeconds.value, threshold: settings.vadDraft.threshold }
+  settings.selectedBoardX.value = 55
   settings.selectedVisitorResetSeconds.value = 120
   settings.vadDraft.threshold = .8
   const view = mount(Panel, { initialTab: 'stage' })
   t.after(() => {
     view.unmount(); restore()
-    settings.selectedCaptionX.value = old.captionX; settings.selectedVisitorResetSeconds.value = old.reset; settings.vadDraft.threshold = old.threshold
+    settings.selectedBoardX.value = old.boardX; settings.selectedVisitorResetSeconds.value = old.reset; settings.vadDraft.threshold = old.threshold
   })
   await settle()
   saves.length = 0
@@ -289,4 +292,26 @@ test('推論畫質只改所選設定檔的 mouth_quality，儲存後套用；設
   assert.equal(writes[1], 'apply')
   assert.match(notes[0], /推論畫質已儲存/)
   assert.equal(save().props.disabled, true)
+})
+
+test('點圖提問可新增、切換與刪除版本，未填完時不能儲存', async t => {
+  const restore = stubPanelGlobals()
+  const { askDraft, askError } = useRuntimeSettings()
+  const { assignAskSets, stageDirty } = await import('../src/settings/stage.js')
+  const items = ['一', '二', '三', '四'].map(question => ({ icon: 'pool', color: '#168a93', question }))
+  assignAskSets({ ask_set: 0, ask_sets: [{ name: '飯店', items }] })
+  const view = mount(StageAskCard)
+  t.after(() => { view.unmount(); restore(); assignAskSets({ ask_set: 0, ask_sets: [] }) })
+  await settle()
+  assert.equal(button(view.root, '刪除版本').props.disabled, true, 'the only version stays')
+  button(view.root, '新增版本').props.onClick()
+  await settle()
+  assert.deepEqual([askDraft.active, askDraft.sets.map(set => set.name)], [1, ['飯店', '飯店 複本']])
+  assert.equal(stageDirty.value, true)
+  askDraft.sets[1].items[0].question = ' '
+  assert.match(askError.value, /四個問句都要填寫/)
+  assert.equal(askDraft.sets[0].items[0].question, '一', 'the copy is independent')
+  button(view.root, '刪除版本').props.onClick()
+  await settle()
+  assert.deepEqual([askDraft.active, askDraft.sets.length, askError.value], [0, 1, ''])
 })

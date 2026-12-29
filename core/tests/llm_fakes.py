@@ -15,6 +15,8 @@ from typing import Callable, Iterable, Iterator, Union
 
 from nova_contracts.llm import (
     AssistantProfile,
+    FollowUpRequest,
+    FollowUps,
     FragmentReviewContext,
     ReplyEvent,
     ReplyRequest,
@@ -65,6 +67,9 @@ class FakeLlm(InProcessLlmService):
         self.requests: list[ReplyRequest] = []
         self.script = script
         self.speak = speak
+        # The follow-up questions to offer, and what the core asked for them with.
+        self.follow_ups: tuple[str, ...] = ()
+        self.follow_up_requests: list[FollowUpRequest] = []
         # What the console asked of the service: model switches and owned servers.
         self.engine_settings: list[LlmEngineSettings] = []
         self.local_servers: list[LocalServerSettings] = []
@@ -92,6 +97,10 @@ class FakeLlm(InProcessLlmService):
         """Never starts a process: reports the server the settings describe."""
         self.local_servers.append(settings)
         return LocalServer(base_url=f"http://{settings.host}:{settings.port}/v1")
+
+    async def suggest_follow_ups(self, request: FollowUpRequest) -> FollowUps:
+        self.follow_up_requests.append(request)
+        return FollowUps(questions=self.follow_ups)
 
     def assert_not_called(self) -> None:
         assert not self.requests, f"{len(self.requests)} replies requested"
