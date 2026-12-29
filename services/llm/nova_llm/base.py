@@ -266,6 +266,7 @@ class BaseLLM(ABC):
             pending.append(BoardItemShown(turn_id=turn_id, index=index, title=title, body=content))
 
         def queue_mode(mode) -> None:
+            logger.info("Reply mode chosen turn=%s mode=%s", turn_id, ReplyMode(mode).value)
             pending.append(ReplyModeChosen(mode=ReplyMode(mode).value))
 
         parser = ResponseProtocolParser(
