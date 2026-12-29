@@ -13,6 +13,7 @@ SPDX-License-Identifier: Apache-2.0
 - 交接判斷（`handoff`，誰來回答這一輪）、天氣工具（`tools/weather*`）、AI 招呼生成（`greeting`）。
 - 本機 llama.cpp 伺服器的生命週期（`llamacpp`）、各模型旁的描述檔（`model_profile`，宣告看圖用的投影權重配對，見根目錄 [README](../../README.md#3-角色組合對話附件與網頁搜尋)）、回覆規則與提示詞（`rules`、`prompts`）。
 - 檢索與網頁證據：本機知識庫以 Haystack + Qdrant local 只做純檢索（ADR 0029）；網頁搜尋在回答前有時間上限（ADR 0024）。
+- 官方網站（`knowledge/site`）：角色開啟網頁搜尋並填了官方網站時，預先讀取該網域的頁面（最多 120 頁、只讀與首頁同語言的文字頁、遵守 `robots.txt`），切段嵌入後與知識庫一起檢索，不經搜尋引擎。副本存在 `data/knowledge/sites/`，每 6 小時更新，只重算有變動的段落。首次建立約需 2–4 分鐘（CPU 嵌入）：約 35 秒後即可依頁面標題查到內容，之後逐步改用全文；頁面還沒讀完時，場域問題回覆暫時無法查詢。官方網站空白時，改讀「允許讀取的網域」。
 
 輪次狀態（對話紀錄的持有、角色組成、舞台）由核心持有；本層只持有自己的資產，每個請求帶齊它需要的內容。
 
@@ -40,6 +41,7 @@ services/llm/
 │   ├── engines/       openai（含 llama.cpp、Ollama）與測試用 fake
 │   ├── llamacpp.py、endpoints.py、model_profile.py   本機模型伺服器與端點
 │   ├── router.py、handoff.py           角色路由與交接判斷
+│   ├── follow_ups.py                   回答後的延伸詢問
 │   ├── rules.py、prompts.py、response_protocol.py   回覆規則與口語／看板協定
 │   ├── history.py、context_usage.py    對話歷史與 Context 用量
 │   ├── knowledge/     Haystack + Qdrant 本機知識庫與檢索管線
@@ -52,7 +54,7 @@ services/llm/
 
 ## 對外介面
 
-- `nova_llm.adapter.create_llm_service()`：回傳 `nova_contracts.llm.LlmService`（`reply`、`review_fragment`、`route_handoff`、`generate_greeting`、`weather_tool` 等）。
+- `nova_llm.adapter.create_llm_service()`：回傳 `nova_contracts.llm.LlmService`（`reply`、`review_fragment`、`route_handoff`、`generate_greeting`、`suggest_follow_ups`、`weather_tool` 等）。
 - `nova_llm.config_section`：核心的設定載入器用它遷移、驗證與匯出 `llm` 設定段落，並建立 `LlmSettings`、`LlmSession`。
 - 其餘模組是內部實作，核心不得 import（import-linter 契約 `llm-internals-private`）。
 - 型別與 loopback HTTP 形狀（拆成行程後使用）在 [`nova_contracts.llm`](../../contracts/README.md)。

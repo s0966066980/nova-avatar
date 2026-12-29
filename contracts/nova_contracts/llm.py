@@ -162,6 +162,8 @@ class RetrievedChunk(ContractModel):
     document_id: str = ""
     dataset_id: str = ""
     score: Optional[float] = None
+    # Clear of the scores unrelated text reaches, not just above the match threshold.
+    confident: bool = True
 
 
 class WebSource(ContractModel):
@@ -554,6 +556,23 @@ class Greeting(ContractModel):
     text: str
 
 
+class FollowUpRequest(ContractModel):
+    """``POST /follow-ups``: what the visitor may ask after an answer; reads no history."""
+
+    settings: LlmSettings
+    locale: str = "zh-TW"
+    question: str
+    answer: str
+    # What the answer relied on. When given, only questions it can answer are returned.
+    material: tuple[str, ...] = ()
+    asked: tuple[str, ...] = ()
+    timeout_seconds: float = 15.0
+
+
+class FollowUps(ContractModel):
+    questions: tuple[str, ...] = ()
+
+
 class WeatherTool(ContractModel):
     configured: bool
 
@@ -782,6 +801,9 @@ class RetrievalRequest(ContractModel):
     # The turn before, so that a follow-up ("what is it used for?") finds its topic. It
     # never decides whether this question matches.
     previous_question: str = ""
+    # The administrator's own websites, searched beside the datasets. They are read in the
+    # background: a request with no question only prepares them.
+    site_domains: tuple[str, ...] = ()
 
 
 class Retrieval(ContractModel):
@@ -983,6 +1005,10 @@ class LlmService(Protocol):
         """``POST /greeting``: one bounded AI greeting."""
         ...
 
+    async def suggest_follow_ups(self, request: FollowUpRequest) -> FollowUps:
+        """``POST /follow-ups``: up to three questions the visitor may ask next."""
+        ...
+
     def weather_tool(self) -> WeatherTool:
         """``GET /tools/weather``: whether the CWA key is configured."""
         ...
@@ -1168,6 +1194,8 @@ HTTP_API = HttpApi(
             request=HandoffRequest, response=HandoffDecision),
         _op("POST", "/greeting", "generate_greeting", "Write one AI greeting",
             request=GreetingRequest, response=Greeting),
+        _op("POST", "/follow-ups", "suggest_follow_ups", "Suggest the visitor's next questions",
+            request=FollowUpRequest, response=FollowUps),
         _op("GET", "/tools/weather", "weather_tool", "Weather tool readiness",
             response=WeatherTool),
         _op("POST", "/tools/weather", "query_weather", "CWA facts for an accepted place",
@@ -1279,6 +1307,8 @@ __all__ = [
     "FragmentReviewRequest",
     "FragmentVerdict",
     "GpuOffload",
+    "FollowUpRequest",
+    "FollowUps",
     "Greeting",
     "GreetingReceipt",
     "GreetingRequest",

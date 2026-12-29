@@ -57,7 +57,7 @@ def test_identity_is_role_owned_normalized_and_separate_from_allowed_domains(pro
     assert snapshot.profile_web_search['allowed_domains'] == ['gov.tw']
 
 
-@pytest.mark.parametrize('domain', ['localhost', '127.0.0.1', '192.168.1.5', 'https://example.com/a',
+@pytest.mark.parametrize('domain', ['localhost', '127.0.0.1', '192.168.1.5', 'https://127.0.0.1/a',
                                     'example.com/path', 'intranet', 'user@example.com'])
 def test_non_public_domains_are_rejected(profiles, domain):
     store, _, data = profiles

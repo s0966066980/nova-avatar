@@ -50,7 +50,8 @@ from nova_llm.knowledge.embedding_supervisor import ActiveEmbeddingConfig, Embed
 from nova_llm.knowledge.registry import KnowledgeRegistry
 from nova_llm.knowledge.reindex import Reindexer
 from nova_llm.knowledge.retrieval import Retriever
-from nova_llm.knowledge.text_rules import MAX_CHUNK_CHARS, MAX_CHUNKS, retrieval_prompt
+from nova_llm.knowledge.site import SiteLibrary
+from nova_llm.knowledge.text_rules import MAX_CHUNK_CHARS, MAX_CHUNKS, SMALL_TALK, retrieval_prompt
 from nova_llm.knowledge.vector_store import VectorIndex
 
 __all__ = [
@@ -97,6 +98,7 @@ class KnowledgeService:
             self._config, self._registry, self._index, embedder, self._lock,
             self._active_embedding,
         )
+        self._sites = SiteLibrary(self._config, embedder, self._active_embedding)
 
     @property
     def config(self) -> KnowledgeConfig:
@@ -208,7 +210,21 @@ class KnowledgeService:
         return await asyncio.to_thread(self._documents.delete_document, request)
 
     async def retrieve(self, request: RetrievalRequest) -> Retrieval:
-        return await asyncio.to_thread(self._retriever.retrieve, request)
+        """The best passages of the datasets and the administrator's own sites together."""
+        if SMALL_TALK.fullmatch(request.question.strip()):
+            return Retrieval(status="empty")
+
+        def both() -> tuple[Retrieval, Retrieval]:
+            # One after the other: the second finds the question's vector already made.
+            return self._retriever.retrieve(request), self._sites.retrieve(request)
+
+        found, site = await asyncio.to_thread(both)
+        if not site.sources:
+            return site if not found.sources and site.status == "unavailable" else found
+        ranked = sorted((*found.sources, *site.sources), key=lambda chunk: chunk.score or 0, reverse=True)
+        # Beside passages that surely fit, a doubtful one only misleads a small model.
+        sure = [source for source in ranked if source.confident]
+        return Retrieval(status="matched", sources=tuple((sure or ranked)[:MAX_CHUNKS]))
 
     async def list_embedding_models(self) -> EmbeddingModelsResponse:
         return await asyncio.to_thread(self._require_supervisor().list_models)

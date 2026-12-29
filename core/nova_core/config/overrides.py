@@ -11,6 +11,7 @@ import yaml
 from nova_core.utils.files import atomic_write_text
 from nova_core.utils.logging import logger
 from nova_core.utils.paths import get_config_dir
+from nova_core.config.stage_ask import default_ask_sets
 from nova_core.config.stage_composer import snapshot as composer_snapshot
 
 RUNTIME_OVERRIDES_FILE = get_config_dir() / "runtime_overrides.yaml"
@@ -95,20 +96,8 @@ def persist_runtime_overrides(config) -> None:
             "clear_display_seconds": int(getattr(getattr(config, "stage", None), "clear_display_seconds", 15)),
             **composer_snapshot(getattr(config, 'stage', None)),
             "background_id": str(getattr(getattr(config, "stage", None), "background_id", "") or ""),
-            "caption_max_chars": int(
-                getattr(getattr(config, "stage", None), "caption_max_chars", 120)
-            ),
             "idle_reset_seconds": int(
                 getattr(getattr(config, "stage", None), "idle_reset_seconds", 60)
-            ),
-            "caption_x": int(
-                getattr(getattr(config, "stage", None), "caption_x", 50)
-            ),
-            "caption_y": int(
-                getattr(getattr(config, "stage", None), "caption_y", 90)
-            ),
-            "caption_width": int(
-                getattr(getattr(config, "stage", None), "caption_width", 100)
             ),
             "board_style": str(
                 getattr(getattr(config, "stage", None), "board_style", "glass")
@@ -134,11 +123,8 @@ def persist_runtime_overrides(config) -> None:
             "board_open_y": int(
                 getattr(getattr(config, "stage", None), "board_open_y", 8)
             ),
-            "mic_x": int(getattr(getattr(config, "stage", None), "mic_x", 50)),
-            "mic_y": int(getattr(getattr(config, "stage", None), "mic_y", 62)),
-            "mic_preset": str(
-                getattr(getattr(config, "stage", None), "mic_preset", "custom")
-            ),
+            "ask_sets": getattr(getattr(config, "stage", None), "ask_sets", None) or default_ask_sets(),
+            "ask_set": int(getattr(getattr(config, "stage", None), "ask_set", 0)),
         },
     }
 

@@ -11,7 +11,7 @@ DISPLAY_EVENTS = {
     "user_transcript", "assistant_fragment", "assistant_response_mode",
     "assistant_board", "board_begin", "board_item", "board_end", "board_clear",
     "speaking_start", "speaking_end", "state", "turn_cancelled", "turn_committed",
-    "conversation_reset", "role_clear", "role_handoff", "answer_clear",
+    "conversation_reset", "role_clear", "role_handoff", "answer_clear", "follow_ups",
 }
 RESET_EVENTS = {"conversation_reset", "role_clear"}
 

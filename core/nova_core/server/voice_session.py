@@ -50,6 +50,8 @@ from nova_llm.config_section import reply_rules
 from nova_core.profiles.knowledge_scope import avatar_settings
 from nova_core.profiles.language import CIRCUIT_OPEN_REPLY
 from nova_core.server.board_events import dispatch_board_event
+from nova_core.config.stage_ask import active_questions
+from nova_core.server.follow_ups import FollowUpOffer, answer_material
 from nova_core.server.fragment_ledger import FragmentLedger
 from nova_core.server.greeting_playback import GreetingPlayback
 from nova_core.server.playback_gate import PlaybackGate
@@ -217,6 +219,10 @@ class VoiceTurnSession:
         self._asked = ("", "")
         self._previous_question = ""
         self._rag_snapshot = {"enabled": False, "dataset_ids": []}
+        # What the stage offers to ask next, and the finished answer it follows from.
+        self._follow_ups = FollowUpOffer(
+            llm=lambda: self._llm, emit=lambda *args, **kwargs: self._emit(*args, **kwargs))
+        self._answered: Optional[tuple[str, dict]] = None
         self._circuit_breaker = ReplyCircuitBreaker(clock=clock)
         # Set per visitor turn: the open breaker ends the turn with a fixed
         # sentence instead of calling the LLM.
@@ -455,10 +461,32 @@ class VoiceTurnSession:
             self._refresh_gate()
         elif kind == "interrupt":
             self._spawn(self.interrupt())
+        elif kind == "ask" and self._presenter == "stage":
+            self._spawn(self._ask(message.get("text")))
         elif kind == "board_displayed":
             if self._presentation is not None and self._presentation.acknowledge_board(self, message):
                 return
             self._acknowledge_board(message, presenter=self._presenter)
+
+    async def _ask(self, text) -> None:
+        """A tapped picture or follow-up is the visitor's question.
+
+        Only a question on the stage right now is accepted: typed text has its
+        own route, which the administrator can switch off.
+        """
+        from nova_core.server.state import state
+
+        stage = getattr(state.config or self.config, "stage", None)
+        if text not in (*active_questions(stage), *self._follow_ups.questions):
+            self._emit("state", state="error", error="unknown_question")
+            self._refresh_gate()
+            return
+        try:
+            await self.start_text_turn(text)
+        except (ValueError, RuntimeError) as exc:
+            logger.info("Stage question refused: %s", exc)
+            self._emit("state", state="error", error="question_refused")
+            self._refresh_gate()
 
     def _spawn(self, coroutine) -> asyncio.Task:
         task = asyncio.create_task(coroutine)
@@ -562,6 +590,8 @@ class VoiceTurnSession:
             else:
                 self._pending_history_limit = None
                 self._llm.set_history_limit(HistoryLimit(session_id=self.sessionid, limit=limit))
+            if candidate['locale'] != self._conversation['locale']:
+                self._follow_ups.withdraw()
             self._conversation = candidate
             if voice_change:
                 self._voice_overrides[identity] = {key: candidate[key] for key in VOICE_KEYS}
@@ -925,6 +955,7 @@ class VoiceTurnSession:
         self._event_loop = loop
         if not self._is_current(turn_id, generation):
             return
+        self._follow_ups.withdraw()
         self._emit("board_clear", turn_id=turn_id)
         self._emit("web_search_clear", turn_id=turn_id)
         if self._metrics is not None:
@@ -1211,7 +1242,14 @@ class VoiceTurnSession:
         self.mark_stage_end("llm_total")
         if not self._is_current(turn_id, generation):
             return None
-        return str(response).strip()
+        response = str(response).strip()
+        material = answer_material(rag_result, inputs.web_result, weather and weather.facts)
+        if self._presenter == "stage" and response and material is not None:
+            self._answered = (turn_id, {
+                "settings": conversation_session(*self._llm_configs(), self.sessionid, profile=profile).settings,
+                "locale": self._conversation["locale"], "question": str(text), "answer": response,
+                "material": material})
+        return response
 
     def _llm_configs(self):
         """This conversation's configuration and the configuration published with it.
@@ -1240,6 +1278,10 @@ class VoiceTurnSession:
             terminal_reason="completed",
         )
         self._turn_task = None
+        if self._answered is not None and self._answered[0] == turn_id:
+            # Written while the answer is spoken, so the visitor does not wait for them.
+            self._follow_ups.prepare(turn_id, **self._answered[1])
+        self._answered = None
         self._end_turn_if_nothing_speakable(turn_id)
 
     def _record_routing_hold(self, seconds: float) -> None:
@@ -1715,6 +1757,7 @@ class VoiceTurnSession:
         if self._role_coordinator is not None:
             self._role_coordinator.cancel(self.sessionid)
         self.greetings.close()
+        self._follow_ups.close()
         self._cancel_idle_reset()
         self._commit_history("disconnect")
         self._emit_turn_metrics("disconnect")
@@ -2128,6 +2171,7 @@ class VoiceTurnSession:
         """Forget this source's visitor content, preserving locale and capture preferences."""
         self._llm.clear_history(SessionRef(session_id=self.sessionid))
         self._web_cache.clear()
+        self._follow_ups.reset()
         self._asked, self._previous_question = ("", ""), ""
         self.attachments.clear()
         self._composer_editing = False

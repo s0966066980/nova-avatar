@@ -46,6 +46,8 @@ from nova_contracts.llm import (
     FragmentReviewRequest,
     FragmentVerdict,
     GpuOffload,
+    FollowUpRequest,
+    FollowUps,
     Greeting,
     GreetingReceipt,
     GreetingRequest,
@@ -99,7 +101,8 @@ from nova_contracts.llm import (
     WebSummary,
     WebSummaryRequest,
 )
-from nova_llm import cloud, greeting as greetings
+from nova_contracts.locales import foreign_language
+from nova_llm import cloud, follow_ups, greeting as greetings
 from nova_llm import llamacpp
 from nova_llm.context_usage import ContextCapacityError, deployed_capacity
 from nova_llm.cloud_settings import cloud_settings, CloudSettingsError
@@ -107,10 +110,11 @@ from nova_llm.endpoints import LLMEndpoint, resolve_endpoint
 from nova_llm.handoff import HandoffContext, RoleCandidate, RoutingClients, RoutingError, route
 from nova_llm.prewarm import prewarm_local_llm
 from nova_llm.reply_events import review_fragment
-from nova_llm.request_context import RequestQuestion, with_activation_rule
+from nova_llm.request_context import RequestQuestion, with_activation_rule, with_reference_rule
 from nova_llm.service import EngineFactory, LlmSessions
 from nova_llm.engines import DEFAULT_ENGINE, ENGINES
 from nova_llm.knowledge.service import KnowledgeError, KnowledgeService, retrieval_prompt
+from nova_llm.knowledge.text_rules import closure_today
 from nova_llm.tools.weather import CwaWeather, WeatherQuery as CwaQuery, weather_prompt
 from nova_core.utils.logging import logger
 from nova_llm.web_search import planner, synthesis
@@ -281,6 +285,21 @@ class InProcessLlmService:
         except greetings.GreetingGenerationError as exc:
             raise ServiceError(str(exc)) from exc
         return Greeting(text=text)
+
+    async def suggest_follow_ups(self, request: FollowUpRequest) -> FollowUps:
+        config = _settings_view(request.settings, locale=request.locale)
+        if config.llm.engine != DEFAULT_ENGINE:
+            return FollowUps()
+        # An endpoint without permission to read the knowledge base never receives its text.
+        shared = not cloud.is_cloud(config.llm.provider) or config.llm.allow_knowledge
+        try:
+            questions = await follow_ups.suggest_follow_ups(
+                config, question=request.question, answer=request.answer,
+                material=request.material if shared else (), asked=request.asked,
+                locale=request.locale, timeout=request.timeout_seconds)
+        except follow_ups.FollowUpError as exc:
+            raise ServiceError(str(exc)) from exc
+        return FollowUps(questions=tuple(questions))
 
     def weather_tool(self) -> WeatherTool:
         return WeatherTool(configured=bool(self._weather.configured))
@@ -511,6 +530,13 @@ def _message(request: ReplyRequest) -> str:
         # The web was tried and yielded nothing: the knowledge base answers, flagged as unverified.
         message = RequestQuestion(message, web.unverified_instructions(
             today=datetime.now().date().isoformat()))
+    elif request.retrieval:
+        today = datetime.now().date()
+        # The passages' titles name the subject when the visitor asks in another language.
+        topic = "\n".join([question.text, *(chunk.document_name for chunk in request.retrieval)])
+        message = with_reference_rule(message, today.isoformat(), closure_today(
+            topic, [chunk.content for chunk in request.retrieval], today),
+            foreign=bool(foreign_language(request.session.settings.assistant_profile.output_locale)))
     return message
 
 

@@ -45,7 +45,17 @@ def test_the_grammar_keeps_japanese_and_korean_in_their_own_script():
         for body in grammar.values():
             bare = re.sub(r'"(?:\\.|[^"\\])*"|\[(?:\\.|[^\]\\])*\]', " ", body)
             assert set(re.findall(r"[a-z]+(?:-[a-z]+)*", bare)) <= set(grammar)
-    assert rules("en-US") == rules("zh-TW")
+    english = rules("en-US")
+    for name in ("speech", "board-speech", "json-char"):
+        assert r"\u3400-\u9fff" in english[name] and r"\u3400-\u9fff" not in rules("zh-TW")[name]
+
+
+def test_board_text_cannot_run_away_in_any_language():
+    for locale in LOCALES:
+        grammar = auto_reply_grammar(AUTO_MODE_PROMPT, max_items=4, locale=locale)
+        rules = dict(line.split(" ::= ", 1) for line in grammar.splitlines())
+        for name in ("json-string", "item", "gap-j"):
+            assert not re.search(r"\]\+|\)\+|json-char\*|\]\*|,\}", rules.get(name, ""))
 
 
 @pytest.mark.parametrize(("text", "county", "days", "kind"), [

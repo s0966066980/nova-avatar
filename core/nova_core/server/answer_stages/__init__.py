@@ -29,11 +29,12 @@ from nova_core.server.answer_stages.context import (
 )
 from nova_core.server.answer_stages import web_search
 from nova_core.server.answer_stages.retrieval import retrieval_stage
+from nova_core.server.answer_stages.visitor_scope import visitor_scope_stage
 from nova_core.server.answer_stages.web_search import web_search_stage
 
 # Order matters: retrieval searches with the question the attachments extended.
 INPUT_STAGES: tuple[InputStage, ...] = (attachments_stage, retrieval_stage)
-ANSWER_STAGES: tuple[AnswerStage, ...] = (web_search_stage,)
+ANSWER_STAGES: tuple[AnswerStage, ...] = (visitor_scope_stage, web_search_stage)
 
 __all__ = [
     "ANSWER_STAGES", "AnswerInputs", "AnswerStage", "INPUT_STAGES", "InputStage", "Speak",

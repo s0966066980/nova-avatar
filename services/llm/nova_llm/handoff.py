@@ -22,7 +22,7 @@ from nova_llm import cloud
 
 from nova_llm.llamacpp_protocol import thinking_request_fields
 from nova_llm.tools.weather import COUNTIES, TAIPEI
-from nova_llm.tools.weather_keywords import canonical_county, explicit_counties, keyword_route
+from nova_llm.tools.weather_keywords import canonical_county, explicit_counties, keyword_route, mentions_weather
 
 # Console profile ids are ``role_<hex>``; an id spelled "clarify" could never be chosen.
 CLARIFY = "clarify"
@@ -284,6 +284,12 @@ def route(config, question: str, members: list[RoleCandidate], context: HandoffC
         result.update(empty)
         return result
     _validate_weather(result, question, now.date().isoformat(), confirmed, holder.weather_site)
+    said = [question, *(str(message.get("content") or "") for message in history[-2:])]
+    if (not result["county"] and current_id != holder.id and not explicit_counties(question)
+            and not any(map(mentions_weather, said))):
+        # "What time does the pool open?" reached the weather role: asking for a county helps nobody.
+        result.update(empty, target=current_id, clarification="", context="")
+        return result
     if result["target"] is None:
         result.update(empty)
         if explain and decision["target"] != CLARIFY:

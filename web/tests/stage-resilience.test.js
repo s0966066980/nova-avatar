@@ -142,11 +142,11 @@ test('瀏覽器拒絕有聲播放時露出按鈕，點一下開始播放後收�
   const stage = stageHarness({ soundBlocked: () => blocked })
   await stage.connect()
   await flush()
-  assert.equal(stage.element('soundBtn').hidden, false)
+  assert.equal(stage.element('soundVeil').hidden, false)
   blocked = false
   stage.element('soundBtn').dispatch('click')
   await flush()
-  assert.equal(stage.element('soundBtn').hidden, true)
+  assert.equal(stage.element('soundVeil').hidden, true)
   assert.equal(stage.sent.filter(message => message.type === 'stage_ready').at(-1).audible, true)
 })
 
@@ -155,14 +155,40 @@ test('自動重連後再次要求播放；被拒絕時同樣露出按鈕', async
   const stage = stageHarness({ soundBlocked: () => blocked })
   await stage.connect()
   await flush()
-  assert.equal(stage.element('soundBtn').hidden, true)
+  assert.equal(stage.element('soundVeil').hidden, true)
   stage.channel.onclose()
   blocked = true
   stage.element('video').paused = true
   await stage.elapse(RETRY_MS)
   await flush()
   assert.equal(offerCount(stage), 2)
-  assert.equal(stage.element('soundBtn').hidden, false)
+  assert.equal(stage.element('soundVeil').hidden, false)
+})
+
+for (const [status, code] of [['角色轉場中', 409], ['舞台已在別處開啟', 429], ['伺服器錯誤', 500]]) {
+  test(`${status}（${code}）時自動重試，不必再點`, async () => {
+    const stage = stageHarness({ respond: url => url === '/offer' && { ok: false, status: code, json: async () => ({ msg: 'x' }) } })
+    await stage.element('veilBtn').onclick()
+    assert.equal(stage.element('veilBtn').hidden, false)
+    assert.equal(stage.pending(RETRY_MS).length, 1)
+  })
+}
+
+test('角色不支援訪客的語言時改回中文重試，不會一直連不上', async () => {
+  const stage = stageHarness({ respond: (url, options) => url === '/offer' && JSON.parse(options.body).locale !== 'zh-TW'
+    && { ok: false, status: 400, json: async () => ({ msg: 'language_requires_multilingual_tts' }) } })
+  stage.chooseLanguage('ja-JP')
+  await stage.element('veilBtn').onclick()
+  await stage.elapse(RETRY_MS)
+  assert.deepEqual(stage.offers.map(offer => offer.locale), ['ja-JP', 'zh-TW'])
+})
+
+test('舞台只載入自己的檔案，不顯示網頁來源，也沒有任何對外連結', () => {
+  const html = readFileSync(new URL('../stage.html', import.meta.url), 'utf8')
+  const policy = html.match(/Content-Security-Policy" content="([^"]+)"/)[1]
+  assert.match(policy, /default-src 'self'/)
+  assert.doesNotMatch(policy, /https?:|\*|script-src/)
+  assert.doesNotMatch(html, /<a\b|window\.open|WebSearch|webSources/)
 })
 
 test('逾時提示有英文介面文字', () => {
@@ -173,7 +199,7 @@ test('逾時提示有英文介面文字', () => {
 
 test('舞台文字與錯誤代碼有四種語言，並可由任一語言切換到另一種', () => {
   const locales = ['zh-TW', 'en-US', 'ja-JP', 'ko-KR']
-  for (const text of ['舞台語系', '按住說話', STAGE_TURN_ERROR_MESSAGE, KIOSK_UNAVAILABLE_TEXT, 'context_capacity', 'tts_error:offline']) {
+  for (const text of ['舞台語系', '按住說話', '文字輸入', STAGE_TURN_ERROR_MESSAGE, KIOSK_UNAVAILABLE_TEXT, 'context_capacity', 'tts_error:offline']) {
     const shown = locales.map(locale => stageText(text, locale))
     assert.equal(new Set(shown).size, 4, text)
     if (text.startsWith('tts_error')) continue

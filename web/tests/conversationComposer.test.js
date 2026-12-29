@@ -28,7 +28,6 @@ test('console editing preserves enabled capture while the avatar is answering', 
 
 const source = readFileSync(new URL('../src/components/ConversationComposer.vue', import.meta.url), 'utf8')
 const setup = source.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*$/gm, '')
-const stageSource = readFileSync(new URL('../stage.html', import.meta.url), 'utf8')
 const plain = value => JSON.parse(JSON.stringify(value))
 const snapshot = (files = [], selection = []) => ({ files, selection, bytes: 100, vision_ready: true })
 const deferred = () => {
@@ -41,7 +40,7 @@ async function settle() { await nextTick(); await setImmediate(); await nextTick
 // Execute the component's actual setup with Vue reactivity. Only HTTP, browser
 // facilities and lifecycle registration are replaced; no server or DOM is used.
 function composer(t, handler = async () => snapshot(), values = {}) {
-  const props = reactive({ sessionId: 1, connected: true, enabled: true, stage: false,
+  const props = reactive({ sessionId: 1, connected: true, enabled: true, attachable: true, stage: false,
     locale: 'en-US', settings: { ...attachments.composerDefaults }, modelValue: '', ...values })
   const calls = [], events = [], timers = new Map(), cleanup = []
   let clock = 0, timerId = 0
@@ -330,33 +329,10 @@ test('desktop Enter sends while IME, Shift+Enter and touch keyboard Enter do not
   assert.equal(prevented, 1)
 })
 
-for (const permissionBeforeRelease of [true, false]) {
-  test(`lazy microphone enabling consumes its gesture (permission ${permissionBeforeRelease ? 'before' : 'after'} pointerup)`, async () => {
-    const permission = deferred(), captures = [], handlers = new Map()
-    const stream = { getAudioTracks: () => [{}], getTracks: () => [] }
-    const enable = stageSource.match(/ {2}async function enableMicrophone\(\)\{([\s\S]*?)\n {2}\}\n {2}mic\.addEventListener/)[1]
-    const down = stageSource.match(/ {2}mic\.addEventListener\('pointerdown', \(e\) => \{([\s\S]*?)\n {2}\}\);/)[0]
-    const up = stageSource.match(/ {2}mic\.addEventListener\('pointerup', \(e\) => \{([\s\S]*?)\n {2}\}\);/)[0]
-    vm.runInNewContext(`
-      let micStream=null, microphoneRequest=null, enablingMicrophonePress=false;
-      let autoPaused=true, autoMode=true, speaking=false, interruptedPress=false, holding=false;
-      const stageLocale='en-US';
-      async function enableMicrophone(){${enable}\n}
-      ${down}\n${up}
-    `, {
-      mic: { disabled: false, addEventListener: (type, fn) => handlers.set(type, fn) },
-      pc: { getTransceivers: () => [{ receiver: { track: { kind: 'audio' } }, sender: { async replaceTrack() {} } }] },
-      navigator: { mediaDevices: { getUserMedia: () => permission.promise } },
-      setCapture: value => captures.push(value), setMode() {}, refreshAffordance() {},
-      showSaid() {}, interrupt() {}, release() {}, setVisual() {}
-    })
-    const event = { preventDefault() {} }
-    handlers.get('pointerdown')(event)
-    if (permissionBeforeRelease) { permission.resolve(stream); await settle() }
-    handlers.get('pointerup')(event)
-    if (!permissionBeforeRelease) { permission.resolve(stream); await settle() }
-    assert.deepEqual(captures, [true])
-    handlers.get('pointerdown')(event); handlers.get('pointerup')(event)
-    assert.deepEqual(captures, [true, false])
-  })
-}
+test('a kiosk accepts no files, and an abandoned question tells the stage to close the box', async t => {
+  const h = composer(t, undefined, { stage: true, attachable: false })
+  h.add([new File(['png'], 'one.png', { type: 'image/png' })])
+  assert.equal(h.draft.value.length, 0)
+  h.receive({ type: 'conversation_reset' })
+  assert.ok(h.events.some(event => event.name === 'reset'))
+})

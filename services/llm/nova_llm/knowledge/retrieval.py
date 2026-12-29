@@ -15,7 +15,7 @@ from haystack import Document
 from haystack_integrations.components.retrievers.qdrant import QdrantEmbeddingRetriever
 
 from nova_contracts.llm import Retrieval, RetrievalRequest, RetrievedChunk
-from nova_llm.knowledge.config import KnowledgeConfig, KnowledgeError
+from nova_llm.knowledge.config import MODEL_CONFIDENT_SCORES, KnowledgeConfig, KnowledgeError
 from nova_llm.knowledge.embedding import ChunkEmbedder
 from nova_llm.knowledge.embedding_supervisor import ActiveEmbeddingConfig
 from nova_llm.knowledge.registry import KnowledgeRegistry
@@ -87,6 +87,7 @@ class Retriever:
                         best[doc.id] = doc
                 documents = sorted(best.values(), key=lambda doc: doc.score or 0, reverse=True)
 
+        confident = MODEL_CONFIDENT_SCORES.get(emb.model_id, 0)
         sources: list[RetrievedChunk] = []
         for doc in documents[:MAX_CHUNKS]:
             content = _bounded_text(doc.content, MAX_CHUNK_CHARS)
@@ -101,13 +102,14 @@ class Retriever:
                     document_id=_bounded_text(meta.get("document_id"), 64),
                     dataset_id=_bounded_text(meta.get("dataset_id"), 64),
                     score=score,
+                    confident=score is None or score >= confident,
                 )
             )
         return Retrieval(status="matched" if sources else "empty", sources=tuple(sources))
 
     def _embed(self, text: str, emb: ActiveEmbeddingConfig) -> list[float]:
         try:
-            embedding = self._embedder.text_embedder(emb).run(text=text).get("embedding")
+            embedding = self._embedder.question_vector(text, emb)
         except Exception as exc:
             raise KnowledgeError(f"嵌入查詢失敗：{type(exc).__name__}") from exc
         if not isinstance(embedding, list) or len(embedding) != emb.dim:

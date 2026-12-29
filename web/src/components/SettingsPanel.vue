@@ -292,7 +292,7 @@ const {
   permanentlyDeleteCharacter,
   visitorResetError,
   visitorDirty,
-  stageCaptionLengthError,
+  askError,
   boardSizeError,
   stageDirty,
   isStageConfiguring,
@@ -317,7 +317,7 @@ const editRoleProfile = (profileId, section) => {
 }
 
 const savingSettings = ref(false)
-const pageInvalid = computed(() => (activePage.value === 'interaction' && (visitorResetError.value || pronunciationError.value)) || (activePage.value === 'stage' && (stageCaptionLengthError.value || boardSizeError.value)))
+const pageInvalid = computed(() => (activePage.value === 'interaction' && (visitorResetError.value || pronunciationError.value)) || (activePage.value === 'stage' && (askError.value || boardSizeError.value)))
 const hasUnsavedChanges = computed(() => {
   const states = {
     roles: profilesRef.value?.dirty || profilesRef.value?.pendingApply,

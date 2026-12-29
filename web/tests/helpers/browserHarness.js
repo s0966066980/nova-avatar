@@ -67,6 +67,8 @@ export const settingsStates = [
   { id: 'greeting', blocks: '.greeting-side, .greeting-main' },
   { id: 'avatar', blocks: '.setting-card' },
   { id: 'stage', blocks: '.setting-card, .stage-live-preview-card' },
+  { id: 'stage', view: 'typing', click: ['.mode-pill-btn:has-text("文字輸入")'], blocks: '.setting-card, .stage-live-preview-card' },
+  { id: 'stage', view: 'picker', click: ['.ask-slot-picture >> nth=1'], blocks: '.setting-card, .stage-live-preview-card' },
   { id: 'experience', blocks: '.setting-card' }
 ]
 

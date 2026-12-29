@@ -144,12 +144,16 @@ _CHINESE_ONLY = (
     "，；“”您你們嗎呢吧啊這哪沒麼啟將會對從實應點圖檔顯裝說為與讓兩來發號當處單傳轉變關讀寫國學體數據權證"
     "这们吗么启对从实应图档显说还为让两发处单传转变关读权证创备动务统环级码请运过进时间开门问题现场业产电构"
 )
-_COMMAND = r'[^"\\\x00-\x1f\[\]{}\x7f-\U0010ffff]+'  # an item may be only a command or an address
+_COMMAND = r'[^"\\\x00-\x1f\[\]{}\x7f-\U0010ffff]{1,80}'  # an item may be only a command or an address
 _JAPANESE_HAN_RUN = 10  # Han characters without kana in between; longer is Chinese
 
 
-def _japanese(name: str) -> str:
-    return f"gap-{name} ([{_KANA}] gap-{name})+"
+def _japanese(name: str, most: str = "") -> str:
+    return f"gap-{name} ([{_KANA}] gap-{name}){{1,{most}}}"
+
+
+# Well above what the prompt asks for: a stop for a runaway, not a layout rule.
+BOARD_TEXT_MAX_CHARS = 160
 
 
 def auto_reply_grammar(system_prompt: str, *, max_items: int, board_only: bool = False,
@@ -160,26 +164,30 @@ def auto_reply_grammar(system_prompt: str, *, max_items: int, board_only: bool =
     Grammar constrains structure, while the model follows Rules for meaning.
     Board strings exclude brackets: a forgotten closing quote would otherwise turn
     the rest of the envelope into item text up to the token limit.
-    After Chinese reference material a small model otherwise answers a Korean or
-    Japanese visitor in Chinese or a third language, whatever the prompt says:
-    Korean text is limited to Hangul and Latin letters, and Japanese sentences
-    must keep using kana. Speech opens in that script too: opened with a product
+    After Chinese reference material a small model otherwise answers a foreign
+    visitor in Chinese or a third language, whatever the prompt says:
+    English text has no Han characters, Korean text is limited to Hangul and Latin
+    letters, and Japanese sentences must keep using kana. Speech opens in that script too: opened with a product
     name, it goes on to copy the reference text and gets stuck.
     """
     if AUTO_MODE_PROMPT not in system_prompt:
         return None
     count = max(1, min(12, int(max_items))) - 1
+    # Endless item text would use up the token limit before the envelope closes.
     grammar = f'root ::= {"board" if board_only else "(simple | board)"}\n' + r'''simple ::= "[[MODE:SIMPLE]]\n[[SPEECH]]\n" speech "\n[[END]]"
 board ::= "[[MODE:BOARD]]\n[[SPEECH]]\n" board-speech "\n[[BOARD_JSON]]\n" board-json "\n[[END]]"
 speech ::= [^\n\r\[\]{}<>`#*|]+
 board-speech ::= [^\n\r\[\]{}<>`#*|:：、。！？.!?]+ [。！？.!?]
 board-json ::= "{" ws "\"title\":" ws json-string "," ws "\"items\":" ws "[" item ("," ws item){0,COUNT} "]" ws "}"
 item ::= "{" ws "\"title\":" ws json-string "," ws "\"content\":" ws json-string ws "}"
-json-string ::= "\"" json-char+ "\""
+json-string ::= "\"" json-char{1,LENGTH} "\""
 json-char ::= [^"\\\x00-\x1f\[\]{}] | "\\" (["\\/bfnrt] | "u" [0-9a-fA-F]{4})
 ws ::= [ \t\n]{0,2}
-'''.replace('COUNT', str(count))
-    if locale == "ko-KR":
+'''.replace('COUNT', str(count)).replace('LENGTH', str(BOARD_TEXT_MAX_CHARS))
+    if locale == "en-US":
+        for allowed in _TEXT_CLASSES:
+            grammar = grammar.replace(allowed, f"{allowed[:-1]}{_KANA}{_HAN}\\uac00-\\ud7a3，；“”]")
+    elif locale == "ko-KR":
         for allowed in _TEXT_CLASSES:
             grammar = grammar.replace(allowed, f"{allowed[:-1]}{_OTHER_SCRIPTS}{_KANA}{_HAN}，；“”]")
         for rule in ("\nspeech ::= ", "\nboard-speech ::= "):
@@ -190,15 +198,17 @@ ws ::= [ \t\n]{0,2}
         speech, board_speech, json_char = _TEXT_CLASSES
         grammar = grammar.replace(f"speech ::= {speech}+", "speech ::= " + _japanese("s"), 1)
         grammar = grammar.replace(f"{board_speech}+ [。！？.!?]", _japanese("b") + " [。！？!?]")
-        grammar = grammar.replace('ws json-string ws "}"', f'ws "\\"" ({_COMMAND} | {_japanese("j")}) "\\"" ws "}}"')
+        grammar = grammar.replace('ws json-string ws "}"', f'ws "\\"" ({_COMMAND} | {_japanese("j", "24")}) "\\"" ws "}}"')
         grammar = grammar.replace(json_char, f"{json_char[:-1]}{_OTHER_SCRIPTS}{_CHINESE_ONLY}\\uac00-\\ud7a3]")
         grammar += f"han ::= [^\\x00-\\u33ff\\ua000-\\U0010ffff{_CHINESE_ONLY}]\n"
         for name, allowed in zip("sbj", _TEXT_CLASSES):
             other = f"{allowed[:-1]}{_OTHER_SCRIPTS}，；“”\\uac00-\\ud7a3{_KANA}{_HAN}]*"
+            if name == "j":  # board text is bounded, or it repeats one phrase up to the token limit
+                other = other[:-1] + "{0,16}"
             grammar += f"gap-{name} ::= {other} (han {other}){{0,{_JAPANESE_HAN_RUN}}}\n"
         for rule in ("\nspeech ::= ", "\nboard-speech ::= "):
             grammar = grammar.replace(rule, rule + f"([{_KANA}] | han) ")
         # Titles may open with a name only when Japanese follows at once ("HBMとDDR").
-        grammar = grammar.replace(r'json-string ::= "\"" json-char+',
-                                  rf'json-string ::= "\"" ([A-Za-z0-9 ./+-]* [{_KANA}] | han) json-char*')
+        grammar = grammar.replace(rf'json-string ::= "\"" json-char{{1,{BOARD_TEXT_MAX_CHARS}}}',
+                                  rf'json-string ::= "\"" ([A-Za-z0-9 ./+-]{{0,24}} [{_KANA}] | han) json-char{{0,{BOARD_TEXT_MAX_CHARS}}}')
     return grammar

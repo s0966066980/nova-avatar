@@ -45,12 +45,14 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
         @restore="item => handleRestoreBackground(item.archive_name)" />
     </section>
 
+    <SettingsStageAskCard />
+
     <!-- 看板外觀與尺寸 -->
     <section class="setting-card">
       <div class="card-title-row">
         <div>
           <div class="card-title-text"><i class="bi bi-layout-wtf"></i> {{ t('看板視覺風格樣式') }}</div>
-          <div class="card-subtitle-desc">{{ t('設定浮動看板的材質外觀、尺寸、透明度與字幕上限。') }}</div>
+          <div class="card-subtitle-desc">{{ t('設定浮動看板的材質外觀、尺寸與透明度。') }}</div>
         </div>
       </div>
 
@@ -131,27 +133,6 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
 
       <div class="setting-form-row">
         <div class="field-label-group">
-          <label for="stage-caption-max-chars" class="field-main-label">{{ t('舞台字幕上限') }}</label>
-          <span class="field-sub-hint">{{ t('保留最新字幕片段的最大字元數 (20–2000)') }}</span>
-        </div>
-        <div class="field-control-area">
-          <div class="std-slider-combo">
-            <input
-              id="stage-caption-max-chars"
-              type="number"
-              class="std-range"
-              min="20"
-              max="2000"
-              step="10"
-              v-model.number="selectedStageCaptionMaxChars"
-            >
-            <span class="std-val-pill">{{ t('{0} 字', selectedStageCaptionMaxChars) }}</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="setting-form-row">
-        <div class="field-label-group">
           <label for="stage-board-preview" class="field-main-label">{{ t('常態預覽看板') }}</label>
           <span class="field-sub-hint">{{ t('在舞台與控制台中預設顯示示範看板') }}</span>
         </div>
@@ -169,28 +150,13 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
     </section>
   </div>
 
-  <!-- 舞台元素位置：字幕帶、看板九宮格、麥克風、展開看板按鈕、文字輸入框 -->
+  <!-- 舞台元素位置：看板九宮格、展開看板按鈕、文字輸入框 -->
   <section class="setting-card">
     <div class="card-title-row">
       <div>
         <div class="card-title-text"><i class="bi bi-arrows-move"></i> {{ t('舞台元素位置') }}</div>
         <div class="card-subtitle-desc">{{ t('可直接拖曳右側預覽，或用滑桿精準調整；按底部「儲存並套用本頁設定」後生效。') }}</div>
       </div>
-    </div>
-
-    <div class="stage-caption-controls">
-      <span class="card-section-title">
-        <i class="bi bi-badge-cc-fill" aria-hidden="true"></i> {{ t('即時字幕帶展示區域') }}
-      </span>
-      <div class="stage-position-sliders">
-        <label for="stage-caption-x">{{ t('水平位置 {0}%', selectedCaptionX) }}</label>
-        <input id="stage-caption-x" type="range" class="std-range" min="0" max="100" step="1" v-model.number="selectedCaptionX">
-        <label for="stage-caption-y">{{ t('垂直位置 {0}%', selectedCaptionY) }}</label>
-        <input id="stage-caption-y" type="range" class="std-range" min="0" max="100" step="1" v-model.number="selectedCaptionY">
-        <label for="stage-caption-width">{{ t('展示寬度 {0}%', selectedCaptionWidth) }}</label>
-        <input id="stage-caption-width" type="range" class="std-range" min="40" max="100" step="1" v-model.number="selectedCaptionWidth">
-      </div>
-      <span class="field-sub-hint">{{ t('可在右側舞台直接拖曳字幕帶；滑桿可精準調整位置與寬度。') }}</span>
     </div>
 
     <!-- 九宮格定位器 -->
@@ -212,36 +178,8 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
         </div>
         <div class="stage-hint-text">
           {{ t('點選九宮格定位，即時觀察右側 9:16 大尺寸舞台縮圖連動。') }}<br>
-          {{ t('預設為「右上」，避免遮擋人物臉頰與底部字幕帶。') }}
+          {{ t('看板只在回答時展開，底部保留給麥克風與字幕。') }}
         </div>
-      </div>
-    </div>
-
-    <div class="stage-mic-controls card-section">
-      <span class="card-section-title">
-        <i class="bi bi-mic-fill" aria-hidden="true"></i> {{ t('麥克風位置') }}
-      </span>
-      <div class="position-alignment-box">
-        <div class="grid-9-matrix" id="stageMicGridMatrix">
-          <button
-            v-for="preset in boardPresets"
-            :key="`mic-${preset.id}`"
-            type="button"
-            class="matrix-btn"
-            :class="{ active: selectedMicPreset === preset.id }"
-            :aria-label="t('麥克風：{0}', t(preset.label))"
-            @click="selectMicPreset(preset.id)"
-          ></button>
-        </div>
-        <div class="stage-hint-text">
-          {{ t('麥克風按鈕的位置會與右側舞台預覽同步，避免遮擋人物或看板。') }}
-        </div>
-      </div>
-      <div class="stage-position-sliders">
-        <label for="stage-mic-x">{{ t('水平位置 {0}%', selectedMicX) }}</label>
-        <input id="stage-mic-x" type="range" class="std-range" min="0" max="100" step="1" v-model.number="selectedMicX" @input="markMicPositionCustom">
-        <label for="stage-mic-y">{{ t('垂直位置 {0}%', selectedMicY) }}</label>
-        <input id="stage-mic-y" type="range" class="std-range" min="0" max="100" step="1" v-model.number="selectedMicY" @input="markMicPositionCustom">
       </div>
     </div>
 
@@ -259,7 +197,7 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
 
     <div class="stage-composer-controls card-section">
       <label class="field-main-label"><input type="checkbox" v-model="composerDraft.composer_enabled"> {{ t('開啟舞台文字與附件輸入') }}</label>
-      <p class="field-sub-hint">{{ t('套用所有舞台；各場對話與附件互相獨立。高度隨舞台等比縮放，內容較多時在框內捲動；預覽與舞台都會避開回覆文字區。') }}</p>
+      <p class="field-sub-hint">{{ t('套用所有舞台；開啟後舞台角落出現鍵盤圖示，點一下才展開輸入框。各場對話與附件互相獨立。') }}</p>
       <div class="stage-position-sliders">
         <template v-for="field in composerFields" :key="field.key">
           <label :for="field.key">{{ t(field.label) }} {{ composerDraft[field.key] }}{{ field.unit }}</label>
@@ -281,6 +219,7 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
 // The 9:16 preview is its own component, rendered next to this one by the panel.
 import { ref } from 'vue'
 import SettingsRecycleBin from './SettingsRecycleBin.vue'
+import SettingsStageAskCard from './SettingsStageAskCard.vue'
 import { t } from '../../composables/useI18n.js'
 import FilePicker from '../FilePicker.vue'
 import { useRuntimeSettings } from '../../composables/useRuntimeSettings'
@@ -296,10 +235,6 @@ const {
   uploadBackground,
   selectBackground,
   composerDraft,
-  selectedStageCaptionMaxChars,
-  selectedCaptionX,
-  selectedCaptionY,
-  selectedCaptionWidth,
   selectedBoardStyle,
   selectedBoardWidth,
   selectedBoardHeight,
@@ -308,12 +243,7 @@ const {
   selectedBoardPreview,
   selectedBoardOpenX,
   selectedBoardOpenY,
-  selectedMicX,
-  selectedMicY,
-  selectedMicPreset,
-  selectBoardPreset,
-  selectMicPreset,
-  markMicPositionCustom
+  selectBoardPreset
 } = useRuntimeSettings()
 
 const stageBoardStyles = [

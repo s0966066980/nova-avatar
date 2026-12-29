@@ -8,6 +8,8 @@ around every use, including the embedding HTTP calls.
 """
 from __future__ import annotations
 
+from collections import OrderedDict
+
 from haystack import Document
 from haystack.components.embedders import OpenAIDocumentEmbedder, OpenAITextEmbedder
 from haystack.utils import Secret
@@ -24,6 +26,7 @@ class ChunkEmbedder:
     def __init__(self, config: KnowledgeConfig, index: VectorIndex) -> None:
         self._config = config
         self._index = index
+        self._questions: OrderedDict[tuple[str, str, str], list[float]] = OrderedDict()
 
     def document_embedder(self, emb: ActiveEmbeddingConfig) -> OpenAIDocumentEmbedder:
         cfg = self._config
@@ -46,6 +49,17 @@ class ChunkEmbedder:
             timeout=cfg.retrieval_timeout,
             max_retries=0,
         )
+
+    def question_vector(self, text: str, emb: ActiveEmbeddingConfig) -> list[float]:
+        """The vector of a question; the datasets and the sites of one turn ask for the same ones."""
+        key = (emb.url, emb.model_id, text)
+        vector = self._questions.get(key)
+        if vector is None:
+            vector = self.text_embedder(emb).run(text=text).get("embedding")
+            self._questions[key] = vector
+            while len(self._questions) > 8:
+                self._questions.popitem(last=False)
+        return vector
 
     def embed_chunks(
         self,

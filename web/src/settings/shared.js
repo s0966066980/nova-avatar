@@ -26,13 +26,9 @@ export const runtime = reactive({
   llm: { model: '', endpoint: '' },
   stage: {
     background_id: '',
-    caption_max_chars: 120,
     idle_reset_seconds: 60,
     idle_greeting_enabled: false,
     idle_greeting_seconds: 30,
-    caption_x: 50,
-    caption_y: 90,
-    caption_width: 100,
     board_style: 'glass',
     board_width: 252,
     board_height: 300,
@@ -43,9 +39,8 @@ export const runtime = reactive({
     board_preview: false,
     board_open_x: 50,
     board_open_y: 8,
-    mic_x: 50,
-    mic_y: 62,
-    mic_preset: 'custom'
+    ask_sets: [],
+    ask_set: 0
   },
   avatar: {
     type: '',

@@ -721,6 +721,44 @@
         }
       }
     },
+    "/follow-ups": {
+      "post": {
+        "operationId": "suggest_follow_ups",
+        "summary": "Suggest the visitor's next questions",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FollowUpRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowUps"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused or failed; `detail` is shown to operators",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/tools/weather": {
       "get": {
         "operationId": "weather_tool",
@@ -2768,6 +2806,71 @@
         "title": "ErrorBody",
         "type": "object"
       },
+      "FollowUpRequest": {
+        "additionalProperties": false,
+        "description": "``POST /follow-ups``: what the visitor may ask after an answer; reads no history.",
+        "properties": {
+          "settings": {
+            "$ref": "#/components/schemas/LlmSettings"
+          },
+          "locale": {
+            "default": "zh-TW",
+            "title": "Locale",
+            "type": "string"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "answer": {
+            "title": "Answer",
+            "type": "string"
+          },
+          "material": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Material",
+            "type": "array"
+          },
+          "asked": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Asked",
+            "type": "array"
+          },
+          "timeout_seconds": {
+            "default": 15.0,
+            "title": "Timeout Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "settings",
+          "question",
+          "answer"
+        ],
+        "title": "FollowUpRequest",
+        "type": "object"
+      },
+      "FollowUps": {
+        "additionalProperties": false,
+        "properties": {
+          "questions": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Questions",
+            "type": "array"
+          }
+        },
+        "title": "FollowUps",
+        "type": "object"
+      },
       "FragmentReviewContext": {
         "additionalProperties": false,
         "description": "What the layer needs to review one answer's fragments; the core echoes it back.",
@@ -4159,6 +4262,14 @@
             "default": "",
             "title": "Previous Question",
             "type": "string"
+          },
+          "site_domains": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Site Domains",
+            "type": "array"
           }
         },
         "required": [
@@ -4201,6 +4312,11 @@
             ],
             "default": null,
             "title": "Score"
+          },
+          "confident": {
+            "default": true,
+            "title": "Confident",
+            "type": "boolean"
           }
         },
         "required": [

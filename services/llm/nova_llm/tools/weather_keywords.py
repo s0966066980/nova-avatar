@@ -142,6 +142,10 @@ def _places(text: str) -> tuple[list[frozenset[str]], str]:
     return [_ALIASES[name] for name in names], rest
 
 
+def mentions_weather(text: str) -> bool:
+    return any(pattern.search(_normalise(text)) for pattern in _WEATHER)
+
+
 def explicit_counties(text: str) -> set[str]:
     """Every county a visitor's words could mean; an ambiguous name adds all of its counties."""
     matches, _ = _places(text)

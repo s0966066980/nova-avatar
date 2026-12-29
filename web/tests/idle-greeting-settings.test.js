@@ -14,7 +14,7 @@ function fixture(t, { enabled = false, failApply = false } = {}) {
     { id: 'main', name: '接待員', tts: { type: 'edgetts' }, greeting: { mode: 'scripts', scripts: ['歡迎光臨'], prompt: '', min_chars: 20, max_chars: 60 } },
     { id: 'specialist', name: '氣象員', greeting: { mode: 'scripts', scripts: ['未修改的專門角色文案'], prompt: '', min_chars: 20, max_chars: 60 } }
   ], composition: { revision: 2, enabled: false, main: { profile_id: 'main', revision: 1 }, members: [{ profile_id: 'specialist', revision: 1, enabled: true }] } }
-  let stage = { idle_greeting_enabled: enabled, idle_greeting_seconds: 60, idle_reset_seconds: 10, caption_max_chars: 120 }
+  let stage = { idle_greeting_enabled: enabled, idle_greeting_seconds: 60, idle_reset_seconds: 10 }
   const requests = []
   const restore = stubGlobals({ fetch: async (url, options = {}) => {
     const body = options.body ? JSON.parse(options.body) : undefined
@@ -118,7 +118,7 @@ test('套用舞台排版不會送出其他頁的招呼或清場草稿', async t 
   settings.selectedVisitorResetSeconds.value = 90
   const restore = stubGlobals({ fetch: async (_url, options) => { const body = JSON.parse(options.body); requests.push(body); return { ok: true, json: async () => ({ code: 0, data: { ...settings.runtime.stage, ...body } }) } } })
   await settings.applyStageSettings()
-  assert.ok(requests[0].caption_max_chars)
+  assert.ok(requests[0].board_width)
   assert.equal('idle_reset_seconds' in requests[0], false)
   assert.equal('idle_greeting_enabled' in requests[0], false)
   assert.equal('idle_greeting_seconds' in requests[0], false)

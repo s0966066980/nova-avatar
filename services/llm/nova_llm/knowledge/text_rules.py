@@ -5,7 +5,8 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
+from collections.abc import Iterable
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,11 @@ from nova_llm.knowledge.config import KnowledgeError
 MAX_CHUNKS = 4
 # Longest indexed chunk; retrieval passes the whole chunk to the model.
 MAX_CHUNK_CHARS = 1000
+# Near some passage for every embedding model, but nothing to look up.
+SMALL_TALK = re.compile(
+    r"(?:你好|您好|哈囉|嗨|早安|午安|晚安|謝謝(?:你|您)?|感謝|再見|掰掰|hi|hello|hey|thanks|thank you|bye|goodbye|"
+    r"こんにちは|おはよう(?:ございます)?|こんばんは|ありがとう(?:ございます)?|さようなら|"
+    r"안녕(?:하세요|히 계세요)?|감사합니다|고마워요?)[啊呀喔\s,，.。!！~～]*", re.I)
 _EDITABLE_EXTENSIONS = frozenset({".txt", ".md"})
 
 
@@ -79,6 +85,34 @@ def _read_raw_text(path: Path) -> str:
         except UnicodeDecodeError:
             continue
     return raw.decode("utf-8", errors="replace")
+
+
+_PERIOD = re.compile(r"(20\d\d)[/年.-](\d{1,2})[/月.-](\d{1,2})日?\s*(?:起)?\s*(?:至|到|~|～|-|–)\s*"
+                     r"(20\d\d)[/年.-](\d{1,2})[/月.-](\d{1,2})")
+_HAN_PAIR = re.compile(r"[\u3400-\u9fff]{2}")
+_CLOSED = re.compile(r"不開放|暫停|關閉|停止|休館|維護|保養|整修")
+
+
+def closure_today(topic: str, texts: Iterable[str], today: date) -> tuple[str, str] | None:
+    """``(subject, last day)`` of a closure in force today; the subject is two characters of ``topic``.
+
+    A small model does not compare dates reliably, and mentions a closure last or not at all.
+    Only the clause with the dates counts: the next one may say what stays open.
+    """
+    named = [topic[i:i + 2] for i in range(len(topic) - 1) if _HAN_PAIR.fullmatch(topic[i:i + 2])]
+    for line in (line for text in texts for line in text.split("\n")):
+        period = _PERIOD.search(line)
+        if not period or not _CLOSED.search(line):
+            continue
+        clause = re.split("[，。；]", line[period.end():])[0]
+        subject = next((pair for pair in named if pair in clause), None)
+        try:
+            first, last = date(*map(int, period.groups()[:3])), date(*map(int, period.groups()[3:]))
+        except ValueError:
+            continue
+        if subject and first <= today <= last:
+            return subject, last.isoformat()
+    return None
 
 
 def retrieval_prompt(sources: list[dict[str, Any]]) -> str:

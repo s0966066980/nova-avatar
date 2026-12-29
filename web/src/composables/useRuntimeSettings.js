@@ -6,13 +6,12 @@ import { ref, watch } from 'vue'
 import { hooks, parseJson, runtime } from '../settings/shared.js'
 import {
   backgrounds,
-  selectedStageCaptionMaxChars,
   selectedVisitorResetSeconds,
   selectedClearDisplaySeconds,
   composerDraft,
-  selectedCaptionX,
-  selectedCaptionY,
-  selectedCaptionWidth,
+  askDraft,
+  askError,
+  assignAskSets,
   selectedBoardStyle,
   selectedBoardWidth,
   selectedBoardHeight,
@@ -24,10 +23,6 @@ import {
   isStageConfiguring,
   selectedBoardOpenX,
   selectedBoardOpenY,
-  selectedMicX,
-  selectedMicY,
-  selectedMicPreset,
-  stageCaptionLengthError,
   visitorResetError,
   visitorError,
   visitorDirty,
@@ -35,8 +30,6 @@ import {
   boardSizeError,
   stageDirty,
   selectBoardPreset,
-  selectMicPreset,
-  markMicPositionCustom,
   applyStageSettings,
   loadBackgrounds,
   deleteBackground,
@@ -109,13 +102,9 @@ function applySnapshot(data) {
   runtime.stage = {
     ...composerSettings(data.stage),
     background_id: data.stage?.background_id || '',
-    caption_max_chars: Number(data.stage?.caption_max_chars || 120),
     idle_reset_seconds: Number(data.stage?.idle_reset_seconds || 60),
     idle_greeting_enabled: Boolean(data.stage?.idle_greeting_enabled),
     idle_greeting_seconds: Number(data.stage?.idle_greeting_seconds ?? 30),
-    caption_x: Number(data.stage?.caption_x ?? 50),
-    caption_y: Number(data.stage?.caption_y ?? 90),
-    caption_width: Number(data.stage?.caption_width ?? 100),
     board_style: data.stage?.board_style || 'glass',
     board_width: Number(data.stage?.board_width || 252),
     board_height: Number(data.stage?.board_height || 300),
@@ -125,11 +114,9 @@ function applySnapshot(data) {
     board_preset: data.stage?.board_preset || 'tr',
     board_preview: Boolean(data.stage?.board_preview),
     board_open_x: Number(data.stage?.board_open_x ?? 50),
-    board_open_y: Number(data.stage?.board_open_y ?? 8),
-    mic_x: Number(data.stage?.mic_x ?? 50),
-    mic_y: Number(data.stage?.mic_y ?? 62),
-    mic_preset: data.stage?.mic_preset || 'custom'
+    board_open_y: Number(data.stage?.board_open_y ?? 8)
   }
+  assignAskSets(data.stage)
   runtime.avatar = data.avatar
   runtime.avatar_quality = mergeQuality(data.avatar_quality)
   assignQualityDraft(runtime.avatar_quality)
@@ -141,12 +128,8 @@ function applySnapshot(data) {
   applyVadSnapshot(data.vad)
   applySpeechSnapshot(data.speech)
   selectedAvatarId.value = data.avatar?.avatar_id || ''
-  selectedStageCaptionMaxChars.value = runtime.stage.caption_max_chars
   selectedVisitorResetSeconds.value = runtime.stage.idle_reset_seconds
   selectedClearDisplaySeconds.value = Number(data.stage?.clear_display_seconds ?? 15)
-  selectedCaptionX.value = runtime.stage.caption_x
-  selectedCaptionY.value = runtime.stage.caption_y
-  selectedCaptionWidth.value = runtime.stage.caption_width
   selectedBoardStyle.value = runtime.stage.board_style
   selectedBoardWidth.value = runtime.stage.board_width
   selectedBoardHeight.value = runtime.stage.board_height
@@ -157,9 +140,6 @@ function applySnapshot(data) {
   selectedBoardPreview.value = runtime.stage.board_preview
   selectedBoardOpenX.value = runtime.stage.board_open_x
   selectedBoardOpenY.value = runtime.stage.board_open_y
-  selectedMicX.value = runtime.stage.mic_x
-  selectedMicY.value = runtime.stage.mic_y
-  selectedMicPreset.value = runtime.stage.mic_preset
 }
 
 async function loadRuntimeSettings() {
@@ -197,16 +177,12 @@ export function useRuntimeSettings() {
     permanentlyDeleteCharacter,
     settingsError,
     selectedAvatarId,
-    selectedStageCaptionMaxChars,
     selectedVisitorResetSeconds,
     selectedClearDisplaySeconds,
     visitorResetError,
     visitorDirty,
     visitorError,
     applyVisitorSettings,
-    selectedCaptionX,
-    selectedCaptionY,
-    selectedCaptionWidth,
     selectedBoardStyle,
     selectedBoardWidth,
     selectedBoardHeight,
@@ -218,16 +194,12 @@ export function useRuntimeSettings() {
     isStageConfiguring,
     selectedBoardOpenX,
     selectedBoardOpenY,
-    selectedMicX,
-    selectedMicY,
-    selectedMicPreset,
     boardSizeError,
     selectBoardPreset,
-    selectMicPreset,
-    markMicPositionCustom,
-    stageCaptionLengthError,
     stageDirty,
     composerDraft,
+    askDraft,
+    askError,
     loadRuntimeSettings,
     applyStageSettings,
     selectedWeights,

@@ -78,6 +78,21 @@ def test_the_visitor_location_comes_from_this_conversation_only():
     assert fresh["target"] is None and fresh["county"] == ""
 
 
+@pytest.mark.parametrize("question, history, stays", [
+    ("プールは何時から使えますか", [], True),
+    ("明日は雨が降りますか", [], False),
+    ("那明天呢？", [{"role": "user", "content": "天氣怎麼樣"}, {"role": "assistant", "content": "請問哪個縣市？"}], False)])
+def test_only_a_weather_question_is_asked_for_its_county(question, history, stays):
+    factory, _ = routing_client({"target": "weather", "clarification": "", "county": "", "town": "",
+                                 "kind": "forecast", "start_date": "", "end_date": "", "context": "x"})
+
+    routed = route(_config(), question, [MAIN, WEATHER],
+                   HandoffContext(current_role="main", history=history), client_factory=factory)
+
+    assert routed["county"] == ""
+    assert (routed["target"] == "main") is stays
+
+
 def test_an_unusable_decision_is_a_routing_error_of_the_llm_layer():
     factory, _ = routing_client("not json")
 

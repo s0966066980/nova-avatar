@@ -41,7 +41,7 @@ core/
 │   ├── server/        aiohttp 應用、路由與存取控制（access.py）、WebRTC、voice_session（每場對話的輪次編排）
 │   │   ├── routes/            各功能的 HTTP 路由
 │   │   ├── runtime_settings/  控制台設定：語音、LLM、舞台、數位人各一個模組
-│   │   ├── answer_stages/     回答前的階段（附件、檢索、網頁搜尋、上下文）
+│   │   ├── answer_stages/     回答前的階段（附件、檢索、訪客範圍、網頁搜尋、上下文）
 │   │   └── reply_streaming/   串流回覆、字幕與播放提交
 │   ├── config/        設定載入、驗證、runtime_overrides 與預設
 │   ├── profiles/      數位人設定檔、角色組合、交接與知識範圍
@@ -56,7 +56,9 @@ core/
 
 - **HTTP**：沒有登入，連得到伺服器的人可使用所有路由；`nova_core/server/access.py` 只檢查 Host 名稱與同源（ADR 0038，見 `AGENTS.md` 的 Trust boundary）。
 - **對話 API**：`GET /api/conversations` 和更新預設、套用場次設定、清空場次的路由仍由核心提供。控制台已移除場次設定表單。對話附件與舞台語系仍由各自介面操作。舊角色訓練與角色包路由已移除（ADR 0041）。
-- **回答前的階段**：附件、知識庫檢索與網頁搜尋是 `nova_core/server/answer_stages/` 下各自獨立的階段模組，`voice_session` 只照 `INPUT_STAGES`（路由前，可與路由並行）與 `ANSWER_STAGES`（也可與路由並行，但對外搜尋與播音要等路由確定角色）兩份清單執行。新增這類功能就寫一個階段模組並加進清單，拿掉就從清單移除；階段只透過 `StageContext` 取用 LLM 服務、角色設定、事件與計時，不直接碰 `VoiceTurnSession`。天氣仍由角色路由的計畫帶入，尚未改成階段。
+- **舞台提問**：舞台以 `voice-events` 資料通道送出 `{"type": "ask", "text": …}`；只接受使用中版本的四個問句與目前顯示的延伸詢問，其他文字一律拒絕。延伸詢問由 `nova_core/server/follow_ups.py` 在回答播放時準備，以 `follow_ups` 事件送出。
+- **舞台不教操作**：知識庫中含有鍵入指令（`bash …`、`Ctrl+…`）的段落是寫給操作人員的，`answer_stages/visitor_scope.py` 不讓舞台使用；訪客問的正是這類內容時，固定回答請洽現場人員。控制台不受影響。延伸詢問也不從含腳本檔名的段落出題。
+- **回答前的階段**：附件、知識庫與官方網站檢索、網頁搜尋是 `nova_core/server/answer_stages/` 下各自獨立的階段模組，`voice_session` 只照 `INPUT_STAGES`（路由前，可與路由並行）與 `ANSWER_STAGES`（也可與路由並行，但對外搜尋與播音要等路由確定角色）兩份清單執行。新增這類功能就寫一個階段模組並加進清單，拿掉就從清單移除；階段只透過 `StageContext` 取用 LLM 服務、角色設定、事件與計時，不直接碰 `VoiceTurnSession`。天氣仍由角色路由的計畫帶入，尚未改成階段。
 - **啟動入口**：`uv run python core/nova_core/server/app.py --config config/config.yaml`（`scripts/start-backend.sh`、`scripts/start-all.sh` 都這樣啟動）。
 - **對處理層**：核心只經由各層的 `adapter` 與 `config_section` 使用該層（import-linter 契約 `*-internals-private`），型別來自 [`nova_contracts`](../contracts/README.md)。
 - **對處理層提供**：只有 `nova_core.utils`。處理層 import 它，但因此各層的 `pyproject.toml` 不宣告 `nova-core`（核心已依賴各層的 adapter，雙向宣告會形成循環）。

@@ -84,6 +84,15 @@ class StageContext:
         """What the visitor asked in the turn before this one; empty at the start."""
         return self._session._previous_question
 
+    def forget_question(self) -> None:
+        """Keep this turn's question out of the next turn's retrieval."""
+        self._session._asked = (self.turn_id, "")
+
+    @property
+    def for_visitor(self) -> bool:
+        """Whether a visitor at the stage is asking, not the operator at the console."""
+        return self._session.presenter == "stage"
+
     @property
     def web_cache(self) -> Any:
         return self._session._web_cache

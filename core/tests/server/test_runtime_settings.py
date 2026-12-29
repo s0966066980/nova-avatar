@@ -22,8 +22,6 @@ from nova_render.adapter import create_avatar_service
 from nova_core.config.overrides import load_runtime_overrides, persist_runtime_overrides
 from nova_llm.base import with_response_length_instruction
 from nova_core.server.runtime_settings import (
-    MAX_STAGE_CAPTION_MAX_CHARS,
-    MIN_STAGE_CAPTION_MAX_CHARS,
     SettingsError,
     apply_stage_background,
     apply_stage_settings,
@@ -38,7 +36,9 @@ from nova_core.server.runtime_settings import (
     validate_role_tts_settings,
     stage_snapshot,
 )
+from nova_core.config.loader import dict_to_config
 from nova_core.config.schema import Config
+from nova_core.config.stage_ask import default_ask_sets
 from llm_fakes import FakeLlm
 from tts_fakes import in_process_tts
 import pytest
@@ -283,22 +283,21 @@ class DefaultPromptSettingsTests(unittest.TestCase):
 
         self.assertEqual(snapshot["llm"]["board_max_items"], 6)
 
-    def test_snapshot_exposes_stage_caption_limit(self):
-        config = Config()
-        config.stage.caption_max_chars = 240
-        snapshot = self.snapshot(config)
+    def test_snapshot_exposes_the_stage_questions(self):
+        snapshot = self.snapshot(Config())
 
-        self.assertEqual(snapshot["stage"]["caption_max_chars"], 240)
+        self.assertEqual(snapshot["stage"]["ask_set"], 0)
+        self.assertEqual([len(entry["items"]) for entry in snapshot["stage"]["ask_sets"]], [4, 4])
         self.assertEqual(snapshot["stage"]["board_style"], "glass")
 
     def test_apply_stage_settings_updates_and_persists(self):
         config = Config()
 
         with patch("nova_core.server.runtime_settings.shared.persist_runtime_overrides") as persist:
-            result = apply_stage_settings(config, {"caption_max_chars": 360})
+            result = apply_stage_settings(config, {"board_width": 360})
 
-        self.assertEqual(config.stage.caption_max_chars, 360)
-        self.assertEqual(result["caption_max_chars"], 360)
+        self.assertEqual(config.stage.board_width, 360)
+        self.assertEqual(result["board_width"], 360)
         self.assertEqual(result["board_style"], "glass")
         persist.assert_called_once_with(config)
 
@@ -306,12 +305,12 @@ class DefaultPromptSettingsTests(unittest.TestCase):
         config = Config()
 
         def select(_background_id):
-            apply_stage_settings(config, {"caption_max_chars": 360})
+            apply_stage_settings(config, {"board_width": 360})
 
         with patch("nova_core.server.runtime_settings.shared.persist_runtime_overrides"):
             apply_stage_background(config, "lobby", avatars=SimpleNamespace(select_background=select))
         self.assertEqual(config.stage.background_id, "lobby")
-        self.assertEqual(config.stage.caption_max_chars, 360)
+        self.assertEqual(config.stage.board_width, 360)
 
     def test_apply_stage_settings_updates_board_window(self):
         config = Config()
@@ -320,9 +319,6 @@ class DefaultPromptSettingsTests(unittest.TestCase):
             result = apply_stage_settings(
                 config,
                 {
-                    "caption_x": 35,
-                    "caption_y": 74,
-                    "caption_width": 68,
                     "board_style": "slate",
                     "board_width": 280,
                     "board_height": 360,
@@ -337,9 +333,6 @@ class DefaultPromptSettingsTests(unittest.TestCase):
             )
 
         self.assertEqual(config.stage.board_style, "slate")
-        self.assertEqual(config.stage.caption_x, 35)
-        self.assertEqual(config.stage.caption_y, 74)
-        self.assertEqual(config.stage.caption_width, 68)
         self.assertEqual(config.stage.board_width, 280)
         self.assertEqual(config.stage.board_preset, "tl")
         self.assertFalse(config.stage.board_preview)
@@ -351,22 +344,41 @@ class DefaultPromptSettingsTests(unittest.TestCase):
         persist.assert_called_once_with(config)
 
     def test_apply_stage_settings_rejects_invalid_values(self):
-        for value in (
-            MIN_STAGE_CAPTION_MAX_CHARS - 1,
-            MAX_STAGE_CAPTION_MAX_CHARS + 1,
-            120.5,
-            True,
-            "not-a-number",
-        ):
-            with self.subTest(value=value), self.assertRaises(SettingsError):
-                apply_stage_settings(Config(), {"caption_max_chars": value})
-
         with self.assertRaises(SettingsError):
             apply_stage_settings(Config(), {"board_style": "neon"})
         with self.assertRaises(SettingsError):
             apply_stage_settings(Config(), {"board_width": 80})
+
+    def test_stage_questions_are_checked_saved_and_reloaded(self):
+        sets = default_ask_sets()
+        sets.append({"name": " 夏季活動 ", "items": [dict(item, note="ignored") for item in sets[0]["items"]]})
+        config = Config()
+        with (tempfile.TemporaryDirectory() as tmp,
+              patch("nova_core.config.overrides.RUNTIME_OVERRIDES_FILE", Path(tmp) / "runtime_overrides.yaml")):
+            result = apply_stage_settings(config, {"ask_sets": sets, "ask_set": 2})
+            reloaded = dict_to_config({"stage": load_runtime_overrides()["stage"]})
+        self.assertEqual(result["ask_sets"][2], {"name": "夏季活動", "items": sets[0]["items"]})
+        self.assertEqual((reloaded.stage.ask_sets, reloaded.stage.ask_set), (result["ask_sets"], 2))
+
+        # Deleting the set in use needs another choice; nothing is saved without one.
         with self.assertRaises(SettingsError):
-            apply_stage_settings(Config(), {"caption_width": 39})
+            apply_stage_settings(config, {"ask_sets": sets[:1]})
+        self.assertEqual(len(config.stage.ask_sets), 3)
+
+    def test_stage_questions_reject_what_the_stage_cannot_show(self):
+        def broken(**fields):
+            sets = default_ask_sets()
+            sets[0]["items"][0].update(fields)
+            return sets
+        nameless = default_ask_sets()
+        nameless[0]["name"] = " "
+        for sets in ([], "x", [None], [{"name": "x", "items": []}], nameless, broken(icon="<svg>"),
+                     broken(color="red"), broken(question=""), broken(question="問" * 61), broken(question="一\n二")):
+            with self.subTest(sets=sets), self.assertRaises(SettingsError):
+                apply_stage_settings(Config(), {"ask_sets": sets})
+        for index in (-1, 2, True, "0"):
+            with self.subTest(index=index), self.assertRaises(SettingsError):
+                apply_stage_settings(Config(), {"ask_set": index})
 
     def test_idle_reset_seconds_defaults_to_sixty_and_persists_when_changed(self):
         config = Config()
@@ -386,7 +398,7 @@ class DefaultPromptSettingsTests(unittest.TestCase):
 
     def test_stage_snapshot_rejects_invalid_config_value(self):
         config = Config()
-        config.stage.caption_max_chars = 19
+        config.stage.board_width = 19
         with self.assertRaises(ValueError):
             stage_snapshot(config)
 
@@ -407,11 +419,11 @@ class DefaultPromptSettingsTests(unittest.TestCase):
             )
 
         self.assertEqual(config.llm.response_max_chars, 240)
-        self.assertEqual(config.llm.max_tokens, 888)
+        self.assertEqual(config.llm.max_tokens, 1656)
         self.assertEqual(result["response_max_chars"], 240)
         self.assertEqual(llm.engine_settings[-1].response_max_chars, 240)
-        self.assertEqual(llm.engine_settings[-1].max_tokens, 888)
-        self.assertEqual(config.llm.extra_body["options"]["num_predict"], 888)
+        self.assertEqual(llm.engine_settings[-1].max_tokens, 1656)
+        self.assertEqual(config.llm.extra_body["options"]["num_predict"], 1656)
 
     def test_apply_llm_rejects_invalid_response_length(self):
         llm = FakeLlm()

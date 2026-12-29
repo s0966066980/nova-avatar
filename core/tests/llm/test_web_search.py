@@ -44,7 +44,9 @@ def offline_evidence_model(monkeypatch):
 def test_policy_and_old_profile_defaults():
     assert settings() == {'enabled': False, 'allowed_domains': []}
     assert settings({'enabled': True, 'allowed_domains': ['Gov.Tw', 'gov.tw']})['allowed_domains'] == ['gov.tw']
-    for raw in ({'enabled': 'yes'}, {'allowed_domains': ['https://gov.tw']}, {'allowed_domains': ['*.gov.tw']}, {'url': 'http://localhost'}):
+    pasted = {'enabled': True, 'allowed_domains': ['https://www.gov.tw/news?id=1', 'gov.tw']}
+    assert settings(pasted)['allowed_domains'] == ['gov.tw']
+    for raw in ({'enabled': 'yes'}, {'allowed_domains': ['https://10.0.0.1/']}, {'allowed_domains': ['ftp://gov.tw']}, {'allowed_domains': ['*.gov.tw']}, {'url': 'http://localhost'}):
         with pytest.raises(ValueError):
             settings(raw)
 

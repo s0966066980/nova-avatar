@@ -20,7 +20,7 @@ the root Apache-2.0 license.
 | Transport and API | `aiohttp`, `aiortc`, `av`, WebRTC media and event channels |
 | Conversation control | Server-owned current turn, barge-in, generation isolation, playback commit |
 | Speech boundary | Server-side Silero VAD |
-| Web console | Vue 3, Vite, Bootstrap, browser media APIs |
+| Web console and stage | Vue 3, Vite, Bootstrap, Bootstrap Icons (MIT), browser media APIs |
 | Configuration | YAML configuration files plus persisted runtime settings |
 
 ### Optional engines

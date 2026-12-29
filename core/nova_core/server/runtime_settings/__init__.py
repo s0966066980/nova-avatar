@@ -21,8 +21,6 @@ from nova_contracts.avatar import AvatarService
 from nova_contracts.tts import TtsService
 from nova_core.server.runtime_settings.shared import SettingsError  # noqa: F401
 from nova_core.server.runtime_settings.stage import (  # noqa: F401
-    MIN_STAGE_CAPTION_MAX_CHARS,
-    MAX_STAGE_CAPTION_MAX_CHARS,
     stage_snapshot,
     apply_stage_settings,
     apply_stage_background,

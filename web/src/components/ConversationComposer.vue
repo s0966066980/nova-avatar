@@ -38,9 +38,9 @@
     </div>
     <div class="composer-actions">
       <input ref="picker" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" multiple hidden @change="pick" @cancel="edit(false)">
-      <button type="button" :disabled="preview || !connected || !ready || sending" @click="openPicker">{{ tr('附加 PDF／圖片', 'Attach PDF / image') }}</button>
-      <button v-if="sending || active" type="button" @click="cancel">{{ tr('取消', 'Cancel') }}</button>
-      <button type="button" class="composer-send" :disabled="preview || !connected || (!text.trim() && !draft.length && !selected.length)" @click="send">{{ tr('送出', 'Send') }}</button>
+      <button v-if="attachable" type="button" :disabled="preview || !connected || !ready || sending" :aria-label="tr('附加 PDF／圖片', 'Attach PDF / image')" @click="openPicker"><i v-if="stage" class="bi bi-paperclip" aria-hidden="true"></i><template v-else>{{ tr('附加 PDF／圖片', 'Attach PDF / image') }}</template></button>
+      <button v-if="sending || active" type="button" :aria-label="tr('取消', 'Cancel')" @click="cancel"><i v-if="stage" class="bi bi-stop-fill" aria-hidden="true"></i><template v-else>{{ tr('取消', 'Cancel') }}</template></button>
+      <button type="button" class="composer-send" :disabled="preview || !connected || (!text.trim() && !draft.length && !selected.length)" :aria-label="tr('送出', 'Send')" @click="send"><i v-if="stage" class="bi bi-arrow-up" aria-hidden="true"></i><template v-else>{{ tr('送出', 'Send') }}</template></button>
     </div>
   </section>
 </template>
@@ -52,8 +52,10 @@ import { attachmentRequest, composerDefaults, composerGeometry, composerPlacemen
 
 const props = defineProps({ sessionId: { type: Number, default: 0 }, connected: Boolean,
   locale: { type: String, default: '' }, stage: Boolean, preview: Boolean, enabled: { type: Boolean, default: true },
+  // A public kiosk must not open the host's file dialog.
+  attachable: { type: Boolean, default: true },
   settings: { type: Object, default: () => ({ ...composerDefaults }) }, modelValue: { type: String, default: '' } })
-const emit = defineEmits(['update:modelValue', 'submitting', 'accepted', 'submission-finished', 'editing', 'layout'])
+const emit = defineEmits(['update:modelValue', 'submitting', 'accepted', 'submission-finished', 'editing', 'layout', 'reset'])
 const text = ref(props.modelValue), root = ref(null), picker = ref(null), draft = ref([])
 const files = ref([]), selected = ref([]), bytes = ref(0), ready = ref(false), sending = ref(false)
 const status = ref(''), error = ref(''), active = ref(false), placement = ref({})
@@ -134,7 +136,7 @@ function edit(value) {
 }
 function focusOut(event) { if (!root.value?.contains(event.relatedTarget)) edit(false) }
 function add(values) {
-  if (sending.value) return
+  if (sending.value || !props.attachable) return
   error.value = ''
   try {
     if (!ready.value) throw new Error('vision_unavailable')
@@ -264,7 +266,7 @@ async function cancel() {
   active.value = false; if (retry && !text.value) text.value = retry.text
   status.value = tr('已取消，可修改後重試。', 'Cancelled. Edit and retry.'); edit(false); deadline()
 }
-function reset() { epoch++; request?.abort(); request = null; requestId = null; ownedTurnId = null; conversationBusy = false; if (editing) { editing = false; emit('editing', false) } text.value = ''; clearDraft(); files.value = []; selected.value = []; lastSources.value = []; acceptedSources = []; preserveSelection = false; retry = null; active.value = false; sending.value = false; status.value = ''; error.value = ''; clearTimeout(timer) }
+function reset() { epoch++; request?.abort(); request = null; requestId = null; ownedTurnId = null; conversationBusy = false; if (editing) { editing = false; emit('editing', false) } text.value = ''; clearDraft(); files.value = []; selected.value = []; lastSources.value = []; acceptedSources = []; preserveSelection = false; retry = null; active.value = false; sending.value = false; status.value = ''; error.value = ''; clearTimeout(timer); emit('reset') }
 function receive(event) {
   if (event.type === 'conversation_reset') { reset(); refresh() }
   if (event.type === 'composer_disabled') { text.value = ''; clearDraft(); edit(false) }
@@ -315,6 +317,14 @@ defineExpose({ send, receive, reset, sending })
 .stage-composer .composer-body>textarea{flex:1;resize:none;max-height:none}
 .stage-composer .composer-body>:not(textarea){flex-shrink:0}
 .stage-composer .composer-label,.stage-composer .composer-actions{flex-shrink:0}
+/* On the stage: the same round glass icons as every other control there, and no instructions. */
+.conversation-composer.stage-composer{border-color:rgb(255 255 255/.11);border-radius:22px}
+.stage-composer .composer-label{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%)}
+.stage-composer .composer-help{display:none}
+.conversation-composer.stage-composer textarea{border-color:rgb(255 255 255/.2);border-radius:14px}
+.conversation-composer.stage-composer textarea:focus-visible{outline-offset:-2px}
+.conversation-composer.stage-composer button{display:grid;place-items:center;width:var(--corner,44px);height:var(--corner,44px);padding:0;border-color:rgb(255 255 255/.11);border-radius:50%;background:rgb(24 27 38/.78);font-size:calc(var(--corner,44px)*.46);line-height:1}
+.conversation-composer.stage-composer .composer-send{border-color:transparent;background:#fff!important;color:#12151d}
 .composer-preview{cursor:grab;touch-action:none}.composer-preview *{pointer-events:none}
 .composer-label{display:block;font-size:.8em;margin-bottom:4px}.conversation-composer textarea{box-sizing:border-box;width:100%;min-height:54px;max-height:140px;resize:vertical;background:transparent;color:inherit;border:1px solid #76859e;border-radius:8px;padding:8px;font:inherit}
 .conversation-composer button{min-height:44px;min-width:44px;border:1px solid #7b8da9;border-radius:8px;background:#25334b;color:#fff;padding:6px 12px;cursor:pointer;font:inherit}

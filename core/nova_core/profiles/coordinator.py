@@ -18,6 +18,7 @@ from nova_contracts.locales import localized
 from nova_contracts.tts import TtsError, VoicePreparation
 from nova_llm.adapter import CloudModelError, test_cloud_model
 from nova_llm.config_section import is_cloud, local_server_identity, local_server_settings, resolve_endpoint
+from nova_core.profiles.knowledge_scope import prepare_own_sites
 from nova_core.profiles.media import TransitionMedia
 from nova_core.profiles.routing import route_question, weather_member
 from nova_tts.config_section import TTSConfig
@@ -836,6 +837,7 @@ class RoleCoordinator:
             # Drop every reference to the old engine before returning its memory.
             del old_model, old_avatar, prepared_model
             await asyncio.to_thread(_release_gpu_memory)
+        await prepare_own_sites(self.state.llm, [candidate for _, candidate in candidates])
         if cancelled is not None:
             raise cancelled
         return dict(self.snapshot(), applying=False)
