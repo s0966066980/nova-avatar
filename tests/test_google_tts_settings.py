@@ -173,7 +173,7 @@ def test_apply_googletts_previews_and_persists_bilingual_settings(tmp_path: Path
         "src.tts.engines.google.requests.get",
         side_effect=RuntimeError("offline"),
     ), patch(
-        "src.tts.engines.google.requests.post",
+        "src.tts.engines.google.requests.Session.post",
         side_effect=_fake_post,
     ), patch.object(overrides, "RUNTIME_OVERRIDES_FILE", override_path):
         result = apply_tts_settings(

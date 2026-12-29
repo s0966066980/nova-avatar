@@ -66,6 +66,7 @@ class VoiceTurnSession:
         self._turn_id: Optional[str] = None
         self._generation = 0
         self._capture_requested = True
+        self._talk_held = False
         self._gate_open = False
         self._manual_pause = False
         self._closed = False
@@ -114,8 +115,6 @@ class VoiceTurnSession:
         self._board_display_receipts: set[tuple[str, str, int, str]] = set()
         self._conversation_dirty = False
         self._conversation_epoch = 0
-        self._stage_recommended_prompts: list[str] = []
-        self._stage_greeting_task: Optional[asyncio.Task] = None
         self._idle_reset_task: Optional[asyncio.Task] = None
         from src.server.attachments import AttachmentStore
 
@@ -166,9 +165,13 @@ class VoiceTurnSession:
     async def _warm_knowledge_embedding(self) -> None:
         await audio_capture.warm_knowledge_embedding(self)
 
+    def _hands_free(self) -> bool:
+        """Whether VAD decides when speech finishes; otherwise push-to-talk does."""
+        return bool(getattr(self.config.vad, "enabled", True))
+
     async def prepare(self) -> None:
         """Prewarm Silero and STT before the session may announce listening."""
-        if not bool(getattr(self.config.vad, "enabled", True)):
+        if not self._hands_free() and self._presenter == "stage":
             self._preparing = False
             self._close_gate()
             await self._warm_knowledge_embedding()
@@ -205,7 +208,6 @@ class VoiceTurnSession:
             self._emit("state", state="degraded", error=self._prepare_error)
         else:
             self._refresh_gate()
-        self._schedule_stage_greeting()
 
     @property
     def event_sink_ready(self) -> bool:
@@ -319,7 +321,6 @@ class VoiceTurnSession:
                 finally:
                     self._settings_switching = False
                     self._capture_requested, self._manual_pause = capture, paused
-                    self._refresh_gate()
             limit = candidate["history_max_messages"]
             if (
                 self._turn_id is not None
@@ -348,6 +349,7 @@ class VoiceTurnSession:
                     resolve_asr_language(self.config, candidate.get("locale"))
                 )
             self._emit("conversation_settings", **self._conversation)
+            self._refresh_gate()
 
     async def _consume_track(self, track) -> None:
         await audio_capture.consume_track(self, track)
@@ -563,7 +565,6 @@ class VoiceTurnSession:
 
     async def close(self) -> None:
         self._cancel_idle_reset()
-        self._cancel_stage_greeting()
         self._commit_history("disconnect")
         self._emit_turn_metrics("disconnect")
         self._closed = True
@@ -771,12 +772,6 @@ class VoiceTurnSession:
 
     def _cancel_idle_reset(self) -> None:
         events.cancel_idle_reset(self)
-
-    def _cancel_stage_greeting(self) -> None:
-        events.cancel_stage_greeting(self)
-
-    def _schedule_stage_greeting(self) -> None:
-        events.schedule_stage_greeting(self)
 
     def _schedule_idle_reset(self) -> None:
         events.schedule_idle_reset(self)

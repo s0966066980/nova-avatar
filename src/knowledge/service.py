@@ -443,7 +443,15 @@ class KnowledgeService:
 
     def _document_embedder(self, emb: ActiveEmbeddingConfig) -> OpenAIDocumentEmbedder:
         cfg = self._config
-        return OpenAIDocumentEmbedder(
+        key = ("doc", emb.url, emb.model_id, cfg.embedding_api_key or "local", cfg.index_timeout)
+        cache = getattr(self, "_embedder_cache", None)
+        if cache is None:
+            cache = {}
+            self._embedder_cache = cache
+        cached = cache.get(key)
+        if cached is not None:
+            return cached
+        embedder = OpenAIDocumentEmbedder(
             api_key=Secret.from_token(cfg.embedding_api_key or "local"),
             model=emb.model_id,
             api_base_url=emb.url,
@@ -452,16 +460,28 @@ class KnowledgeService:
             max_retries=1,
             raise_on_failure=True,
         )
+        cache[key] = embedder
+        return embedder
 
     def _text_embedder(self, emb: ActiveEmbeddingConfig) -> OpenAITextEmbedder:
         cfg = self._config
-        return OpenAITextEmbedder(
+        key = ("text", emb.url, emb.model_id, cfg.embedding_api_key or "local", cfg.retrieval_timeout)
+        cache = getattr(self, "_embedder_cache", None)
+        if cache is None:
+            cache = {}
+            self._embedder_cache = cache
+        cached = cache.get(key)
+        if cached is not None:
+            return cached
+        embedder = OpenAITextEmbedder(
             api_key=Secret.from_token(cfg.embedding_api_key or "local"),
             model=emb.model_id,
             api_base_url=emb.url,
             timeout=cfg.retrieval_timeout,
             max_retries=0,
         )
+        cache[key] = embedder
+        return embedder
 
     def _dataset_needs_reindex(
         self, record: dict[str, Any], emb: ActiveEmbeddingConfig | None = None
@@ -945,14 +965,8 @@ class KnowledgeService:
                 )
 
             dims = {emb.dim, int(dataset.get("embedding_dim") or 0)}
-            self._delete_qdrant_chunks(
-                dataset_id=request.dataset_id,
-                document_id=request.document_id,
-                dims=dims,
-            )
-            if embedded_docs:
-                self._get_store(emb.dim).write_documents(embedded_docs)
-
+            # Stage new file before mutating Qdrant so write failures cannot
+            # drop existing indexed chunks.
             new_stored_rel = f"{request.dataset_id}/{request.document_id}{new_ext}"
             new_stored_path = self._files_dir / new_stored_rel
             new_stored_path.parent.mkdir(parents=True, exist_ok=True)
@@ -962,6 +976,23 @@ class KnowledgeService:
                     handle.write(raw_bytes)
                     handle.flush()
                     os.fsync(handle.fileno())
+            except Exception:
+                tmp_file.unlink(missing_ok=True)
+                raise
+
+            try:
+                self._delete_qdrant_chunks(
+                    dataset_id=request.dataset_id,
+                    document_id=request.document_id,
+                    dims=dims,
+                )
+                if embedded_docs:
+                    self._get_store(emb.dim).write_documents(embedded_docs)
+            except Exception:
+                tmp_file.unlink(missing_ok=True)
+                raise
+
+            try:
                 if old_stored_path is not None and old_stored_path.is_file():
                     if old_stored_path == new_stored_path:
                         archive_to_deleted(
@@ -1141,33 +1172,35 @@ class KnowledgeService:
                 raise KnowledgeError("找不到指定的知識庫", status_code=404)
 
             old_dim = int(dataset.get("embedding_dim") or 0)
-            dims = {emb.dim, old_dim}
-            self._delete_qdrant_chunks(dataset_id=request.dataset_id, dims=dims)
-
-            indexed_documents = 0
-            failed_documents = 0
+            indexed_documents = sum(1 for v in prepared.values() if v[0] == "ready")
+            failed_documents = sum(1 for v in prepared.values() if v[0] == "failed")
             total_chunks = 0
             docs = dataset.get("documents") or {}
-            store = self._get_store(emb.dim) if any(v[3] for v in prepared.values()) else None
-            for doc_id, doc_record in docs.items():
-                outcome_item = prepared.get(doc_id)
-                if outcome_item is None:
-                    continue
-                status_val, chunk_count, err_msg, embedded_docs = outcome_item
-                if status_val == "ready" and embedded_docs and store is not None:
-                    store.write_documents(embedded_docs)
-                doc_record["status"] = status_val
-                doc_record["chunk_count"] = chunk_count
-                doc_record["error"] = err_msg
-                if status_val == "ready":
-                    indexed_documents += 1
-                    total_chunks += chunk_count
-                elif status_val == "failed":
-                    failed_documents += 1
-
             if failed_documents == 0:
+                dims = {emb.dim, old_dim}
+                self._delete_qdrant_chunks(dataset_id=request.dataset_id, dims=dims)
+                store = self._get_store(emb.dim) if any(v[3] for v in prepared.values()) else None
+                for doc_id, doc_record in docs.items():
+                    outcome_item = prepared.get(doc_id)
+                    if outcome_item is None:
+                        continue
+                    status_val, chunk_count, err_msg, embedded_docs = outcome_item
+                    if status_val == "ready" and embedded_docs and store is not None:
+                        store.write_documents(embedded_docs)
+                    doc_record["status"] = status_val
+                    doc_record["chunk_count"] = chunk_count
+                    doc_record["error"] = err_msg
+                    total_chunks += chunk_count
                 dataset["embedding_model"] = emb.model_id
                 dataset["embedding_dim"] = emb.dim
+            else:
+                for doc_id, doc_record in docs.items():
+                    outcome_item = prepared.get(doc_id)
+                    if outcome_item is None:
+                        continue
+                    status_val, _chunk_count, err_msg, _embedded_docs = outcome_item
+                    if status_val == "failed":
+                        doc_record["error"] = err_msg
             self._save_registry(registry)
             return ReindexResult(
                 dataset=self._dataset_summary(dataset, emb),

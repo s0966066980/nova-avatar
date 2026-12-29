@@ -31,7 +31,7 @@ from src.config.locale import (
     voice_field_for_locale,
 )
 from src.tts.base import BaseTTS, State, sanitize_speech_text
-from src.tts.engines._neural_common import WorkerAppError, resample_pcm
+from src.tts.engines._neural_common import WorkerAppError, read_exact as _shared_read_exact, resample_pcm
 from src.tts.pcm_emitter import DirectFrameSink, TurnPCMEmitter
 from src.utils.logging import logger
 from src.utils.paths import get_project_root
@@ -150,15 +150,7 @@ def resolve_magpietts_voice(
 
 
 def _read_exact(stream, expected_bytes: int) -> bytes:
-    if expected_bytes <= 0:
-        return b""
-    buf = bytearray()
-    while len(buf) < expected_bytes:
-        chunk = stream.read(expected_bytes - len(buf))
-        if not chunk:
-            raise RuntimeError("MagpieTTS worker closed pipe mid-frame")
-        buf.extend(chunk)
-    return bytes(buf)
+    return _shared_read_exact(stream, expected_bytes, label="MagpieTTS worker")
 
 
 class _MagpieWorkerClient:

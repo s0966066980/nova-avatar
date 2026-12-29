@@ -20,6 +20,10 @@ from src.server.state import state
 from src.server.utils import randN
 from src.server.voice_session import VoiceTurnSession
 
+# A page that vanishes before ICE completes never reaches "failed": aioice keeps
+# waiting for more candidates.
+CONNECT_TIMEOUT_SECONDS = 30.0
+
 
 async def close_sessions():
     """Close all active WebRTC sessions (console and stage)."""
@@ -116,6 +120,7 @@ async def offer(request):
     pc = voice_session = prepare_task = None
     cleaning = False
     disconnect_timer = None
+    connect_deadline = None
 
     async def cleanup():
         nonlocal cleaning
@@ -124,6 +129,8 @@ async def offer(request):
         cleaning = True
         if disconnect_timer:
             disconnect_timer.cancel()
+        if connect_deadline is not None:
+            connect_deadline.cancel()
         try:
             if voice_session is not None:
                 await voice_session.close()
@@ -182,8 +189,16 @@ async def offer(request):
                     disconnect_timer.cancel()
                 disconnect_timer = asyncio.get_running_loop().call_later(
                     3, lambda: asyncio.create_task(cleanup()))
-            elif pc.connectionState == "connected" and disconnect_timer:
-                disconnect_timer.cancel()
+            elif pc.connectionState == "connected":
+                if disconnect_timer:
+                    disconnect_timer.cancel()
+                if connect_deadline is not None:
+                    connect_deadline.cancel()
+
+        def close_if_never_connected():
+            if pc.connectionState in {"new", "connecting"} and not cleaning:
+                logger.warning("WebRTC session %d: never connected, closing", sessionid)
+                asyncio.create_task(cleanup())
 
         @pc.on("datachannel")
         def on_datachannel(channel):
@@ -237,6 +252,9 @@ async def offer(request):
         await pc.setRemoteDescription(description)
         answer = await pc.createAnswer()
         await pc.setLocalDescription(answer)
+        connect_deadline = asyncio.get_running_loop().call_later(
+            CONNECT_TIMEOUT_SECONDS, close_if_never_connected
+        )
         return web.json_response({"sdp": pc.localDescription.sdp, "type": pc.localDescription.type,
             "sessionid": sessionid})
     except BaseException:

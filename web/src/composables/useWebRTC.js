@@ -51,6 +51,15 @@ export function useWebRTC(options = {}) {
     } catch (error) {
       // A superseded connection must not change the new player's state.
       if (video.srcObject !== stream) return false
+      if (error?.name === 'NotAllowedError' && !video.muted) {
+        try {
+          video.muted = true
+          await video.play()
+        } catch (_) {
+          // Keep blocked state below so the user can unlock manually.
+        }
+        if (video.srcObject !== stream) return false
+      }
       notifyPlayback('blocked')
       if (error?.name !== 'NotAllowedError' && error?.name !== 'AbortError' && onNotification) {
         onNotification(`語音播放失敗：${error.message}`, 'error')

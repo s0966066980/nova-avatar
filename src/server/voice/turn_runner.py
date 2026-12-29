@@ -76,10 +76,10 @@ async def process_speech_turn(
             release_rejected_speech_turn(session, turn_id, generation, reason=rejection)
             return
         session._emit("state", state="stt", turn_id=turn_id)
-        wav = BytesIO()
-        sf.write(wav, audio, sample_rate, format="WAV", subtype="PCM_16")
         session.mark_stage_start("asr")
-        if getattr(session._asr, "supports_language_options", False) is True:
+        asr_lang = None
+        use_lang = getattr(session._asr, "supports_language_options", False) is True
+        if use_lang:
             from src.server.conversations import resolve_asr_language
 
             asr_lang = resolve_asr_language(
@@ -88,11 +88,22 @@ async def process_speech_turn(
                 if isinstance(session._conversation, dict)
                 else None,
             )
-            result = await loop.run_in_executor(
-                None, partial(session._asr.transcribe, wav.getvalue(), language=asr_lang)
+        if callable(getattr(session._asr, "transcribe_pcm", None)):
+            fn = (
+                partial(session._asr.transcribe_pcm, audio, sample_rate, language=asr_lang)
+                if use_lang
+                else partial(session._asr.transcribe_pcm, audio, sample_rate)
             )
+            result = await loop.run_in_executor(None, fn)
         else:
-            result = await loop.run_in_executor(None, session._asr.transcribe, wav.getvalue())
+            wav = BytesIO()
+            sf.write(wav, audio, sample_rate, format="WAV", subtype="PCM_16")
+            fn = (
+                partial(session._asr.transcribe, wav.getvalue(), language=asr_lang)
+                if use_lang
+                else partial(session._asr.transcribe, wav.getvalue())
+            )
+            result = await loop.run_in_executor(None, fn)
         session.mark_stage_end("asr")
         if not session._is_current(turn_id, generation):
             return

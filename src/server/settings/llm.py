@@ -76,8 +76,8 @@ def validate_assistant_profile(values: Any) -> Dict[str, Any]:
         raise SettingsError("System Prompt 不可為空")
     if len(name) > 200 or len(prompt) > 8000 or len(restrictions) > 8000:
         raise SettingsError("助手名稱、System Prompt 或限制 Prompt 超過長度限制")
-    if locale not in {"zh-TW", "en-US"}:
-        raise SettingsError("輸出語系目前只支援 zh-TW 或 en-US")
+    if locale not in {"zh-TW", "en-US", "ja-JP", "ko-KR"}:
+        raise SettingsError("輸出語系只支援 zh-TW、en-US、ja-JP 或 ko-KR")
     if not isinstance(enabled, bool):
         raise SettingsError("強制語系正規化必須是布林值")
     if not isinstance(forbidden, list) or not all(isinstance(item, str) for item in forbidden):

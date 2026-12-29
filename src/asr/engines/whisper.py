@@ -93,6 +93,7 @@ class WhisperASR(BaseASR):
             language=language,
             vad_filter=False,
             beam_size=5,
+            condition_on_previous_text=False,
         )
         segment_list = list(segments)
         response = {
@@ -112,6 +113,26 @@ class WhisperASR(BaseASR):
             # Convert average token log-probability to a bounded confidence.
             response["confidence"] = math.exp(min(0.0, sum(logprobs) / len(logprobs)))
         return response
+
+    def transcribe_pcm(
+        self,
+        audio,
+        sample_rate: int = 16000,
+        *,
+        language: str | None = None,
+    ) -> Dict[str, Any]:
+        """Pass 16 kHz mono PCM directly to faster-whisper as float32 NumPy."""
+        if sample_rate != 16000:
+            return super().transcribe_pcm(audio, sample_rate, language=language)
+        import numpy as np
+
+        self.ensure_ready()
+        arr = np.asarray(audio).reshape(-1)
+        if np.issubdtype(arr.dtype, np.integer):
+            pcm_f32 = arr.astype(np.float32) / 32768.0
+        else:
+            pcm_f32 = np.clip(arr.astype(np.float32, copy=False), -1.0, 1.0)
+        return self._transcribe(pcm_f32, language=language)
     
     def get_info(self) -> Dict[str, Any]:
         """獲取引擎資訊"""

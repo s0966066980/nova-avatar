@@ -27,8 +27,8 @@ Nova Avatar 是即時對話數位人系統。瀏覽器透過 WebRTC 雙向傳輸
 nova-avatar/
 ├── src/              後端核心（server、vad、asr、llm、tts、avatars、scene、knowledge、vision、weather、config、utils）
 │   ├── avatars/      數位人抽象層與精簡後的 MuseTalk 推論模組（已移除訓練腳本、SyncNet 與內嵌 Whisper 副本）
-│   ├── llm/          回答模型串流客戶端與無歷史迎賓生成引擎（greeting_generator.py）
-│   ├── server/       FastAPI 應用、路由、設定模組（settings/）、語音會話（voice/）與活躍輪次串流（reply_streaming/）
+│   ├── llm/          回答模型串流客戶端與回覆協定／規則
+│   ├── server/       aiohttp 服務、路由、設定模組（settings/）、語音會話（voice/）與活躍輪次串流（reply_streaming/）
 │   └── tts/          TTS 引擎與路由（router.py 語系覆寫路由、engines/{_neural_common,magpie,melo,edge,google}.py）
 ├── web/              控制台（/）與數位人舞台（/stage.html）前端（Vue 3 + Vite；含 src/console-glass.css 毛玻璃主題與 src/consoleTheme.js 深淺色切換）
 ├── config/           預設設定、Phase A 商用基線與本機金鑰範本（實際 .env 與 overrides 不入 Git）
@@ -50,8 +50,8 @@ nova-avatar/
 | --- | --- | --- | --- |
 | 數位人呈現 | 即時 MuseTalk v1.5（官方原始權重 `weights: ""`，商業審查基線） | 可切換自訂 `MuseTalk 權重`（`models/musetalk/weights/<id>/` + `.local/jetson/weights/<id>/musetalk-unet-fp16.engine`）、選用動漫臉偵測器（`--anime-face`，授權待確認） | FP16 TensorRT UNet + FP16 TensorRT TAESD，按需載入／卸載 SD-VAE；MuseTalk 採 MIT 授權（[ADR-0026](docs/adr/0026-musetalk-trt-taesd-and-on-demand-vae.md)、[ADR-0027](docs/adr/0027-musetalk-weights-trt-cache-and-anime-face-detector.md)） |
 | 端點偵測（VAD） | Silero VAD（服務端串流） | — | 預設靜音 300 ms 判定發話結束；支援免按對話、按住說話與插話打斷 |
-| 語音辨識（STT） | `faster-whisper` `small`（CUDA） | 其他 Whisper 大小 | 支援繁中／English／日本語／한국어與舞台目標語言同步 |
-| 回答模型（LLM） | `Owned llama-server`（CUDA，預設 `Gemma-4-E2B` + `mmproj`） | Ollama、opt-in 雲端 OpenAI 相容端點 | 雲端 API 採 `config/llm.env` 憑證隔離（[ADR-0023](docs/adr/0023-allow-credentialed-cloud-llm-via-openai-api.md)） |
+| 語音辨識（STT） | `faster-whisper`（`config.yaml`／`config_jetson.yaml` 預設 `base`；`config_commercial.yaml` 預設 `small` CUDA） | 其他 Whisper 大小 | 支援繁中／English／日本語／한국어與舞台目標語言同步 |
+| 回答模型（LLM） | `config.yaml` 預設 Ollama `qwen3.5:4b`；`config_jetson.yaml` 預設 `LFM2.5-2.6B-Q4_K_M`；`config_commercial.yaml` 預設 `Gemma-4-E2B` + `mmproj` | `Owned llama-server`、Ollama、opt-in 雲端 OpenAI 相容端點 | 雲端 API 採 `config/llm.env` 憑證隔離（[ADR-0023](docs/adr/0023-allow-credentialed-cloud-llm-via-openai-api.md)） |
 | 知識庫檢索（RAG） | 內嵌 Haystack + Qdrant 本機磁碟儲存 | CPU `Owned llama-server --embedding`（預設 `bge-m3`） | 支援動態切塊上限與嚴格依據拒答（[ADR-0022](docs/adr/0022-use-embedded-haystack-qdrant-knowledge.md)） |
 | 語音合成（TTS） | `Edge TTS`（**僅供開發**） | `NVIDIA MagpieTTS`（357M 本機超低延遲四語主引擎）／`MeloTTS`（本機離線四語）／`Google Cloud TTS`（opt-in） | `NVIDIA MagpieTTS` 透過原生 `NeMo-Speech.cpp` C ABI 串流合成（[ADR-0025](docs/adr/0025-neural-tts-magpie.md)）；`MeloTTS` 採 `.venv-melotts`；Google 採憑證隔離（[ADR-0021](docs/adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md)） |
 | 天氣查詢（內建） | 關閉（需設定 `config/cwa.env`） | 中央氣象署 CWA OpenData | 兩階段輕量閘門，一般對話 0 ms 額外延遲（[ADR-0019](docs/adr/0019-single-role-weather-tool-on-jetson.md)） |
@@ -75,8 +75,8 @@ nova-avatar/
 - **延遲套用資源設定（Deferred Settings）**：連線期間變更 `MuseTalk 權重`、數位人角色、對話模型、收音設定或語音辨識時，會先寫入 `config/pending_settings.json`（HTTP `202`）並於所有 WebRTC 連線斷開或服務啟動時自動套用。
 - **語系語音覆寫**：後端 `LocaleRoutingTTS` 支援在設定檔以四語系主引擎混搭覆寫特定舞台語系（`config.tts.locale_overrides`），執行期失敗不靜默降級。
 - **跨裝置單一活躍舞台**：`max_session: 1` 避免多路並發爭搶 Orin 統一記憶體，支援跨裝置提示與一鍵接管（[ADR-0020](docs/adr/0020-single-active-stage-takeover-and-session-guard.md)）。
-- **四語零文字空間舞台與兩階段閒置重置**：獨立舞台（`web/stage.html`）採零文字空間佈局與 SF Symbols 規範向量圖示，提供右上常駐 1-Tap 四語毛玻璃分段軌（`中`／`EN`／`日`／`한`）、中央多狀態動態語音球與圖示化狀態／附件輸入列（`ConversationComposer.vue` 舞台模式）；支援 `zh-TW`／`en-US`／`ja-JP`／`ko-KR` 語系獨立切換與**獨立雙模式（固定預寫 `scripts`／AI 自動生成 `ai`）舞台歡迎詞與 0–4 題推薦提問**（[ADR-0028](docs/adr/0028-ai-generated-stage-welcome-and-recommended-prompts.md)：單次無歷史生成、15 秒預算／最多 2 次嘗試、推薦提問可選用知識庫標題與 ≤1,500 字元前導摘要且不啟動嵌入服務，控制台支援無副作用預覽）；回答結束閒置達設定秒數（預設 10 秒）清除畫面保留記憶，閒置達 120 秒執行場次完整清空。
-- **毛玻璃控制台介面**：控制台導入 `console-glass.css` 與 `consoleTheme.js` 支援跟隨系統／淺色／深色主題切換，迎賓設定頁採用雙堆疊卡片、右側 9:16 即時舞台預覽與浮動膠囊儲存列（Variant A 佈局）。
+- **四語零文字空間舞台與兩階段閒置重置**：獨立舞台（`web/stage.html`）採零文字空間佈局與 SF Symbols 規範向量圖示，提供右上常駐 1-Tap 四語毛玻璃分段軌（`中`／`EN`／`日`／`한`）、中央多狀態動態語音球與圖示化狀態／附件輸入列（`ConversationComposer.vue` 舞台模式）；支援 `zh-TW`／`en-US`／`ja-JP`／`ko-KR` 語系獨立切換與**極簡靜態舞台歡迎詞與推薦提問設定**；回答結束閒置達設定秒數（`config_jetson*.yaml` 與設定頁預設 10 秒、`StageConfig` dataclass 預設 3 秒）清除畫面保留記憶，閒置達 120 秒執行場次完整清空。
+- **毛玻璃控制台介面**：控制台導入合併整理後的毛玻璃深淺色主題系統（`consoleTheme.js`），迎賓設定頁簡化為極簡靜態表單。
 
 ### 2. 本機知識庫與嵌入模型工作台
 
@@ -189,7 +189,7 @@ uv run pytest
 cd web && npm test && npm run build
 ```
 
-實機 50 輪預錄呈現穩定性與斷線恢復 soak 壓測見 [jetson-orin.md](docs/jetson-orin.md)。
+實機即時模式穩定性與斷線恢復 soak 壓測見 [jetson-orin.md](docs/jetson-orin.md)。
 
 ## 授權與來源
 
@@ -197,6 +197,7 @@ Nova Avatar 自行撰寫的程式碼採 [Apache-2.0](LICENSE) 授權。MuseTalk 
 
 ## 最近更新紀錄
 
+- **2026-12-29**：完成效能加速、精簡瘦身、舊 Bug 補測與隱含規則盤點：新增 [隱含工程規則](docs/implicit-rules.md) 並修正文件漂移與無效 YAML 區段；刪除 `tools/skill-maintenance/`（C10）、將迎賓設定精簡為極簡靜態表單（C4）並清除 61 條未使用 CSS 選擇器與重複神經 TTS 工具函式；修復 11+ 項 live 問題（含 `prewarm_melotts` 參數、四語系驗證、延遲設定錯誤保留與未知鍵值略過、PTT、WebRTC 握手逾時、Edge TTS 節流、DOCX 順序、WebRTC 自動播放降級等）並補齊 `test_session_guard.py` 與 `test_phase2_regressions.py` 迴歸測試；最佳化 Whisper 直傳 PCM、MuseTalk GPU log-mel 與平行載圖、GTR FP16、pypdfium2 PDF 解析、LLM KV 前綴快取、並行預熱及前端 Playwright 測試加速（`npm test` 24.18s → 8.67s）。
 - **2026-12-29**：重構獨立舞台（`web/stage.html`）與舞台附件輸入列（`ConversationComposer.vue`）為零文字空間介面：全改用 SF Symbols 規範向量圖示、取消遮擋式語言彈窗與下拉選單並改為右上常駐 1-Tap 四語毛玻璃分段軌（`[ 🌐 | 中 | EN | 日 | 한 ]`，首次進場／重連與靠近偵測自動點亮光暈）、升級多狀態動態語音球與無文字狀態／斷線恢復晶片（全部保留 `.sr-only` 與 `aria-label` 無障礙標註）；同步更新四語人物靠近第一段招呼詞（`src/config/locale.py`：「您好，歡迎蒞臨，請選擇使用語言」）與對應前後端測試。
 - **2026-12-29**：將設定中心分類「AI 對話與迎賓」更名為「**對話功能**」，並全面修正即時演播控制台與系統設定中心 5 大分類 16 個子分頁於 16:9 視窗（`1280×720`／`1920×1080`）的排版：改採 Flex 全高外殼與格內獨立捲動、消除外層雙捲軸與置頂標題遮擋、整合迎賓設定頁頂部操作列並移除巢狀底列、修正 9:16 舞台預覽縮放與除錯／診斷浮層高度，新增 `web/tests/console-16x9-layout.test.js` 迴歸測試。
 - **2026-12-29**：新增舞台歡迎詞與訪客推薦提問獨立雙模式（`scripts` 固定預寫／`ai` AI 自動生成 Prompt）生成引擎（`src/llm/greeting_generator.py`，[ADR-0028](docs/adr/0028-ai-generated-stage-welcome-and-recommended-prompts.md)）：採單次無歷史呼叫（15 秒預算、最多 2 次嘗試）、背景非同步準備與優雅退回，推薦提問可 opt-in 讀取 ≤1,500 字元本機知識庫中繼資料與摘要且不啟動嵌入服務；同步導入毛玻璃控制台主題系統（`web/src/console-glass.css`、`web/src/consoleTheme.js`）與迎賓設定 Variant A 佈局（含 9:16 即時預覽與無副作用 AI 預覽）。

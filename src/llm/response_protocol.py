@@ -43,11 +43,41 @@ SPEECH_TAG_PATTERN = (
     + r"|(?<!\[)\[{1,2}\s*SPEECH\s*:\s*"
     + r"|(?:^|[\r\n]+)\s*SPEECH\s*:\s*|(?:^|[\r\n]+)\s*口語\s*[:：]\s*"
 )
-BOARD_TAG_RE = re.compile(
-    _bracket_tag(r"\s*BOARD(?:_JSON)?(?::\s*)?")
-    + r"|(?:^|[\r\n]+)\s*(?:資料|看板(?:資料)?)\s*[:：]",
+BOARD_TAG_RE = re.compile(_bracket_tag(r"\s*BOARD(?:_JSON)?(?::\s*)?"), re.IGNORECASE)
+# Only a Chinese envelope uses this marker, and only at the start of a line.
+BOARD_TAG_ZH_RE = re.compile(r"(?:^|(?<=[\r\n]))[ \t]*(?:資料|看板(?:資料)?)\s*[:：]")
+_JSON_BOUNDARY = r"(?:^|(?<=[\s。！？!?]))(?:```(?:json)?\s*)?"
+# Raw JSON in a spoken reply. A plain bracket such as the citation [1] is speech.
+RAW_JSON_RE = re.compile(_JSON_BOUNDARY + r"(?:\{|\[\s*[{\"])|\{\s*\"", re.IGNORECASE)
+RAW_JSON_START_RE = re.compile(_JSON_BOUNDARY + r"\[\s*$", re.IGNORECASE)
+_ALT_BOARD_TAG_RE = re.compile(
+    r"(?<!\[)(?:\[\[\s*BOARD(?:_JSON)?(?::\s*)?\]\]|\[\s*BOARD(?:_JSON)?(?::\s*)?\])",
     re.IGNORECASE,
 )
+_ALT_END_RE = re.compile(
+    r"(?:\[{1,2}\s*/?\s*END\s*\]{1,2}|<\|tool_call_end\|>|\]\)|```\s*$)",
+    re.IGNORECASE,
+)
+_SPEECH_TAG_RE = re.compile(SPEECH_TAG_PATTERN, re.IGNORECASE)
+_END_OR_CLOSE_SPEECH_RE = re.compile(
+    _bracket_tag(r"\s*/?\s*END\s*") + "|" + _bracket_tag(r"\s*/\s*SPEECH\s*"),
+    re.IGNORECASE,
+)
+_CLEAN_TOOL_FULL_RE = re.compile(r"<\|tool_call_start\|>.*?<\|tool_call_end\|>", re.DOTALL)
+_CLEAN_TOOL_OPEN_RE = re.compile(r"<\|tool_call_start\|>.*")
+_CLEAN_TOOL_CLOSE_RE = re.compile(r"<\|tool_call_end\|>")
+_CLEAN_INLINE_CALL_RE = re.compile(r"\[(?:BOARD|think|thought)\(.*?\)?\]", re.DOTALL)
+_CLEAN_MODE_RE = re.compile(r"\[{1,2}\s*MODE\s*:\s*(?:SIMPLE|BOARD)\s*\]{1,2}", re.IGNORECASE)
+_CLEAN_MODE_ZH_RE = re.compile(r"模式\s*[:：]\s*(?:簡答|看板)")
+_CLEAN_BRACKET_SPEECH_RE = re.compile(r"\[{1,2}\s*(?:SPEECH|speech)\s*:\s*", re.IGNORECASE)
+_CLEAN_SPEECH_TAG_RE = re.compile(r"\[{1,2}\s*/?\s*(?:SPEECH|speech)(?::\s*)?\]{1,2}", re.IGNORECASE)
+_CLEAN_SPEECH_LINE_RE = re.compile(r"(?i)(?:^|[\r\n]+)\s*SPEECH\s*:\s*")
+_CLEAN_SPEECH_ZH_LINE_RE = re.compile(r"(?:^|[\r\n]+)\s*口語\s*[:：]\s*")
+_CLEAN_BOARD_TAG_RE = re.compile(r"\[{1,2}\s*/?\s*BOARD(?:_JSON)?(?::\s*)?\]{1,2}", re.IGNORECASE)
+_CLEAN_BOARD_OPEN_RE = re.compile(r"\[{1,2}\s*BOARD(?:_JSON)?\s*:\s*", re.IGNORECASE)
+_CLEAN_BOARD_LINE_RE = re.compile(r"(?i)(?:^|[\r\n]+)\s*BOARD(?:_JSON)?\s*:\s*")
+_CLEAN_END_RE = re.compile(r"\[{1,2}\s*/?\s*END\s*\]{1,2}", re.IGNORECASE)
+_SENTENCE_END_RE = re.compile(r"[。！？.!?]")
 FORMAT_RECOVERY_MESSAGE = "抱歉，剛剛的回覆格式異常，請再說一次。"
 FORMAT_RECOVERY_MESSAGES: dict[str, str] = {
     "zh-TW": FORMAT_RECOVERY_MESSAGE,
@@ -127,33 +157,31 @@ def clean_speech_text(text: str, is_board_mode: bool = False) -> str:
     if not text:
         return ""
     # Strip tool-call tags and reasoning
-    text = re.sub(r"<\|tool_call_start\|>.*?<\|tool_call_end\|>", "", text, flags=re.DOTALL)
-    text = re.sub(r"<\|tool_call_start\|>.*", "", text)
-    text = re.sub(r"<\|tool_call_end\|>", "", text)
-    text = re.sub(r"\[(?:BOARD|think|thought)\(.*?\)?\]", "", text, flags=re.DOTALL)
+    text = _CLEAN_TOOL_FULL_RE.sub("", text)
+    text = _CLEAN_TOOL_OPEN_RE.sub("", text)
+    text = _CLEAN_TOOL_CLOSE_RE.sub("", text)
+    text = _CLEAN_INLINE_CALL_RE.sub("", text)
 
     # Strip mode markers (both single and double brackets)
-    text = re.sub(r"\[{1,2}\s*MODE\s*:\s*(?:SIMPLE|BOARD)\s*\]{1,2}", "", text, flags=re.IGNORECASE)
-    text = re.sub(r"模式\s*[:：]\s*(?:簡答|看板)", "", text)
+    text = _CLEAN_MODE_RE.sub("", text)
+    text = _CLEAN_MODE_ZH_RE.sub("", text)
 
     # Track if text started with an open-bracket speech tag like [speech: ...
-    had_bracket_speech = bool(re.search(r"\[{1,2}\s*(?:SPEECH|speech)\s*:\s*", text, flags=re.IGNORECASE))
+    had_bracket_speech = bool(_CLEAN_BRACKET_SPEECH_RE.search(text))
 
     # Strip speech markers
-    text = re.sub(r"\[{1,2}\s*/?\s*(?:SPEECH|speech)(?::\s*)?\]{1,2}", "", text, flags=re.IGNORECASE)
-    text = re.sub(r"\[{1,2}\s*(?:SPEECH|speech)\s*:\s*", "", text, flags=re.IGNORECASE)
-    text = re.sub(r"(?i)(?:^|[\r\n]+)\s*SPEECH\s*:\s*", "\n", text)
-    text = re.sub(r"(?:^|[\r\n]+)\s*口語\s*[:：]\s*", "\n", text)
+    text = _CLEAN_SPEECH_TAG_RE.sub("", text)
+    text = _CLEAN_BRACKET_SPEECH_RE.sub("", text)
+    text = _CLEAN_SPEECH_LINE_RE.sub("\n", text)
+    text = _CLEAN_SPEECH_ZH_LINE_RE.sub("\n", text)
 
     # Strip board markers
-    text = re.sub(r"\[{1,2}\s*/?\s*BOARD(?:_JSON)?(?::\s*)?\]{1,2}", "", text, flags=re.IGNORECASE)
-    text = re.sub(r"\[{1,2}\s*BOARD(?:_JSON)?\s*:\s*", "", text, flags=re.IGNORECASE)
-    text = re.sub(r"(?i)(?:^|[\r\n]+)\s*BOARD(?:_JSON)?\s*:\s*", "\n", text)
-    text = re.sub(r"看板(?:資料)?\s*[:：]", "", text)
-    text = re.sub(r"資料\s*[:：]", "", text)
+    text = _CLEAN_BOARD_TAG_RE.sub("", text)
+    text = _CLEAN_BOARD_OPEN_RE.sub("", text)
+    text = _CLEAN_BOARD_LINE_RE.sub("\n", text)
 
     # Strip end markers
-    text = re.sub(r"\[{1,2}\s*/?\s*END\s*\]{1,2}", "", text, flags=re.IGNORECASE)
+    text = _CLEAN_END_RE.sub("", text)
 
     # If had [speech: ... and text ends with ], strip the matching ]
     if had_bracket_speech:
@@ -319,7 +347,7 @@ class ResponseProtocolParser:
         self._chinese_protocol = False
         self._partial_item_indices: set[int] = set()
         self._collected_items: list[BoardItem] = []
-        self._raw_payload_buffer = ""
+        self._held_bracket = ""
         self._structured_payload_suppressed = False
 
     @property
@@ -346,7 +374,7 @@ class ResponseProtocolParser:
                 return []
             self._board_speech_pending += text
             outputs = []
-            while end := re.search(r"[。！？.!?]", self._board_speech_pending):
+            while end := _SENTENCE_END_RE.search(self._board_speech_pending):
                 sentence = self._board_speech_pending[:end.end()]
                 self._board_speech_pending = self._board_speech_pending[end.end():]
                 outputs.extend(self._flush_board_summary(sentence))
@@ -369,23 +397,42 @@ class ResponseProtocolParser:
             guarded if self._board_summary_recovered else text, is_board_mode=True,
         )
 
+    def _find_board_tag(self):
+        board_m = BOARD_TAG_RE.search(self._buffer)
+        if board_m:
+            return board_m
+        if self._chinese_protocol:
+            return BOARD_TAG_ZH_RE.search(self._buffer)
+        return None
+
+    def _finish_speech(self) -> list[str]:
+        if self._held_bracket:
+            tail, self._held_bracket = self._held_bracket, ""
+            if not self._structured_payload_suppressed:
+                self._speech_accumulator += tail
+                if self.on_speech:
+                    self.on_speech(tail)
+                return [tail]
+        return self._recovery_if_needed()
+
     def _append_visible_speech(self, text: str, *, is_board_mode: bool) -> list[str]:
         """Emit visible speech while withholding raw JSON across stream chunks."""
-        text = clean_speech_text(text, is_board_mode=is_board_mode)
-        if not text or self._structured_payload_suppressed:
+        if self._structured_payload_suppressed:
             return []
-        combined = self._raw_payload_buffer + text
-        self._raw_payload_buffer = ""
-        raw_start = re.search(
-            r"(?:^|(?<=[\s。！？!?]))(?:```(?:json)?\s*)?(?:\{|\[(?!\[))",
-            combined,
-            flags=re.IGNORECASE,
-        )
-        if raw_start:
-            visible = combined[: raw_start.start()].rstrip()
-            self._raw_payload_buffer = combined[raw_start.start() :]
+        combined = clean_speech_text(self._held_bracket + text, is_board_mode=is_board_mode)
+        self._held_bracket = ""
+        if not combined:
+            return []
+        previous = self._speech_accumulator[-1:]
+        context = previous + combined
+        if raw_start := RAW_JSON_RE.search(context, len(previous)):
+            visible = context[len(previous):raw_start.start()].rstrip()
             self._structured_payload_suppressed = True
             logger.warning("Suppressed unmarked structured payload from visible reply")
+        elif pending := RAW_JSON_START_RE.search(context, len(previous)):
+            hold_at = pending.start() - len(previous)
+            visible = combined[:hold_at]
+            self._held_bracket = combined[hold_at:]
         else:
             visible = combined
         if not visible:
@@ -502,7 +549,7 @@ class ResponseProtocolParser:
         self._protocol_wrapped = True
         self._state = ParserState.IN_SPEECH
         self._structured_payload_suppressed = False
-        self._raw_payload_buffer = ""
+        self._held_bracket = ""
         self._notify_mode()
         self._buffer = rest
         speech_outputs.extend(self._process_board_mode_chunk(""))
@@ -512,11 +559,7 @@ class ResponseProtocolParser:
         """Parse the fixed speech/end framing for an AUTO SIMPLE answer."""
         self._buffer += chunk
         if self._state == ParserState.WAIT_SPEECH:
-            speech_m = re.search(
-                SPEECH_TAG_PATTERN,
-                self._buffer,
-                flags=re.IGNORECASE,
-            )
+            speech_m = _SPEECH_TAG_RE.search(self._buffer)
             if speech_m:
                 self._buffer = self._buffer[speech_m.end():].lstrip("\r\n ")
                 self._state = ParserState.IN_SPEECH
@@ -533,22 +576,17 @@ class ResponseProtocolParser:
                     ThinkFilter._prefix_overlap(self._buffer, TAG_SPEECH_ZH),
                     ThinkFilter._prefix_overlap(self._buffer, "口語:"),
                 )
-                if speech_overlap > 0:
-                    self._buffer = self._buffer[-speech_overlap:]
+                if speech_overlap >= len(self._buffer.strip()):
                     return []
                 self._state = ParserState.IN_SPEECH
-        board_m = BOARD_TAG_RE.search(self._buffer)
+        board_m = self._find_board_tag()
         if board_m:
             return self._promote_simple_to_board(board_m.start())
         board_overlap = self._board_tag_prefix_overlap(self._buffer)
         if self._state == ParserState.DONE:
             self._buffer = ""
             return []
-        end_m = re.search(
-            _bracket_tag(r"\s*/?\s*END\s*") + "|" + _bracket_tag(r"\s*/\s*SPEECH\s*"),
-            self._buffer,
-            flags=re.IGNORECASE,
-        )
+        end_m = _END_OR_CLOSE_SPEECH_RE.search(self._buffer)
         if end_m:
             text = self._buffer[:end_m.start()]
             self._buffer = self._buffer[end_m.end():]
@@ -572,7 +610,6 @@ class ResponseProtocolParser:
         self._buffer += chunk
         speech_outputs: list[str] = []
         speech_tag = TAG_SPEECH_ZH if self._chinese_protocol else TAG_SPEECH
-        board_tag = TAG_BOARD_ZH if self._chinese_protocol else TAG_BOARD
 
         while self._buffer:
             if self._state == ParserState.WAIT_SPEECH:
@@ -625,32 +662,16 @@ class ResponseProtocolParser:
                         break
 
             elif self._state == ParserState.IN_SPEECH:
-                pos = self._buffer.find(board_tag)
-                board_match_len = len(board_tag)
-                if pos == -1:
-                    # A double-bracket tag is incomplete until both closing
-                    # brackets arrive. Do not match its inner single tag.
-                    alt_pattern = re.compile(
-                        r"(?<!\[)(?:\[\[\s*BOARD(?:_JSON)?(?::\s*)?\]\]"
-                        r"|\[\s*BOARD(?:_JSON)?(?::\s*)?\])",
-                        re.IGNORECASE,
-                    )
-                    m = alt_pattern.search(self._buffer)
-                    if m:
-                        pos = m.start()
-                        board_match_len = len(m.group(0))
-
-                if pos != -1:
-                    speech_part = self._buffer[:pos]
+                if board_m := self._find_board_tag():
+                    speech_part = self._buffer[:board_m.start()]
                     speech_outputs.extend(self._append_speech(speech_part, is_board_mode=True))
                     speech_outputs.extend(self._flush_board_summary())
-                    self._buffer = self._buffer[pos + board_match_len:].lstrip("\r\n ")
+                    self._buffer = self._buffer[board_m.end():].lstrip("\r\n ")
                     self._state = ParserState.IN_BOARD
                     continue
 
                 # Check if buffer ends with a prefix of board tag
                 overlap = max(
-                    ThinkFilter._prefix_overlap(self._buffer, board_tag),
                     ThinkFilter._prefix_overlap(self._buffer, TAG_BOARD),
                     ThinkFilter._prefix_overlap(self._buffer, "[BOARD_JSON]"),
                     ThinkFilter._prefix_overlap(self._buffer, "[BOARD]"),
@@ -676,11 +697,7 @@ class ResponseProtocolParser:
                 pos = self._buffer.find(TAG_END)
                 end_len = len(TAG_END)
                 if pos == -1:
-                    alt_end = re.search(
-                        r"(?:\[{1,2}\s*/?\s*END\s*\]{1,2}|<\|tool_call_end\|>|\]\)|```\s*$)",
-                        self._buffer,
-                        flags=re.IGNORECASE,
-                    )
+                    alt_end = _ALT_END_RE.search(self._buffer)
                     if alt_end:
                         pos = alt_end.start()
                         end_len = len(alt_end.group(0))
@@ -732,7 +749,7 @@ class ResponseProtocolParser:
             if self._buffer:
                 text, self._buffer = self._buffer, ""
                 speech_outputs.extend(self._append_speech(text, is_board_mode=False))
-            speech_outputs.extend(self._recovery_if_needed())
+            speech_outputs.extend(self._finish_speech())
             return speech_outputs, self._board_payload
 
         for clean_text in clean_chunks:
@@ -772,7 +789,7 @@ class ResponseProtocolParser:
                 self._buffer = ""
             speech_outputs.extend(self._flush_board_summary())
 
-        speech_outputs.extend(self._recovery_if_needed())
+        speech_outputs.extend(self._finish_speech())
         return speech_outputs, self._board_payload
 
     def _parse_and_emit_board(self) -> None:

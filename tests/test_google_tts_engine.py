@@ -101,7 +101,7 @@ def test_factory_and_synthesize_fragment_emit_16khz_pcm_and_plain_text() -> None
         return _FakeResponse(200, {"audioContent": audio_b64})
 
     with patch.object(google_auth, "get_access_token", return_value="tok-123"), patch(
-        "src.tts.engines.google.requests.post", side_effect=_fake_post
+        "src.tts.engines.google.requests.Session.post", side_effect=_fake_post
     ):
         engine = create_tts_engine("googletts", cfg, parent)
         assert isinstance(engine, GoogleCloudTTS)
@@ -161,7 +161,7 @@ def test_txt_to_audio_uses_conversation_voice_fallback_when_ref_file_is_edge_def
         return _FakeResponse(200, {"audioContent": audio_b64})
 
     with patch.object(google_auth, "get_access_token", return_value="tok-tw"), patch(
-        "src.tts.engines.google.requests.post", side_effect=_fake_post
+        "src.tts.engines.google.requests.Session.post", side_effect=_fake_post
     ):
         engine = create_tts_engine("googletts", cfg, parent)
         engine.txt_to_audio(("你好，歡迎光臨！", {"welcome": True}))
@@ -199,7 +199,7 @@ def test_401_retry_clears_token_cache_and_retries_once() -> None:
 
     with patch.object(google_auth, "get_access_token", side_effect=_fake_get_token), patch.object(
         google_auth, "clear_token_cache"
-    ) as mock_clear, patch("src.tts.engines.google.requests.post", side_effect=_fake_post):
+    ) as mock_clear, patch("src.tts.engines.google.requests.Session.post", side_effect=_fake_post):
         engine = create_tts_engine("googletts", cfg, parent)
         engine.txt_to_audio(
             ("Retry test", {"turn_id": "turn-401", "generation": 1, "fragment_sequence": 0})
@@ -219,7 +219,7 @@ def test_chunk_guard_and_discard_uncommitted_and_empty_audio_handling() -> None:
     audio_b64 = _sine_wav_b64(0.24, 16000)
 
     with patch.object(google_auth, "get_access_token", return_value="tok"), patch(
-        "src.tts.engines.google.requests.post",
+        "src.tts.engines.google.requests.Session.post",
         return_value=_FakeResponse(200, {"audioContent": audio_b64}),
     ):
         engine = create_tts_engine("googletts", cfg, parent)
@@ -246,7 +246,7 @@ def test_chunk_guard_and_discard_uncommitted_and_empty_audio_handling() -> None:
         assert len(parent.frames) == 0
 
     with patch.object(google_auth, "get_access_token", return_value="tok"), patch(
-        "src.tts.engines.google.requests.post",
+        "src.tts.engines.google.requests.Session.post",
         return_value=_FakeResponse(200, {"audioContent": ""}),
     ):
         engine = create_tts_engine("googletts", cfg, parent)
@@ -414,7 +414,7 @@ def test_flush_talk_cancels_in_flight_synthesis() -> None:
         return _FakeResponse(200, {"audioContent": audio_b64})
 
     with patch.object(google_auth, "get_access_token", return_value="tok"), patch(
-        "src.tts.engines.google.requests.post", side_effect=_post_and_flush
+        "src.tts.engines.google.requests.Session.post", side_effect=_post_and_flush
     ):
         engine = create_tts_engine("googletts", cfg, parent)
         engine_holder.append(engine)

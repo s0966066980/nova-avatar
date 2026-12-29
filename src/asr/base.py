@@ -98,6 +98,20 @@ class BaseASR(ABC):
                     os.unlink(temp_audio_path)
                 except Exception as e:
                     logger.warning(f'[ASR] 清理臨時檔案失敗: {e}')
+
+    def transcribe_pcm(
+        self,
+        audio: "np.ndarray",
+        sample_rate: int = 16000,
+        *,
+        language: str | None = None,
+    ) -> Dict[str, Any]:
+        """Transcribe raw mono int16/float32 PCM without round-tripping through WAV files."""
+        import numpy as np
+
+        buf = BytesIO()
+        sf.write(buf, np.asarray(audio), sample_rate, format="WAV", subtype="PCM_16")
+        return self.transcribe(buf.getvalue(), language=language)
     
     def _save_temp_audio(self, audio_bytes: bytes) -> str:
         """

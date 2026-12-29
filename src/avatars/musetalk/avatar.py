@@ -344,12 +344,14 @@ def warm_up(batch_size,model):
     vae.decode_latents(pred_latents)
 
 def read_imgs(img_list):
-    frames = []
     logger.info('reading images...')
-    for img_path in tqdm(img_list):
-        frame = cv2.imread(img_path)
-        frames.append(frame)
-    return frames
+    if len(img_list) < 8:
+        return [cv2.imread(img_path) for img_path in img_list]
+    from concurrent.futures import ThreadPoolExecutor
+
+    workers = min(8, os.cpu_count() or 4)
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        return list(tqdm(pool.map(cv2.imread, img_list), total=len(img_list)))
 
 def __mirror_index(size, index):
     #size = len(self.coord_list_cycle)

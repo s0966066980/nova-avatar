@@ -11,6 +11,8 @@ from typing import Callable
 _CIRCUIT_OPEN_REPLIES = {
     "zh-TW": "我現在暫時無法回答，請稍後再試。",
     "en-US": "I cannot answer right now. Please try again in a moment.",
+    "ja-JP": "ただいまお答えできません。しばらくしてからもう一度お試しください。",
+    "ko-KR": "지금은 답변할 수 없습니다. 잠시 후 다시 시도해 주세요.",
 }
 
 

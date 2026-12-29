@@ -375,7 +375,7 @@ def test_fetch_llm_catalog_merges_cloud_models_and_strips_gemini_prefix(monkeypa
     assert model_names.count("gemini-2.5-flash") == 1
 
 
-def test_cloud_llm_ssrf_and_preset_base_url_isolation(monkeypatch):
+def test_cloud_llm_ssrf_and_preset_base_url_isolation(monkeypatch, tmp_path):
     import asyncio
     from src.llm.cloud_presets import validate_openai_base_url
 
@@ -440,6 +440,7 @@ def test_cloud_llm_ssrf_and_preset_base_url_isolation(monkeypatch):
     assert result["base_url"] == "https://api.openai.com/v1"
 
     # Preset-specific keys must never attach to non-matching hosts.
+    monkeypatch.setenv("NOVA_AVATAR_SECRETS_DIR", str(tmp_path))
     monkeypatch.delenv("NOVA_LLM_API_KEY", raising=False)
     status_mismatch = resolve_cloud_key_status(
         preset_id="openai",

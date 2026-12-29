@@ -170,3 +170,40 @@ test('stopping during microphone permission cancels only that attempt and permit
     for(const [n,d] of previous){if(d)Object.defineProperty(globalThis,n,d);else delete globalThis[n]}
   }
 })
+
+test('resumePlayback 在 NotAllowedError 時退回靜音播放並回報 blocked', async () => {
+  const previousDoc = Object.getOwnPropertyDescriptor(globalThis, 'document')
+  const states = []
+  let playCalls = 0
+  const video = {
+    srcObject: { id: 'stream-1' },
+    muted: false,
+    volume: 1,
+    paused: true,
+    async play() {
+      playCalls++
+      if (!this.muted) {
+        const err = new Error('Autoplay blocked')
+        err.name = 'NotAllowedError'
+        throw err
+      }
+      this.paused = false
+    }
+  }
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: { getElementById: (id) => (id === 'video' ? video : null) }
+  })
+  try {
+    const rtc = useWebRTC({ onPlaybackState: (s) => states.push(s) })
+    const ok = await rtc.resumePlayback()
+    assert.equal(ok, false)
+    assert.equal(playCalls, 2)
+    assert.equal(video.muted, true)
+    assert.equal(video.paused, false)
+    assert.deepEqual(states, ['blocked'])
+  } finally {
+    if (previousDoc) Object.defineProperty(globalThis, 'document', previousDoc)
+    else delete globalThis.document
+  }
+})

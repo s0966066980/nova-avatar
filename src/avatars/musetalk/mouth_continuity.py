@@ -8,10 +8,36 @@ media queue, or runs inference, so it cannot add latency to the audio master.
 """
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections import OrderedDict
+from collections.abc import Callable, Sequence
 
 import cv2
 import numpy as np
+
+
+class _LazyFrameCache:
+    """Compute and LRU-cache per-frame masks/descriptors on demand."""
+
+    def __init__(self, count: int, builder: Callable[[int], object], max_items: int = 16) -> None:
+        self._count = int(count)
+        self._builder = builder
+        self._max_items = max(1, int(max_items))
+        self._cache: OrderedDict[int, object] = OrderedDict()
+
+    def __len__(self) -> int:
+        return self._count
+
+    def __getitem__(self, index: int):
+        idx = index % self._count if self._count else index
+        cached = self._cache.get(idx)
+        if cached is not None:
+            self._cache.move_to_end(idx)
+            return cached
+        value = self._builder(idx)
+        self._cache[idx] = value
+        if len(self._cache) > self._max_items:
+            self._cache.popitem(last=False)
+        return value
 
 
 class MouthContinuityController:
@@ -52,8 +78,7 @@ class MouthContinuityController:
             int(closing_frames if settling_frames is None else settling_frames),
         )
         self._align_idle_return = bool(align_idle_return)
-        self._full_masks = tuple(self._build_full_mask(index) for index in range(len(masks)))
-        self._mouth_boxes = tuple(self._mouth_box(mask) for mask in self._full_masks)
+        self._full_masks = _LazyFrameCache(len(masks), self._build_full_mask)
         self.reset()
 
     def reset(self) -> None:
@@ -100,7 +125,7 @@ class MouthContinuityController:
             self._generation = generation
 
         mask = self._full_masks[index]
-        box = self._mouth_boxes[index]
+        box = self._mouth_box(mask)
         if mask.shape != target.shape[:2] or box is None:
             return target.copy()
 
@@ -225,10 +250,8 @@ class MouthContinuityController:
 
     @staticmethod
     def _mouth_box(mask: np.ndarray) -> tuple[int, int, int, int] | None:
-        ys, xs = np.nonzero(np.asarray(mask) > 0)
-        if not len(xs) or not len(ys):
-            return None
-        return int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
+        x, y, width, height = cv2.boundingRect((np.asarray(mask) > 0).astype(np.uint8))
+        return (x, y, x + width, y + height) if width and height else None
 
     def _align_previous_mouth(
         self,

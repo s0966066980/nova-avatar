@@ -433,7 +433,7 @@ def test_disabled_voice_input_does_not_load_asr_or_open_capture(monkeypatch):
     async def run():
         config = Config()
         config.vad.enabled = False
-        session = VoiceTurnSession(702, config, SimpleNamespace(flush_talk=lambda: None))
+        session = VoiceTurnSession(702, config, SimpleNamespace(flush_talk=lambda: None), presenter="stage")
         prepared = []
         monkeypatch.setattr(session, '_prepare_sync', lambda: prepared.append(True))
         try:

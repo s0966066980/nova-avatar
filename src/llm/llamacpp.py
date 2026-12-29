@@ -209,12 +209,13 @@ def server_status(host: str = "127.0.0.1", port: int = 8080) -> Dict[str, Any]:
             ok = 200 <= resp.status < 300
     except (urllib.error.URLError, TimeoutError, OSError):
         ok = False
+    binary = find_llama_server()
     return {
         "running": ok,
         "owned": _server_proc is not None and _server_proc.poll() is None,
         "loaded_model": _loaded_model,
         "base_url": openai_base_url(host, port),
-        "binary": str(find_llama_server()) if find_llama_server() else "",
+        "binary": str(binary) if binary else "",
     }
 
 

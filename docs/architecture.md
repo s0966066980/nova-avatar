@@ -29,10 +29,10 @@ flowchart LR
         RTC["WebRTC 音軌與事件通道"]
         Session["VoiceTurnSession<br/>輪次編排與輪次隔離"]
         VAD["Silero VAD<br/>發話邊界"]
-        STT["STT<br/>faster-whisper / FunASR"]
+        STT["STT<br/>faster-whisper"]
         Gate["語音輸入品質閘門"]
         LLM["LLM 服務<br/>回覆規則與回覆協定"]
-        TTS["TTS<br/>Edge TTS / Google Cloud TTS (雲端額度護欄)"]
+        TTS["TTS<br/>MagpieTTS / MeloTTS / Edge TTS / Google Cloud TTS"]
         Avatar["數位人渲染<br/>MuseTalk 即時嘴型"]
         Scene["演播場景合成<br/>綠幕色鍵去背與背景"]
     end
@@ -92,15 +92,9 @@ sequenceDiagram
 - **輪次提交**：輪次結束時，才把使用者發話與**已播回覆**寫入對話歷史，
   作為控制台靜態紀錄的唯一依據（[ADR-0010](adr/0010-console-rest-state-follows-turn-commit.md)）。
 
-### 兩種回覆方式
+### 回覆模式
 
-| 方式 | 行為 | 出廠預設 |
-| --- | --- | --- |
-| 舊有回覆模式 | 模型先產生完整回覆，再交付語音與播放 | 是（`reply_streaming.enabled: false`） |
-| 回覆語音串流 | 模型尚未寫完時，已形成**完整語意邊界**的**可播回覆片段**就持續交給語音合成 | 否，可在控制台開啟 |
-
-兩者共用相同的字幕、播放與錯誤恢復保證。回覆語音串流以回覆背壓控制延遲預算：
-待合成或待播放內容滿載時，先讓模型串流等待；持續滿載才在完整語意邊界終止。
+**回覆語音串流是唯一的回覆模式**：模型尚未寫完時，已形成**完整語意邊界**的**可播回覆片段**就持續交給語音合成。回覆背壓控制延遲預算：待合成或待播放內容滿載時先讓模型串流等待，持續滿載才在完整語意邊界終止。舊有的非串流模式（`reply_streaming.enabled: false`）已移除。
 
 ### 回答的呈現
 
@@ -108,12 +102,16 @@ sequenceDiagram
 **回覆協定**（模式標記與看板 JSON）由後端解析，語音、字幕與對話歷史只使用口語文字，
 看板項目另行顯示。詳見 [對話模型、角色與回覆規則](llm-reply-rules.md)。
 
-## 語音合成與雲端額度護欄
+## 語音合成引擎
 
 | 引擎 | 執行位置 | 說明 | 授權／限制 |
 | --- | --- | --- | --- |
+| `magpietts`（NVIDIA MagpieTTS） | 本機 GPU／C ABI（隔離 worker） | 357M 多語系串流合成（`NeMo-Speech.cpp`） | NVIDIA Open Model License |
+| `melotts`（MeloTTS） | 本機離線（`.venv-melotts` worker） | 四語系本機離線合成 | MIT |
 | `edgetts`（Edge TTS） | 雲端微軟端點 | 免金鑰、支援 `EdgeConnectionPool` 連線重用與四語系預設聲線 | `edge-tts` LGPLv3；線上服務條款僅限內部 POC（商用 Blocking） |
-| `googletts`（Google Cloud TTS） | 雲端 GCP REST v1（opt-in） | 伺服器端 `config/google_tts.env` Service Account JSON + JWT 換取 Token；依**雲端語音額度護欄**於請求前即時預扣字元並以 BigQuery Cloud Billing Export 向上對齊，剩餘 ≤ 20% 控制台預警、≤ 5% 依模型階級硬性停用（[ADR-0021](adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md)） | 須自備 GCP 專案與憑證並遵守 Google Cloud 條款 |
+| `googletts`（Google Cloud TTS） | 雲端 GCP REST v1（opt-in） | 伺服器端 `config/google_tts.env` Service Account JSON + JWT 換取 Token（本地額度護欄已於 2026-12-07 移除，見 [ADR-0021](adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md)） | 須自備 GCP 專案與憑證並遵守 Google Cloud 條款 |
+
+透過 `src/tts/router.py`（`LocaleRoutingTTS`）支援在設定中為特定舞台語系覆寫主引擎，執行期錯誤不靜默降級。
 
 ## 數位人呈現
 
@@ -142,11 +140,11 @@ MuseTalk 綠幕角色可在伺服器端做**綠幕色鍵去背**，再放到共�
 | 路徑 | 職責 |
 | --- | --- |
 | `src/server/` | aiohttp 服務、`session_guard.py`、`deferred_settings.py`、`voice_session.py`（單輪次會話）、`routes/`（WebRTC、聊天、設定、知識庫、附件、天氣、語音驗證、健康檢查） |
-| `src/server/reply_streaming/` | 回覆語音串流：片段切分、有界通道、媒體債務、重試、輪次與電路斷路器 |
+| `src/server/reply_streaming/` | 回覆語音串流：片段切分、重試、輪次狀態與電路斷路器 |
 | `src/vad/` | Silero 串流端點偵測與切句 |
 | `src/asr/` | 語音轉文字引擎：`whisper.py`（faster-whisper，CUDA 四語同步） |
 | `src/llm/` | LLM 服務、Owned llama-server 啟動與預熱、回覆規則、回覆協定解析、看板分流、歷史與 Context 用量 |
-| `src/tts/` | TTS 工廠、`pcm_emitter.py`、`edge_connection.py`、`google_auth.py`（JWT OAuth2）與 `engines/`（`edge.py`、`google.py`、`melo.py`） |
+| `src/tts/` | TTS 工廠、`router.py`（`LocaleRoutingTTS`）、`pcm_emitter.py`、`edge_connection.py`、`google_auth.py`（JWT OAuth2）與 `engines/`（`_neural_common.py`、`edge.py`、`google.py`、`melo.py`、`magpie.py`） |
 | `src/avatars/` | 數位人引擎工廠與目錄；`musetalk/`（含嘴型連續控制、可切換權重、臉部偵測器、TAESD 與 TensorRT 加速） |
 | `src/scene/` | 共用舞台背景，在數位人渲染執行緒之外解碼 |
 | `src/knowledge/` | 內嵌 Haystack + Qdrant 檢索服務、文件解析、EmbeddingSupervisor 與逐角色知識庫範圍設定 |
@@ -154,9 +152,8 @@ MuseTalk 綠幕角色可在伺服器端做**綠幕色鍵去背**，再放到共�
 | `src/weather/` | 中央氣象署天氣查詢與兩階段關鍵字／LLM 路由 |
 | `src/config/` | 設定載入、出廠預設與 `runtime_overrides.yaml` 執行期覆蓋持久化 |
 | `web/` | Vue 3 + Vite 控制台（`App.vue`、`SettingsPanel.vue`、`KnowledgeWorkbench.vue`、`KnowledgeSettings.vue`、`ProximityPreviewPanel.vue`）與 `stage.html` 獨立舞台 |
-| `tools/` | `skill-maintenance/` |
 | `config/` | **出廠預設設定**（`config_commercial.yaml`、`config_jetson*.yaml`）、執行期覆蓋（`runtime_overrides.yaml`、`knowledge_settings.yaml`）與憑證範本（`cwa.env.example`、`google_tts.env.example`、`llm.env.example`） |
-| `scripts/` | 依生命週期分組：`dev/`（`start-server.sh`、`start-jetson.sh`、`start-all.sh`）、`ops/`（`create_ssl_certs.sh`、`check-integration.py`、`check-cuda.py`、`setup-melotts.sh`、`fix-jetson-wheel-tags.py`）與 `workers/`（`melotts_worker.py`、`yolo_proximity_worker.py`） |
+| `scripts/` | 依生命週期分組：`dev/`（`start-server.sh`、`start-jetson.sh`、`start-all.sh`）、`ops/`（`create_ssl_certs.sh`、`check-integration.py`、`check-cuda.py`、`setup-melotts.sh`、`setup-magpie-tts.sh`、`fix-jetson-wheel-tags.py`）與 `workers/`（`melotts_worker.py`、`magpietts_worker.py`、`yolo_proximity_worker.py`） |
 | `data/` | 角色素材（`avatars/`）、背景（`backgrounds/`）與本機知識庫／Qdrant 索引（`knowledge/`，不入 Git） |
 
 ## 啟動與設定的層次

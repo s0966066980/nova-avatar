@@ -427,5 +427,59 @@ def test_apply_pending_drops_4xx_entry_and_continues_to_valid_entry(deferred_env
 
     assert applied == [{"v": 2}]
     assert ds.snapshot()["items"] == []
-    assert ds.snapshot()["error"] == ""
+    assert "無效項目" in ds.snapshot()["error"]
     assert json.loads(deferred_env.pending_path.read_text(encoding="utf-8")) == {}
+
+
+def test_apply_pending_skips_unknown_legacy_label_and_keeps_valid_item(deferred_env):
+    ds = deferred_env.module
+    applied = []
+
+    @ds.defer_when_connected("有效項目", lambda cfg: {})
+    async def good_handler(request):
+        applied.append(await request.json())
+        return web.json_response({"code": 0, "msg": "ok"})
+
+    deferred_env.pending_path.write_text(
+        json.dumps({"舊欄位": {"v": 0}, "有效項目": {"v": 9}}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    asyncio.run(ds.apply_pending())
+
+    assert applied == [{"v": 9}]
+    assert ds.snapshot()["items"] == []
+    assert "舊欄位" in ds.snapshot()["error"]
+
+
+def test_apply_pending_partial_apply_keeps_only_500_item_for_retry(deferred_env):
+    ds = deferred_env.module
+    calls = []
+    fail_second = True
+
+    @ds.defer_when_connected("第一項", lambda cfg: {})
+    async def first_handler(request):
+        calls.append(("first", await request.json()))
+        return web.json_response({"code": 0, "msg": "ok"})
+
+    @ds.defer_when_connected("第二項", lambda cfg: {})
+    async def second_handler(request):
+        calls.append(("second", await request.json()))
+        if fail_second:
+            return web.json_response({"code": -1, "msg": "boom"}, status=500)
+        return web.json_response({"code": 0, "msg": "ok"})
+
+    state.avatar_streams[1] = object()
+    assert asyncio.run(first_handler(_FakeRequest({"v": 1}))).status == 202
+    assert asyncio.run(second_handler(_FakeRequest({"v": 2}))).status == 202
+    state.avatar_streams.clear()
+
+    asyncio.run(ds.apply_pending())
+    assert calls == [("first", {"v": 1}), ("second", {"v": 2})]
+    assert ds.snapshot()["items"] == ["第二項"]
+    assert "第二項" in ds.snapshot()["error"]
+
+    fail_second = False
+    asyncio.run(ds.apply_pending())
+    assert calls == [("first", {"v": 1}), ("second", {"v": 2}), ("second", {"v": 2})]
+    assert ds.snapshot()["items"] == []
+    assert ds.snapshot()["error"] == ""

@@ -63,6 +63,7 @@ def postprocess_seg(
     conf_thres: float,
     original_size: tuple[int, int],
     max_det: int = 100,
+    target_class: int | None = None,
 ) -> dict[str, Any]:
     """Decode LibreGTRModel segmentation outputs to boxes, scores, classes, and masks."""
     out_logits = outputs["pred_logits"]
@@ -82,6 +83,8 @@ def postprocess_seg(
 
     boxes = box_cxcywh_to_xyxy(out_bbox)[query_idx]
     keep = topk_values >= conf_thres
+    if target_class is not None:
+        keep = keep & (class_idx == int(target_class))
     scores = topk_values[keep]
     class_idx = class_idx[keep]
     boxes = boxes[keep]
@@ -222,9 +225,13 @@ class GTRProximityEngine:
         h, w = frame_bgr.shape[:2]
         rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
 
+        use_amp = self.device.type == "cuda"
         seg_tensor = preprocess_seg_rgb(rgb, input_size=640).to(self.device)
-        seg_out = self.seg_model(seg_tensor)
-        decoded = postprocess_seg(seg_out, conf_thres=conf, original_size=(w, h))
+        with torch.autocast("cuda", dtype=torch.float16, enabled=use_amp):
+            seg_out = self.seg_model(seg_tensor)
+        decoded = postprocess_seg(
+            seg_out, conf_thres=conf, original_size=(w, h), target_class=0
+        )
 
         person_indices = [
             idx for idx, cls_id in enumerate(decoded["classes"]) if int(cls_id) == 0
@@ -234,7 +241,8 @@ class GTRProximityEngine:
 
         depth_chw, _ = preprocess_depth_numpy(rgb, input_size=640)
         depth_tensor = torch.from_numpy(depth_chw).unsqueeze(0).to(self.device)
-        depth_out = self.depth_model(depth_tensor)
+        with torch.autocast("cuda", dtype=torch.float16, enabled=use_amp):
+            depth_out = self.depth_model(depth_tensor)
         depth_meters = postprocess_depth_meters(depth_out, original_size=(w, h))
 
         detections: list[dict[str, Any]] = []

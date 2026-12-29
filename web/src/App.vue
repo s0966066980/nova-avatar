@@ -1093,7 +1093,9 @@ const handleStartConnection = async () => {
   } catch (error) {
     if (attempt !== connectionAttempt || error.name === 'AbortError') return
     console.error('連線失敗:', error)
-    connectionStatus.value = 'disconnected'
+    if (!(error.retryable && connectionStatus.value === 'reconnecting')) {
+      connectionStatus.value = 'disconnected'
+    }
     showNotification(t('notifications.connectFailed'), 'error')
   }
 }

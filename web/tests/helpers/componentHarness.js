@@ -5,19 +5,28 @@ import { readFileSync } from 'node:fs'
 import { parse, compileScript, compileTemplate } from '@vue/compiler-sfc'
 import { createRenderer, h, nextTick, reactive } from 'vue'
 
+const compiledCache = new Map()
+
 // Compile the real Vue component and render it in memory. No browser or extra
 // test dependencies are needed to exercise event handlers and async state.
 export async function loadComponent(url, stubs = {}, { inlineTemplate = true } = {}) {
-  const { descriptor } = parse(readFileSync(url, 'utf8'), { filename: url.pathname })
-  const script = compileScript(descriptor, { id: url.pathname, inlineTemplate, templateOptions: { compilerOptions: { hoistStatic: false } } })
-  let source = script.content
-  if (!inlineTemplate) {
-    const template = compileTemplate({ id: url.pathname, source: descriptor.template.content,
-      compilerOptions: { bindingMetadata: script.bindings, hoistStatic: false } })
-    if (template.errors.length) throw new Error(template.errors.join('\n'))
-    source = source.replace('export default', 'const component =') + '\n' +
-      template.code.replace('export function render', 'function render') + '\ncomponent.render = render; return component;'
+  const cacheKey = `${url.href}::${inlineTemplate ? 'inline' : 'split'}`
+  let compiled = compiledCache.get(cacheKey)
+  if (!compiled) {
+    const { descriptor } = parse(readFileSync(url, 'utf8'), { filename: url.pathname })
+    const script = compileScript(descriptor, { id: url.pathname, inlineTemplate, templateOptions: { compilerOptions: { hoistStatic: false } } })
+    let source = script.content
+    if (!inlineTemplate) {
+      const template = compileTemplate({ id: url.pathname, source: descriptor.template.content,
+        compilerOptions: { bindingMetadata: script.bindings, hoistStatic: false } })
+      if (template.errors.length) throw new Error(template.errors.join('\n'))
+      source = source.replace('export default', 'const component =') + '\n' +
+        template.code.replace('export function render', 'function render') + '\ncomponent.render = render; return component;'
+    }
+    compiled = source
+    compiledCache.set(cacheKey, compiled)
   }
+  let source = compiled
   const importModule = async specifier => {
     if (stubs[specifier]) return { ...stubs[specifier], [Symbol.toStringTag]: 'Module' }
     return import(specifier.startsWith('.') ? new URL(specifier, url).href : specifier)

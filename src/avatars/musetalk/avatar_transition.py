@@ -11,6 +11,7 @@ from typing import Sequence
 import cv2
 import numpy as np
 
+from src.avatars.musetalk.mouth_continuity import _LazyFrameCache
 from src.utils.logging import logger
 
 
@@ -49,8 +50,12 @@ class AvatarTransitionController:
         self.micro_crossfade_frames = max(0, int(micro_crossfade_frames))
         self.micro_crossfade_fullframe_max_diff = float(micro_crossfade_fullframe_max_diff)
         self.opening_frames = max(1, int(opening_frames))
-        self._full_masks = tuple(self._build_full_mask(i) for i in range(len(self._source_frames)))
-        self._source_pose_descriptors = tuple(self._descriptor(f, i) for i, f in enumerate(self._source_frames))
+        self._full_masks = _LazyFrameCache(len(self._source_frames), self._build_full_mask)
+        # Built lazily on first use: avoids 0.4-1.7 s stalls during /offer and switches.
+        self._source_pose_descriptors = _LazyFrameCache(
+            len(self._source_frames),
+            lambda i: self._descriptor(self._source_frames[i], i),
+        )
         self._lock = RLock()
         self.reset()
 
@@ -58,7 +63,7 @@ class AvatarTransitionController:
         with self._lock:
             self.state = TransitionState.IDLE
             self._previous_is_speech = False
-            self._previous_output = self._last_speech_frame = self._crossfade_origin = None
+            self._last_speech_frame = self._crossfade_origin = None
             self._last_speech_index = self._last_source_index = None
             self._playback_direction = 1
             self._settling_step = self._settling_total = self._crossfade_step = 0
@@ -70,7 +75,7 @@ class AvatarTransitionController:
     def _reset_visual_transition(self) -> None:
         self.state = TransitionState.IDLE
         self._previous_is_speech = False
-        self._previous_output = self._last_speech_frame = self._crossfade_origin = None
+        self._last_speech_frame = self._crossfade_origin = None
         self._last_speech_index = None
         self._settling_step = self._settling_total = self._crossfade_step = 0
         self._planned_idle_index = self._planned_idle_offset = self._planned_match_score = None
@@ -96,7 +101,7 @@ class AvatarTransitionController:
                     logger.info("[AvatarTransition] transition cancelled by new speech")
                 self.state = TransitionState.SPEAKING
                 self._last_speech_frame, self._last_speech_index = output.copy(), index
-                self._previous_output, self._previous_is_speech = output.copy(), True
+                self._previous_is_speech = True
                 return output
             if self._previous_is_speech:
                 planned, candidate, score = self._plan_idle_return(
@@ -121,7 +126,7 @@ class AvatarTransitionController:
                         logger.info("[AvatarTransition] SETTLING -> CROSSFADING")
                     else:
                         self.state = TransitionState.IDLE
-            self._previous_is_speech, self._previous_output = False, output.copy()
+            self._previous_is_speech = False
             return output
 
     def _mouth(self, frame, index, speech, eventpoint, transition_frames=None):

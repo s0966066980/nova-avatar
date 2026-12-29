@@ -848,11 +848,11 @@ class EdgeTTSSilenceTests(unittest.TestCase):
 
 class EdgeTTSStreamingTests(unittest.TestCase):
     @staticmethod
-    def _mp3_fixture() -> bytes:
+    def _mp3_fixture(tone_seconds: float = 0.30) -> bytes:
         import av
 
         sample_rate = 24000
-        tone_samples = int(sample_rate * 0.30)
+        tone_samples = int(sample_rate * tone_seconds)
         tone = (
             np.sin(2 * np.pi * 440 * np.arange(tone_samples) / sample_rate)
             * 8000
@@ -898,7 +898,7 @@ class EdgeTTSStreamingTests(unittest.TestCase):
             def put_audio_frame(self, _frame, _eventpoint):
                 first_pcm.set()
 
-        payload = self._mp3_fixture()
+        payload = self._mp3_fixture(0.95)
 
         class SlowEndingCommunicate:
             def __init__(self, *_args):
@@ -1001,7 +1001,7 @@ class EdgeTTSStreamingTests(unittest.TestCase):
             def put_audio_frame(self, frame, eventpoint):
                 self.frames.append((frame.copy(), dict(eventpoint)))
 
-        payload = self._mp3_fixture()
+        payload = self._mp3_fixture(1.2)
 
         class PartialTimeoutCommunicate:
             async def stream(self):
@@ -1043,7 +1043,7 @@ class EdgeTTSStreamingTests(unittest.TestCase):
             def put_audio_frame(self, frame, eventpoint):
                 self.frames.append((frame.copy(), dict(eventpoint)))
 
-        payload = self._mp3_fixture()
+        payload = self._mp3_fixture(1.2)
 
         class PartialTimeoutCommunicate:
             async def stream(self):
@@ -1127,7 +1127,10 @@ class EdgeTTSStreamingTests(unittest.TestCase):
         from src.server.reply_streaming.channel import PlayableFragment
         from src.server.reply_streaming.retry import RetryBudget
         from src.server.reply_streaming.turn import TurnContext
-        from src.tts.engines.edge import EDGE_INITIAL_STREAM_TIMEOUT_SECONDS
+        from src.tts.engines.edge import (
+            EDGE_INITIAL_STREAM_TIMEOUT_SECONDS,
+            EDGE_TURN_RETRY_WAIT_SECONDS,
+        )
 
         class Parent:
             def put_audio_frame(self, _frame, _eventpoint):
@@ -1169,7 +1172,7 @@ class EdgeTTSStreamingTests(unittest.TestCase):
 
         self.assertEqual(
             timeouts,
-            [EDGE_INITIAL_STREAM_TIMEOUT_SECONDS, 1.0],
+            [EDGE_INITIAL_STREAM_TIMEOUT_SECONDS, EDGE_TURN_RETRY_WAIT_SECONDS],
         )
 
     def test_default_retry_allows_a_slow_edge_first_byte(self):

@@ -64,31 +64,58 @@ def _decode_text(data: bytes) -> str:
 
 
 def _parse_pdf(data: bytes) -> str:
+    pdf = None
     try:
-        reader = PdfReader(io.BytesIO(data))
-        pages: list[str] = []
-        for page in reader.pages:
-            extracted = (page.extract_text() or "").strip()
-            if extracted:
-                pages.append(extracted)
+        try:
+            import pypdfium2 as pdfium
+
+            pdf = pdfium.PdfDocument(data)
+            pages: list[str] = []
+            for idx in range(len(pdf)):
+                page = pdf[idx]
+                textpage = None
+                try:
+                    textpage = page.get_textpage()
+                    extracted = (textpage.get_text_range() or "").strip()
+                    if extracted:
+                        pages.append(extracted)
+                finally:
+                    if textpage is not None:
+                        textpage.close()
+                    page.close()
+        except ImportError:
+            reader = PdfReader(io.BytesIO(data))
+            pages = [
+                extracted
+                for page in reader.pages
+                if (extracted := (page.extract_text() or "").strip())
+            ]
     except Exception as exc:
         raise DocumentParseError(f"PDF 解析失敗：{type(exc).__name__}") from exc
+    finally:
+        if pdf is not None:
+            pdf.close()
     return "\n\n".join(pages).strip()
 
 
 def _parse_docx(data: bytes) -> str:
     try:
+        from docx.table import Table
+        from docx.text.paragraph import Paragraph
+
         doc = DocxDocument(io.BytesIO(data))
         parts: list[str] = []
-        for paragraph in doc.paragraphs:
-            text = paragraph.text.strip()
-            if text:
-                parts.append(text)
-        for table in doc.tables:
-            for row in table.rows:
-                cells = [cell.text.strip() for cell in row.cells if cell.text.strip()]
-                if cells:
-                    parts.append(" | ".join(cells))
+        for child in doc.element.body.iterchildren():
+            tag = child.tag.rsplit("}", 1)[-1]
+            if tag == "p":
+                text = Paragraph(child, doc).text.strip()
+                if text:
+                    parts.append(text)
+            elif tag == "tbl":
+                for row in Table(child, doc).rows:
+                    cells = [cell.text.strip() for cell in row.cells if cell.text.strip()]
+                    if cells:
+                        parts.append(" | ".join(cells))
     except Exception as exc:
         raise DocumentParseError(f"DOCX 解析失敗：{type(exc).__name__}") from exc
     return "\n\n".join(parts).strip()

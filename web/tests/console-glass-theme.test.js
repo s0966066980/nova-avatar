@@ -219,7 +219,6 @@ test('console-glass.css scopes glass rules under #app, blurs only navbar, and is
   assert.match(glass, /\.settings-sidebar-rail\s*\{[^}]*border-radius:\s*var\(--radius-lg\)/)
   assert.match(glass, /\.settings-fixed-footer\s*\{[^}]*border-radius:\s*30px/)
   assert.match(glass, /\.settings-subtabs-bar/)
-  assert.match(glass, /\.role-segs/)
   assert.match(glass, /width:\s*18px;\s*height:\s*18px/)
   assert.match(glass, /border-radius:\s*99px/)
 

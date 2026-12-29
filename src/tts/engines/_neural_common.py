@@ -43,3 +43,16 @@ def resample_pcm(
         x_new = np.linspace(0.0, 1.0, num=out_len, endpoint=False)
         out = np.interp(x_new, x_old, arr).astype(np.float32)
     return np.ascontiguousarray(np.clip(out, -1.0, 1.0), dtype=np.float32)
+
+
+def read_exact(stream, expected_bytes: int, *, label: str = "Worker") -> bytes:
+    """Read an exact byte count from a subprocess stdout stream."""
+    if expected_bytes <= 0:
+        return b""
+    buf = bytearray()
+    while len(buf) < expected_bytes:
+        chunk = stream.read(expected_bytes - len(buf))
+        if not chunk:
+            raise RuntimeError(f"{label} closed pipe mid-frame")
+        buf.extend(chunk)
+    return bytes(buf)

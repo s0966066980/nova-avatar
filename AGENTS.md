@@ -19,7 +19,7 @@ This repository uses a single-context domain-doc layout. See `docs/agents/domain
 
 ### Local skill maintenance
 
-For updates to installed skills, see [local skill maintenance](tools/skill-maintenance/README.md).
+*(Removed in C10 slimming; maintained outside this repository at `~/.codex/tools/skill-maintenance/`.)*
 
 ## Rebranding and source attribution
 

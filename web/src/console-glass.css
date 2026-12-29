@@ -1,10 +1,9 @@
 /* Copyright (c) 2026 HongXian0903
  * SPDX-License-Identifier: Apache-2.0
  *
- * 控制台的玻璃外觀：半透明面板浮在固定光暈上，按鈕是膠囊，切換是分段。
- * 色彩與圓角 token 在 console-prototype.css，版面配置也在那裡；這裡只管元件長相。
- * 規則都包在 #app 內，才會優先於各元件的 scoped 樣式。
- * 面板不做 backdrop-filter（省 GPU），只有浮在其他內容上的導覽列才模糊。
+ * 控制台玻璃外觀：半透明面板浮在固定光暈上，按鈕是膠囊，切換是分段。
+ * 色彩、圓角 token 與版面配置位於 console-prototype.css；規則皆包在 #app 內以覆寫 scoped 樣式。
+ * 僅浮於內容上方的導覽列啟用 backdrop-filter（省 GPU）。
  */
 ::selection { background: light-dark(#b9ceff, #4a5f8a) }
 
@@ -33,9 +32,9 @@
   .studio-chat-panel, .studio-stage-panel {
     background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-1);
   }
-  .chat-sub-toolbar, .stage-sub-header, .stage-dock-footer, .studio-input-dock, .quick-chips-row, .role-console-controls { background: none; border: 0 }
+  .chat-sub-toolbar, .stage-sub-header, .stage-dock-footer, .studio-input-dock, .quick-chips-row { background: none; border: 0 }
   .chat-sub-toolbar { padding: 14px 18px 8px }
-  .role-console-controls, .quick-chips-row { padding: 4px 18px 6px }
+  .quick-chips-row { padding: 4px 18px 6px }
   .stage-sub-header { padding: 16px 18px 10px; font-size: 16px; font-weight: 600 }
   .stage-dock-footer { padding: 10px 18px 16px }
   .studio-input-dock { padding: 8px 18px 16px }
@@ -54,12 +53,6 @@
 
   .bubble-card { border-radius: 18px; font-size: 14px }
   .bubble-avatar { border-radius: 50% }
-  .inline-board-preview { border: 0; border-radius: 12px }
-  .num-tag { border-radius: 99px; padding: 1px 7px; font-size: 11px }
-  .chip-item { padding: 4px 12px }
-  .chip-item:hover { background: var(--bg-hover); border-color: var(--border); color: var(--text) }
-  .chip-item.board-chip { color: var(--text-2); border-color: var(--border) }
-  .chip-item.board-chip i { color: var(--ok) }
   .studio-input-dock .conversation-composer { padding: 2px; border: 0; background: none }
   .studio-input-dock .conversation-composer textarea { border-radius: var(--radius-md); padding: 10px 14px }
 
@@ -78,19 +71,13 @@
   .rail-nav-item.active { background: var(--bg-hover); color: var(--text); font-weight: 600 }
   .rail-nav-item.active::before { content: none }
   .rail-nav-item.active i { color: var(--brand) }
-  .rail-status { padding: 12px 18px 16px }
-  .rail-status-title { font-weight: 500; letter-spacing: 0 }
-  .rail-status-list { padding: 0 }
   .settings-subtabs-header {
     margin: 0 4px 12px; padding: 12px 18px; background: var(--bg-surface);
     border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-1);
   }
   .settings-pillar-title i { color: var(--brand) }
   .settings-content-scroll { padding: 0 4px }
-  .settings-category-panel, .settings-column, .stage-settings { gap: 12px }
-  .role-page-title { padding-left: 6px }
-  .role-page-title p, .role-status { color: var(--text-2) }
-  .role-page-title h2, .page-heading h2 { font-size: 26px; font-weight: 600; line-height: 1.3 }
+  .settings-category-panel { gap: 12px }
   .settings-fixed-footer {
     background: var(--bg-surface); border: 1px solid var(--border); border-radius: 30px;
     margin: 12px 4px 0; width: auto; padding: 0 18px; box-shadow: var(--shadow-1);
@@ -100,89 +87,67 @@
     background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
     box-shadow: var(--shadow-1); padding: 16px 18px; gap: 12px;
   }
-  .card-title-row, .kw-card-head, .rc-card-head, .rc-ed-head { border-bottom: 0 }
+  .card-title-row, .kw-card-head { border-bottom: 0 }
   .card-title-row { padding-bottom: 4px }
-  .card-title-text, .kw-card-head h3, .rc-card-head h3, .kw-title-line h2, .preview-title, .card-title { font-size: 16px; font-weight: 600 }
-  :is(.card-title-text, .kw-card-head h3, .rc-card-head h3, .kw-title-line h2, .preview-title, .kw-section h4, .rc-section-title, .rc-sub-title, .rc-block-head) > i { color: var(--text-3) }
+  .card-title-text, .kw-card-head h3, .kw-title-line h2, .preview-title, .card-title { font-size: 16px; font-weight: 600 }
+  :is(.card-title-text, .kw-card-head h3, .kw-title-line h2, .preview-title, .kw-section h4) > i { color: var(--text-3) }
   .field-main-label { font-size: 14px; font-weight: 500 }
-  :is(.rail-desc, .field-sub-hint, .card-footnote, .opt-detail, .avatar-specs-txt, .kw-kpis dt, .kw-kv-grid dt, .kw-model-specs dt, .kw-model-file, .role-message-label) { font-size: 12px }
+  :is(.rail-desc, .field-sub-hint, .opt-detail, .avatar-specs-txt, .kw-kpis dt, .kw-kv-grid dt, .kw-model-specs dt, .kw-model-file) { font-size: 12px }
   .kw-hero { padding: 14px 18px; gap: 10px }
   .kw-subnav-row { border-top: 0; padding-top: 0 }
   .kw-kpis > div, .kw-kv-grid > div, .kw-model-specs > div { border: 0; background: var(--bg-raised) }
   .kw-kpis dd { font-size: 18px; font-weight: 600 }
 
-  /* 清單面板：整列可選，選取用亮底 */
-  .role-layout { gap: 12px }
-  .role-card, .profile-context, .schedule-fields, .status-row, .mode-help, .greeting-main { border-color: var(--border); border-radius: var(--radius-lg); box-shadow: inset 0 1px var(--shine) }
-  .role-card { padding: 16px 18px }
-  .role-list { padding: 14px 10px 10px; gap: 2px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-surface); box-shadow: var(--shadow-1) }
-  .role-list h3 { padding: 0 6px; margin-bottom: 8px }
-  .role-list > p { padding: 0 6px }
-  .role-list .role-choice { padding: 8px 12px; gap: 2px; border-color: transparent; border-radius: var(--radius-md); background: none; white-space: normal; justify-content: stretch }
-  .role-list .role-choice:hover:not(:disabled) { background: var(--bg-raised) }
-  .role-list .role-choice[aria-pressed=true] { border-color: transparent; background: var(--bg-hover) }
-  .rc-slot, .kw-dataset-item { border-color: transparent; background: none }
-  .rc-slot:hover, .kw-dataset-item:hover { background: var(--bg-raised) }
-  .rc-slot[aria-current=true], .kw-dataset-item.selected { border-color: transparent; background: var(--bg-hover); box-shadow: none }
-  .rc-slot.empty { border-color: var(--border-strong) }
-  .role-choice ~ button:not(.role-choice) { margin-top: 6px }
-  /* 小標籤也會落在選取列的亮底上，所以用井色底而不是半透明色底 */
-  :is(.rc-chip, .rc-mini, .rc-count, .status-chip, .kw-source-badge, .kw-engine-badge, .kw-tab-badge, .role-seg-count, .num-tag) { background: var(--bg-input) }
-  :is(.kw-tab-badge, .role-seg-count) { background: var(--bg-solid) }
-  .rc-col + .rc-col { background: none }
-  .rc-block, .rc-trans, .rc-cand, details.rc-adv, .quality-box { background: var(--bg-raised); border-radius: 18px }
-  .quality-box { padding: 4px 18px 8px }
+  .kw-dataset-item { border-color: transparent; background: none }
+  .kw-dataset-item:hover { background: var(--bg-raised) }
+  .kw-dataset-item.selected { border-color: transparent; background: var(--bg-hover); box-shadow: none }
+  :is(.status-chip, .kw-source-badge, .kw-engine-badge, .kw-tab-badge) { background: var(--bg-input) }
+  .kw-tab-badge { background: var(--bg-solid) }
 
   /* ── 按鈕：膠囊 ── */
-  :is(.sample-btn, .btn-secondary, .btn-danger, .btn-stage-sub, .btn-voice-push, .btn-send-main, .btn-apply-primary, .btn-restore-gray, .btn-retry, .kw-btn, .rc-btn:not(.link),
-    .role-settings button, .idle-greeting-settings button, .greeting-editor button, .profile-editor button, .rag-editor button, .cloud-model-actions button, .icon-button, .preset-button, .history-actions button, .run-button):not(.role-choice, .primary, .btn-apply-primary, .btn-send-main, .run-button, .profile-sections button) {
+  :is(.sample-btn, .btn-secondary, .btn-danger, .btn-stage-sub, .btn-voice-push, .btn-send-main, .btn-apply-primary, .btn-restore-gray, .btn-retry, .kw-btn,
+    .rag-editor button, .icon-button, .preset-button, .history-actions button, .run-button):not(.primary, .btn-apply-primary, .btn-send-main, .run-button) {
     background: var(--bg-raised); border: 1px solid var(--border); color: var(--text); font-weight: 400;
   }
-  :is(.sample-btn, .btn-secondary, .btn-danger, .btn-stage-primary, .btn-stage-sub, .btn-voice-push, .btn-send-main, .btn-apply-primary, .btn-restore-gray, .btn-retry, .kw-btn, .rc-btn:not(.link),
-    .role-settings button, .idle-greeting-settings button, .greeting-editor button, .profile-editor button, .rag-editor button, .cloud-model-actions button, .icon-button, .preset-button, .history-actions button, .run-button,
-    .studio-input-dock .conversation-composer button):not(.role-choice, .profile-sections button) {
+  :is(.sample-btn, .btn-secondary, .btn-danger, .btn-stage-primary, .btn-stage-sub, .btn-voice-push, .btn-send-main, .btn-apply-primary, .btn-restore-gray, .btn-retry, .kw-btn,
+    .rag-editor button, .icon-button, .preset-button, .history-actions button, .run-button,
+    .studio-input-dock .conversation-composer button) {
     min-height: 36px; padding: 5px 16px; border-radius: 99px; font-size: 14px; white-space: nowrap;
   }
-  :is(.sample-btn, .btn-secondary, .btn-stage-sub, .btn-voice-push, .btn-restore-gray, .btn-retry, .kw-btn, .rc-btn, .role-settings button, .idle-greeting-settings button):not(.primary, .role-choice, .link, .profile-sections button):hover:not(:disabled) { background: var(--bg-hover); border-color: var(--border); color: var(--text) }
+  :is(.sample-btn, .btn-secondary, .btn-stage-sub, .btn-voice-push, .btn-restore-gray, .btn-retry, .kw-btn):not(.primary, .link):hover:not(:disabled) { background: var(--bg-hover); border-color: var(--border); color: var(--text) }
   :is(.primary, .btn-apply-primary, .btn-send-main, .btn-stage-primary, .run-button):is(button):not(.connected-state) { background: var(--brand); border: 1px solid var(--brand); color: var(--on-brand); font-weight: 600 }
   :is(.primary, .btn-apply-primary, .btn-send-main, .btn-stage-primary, .run-button):is(button):not(.connected-state):hover:not(:disabled) { background: var(--brand-hover) }
-  :is(.btn-danger, .kw-btn.danger, .rc-btn.danger, .btn-stage-sub.connected-state, .btn-stage-primary.connected-state) { background: var(--bg-input) !important; border-color: var(--danger); color: var(--danger) }
-  .rc-btn.danger-solid { background: var(--danger) !important; color: var(--on-danger) }
-  .rc-btn.ghost { background: none; border-color: transparent }
-  :is(.kw-btn.small, .rc-btn.sm, .preset-button) { min-height: 32px; padding: 3px 12px; font-size: 13px }
+  :is(.btn-danger, .kw-btn.danger, .btn-stage-sub.connected-state, .btn-stage-primary.connected-state) { background: var(--bg-input) !important; border-color: var(--danger); color: var(--danger) }
+  :is(.kw-btn.small, .preset-button) { min-height: 32px; padding: 3px 12px; font-size: 13px }
   .btn-voice-push.active-listening { background: var(--danger); border-color: var(--danger); color: var(--on-danger) }
   .studio-input-dock .conversation-composer button { background: var(--bg-raised); border: 1px solid var(--border); min-width: 0 }
   .studio-input-dock .conversation-composer .composer-send { border-color: var(--brand); padding-inline: 22px }
   button:disabled { opacity: .55 }
 
   /* ── 分段切換 ── */
-  .mode-pills-wrap, .settings-subtabs-bar, .role-segs, .kw-subtabs, .profile-sections { display: inline-flex; gap: 2px; padding: 3px; border: 0; border-radius: 22px; background: var(--bg-sunken); width: fit-content; max-width: 100% }
-  :is(.mode-pill-btn, .settings-subtab-btn, .role-segs button, .kw-subtabs button, .role-settings .profile-sections button) { min-height: 32px; padding: 4px 14px; border: 0; border-radius: 99px; background: none; color: var(--text-3); font-size: 14px; font-weight: 400 }
-  :is(.mode-pill-btn, .settings-subtab-btn, .role-segs button, .kw-subtabs button, .role-settings .profile-sections button):hover:not(:disabled) { background: var(--bg-raised); color: var(--text) }
-  :is(.mode-pill-btn.active, .settings-subtab-btn.active, .role-segs button[aria-selected=true], .role-segs button[aria-pressed=true], .kw-subtabs button[aria-selected=true], .role-settings .profile-sections button[aria-pressed=true]),
-  :is(.mode-pill-btn.active, .settings-subtab-btn.active, .role-segs button[aria-selected=true], .role-segs button[aria-pressed=true], .kw-subtabs button[aria-selected=true], .role-settings .profile-sections button[aria-pressed=true]):hover:not(:disabled) { background: var(--brand); color: var(--on-brand); font-weight: 600; box-shadow: none }
-  .profile-sections { margin-top: 0; background: light-dark(#e4e8f2, #11141d) }
-  .profile-section { padding-top: 16px }
-  .profile-section h3 { font-size: 16px; font-weight: 600 }
+  .mode-pills-wrap, .settings-subtabs-bar, .kw-subtabs { display: inline-flex; gap: 2px; padding: 3px; border: 0; border-radius: 22px; background: var(--bg-sunken); width: fit-content; max-width: 100% }
+  :is(.mode-pill-btn, .settings-subtab-btn, .kw-subtabs button) { min-height: 32px; padding: 4px 14px; border: 0; border-radius: 99px; background: none; color: var(--text-3); font-size: 14px; font-weight: 400 }
+  :is(.mode-pill-btn, .settings-subtab-btn, .kw-subtabs button):hover:not(:disabled) { background: var(--bg-raised); color: var(--text) }
+  :is(.mode-pill-btn.active, .settings-subtab-btn.active, .kw-subtabs button[aria-selected=true]),
+  :is(.mode-pill-btn.active, .settings-subtab-btn.active, .kw-subtabs button[aria-selected=true]):hover:not(:disabled) { background: var(--brand); color: var(--on-brand); font-weight: 600; box-shadow: none }
 
   /* ── 表單 ── */
   :is(input:not([type=checkbox], [type=radio], [type=range], [type=file]), select, textarea) { background-color: var(--bg-input); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); min-height: 38px; padding: 6px 12px; font-size: 14px }
   :is(input, select, textarea):focus { box-shadow: none }
   ::placeholder { color: var(--text-3); opacity: 1 }
-  input:is([type=checkbox], [type=radio]):not(.std-switch input, .rc-switch input) {
+  input:is([type=checkbox], [type=radio]):not(.std-switch input) {
     appearance: none; flex: none; display: inline-grid; place-content: center; width: 18px; height: 18px; min-height: 0; padding: 0;
     border: 1px solid var(--border-strong); border-radius: 6px; background: var(--bg-input); cursor: pointer;
   }
   input[type=radio] { border-radius: 50% !important }
-  input:is([type=checkbox], [type=radio]):not(.std-switch input, .rc-switch input):checked { background: var(--brand); border-color: var(--brand) }
-  input[type=checkbox]:not(.std-switch input, .rc-switch input):checked::before { content: ""; width: 9px; height: 5px; margin-top: -2px; border: solid var(--on-brand); border-width: 0 0 2px 2px; rotate: -45deg }
+  input:is([type=checkbox], [type=radio]):not(.std-switch input):checked { background: var(--brand); border-color: var(--brand) }
+  input:is([type=checkbox], [type=radio]):not(.std-switch input):checked::before { content: ""; width: 9px; height: 5px; margin-top: -2px; border: solid var(--on-brand); border-width: 0 0 2px 2px; rotate: -45deg }
   input[type=radio]:checked::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--on-brand) }
   input[type=file] { font-size: 14px }
   ::file-selector-button { min-height: 36px; margin-right: 10px; padding: 5px 16px; border: 1px solid var(--border); border-radius: 99px; background: var(--bg-raised); color: var(--text); font: inherit; cursor: pointer }
   ::file-selector-button:hover { background: var(--bg-hover) }
   .std-slider-track { background: var(--bg-sunken); border-color: var(--border-strong) }
   input:checked + .std-slider-track { background: var(--brand); border-color: var(--brand) }
-  /* 滑塊左側的填色是滑塊自己往左延伸的 border-image，由輸入框裁掉超出的部分 */
   input[type=range] { appearance: none; height: 24px; padding: 0; border: 0; border-radius: 12px; cursor: pointer; overflow: hidden;
     background: linear-gradient(var(--bg-hover), var(--bg-hover)) center / 100% 6px no-repeat }
   input[type=range]::-webkit-slider-thumb { appearance: none; width: 20px; height: 20px; border: 0; border-radius: 50%; background: #fff;
@@ -192,27 +157,24 @@
   .std-val-pill { background: none; border: 0; color: var(--text); font-family: inherit; font-size: 14px; text-align: right; min-width: 48px; padding: 0 }
 
   /* ── 選項卡、縮圖 ── */
-  .option-card-btn, .avatar-item-card, .weights-option, .greeting-editor .mode-choice { border: 1px solid var(--border); border-radius: 18px; background: var(--bg-raised) }
-  .option-card-btn:hover, .weights-option:hover { background: var(--bg-hover); border-color: var(--border) }
-  :is(.option-card-btn, .avatar-item-card).selected, .weights-option:has(:checked), .greeting-editor .mode-choice:has(:checked) { border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand); background: var(--bg-raised) }
-  .background-thumb { border-radius: 12px }
+  .option-card-btn, .avatar-item-card { border: 1px solid var(--border); border-radius: 18px; background: var(--bg-raised) }
+  .option-card-btn:hover { background: var(--bg-hover); border-color: var(--border) }
+  :is(.option-card-btn, .avatar-item-card).selected { border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand); background: var(--bg-raised) }
   .avatar-badge-active { border-radius: 99px; padding: 2px 10px }
-  .avatar-preview-img { border-radius: 0 }
-  .position-alignment-box, .stage-live-preview-card, .import-dropzone, .empty-state-card { background: var(--bg-raised); border-color: var(--border); border-radius: 18px }
+  .position-alignment-box, .stage-live-preview-card, .empty-state-card { background: var(--bg-raised); border-color: var(--border); border-radius: 18px }
   .stage-live-preview-card { background: var(--bg-surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-1) }
-  .import-dropzone, .empty-state-card, .kw-upload-zone { border-color: var(--border-strong) }
+  .empty-state-card, .kw-upload-zone { border-color: var(--border-strong) }
 
   /* ── 訊息 ── */
-  :is(.status-banner, .runtime-state-banner, .notification, .rag-alert, .role-alert, .rc-banner) { border-left-width: 1px; border-radius: 18px }
+  :is(.status-banner, .runtime-state-banner, .notification, .rag-alert) { border-left-width: 1px; border-radius: 18px }
   .status-banner, .runtime-state-banner { background: var(--bg-raised); border: 1px solid var(--border) }
   .status-banner.is-warn, .runtime-state-banner.error { background: var(--warn-surface); border-left-color: var(--warn-border) }
   .status-banner.is-danger { background: var(--danger-surface); border-left-color: var(--danger-border) }
   .notification, .notification.error { background: var(--bg-solid); border-color: var(--border); border-radius: 18px }
   .notification.error { border-color: var(--danger) }
-  .confirm-dialog, .rc-dialog { background: var(--bg-solid); border-color: var(--border) }
+  .confirm-dialog { background: var(--bg-solid); border-color: var(--border) }
 }
 
-/* 捲動時留在上方的卡片標題：統一用不透明表面避免捲動透字重疊 */
 @keyframes pinned { to { background: var(--bg-solid); box-shadow: 0 1px var(--border) } }
 @media (min-width: 1280px) and (min-height: 640px) {
   #app .settings-category-panel:not(#catPanel-greeting) > .setting-card > .card-title-row,
@@ -225,19 +187,11 @@
     background: var(--bg-solid);
     border-bottom: 1px solid var(--border);
   }
-  #app .greeting-card > .card-title-row {
-    position: static;
-    margin: 0;
-    padding: 0 0 4px;
-    background: none;
-    border-bottom: 0;
-  }
 }
 @media (max-height: 820px) {
   #app .settings-subtabs-header { margin: 0 4px 8px; padding: 8px 16px; }
   #app .settings-fixed-footer { margin: 8px 4px 0; height: 50px; }
 }
-/* 讓選單展開後也是同一套外觀（Chrome 135+；其他瀏覽器用原生選單） */
 @supports (appearance: base-select) {
   #app select, #app select::picker(select) { appearance: base-select }
   #app select { display: flex; align-items: center }

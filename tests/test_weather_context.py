@@ -80,7 +80,7 @@ def test_today_then_week_fits_without_discarding_history_or_displayed_board(monk
     class Response:
         def raise_for_status(self): pass
         def json(self): return {'default_generation_settings': {'n_ctx': 8192}}
-    monkeypatch.setattr(context_usage.requests, 'get', lambda *_, **__: Response())
+    monkeypatch.setattr(context_usage._session, 'get', lambda *_, **__: Response())
     assert context_usage.deployed_capacity(llm.base_url, refresh=True) == 8192
     llm._client = Mock()
     llm._client.chat.completions.create.side_effect = lambda **_: [SimpleNamespace(choices=[

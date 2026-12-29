@@ -101,6 +101,9 @@ def segment_pcm_sync(session, pcm: np.ndarray):
     if session._segmenter_reset_pending:
         session._segmenter.reset()
         session._segmenter_reset_pending = False
+    session._segmenter.ends_on_silence = (
+        session._hands_free() if hasattr(session, "_hands_free") else True
+    )
     was_speaking = session._segmenter.is_speaking
     segments = list(session._segmenter.process(pcm))
     return was_speaking, session._segmenter.is_speaking, segments
@@ -252,7 +255,11 @@ def refresh_gate(session) -> None:
     allowed = (
         not session._closed
         and not session._settings_switching
-        and bool(getattr(session.config.vad, "enabled", True))
+        and (
+            (session._hands_free() or session._talk_held)
+            if hasattr(session, "_hands_free")
+            else bool(getattr(session.config.vad, "enabled", True))
+        )
         and not session._prepare_error
         and not session._preparing
         and session._event_sink is not None

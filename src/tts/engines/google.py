@@ -397,7 +397,11 @@ class GoogleCloudTTS(BaseTTS):
             if attempt > 0:
                 google_auth.clear_token_cache()
             token = google_auth.get_access_token(force_refresh=(attempt > 0))
-            response = requests.post(
+            session = getattr(self, "_http_session", None)
+            if session is None:
+                session = requests.Session()
+                self._http_session = session
+            response = session.post(
                 GOOGLE_TTS_SYNTHESIZE_URL,
                 headers={
                     "Authorization": f"Bearer {token}",

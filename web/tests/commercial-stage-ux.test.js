@@ -306,111 +306,23 @@ test('stage.html 與 stageLocale 提供麥克風拒權、ASR 拒收、LLM/TTS �
   assert.match(composerVue, /composer-error-recovery/)
 })
 
-test('stage.html 在 AI 模式下消費 stage_greeting_ready、不中斷進行中輪次，並在 reset 時清除過期 AI 提問', async () => {
+test('stage.html 呈現靜態歡迎詞與推薦提問，並忽略已移除的 AI 欄位', async () => {
   const stage = stageUxHarness({
     stageConfig: {
-      welcome_mode: 'ai',
-      welcome_text: '舊的靜態歡迎詞',
-      welcome_speak: false,
-      recommended_prompts_mode: 'ai',
-      recommended_prompts: ['舊的靜態提問']
-    }
-  })
-  await stage.enter('zh-TW')
-  assert.equal(stage.element('reply').textContent, '')
-  assert.equal(stage.element('recommendedPrompts').hidden, true)
-
-  stage.event({
-    seq: 1,
-    type: 'stage_greeting_ready',
-    welcome_mode: 'ai',
-    welcome_text: 'AI 生成的即時歡迎詞',
-    recommended_prompts_mode: 'ai',
-    recommended_prompts: ['AI 提問一', 'AI 提問二']
-  })
-  assert.equal(stage.element('reply').textContent, 'AI 生成的即時歡迎詞')
-  assert.equal(stage.element('recommendedPrompts').hidden, false)
-  assert.equal(stage.element('recommendedPrompts').children.length, 2)
-  assert.equal(stage.element('recommendedPrompts').children[0].textContent, 'AI 提問一')
-
-  // Full reset clears stale AI prompts until refreshed
-  stage.event({ seq: 2, type: 'conversation_reset' })
-  assert.equal(stage.element('recommendedPrompts').hidden, true)
-  assert.equal(stage.element('recommendedPrompts').children.length, 0)
-  assert.equal(stage.element('reply').textContent, '')
-
-  // Starting a turn prevents delayed AI welcome from interrupting the active turn
-  stage.event({ seq: 3, type: 'user_transcript', text: '你好' })
-  stage.event({ seq: 4, type: 'assistant_fragment', turn_id: 'turn-1', text: '正在回答中' })
-  stage.event({
-    seq: 5,
-    type: 'stage_greeting_ready',
-    welcome_mode: 'ai',
-    welcome_text: '遲到的 AI 歡迎詞',
-    recommended_prompts_mode: 'ai',
-    recommended_prompts: ['新 AI 提問']
-  })
-  assert.equal(stage.element('reply').textContent, '正在回答中')
-  assert.equal(stage.element('recommendedPrompts').hidden, false)
-  assert.equal(stage.element('recommendedPrompts').children.length, 1)
-  assert.equal(stage.element('recommendedPrompts').children[0].textContent, '新 AI 提問')
-})
-
-test('stage.html 在 scripts 模式下忽略 stage_greeting_ready 中的 AI 覆寫', async () => {
-  const stage = stageUxHarness({
-    stageConfig: {
-      welcome_mode: 'scripts',
       welcome_text: '固定歡迎詞',
       welcome_speak: false,
-      recommended_prompts_mode: 'scripts',
-      recommended_prompts: ['固定提問']
+      recommended_prompts: ['固定提問一', '固定提問二']
     }
   })
   await stage.enter('zh-TW')
   assert.equal(stage.element('reply').textContent, '固定歡迎詞')
-  assert.equal(stage.element('recommendedPrompts').children[0].textContent, '固定提問')
+  assert.equal(stage.element('recommendedPrompts').hidden, false)
+  assert.equal(stage.element('recommendedPrompts').children.length, 2)
+  assert.equal(stage.element('recommendedPrompts').children[0].textContent, '固定提問一')
 
   stage.event({
     seq: 1,
-    type: 'stage_greeting_ready',
-    welcome_mode: 'scripts',
-    welcome_text: '不應覆寫歡迎詞',
-    recommended_prompts_mode: 'scripts',
-    recommended_prompts: ['不應覆寫提問']
+    type: 'conversation_reset'
   })
-  assert.equal(stage.element('reply').textContent, '固定歡迎詞')
-  assert.equal(stage.element('recommendedPrompts').children.length, 1)
-  assert.equal(stage.element('recommendedPrompts').children[0].textContent, '固定提問')
-})
-
-test('stage.html 在 stage_greeting_ready 回傳空 AI 歡迎詞時清除 pendingWelcome，不無限等待', async () => {
-  const stageConfig = {
-    welcome_mode: 'ai',
-    welcome_text: '',
-    welcome_speak: false,
-    recommended_prompts_mode: 'ai',
-    recommended_prompts: []
-  }
-  const stage = stageUxHarness({ stageConfig })
-  await stage.enter('zh-TW')
-  assert.equal(stage.element('reply').textContent, '')
-
-  // AI welcome arrived empty: must clear pendingWelcome
-  stage.event({
-    seq: 1,
-    type: 'stage_greeting_ready',
-    welcome_mode: 'ai',
-    welcome_text: '   ',
-    recommended_prompts_mode: 'ai',
-    recommended_prompts: ['提問一']
-  })
-  assert.equal(stage.element('reply').textContent, '')
-
-  // Later settings sync switching back to scripts + channel reopen must not replay stale pendingWelcome
-  stageConfig.welcome_mode = 'scripts'
-  stageConfig.welcome_text = '事後切換的靜態歡迎詞'
-  await stage.tick()
-  stage.reopenChannel()
-  await new Promise((r) => setImmediate(r))
   assert.equal(stage.element('reply').textContent, '')
 })

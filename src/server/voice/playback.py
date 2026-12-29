@@ -170,7 +170,11 @@ def handle_fragment_synthesis_failure(session, eventpoint: dict, reason: str) ->
 
 
 def fragment_playback_committed(session, eventpoint: dict) -> bool:
-    """True after a non-silent WebRTC frame for this fragment has been sent."""
+    """True after a non-silent WebRTC frame for this current fragment has been sent."""
+    if not isinstance(eventpoint, dict) or not session.accepts_media(
+        eventpoint, "fragment_playback_commit"
+    ):
+        return False
     try:
         sequence = int(eventpoint["fragment_sequence"])
     except (KeyError, TypeError, ValueError):

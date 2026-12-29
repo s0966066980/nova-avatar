@@ -37,12 +37,6 @@ from src.server.import_jobs import (
     import_in_progress,
     start_import_job,
 )
-from src.llm.greeting_generator import (
-    GreetingGenerationError,
-    generate_recommended_prompts,
-    generate_stage_welcome,
-    visible_length,
-)
 from src.server.runtime_settings import (
     apply_video_settings,
     SettingsError,
@@ -66,8 +60,6 @@ from src.server.runtime_settings import (
     stage_snapshot,
     apply_reply_rules,
     reply_rules_snapshot,
-    validate_recommended_prompts_preview_payload,
-    validate_welcome_preview_payload,
 )
 from src.server.settings.avatar import MUSETALK_WEIGHTS_PENDING_LABEL
 from src.server.state import state
@@ -273,89 +265,6 @@ async def set_stage_settings(request):
     except Exception as exc:
         logger.exception("更新舞台設定失敗")
         return _json({"code": -1, "msg": str(exc)}, status=500)
-
-
-async def preview_stage_welcome(request):
-    """Preview scripted or AI-generated stage welcome text without mutating state.config."""
-    if not state.config:
-        return _json({"code": -1, "msg": "服務尚未就緒"}, status=503)
-    try:
-        params = await request.json()
-    except Exception:
-        return _json({"code": -1, "msg": "預覽請求須為合法 JSON"}, status=400)
-    try:
-        draft = validate_welcome_preview_payload(params, state.config.stage)
-    except ValueError as exc:
-        return _json({"code": -1, "msg": str(exc)}, status=400)
-
-    if draft["welcome_mode"] == "scripts":
-        text = draft["welcome_text"]
-        length = visible_length(text)
-        return _json({
-            "code": 0,
-            "data": {
-                "text": text,
-                "length": length,
-                "in_range": draft["welcome_min_chars"] <= length <= draft["welcome_max_chars"],
-                "mode": "scripts",
-            },
-        })
-    try:
-        result = await generate_stage_welcome(
-            state.config,
-            prompt=draft["welcome_prompt"],
-            min_chars=draft["welcome_min_chars"],
-            max_chars=draft["welcome_max_chars"],
-            locale=draft["locale"],
-        )
-        return _json({"code": 0, "data": {**result, "mode": "ai"}})
-    except GreetingGenerationError as exc:
-        return _json({"code": -1, "msg": str(exc)}, status=502)
-    except Exception:
-        logger.exception("預覽舞台歡迎詞失敗")
-        return _json({"code": -1, "msg": "AI 歡迎詞生成失敗，請稍後重試"}, status=500)
-
-
-async def preview_stage_recommended_prompts(request):
-    """Preview scripted or AI-generated recommended visitor prompts without mutating state.config."""
-    if not state.config:
-        return _json({"code": -1, "msg": "服務尚未就緒"}, status=503)
-    try:
-        params = await request.json()
-    except Exception:
-        return _json({"code": -1, "msg": "預覽請求須為合法 JSON"}, status=400)
-    try:
-        draft = validate_recommended_prompts_preview_payload(params, state.config.stage)
-    except ValueError as exc:
-        return _json({"code": -1, "msg": str(exc)}, status=400)
-
-    if draft["recommended_prompts_mode"] == "scripts":
-        items = draft["recommended_prompts"]
-        return _json({
-            "code": 0,
-            "data": {
-                "items": items,
-                "count": len(items),
-                "mode": "scripts",
-                "used_kb": False,
-                "kb_names": [],
-            },
-        })
-    try:
-        result = await generate_recommended_prompts(
-            state.config,
-            prompt=draft["recommended_prompts_prompt"],
-            count=draft["recommended_prompts_count"],
-            max_chars=draft["recommended_prompts_max_chars"],
-            use_kb=draft["recommended_prompts_use_kb"],
-            locale=draft["locale"],
-        )
-        return _json({"code": 0, "data": {**result, "mode": "ai"}})
-    except GreetingGenerationError as exc:
-        return _json({"code": -1, "msg": str(exc)}, status=502)
-    except Exception:
-        logger.exception("預覽訪客推薦提問失敗")
-        return _json({"code": -1, "msg": "AI 推薦提問生成失敗，請稍後重試"}, status=500)
 
 
 async def get_backgrounds(request):

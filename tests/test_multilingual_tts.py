@@ -177,7 +177,7 @@ def test_google_tts_engine_auto_switches_voice_for_ja_and_ko(
         return SimpleNamespace(status_code=200, json=lambda: {"audioContent": audio_b64})
 
     with patch.object(google_auth, "get_access_token", return_value="tok"), patch(
-        "src.tts.engines.google.requests.post", side_effect=_fake_post
+        "src.tts.engines.google.requests.Session.post", side_effect=_fake_post
     ):
         engine = create_tts_engine("googletts", cfg, parent)
         engine.txt_to_audio(("テスト", {"welcome": True}))

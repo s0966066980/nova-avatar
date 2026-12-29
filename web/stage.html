@@ -898,7 +898,7 @@ import {
   let sessionId=0, lastSeq=0;
   let stageLocale='zh-TW', languageSwitching=false, hasConnected=false;
   let stageComposer=null, microphoneRequest=null, enablingMicrophonePress=false, composerCaptureBefore=null, composerBox=null;
-  let stageWelcome={text:'', speak:false, mode:'scripts'}, stageRecommendedPrompts=[], stageRecommendedPromptsMode='scripts', pendingWelcome=false;
+  let stageWelcome={text:'', speak:false}, stageRecommendedPrompts=[], pendingWelcome=false;
   let stageEntered=false, stageWelcomeShown=false, stageHasTurn=false;
   const composerState=reactive({stage:true, sessionId:0, clientId:stageClientId, connected:false, enabled:false,
     locale:'zh-TW', settings:composerSettings()});
@@ -1283,7 +1283,7 @@ import {
     if(!pendingWelcome || !live || !chan || chan.readyState !== 'open' || stageWelcomeShown) return;
     const text=String(stageWelcome.text || '').trim();
     if(!text){
-      if(stageWelcome.mode !== 'ai') pendingWelcome=false;
+      pendingWelcome=false;
       return;
     }
     pendingWelcome=false;
@@ -1538,30 +1538,11 @@ import {
       if(Number.isInteger(micX) && micX>=0 && micX<=100) micLayout.x=micX;
       if(Number.isInteger(micY) && micY>=0 && micY<=100) micLayout.y=micY;
       if(typeof data.mic_preset === 'string') micLayout.preset=data.mic_preset;
-      const nextWelcomeMode = data.welcome_mode === 'ai' ? 'ai' : 'scripts';
-      if(nextWelcomeMode !== stageWelcome.mode){
-        stageWelcome.mode = nextWelcomeMode;
-        if(nextWelcomeMode === 'ai'){
-          stageWelcome.text = '';
-          stageWelcomeShown = false;
-        }
-      }
-      if(stageWelcome.mode === 'scripts'){
-        stageWelcome.text = String(data.welcome_text || '').trim();
-      }
+      stageWelcome.text = String(data.welcome_text || '').trim();
       stageWelcome.speak = Boolean(data.welcome_speak);
-      const nextPromptsMode = data.recommended_prompts_mode === 'ai' ? 'ai' : 'scripts';
-      if(nextPromptsMode !== stageRecommendedPromptsMode){
-        stageRecommendedPromptsMode = nextPromptsMode;
-        if(nextPromptsMode === 'ai'){
-          stageRecommendedPrompts = [];
-        }
-      }
-      if(stageRecommendedPromptsMode === 'scripts'){
-        stageRecommendedPrompts = Array.isArray(data.recommended_prompts)
-          ? data.recommended_prompts.map(item => String(item || '').trim()).filter(Boolean).slice(0,4)
-          : [];
-      }
+      stageRecommendedPrompts = Array.isArray(data.recommended_prompts)
+        ? data.recommended_prompts.map(item => String(item || '').trim()).filter(Boolean).slice(0,4)
+        : [];
       renderRecommendedPrompts();
       applyBoardLayout();
     }catch(_){ /* 後台不可達時維持現有舞台設定 */ }
@@ -1613,31 +1594,6 @@ import {
       if(ev.error) languageStatus.textContent=t(ev.error);
       return;
     }
-    if(ev.type === 'stage_greeting_ready'){
-      if(ev.welcome_mode === 'ai'){
-        const nextWelcome = typeof ev.welcome_text === 'string' ? ev.welcome_text.trim() : '';
-        if(nextWelcome){
-          stageWelcome.mode = 'ai';
-          stageWelcome.text = nextWelcome;
-          const stageIdle = !speaking && !stageHasTurn && !stageWelcomeShown;
-          if(stageEntered && stageIdle){
-            pendingWelcome = true;
-            void presentWelcomeIfNeeded();
-          }
-        }else{
-          pendingWelcome = false;
-        }
-      }
-      if(ev.recommended_prompts_mode === 'ai' && Array.isArray(ev.recommended_prompts)){
-        stageRecommendedPromptsMode = 'ai';
-        stageRecommendedPrompts = ev.recommended_prompts
-          .map(item => String(item || '').trim())
-          .filter(Boolean)
-          .slice(0, 4);
-        renderRecommendedPrompts();
-      }
-      return;
-    }
     if(ev.type === 'state'){
       if(ev.state === 'error' || ev.state === 'degraded'){
         const errCode = String(ev.error || 'pipeline_error');
@@ -1668,13 +1624,6 @@ import {
       clearLiveBoard();
       stageHasTurn = false;
       stageWelcomeShown = false;
-      if(stageWelcome.mode === 'ai'){
-        stageWelcome.text = '';
-      }
-      if(stageRecommendedPromptsMode === 'ai'){
-        stageRecommendedPrompts = [];
-        renderRecommendedPrompts();
-      }
       if(proximityEnabled){
         proximityWaiting = true;
         setCapture(false);
@@ -1915,7 +1864,6 @@ import {
     composerState.connected=false;
     live = false; speaking = false; holding = false; interruptedPress = false; lastSeq = 0;
     stageHasTurn = false; stageWelcomeShown = false;
-    if(stageRecommendedPromptsMode === 'ai'){ stageRecommendedPrompts = []; }
     displayedBoardReceipts.clear();
     setLanguageSwitchingUi(false);
     languageStatus.textContent='';

@@ -17,11 +17,11 @@ from src.tts.base import State
 from src.server.app import _await_edge_tts_prewarm, _start_edge_tts_prewarm
 
 
-def _mp3_fixture() -> bytes:
+def _mp3_fixture(seconds: float = 0.12) -> bytes:
     import av
 
     sample_rate = 24000
-    tone_samples = int(sample_rate * 0.12)
+    tone_samples = int(sample_rate * seconds)
     tone = (
         np.sin(2 * np.pi * 440 * np.arange(tone_samples) / sample_rate) * 8000
     ).astype(np.int16)
@@ -377,9 +377,7 @@ class EdgeTTSWorkerTests(unittest.TestCase):
             tts._cancel_job(job)
 
     def test_prefetch_limits_requests_and_eventually_emits_all_fragments_in_order(self):
-        from src.tts.engines.edge import EDGE_MAX_PREFETCH_JOBS
-
-        payload = _mp3_fixture()
+        payload = _mp3_fixture(0.9)
         release = Event()
         started = [Event() for _ in range(6)]
         emitted = []
@@ -412,9 +410,9 @@ class EdgeTTSWorkerTests(unittest.TestCase):
         ):
             worker.start()
             try:
-                for index in range(EDGE_MAX_PREFETCH_JOBS + 1):
-                    self.assertTrue(started[index].wait(timeout=1))
-                self.assertFalse(started[EDGE_MAX_PREFETCH_JOBS + 1].wait(timeout=0.1))
+                self.assertTrue(started[0].wait(timeout=1))
+                self.assertTrue(started[1].wait(timeout=1))
+                self.assertFalse(started[2].wait(timeout=0.15))
                 release.set()
                 deadline = time.monotonic() + 2
                 while len(set(emitted)) < len(started) and time.monotonic() < deadline:
@@ -453,7 +451,7 @@ class EdgeTTSWorkerTests(unittest.TestCase):
         self.assertTrue(loop.is_running())
 
     def test_first_fragment_pcm_does_not_wait_for_the_next_edge_request(self):
-        payload = _mp3_fixture()
+        payload = _mp3_fixture(0.9)
         first_pcm = Event()
         second_started = Event()
         first_hold = Event()
@@ -509,7 +507,7 @@ class EdgeTTSWorkerTests(unittest.TestCase):
                 worker.join(timeout=2)
 
     def test_all_queued_fragments_begin_synthesis_before_first_finishes(self):
-        payload = _mp3_fixture()
+        payload = _mp3_fixture(0.9)
         first_pcm = Event()
         first_hold = Event()
         started = [Event(), Event(), Event()]
@@ -557,9 +555,10 @@ class EdgeTTSWorkerTests(unittest.TestCase):
                 self.assertNotIn(1, emitted)
                 self.assertNotIn(2, emitted)
                 first_hold.set()
-                deadline = time.time() + 1.5
+                deadline = time.time() + 3.0
                 while 2 not in emitted and time.time() < deadline:
                     time.sleep(0.01)
+                self.assertIn(2, emitted)
                 self.assertLess(emitted.index(0), emitted.index(1))
                 self.assertLess(emitted.index(1), emitted.index(2))
             finally:
@@ -624,7 +623,7 @@ class EdgeTTSWorkerTests(unittest.TestCase):
                 worker.join(timeout=3)
 
     def test_flush_talk_drops_prefetched_fragment_audio(self):
-        payload = _mp3_fixture()
+        payload = _mp3_fixture(0.9)
         first_pcm = Event()
         second_started = Event()
         first_hold = Event()
@@ -679,7 +678,7 @@ class EdgeTTSWorkerTests(unittest.TestCase):
         self.assertNotIn(1, emitted)
 
     def test_in_flight_poll_timeout_is_not_a_synthesis_failure(self):
-        payload = _mp3_fixture()
+        payload = _mp3_fixture(0.9)
         first_pcm = Event()
         first_hold = Event()
         failures = []
@@ -773,7 +772,7 @@ class EdgeTTSWorkerTests(unittest.TestCase):
         self.assertFalse(worker.is_alive())
 
     def test_last_fragment_prefetch_releases_and_completes_promptly(self):
-        payload = _mp3_fixture()
+        payload = _mp3_fixture(0.9)
         first_pcm = Event()
         first_hold = Event()
         second_end = Event()

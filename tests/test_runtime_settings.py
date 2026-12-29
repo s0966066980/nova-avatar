@@ -190,6 +190,7 @@ class OverridePersistTests(unittest.TestCase):
                 {
                     "decoupled_audio_clock": False,
                     "strong_min_chars": 1,
+                    "semantic_wait_seconds": 0.5,
                 },
             )
             self.assertEqual(
@@ -217,16 +218,7 @@ class OverridePersistTests(unittest.TestCase):
                     "board_open_y": 8,
                     "welcome_text": "",
                     "welcome_speak": False,
-                    "welcome_mode": "scripts",
-                    "welcome_prompt": "",
-                    "welcome_min_chars": 20,
-                    "welcome_max_chars": 60,
                     "recommended_prompts": [],
-                    "recommended_prompts_mode": "scripts",
-                    "recommended_prompts_prompt": "",
-                    "recommended_prompts_count": 4,
-                    "recommended_prompts_max_chars": 24,
-                    "recommended_prompts_use_kb": True,
                 },
             )
 

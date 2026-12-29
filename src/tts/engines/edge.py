@@ -35,7 +35,6 @@ from src.tts.pcm_emitter import (
     TurnPCMEmitter,
 )
 from src.server.reply_streaming.channel import PlayableFragment
-from src.server.reply_streaming.retry import RetryBudget
 from src.utils.logging import logger
 
 
@@ -52,6 +51,9 @@ EDGE_MAX_ATTEMPTS = 2
 EDGE_MAX_PREFETCH_JOBS = 2
 # Recovery must finish before the renderer's initial-output stall watchdog.
 EDGE_TURN_RETRY_WAIT_SECONDS = 2.0
+# Speech held back at the start of a fragment so a late Edge packet delays the
+# first sound instead of cutting a silence into the sentence.
+EDGE_START_BUFFER_SECONDS = 0.8
 EDGE_RATE_LIMIT_BACKOFF_SECONDS = 1.0
 # Edge-specific timing constants live above; shared PCM constants come from
 # src.tts.pcm_emitter.
@@ -351,6 +353,27 @@ class _EdgePCMEmitter(TurnPCMEmitter):
             layout="mono",
             rate=owner.sample_rate,
         )
+        self._start_buffer: Optional[np.ndarray] = np.empty(0, dtype=np.float32)
+
+    @property
+    def holds_start(self) -> bool:
+        """Whether speech was decoded but none of it has been released yet."""
+        return self._start_buffer is not None and self._start_buffer.size > 0
+
+    def _queue_samples(self, samples: np.ndarray) -> None:
+        if self._start_buffer is not None:
+            samples = np.concatenate((self._start_buffer, samples))
+            if samples.size < EDGE_START_BUFFER_SECONDS * self.owner.sample_rate:
+                self._start_buffer = samples
+                return
+            self._start_buffer = None
+        super()._queue_samples(samples)
+
+    def finish_pcm(self) -> None:
+        held, self._start_buffer = self._start_buffer, None
+        if held is not None:
+            self._queue_samples(held)
+        super().finish_pcm()
 
     def _feed_audio_frame(self, frame) -> None:
         for converted in self.resampler.resample(frame):
@@ -394,9 +417,6 @@ class EdgeTTS(BaseTTS):
         self._prefetch_jobs: deque[dict] = deque()
         self._worker_lock = threading.Lock()
         self._rate_limit_until = 0.0
-        self._retry_lock = threading.Lock()
-        self._retry_turn_key = None
-        self._turn_retry_budget = None
 
     @property
     def worker_loop(self):
@@ -475,7 +495,6 @@ class EdgeTTS(BaseTTS):
                 text,
                 textevent,
                 started_at,
-                retry_budget=self._retry_budget_for(textevent),
                 fragment_committed=self._fragment_committed_predicate(textevent),
                 discard_uncommitted=self._discard_uncommitted_predicate(textevent),
                 frame_sink=sink,
@@ -524,12 +543,16 @@ class EdgeTTS(BaseTTS):
     def _launch_queued_prefetches(self) -> None:
         """Synthesize a bounded lookahead while playback drains.
 
+        Only one prefetch talks to Edge at a time: opening several connections
+        at once makes Edge refuse them with HTTP 429.
+
         Each sink retains its PCM until its turn is released, so completing
         later requests early cannot reorder or overlap audible speech.
         """
         while (
             self.state == State.RUNNING
             and len(self._prefetch_jobs) < EDGE_MAX_PREFETCH_JOBS
+            and (not self._prefetch_jobs or self._prefetch_jobs[-1]["future"].done())
         ):
             try:
                 msg = self.msgqueue.get_nowait()
@@ -597,7 +620,6 @@ class EdgeTTS(BaseTTS):
                     text,
                     textevent,
                     started_at,
-                    retry_budget=self._retry_budget_for(textevent),
                     fragment_committed=self._fragment_committed_predicate(textevent),
                     discard_uncommitted=self._discard_uncommitted_predicate(textevent),
                 )
@@ -650,20 +672,6 @@ class EdgeTTS(BaseTTS):
                 textevent,
                 "tts_exhausted_before_audio",
             )
-
-    def _retry_budget_for(self, textevent: dict) -> Optional[RetryBudget]:
-        """Bound recovery across all prefetched fragments of a reply turn."""
-        turn_id = textevent.get("turn_id")
-        if not turn_id:
-            return None
-        key = (turn_id, textevent.get("generation", 0))
-        with self._retry_lock:
-            if key != self._retry_turn_key:
-                self._retry_turn_key = key
-                self._turn_retry_budget = RetryBudget(
-                    max_retries=1, extra_wait_seconds=EDGE_TURN_RETRY_WAIT_SECONDS,
-                )
-            return self._turn_retry_budget
 
     def _fragment_committed_predicate(
         self, textevent: dict
@@ -760,7 +768,7 @@ class EdgeTTS(BaseTTS):
         started_at: float,
         *,
         chunk_guard: Optional[Callable[[int], bool]] = None,
-        retry_budget: Optional[RetryBudget] = None,
+        retry_budget=None,
         fragment_committed: Optional[Callable[[], bool]] = None,
         discard_uncommitted: Optional[Callable[[], bool]] = None,
         frame_sink=None,
@@ -769,7 +777,11 @@ class EdgeTTS(BaseTTS):
         start_event_sent = False
         first_audio_logged = False
         first_encoded_logged = False
-        retry_timeout_seconds = EDGE_RETRY_STREAM_TIMEOUT_SECONDS
+        retry_timeout_seconds = (
+            EDGE_TURN_RETRY_WAIT_SECONDS
+            if textevent.get("turn_id")
+            else EDGE_RETRY_STREAM_TIMEOUT_SECONDS
+        )
         if frame_sink is None:
             frame_sink = _DirectFrameSink(self.parent)
         bind = getattr(frame_sink, "bind", None)
@@ -785,8 +797,6 @@ class EdgeTTS(BaseTTS):
                 return
             if waited is None:
                 break
-            if retry_budget is not None and attempt > 1:
-                first_byte_timeout = max(0.0, first_byte_timeout - waited)
             received_audio = False
             emitter = _EdgePCMEmitter(
                 self,
@@ -851,11 +861,6 @@ class EdgeTTS(BaseTTS):
                 if self.state != State.RUNNING:
                     return
                 can_retry = attempt < EDGE_MAX_ATTEMPTS
-                if can_retry and retry_budget is not None:
-                    permit = retry_budget.claim_retry()
-                    can_retry = permit is not None
-                    if permit is not None:
-                        retry_timeout_seconds = permit.max_wait_seconds
                 if emitter.emitted_samples:
                     log_first_audio()
                     committed = bool(

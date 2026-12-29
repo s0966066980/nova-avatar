@@ -18,6 +18,7 @@ SPDX-License-Identifier: Apache-2.0
 | [https-device-trust.md](https-device-trust.md) | 跨裝置多 SAN HTTPS 憑證產生與 Windows／macOS／iOS／Android 信任匯入 |
 | [api-setup-guide.md](api-setup-guide.md) | 各項 API（Google Cloud TTS、BigQuery 帳單同步、CWA 氣象、LLM／嵌入、管理者密碼）申請與匯入教學 |
 | [../CONTEXT.md](../CONTEXT.md) | 專案詞彙表，文件與程式碼使用的共通語言 |
+| [implicit-rules.md](implicit-rules.md) | 散落在程式碼中的隱含工程規則與系統不變量 |
 
 ## 功能與操作
 

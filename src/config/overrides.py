@@ -141,6 +141,13 @@ def persist_runtime_overrides(config) -> None:
                     1,
                 )
             ),
+            "semantic_wait_seconds": float(
+                getattr(
+                    getattr(config, "reply_streaming", None),
+                    "semantic_wait_seconds",
+                    0.5,
+                )
+            ),
         },
         "stage": {
             **composer_snapshot(getattr(config, 'stage', None)),
@@ -195,35 +202,8 @@ def persist_runtime_overrides(config) -> None:
             "welcome_speak": bool(
                 getattr(getattr(config, "stage", None), "welcome_speak", False)
             ),
-            "welcome_mode": str(
-                getattr(getattr(config, "stage", None), "welcome_mode", "scripts") or "scripts"
-            ),
-            "welcome_prompt": str(
-                getattr(getattr(config, "stage", None), "welcome_prompt", "") or ""
-            ),
-            "welcome_min_chars": int(
-                getattr(getattr(config, "stage", None), "welcome_min_chars", 20)
-            ),
-            "welcome_max_chars": int(
-                getattr(getattr(config, "stage", None), "welcome_max_chars", 60)
-            ),
             "recommended_prompts": normalize_recommended_prompts(
                 getattr(getattr(config, "stage", None), "recommended_prompts", [])
-            ),
-            "recommended_prompts_mode": str(
-                getattr(getattr(config, "stage", None), "recommended_prompts_mode", "scripts") or "scripts"
-            ),
-            "recommended_prompts_prompt": str(
-                getattr(getattr(config, "stage", None), "recommended_prompts_prompt", "") or ""
-            ),
-            "recommended_prompts_count": int(
-                getattr(getattr(config, "stage", None), "recommended_prompts_count", 4)
-            ),
-            "recommended_prompts_max_chars": int(
-                getattr(getattr(config, "stage", None), "recommended_prompts_max_chars", 24)
-            ),
-            "recommended_prompts_use_kb": bool(
-                getattr(getattr(config, "stage", None), "recommended_prompts_use_kb", True)
             ),
         },
     }

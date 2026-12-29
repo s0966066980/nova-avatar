@@ -275,16 +275,7 @@ class StageConfig:
     mic_preset: str = "custom"
     welcome_text: str = ""
     welcome_speak: bool = False
-    welcome_mode: str = "scripts"
-    welcome_prompt: str = ""
-    welcome_min_chars: int = 20
-    welcome_max_chars: int = 60
     recommended_prompts: List[str] = field(default_factory=list)
-    recommended_prompts_mode: str = "scripts"
-    recommended_prompts_prompt: str = ""
-    recommended_prompts_count: int = 4
-    recommended_prompts_max_chars: int = 24
-    recommended_prompts_use_kb: bool = True
 
 
 @dataclass

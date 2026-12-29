@@ -148,7 +148,7 @@ def _start_melotts_background_locales_prewarm(config) -> Thread | None:
             if spec.default_melotts_voice == "ZH":
                 continue
             try:
-                prewarm_melotts(voice_name=spec.default_melotts_voice, config=config)
+                prewarm_melotts(voice=spec.default_melotts_voice, config=config)
             except Exception as exc:
                 logger.debug("Background MeloTTS prewarm skipped for %s: %s", spec.code, exc)
 
@@ -360,12 +360,21 @@ def main():
             state.config.llm.base_url = outcome["base_url"]
             logger.info("llama-server 已就緒: %s", state.config.llm.base_url)
 
-    # Do not announce readiness while the first Edge connection is still cold.
-    edge_ready = _await_edge_tts_prewarm(edge_tts_prewarm)
-
+    # Prewarm local LLM in parallel with Edge TTS so startup doesn't serialize them.
     from src.llm.prewarm import prewarm_local_llm
 
-    llm_ready = prewarm_local_llm(state.config)
+    llm_outcome: dict[str, bool] = {"ready": False}
+
+    def _run_llm_prewarm() -> None:
+        llm_outcome["ready"] = prewarm_local_llm(state.config)
+
+    llm_prewarm_thread = Thread(
+        target=_run_llm_prewarm, name="llm-prewarm", daemon=True
+    )
+    llm_prewarm_thread.start()
+    edge_ready = _await_edge_tts_prewarm(edge_tts_prewarm)
+    llm_prewarm_thread.join()
+    llm_ready = llm_outcome["ready"]
     _await_melotts_prewarm(melotts_prewarm)
     _start_melotts_background_locales_prewarm(state.config)
     _await_asr_prewarm(asr_prewarm)

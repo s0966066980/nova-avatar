@@ -16,6 +16,7 @@ class ContextCapacityError(ValueError):
 
 _capacities: dict[str, tuple[float, int | None]] = {}
 _lock = RLock()
+_session = requests.Session()
 
 
 def _root(base_url: str) -> str:
@@ -30,7 +31,7 @@ def deployed_capacity(base_url: str, *, refresh: bool = False) -> int | None:
         return cached[1]
     result = None
     try:
-        response = requests.get(root + '/props', timeout=1)
+        response = _session.get(root + '/props', timeout=1)
         response.raise_for_status()
         value = response.json().get('default_generation_settings', {}).get('n_ctx')
         if isinstance(value, int) and value > 0:
@@ -66,24 +67,36 @@ def measure_request(base_url: str, messages: list[dict], output_budget: int,
     }
     if local:
         result['capacity'] = deployed_capacity(base_url)
+        cap = result['capacity']
+        fast_used = result['input_tokens'] + output_budget
+        # Skip 2 blocking HTTP preflights when comfortably below context capacity.
+        skip_exact = (
+            not images
+            and isinstance(cap, int)
+            and cap >= 512
+            and fast_used < int(cap * 0.70)
+        )
         try:
             if images:
                 # The text tokenizer cannot measure mtmd image embeddings.
                 # Provider prompt_tokens will replace this lower bound later.
                 result['source'] = 'text estimate; visual tokens pending provider usage'
                 raise ValueError('visual token preflight unavailable')
-            root = _root(base_url)
-            templated = requests.post(root + '/apply-template', json={
-                **(template_options or {}), 'messages': messages,
-            }, timeout=2)
-            templated.raise_for_status()
-            prompt = templated.json()['prompt']
-            tokenized = requests.post(root + '/tokenize', json={
-                'content': prompt, 'add_special': True, 'parse_special': True,
-            }, timeout=2)
-            tokenized.raise_for_status()
-            result.update(input_tokens=len(tokenized.json()['tokens']), estimated=False,
-                          source='llama.cpp tokenizer + chat template')
+            if skip_exact:
+                result['source'] = 'fast estimate (<75% capacity)'
+            else:
+                root = _root(base_url)
+                templated = _session.post(root + '/apply-template', json={
+                    **(template_options or {}), 'messages': messages,
+                }, timeout=2)
+                templated.raise_for_status()
+                prompt = templated.json()['prompt']
+                tokenized = _session.post(root + '/tokenize', json={
+                    'content': prompt, 'add_special': True, 'parse_special': True,
+                }, timeout=2)
+                tokenized.raise_for_status()
+                result.update(input_tokens=len(tokenized.json()['tokens']), estimated=False,
+                              source='llama.cpp tokenizer + chat template')
         except (requests.RequestException, KeyError, ValueError, TypeError):
             pass
     capacity = result['capacity']

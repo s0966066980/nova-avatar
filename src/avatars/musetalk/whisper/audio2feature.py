@@ -3,6 +3,7 @@
 # Whisper copyright (c) 2022 OpenAI; MIT License.
 # Modified by HongXian0903 for integration with Nova Avatar, 2026.
 
+import math
 import numpy as np
 from transformers import AutoFeatureExtractor
 from transformers import WhisperModel
@@ -69,17 +70,28 @@ class Audio2Feature():
         return whisper_chunks
     
     def audio2feat(self, wav_data): #, weight_dtype=None
-        input_feature = self.feature_extractor(
-            wav_data,
-            return_tensors="pt",
-            sampling_rate=16000
-        ).input_features
-        input_feature = input_feature.to(device).to(weight_dtype)
-        whisper_feature = self.whisper.encoder(input_feature, output_hidden_states=True).hidden_states
-        #print(f"input_feature shape:{input_feature.shape}, whisper_feature shape:{whisper_feature[0].shape}, whisper_feature len:{len(whisper_feature)}")
-        whisper_feature = torch.stack(whisper_feature, dim=2)
-        #print(f"stacked whisper_feature shape:{whisper_feature.shape}")
-        return whisper_feature.squeeze(0).cpu().numpy()
+        with torch.inference_mode():
+            input_feature = self.feature_extractor(
+                wav_data,
+                return_tensors="pt",
+                sampling_rate=16000,
+                # Avoid CPU log-mel slowdown caused by silero_vad setting
+                # torch's process-wide thread count to 1.
+                device=device.type,
+            ).input_features
+            input_feature = input_feature.to(device).to(weight_dtype)
+            whisper_feature = self.whisper.encoder(
+                input_feature, output_hidden_states=True
+            ).hidden_states
+            # Slice to the needed audio horizon on GPU before copying back.
+            needed_steps = min(
+                whisper_feature[0].shape[1],
+                max(16, int(math.ceil(len(wav_data) / 320.0)) + 16),
+            )
+            stacked = torch.stack(
+                [layer[:, :needed_steps] for layer in whisper_feature], dim=2
+            )
+            return stacked.squeeze(0).cpu().numpy()
 
     # def audio2feat(self,audio_path):
     #     # get the sample rate of the audio

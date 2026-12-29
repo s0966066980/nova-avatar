@@ -231,8 +231,8 @@ def test_context_capacity_uses_deployed_server_not_training_size(monkeypatch):
         def __init__(self, value): self.value = value
         def raise_for_status(self): pass
         def json(self): return self.value
-    monkeypatch.setattr(context_usage.requests, 'get', lambda *a, **k: Response({'default_generation_settings': {'n_ctx': 64}}))
-    monkeypatch.setattr(context_usage.requests, 'post', lambda url, **k: Response({'prompt': 'template'} if url.endswith('apply-template') else {'tokens': list(range(40))}))
+    monkeypatch.setattr(context_usage._session, 'get', lambda *a, **k: Response({'default_generation_settings': {'n_ctx': 64}}))
+    monkeypatch.setattr(context_usage._session, 'post', lambda url, **k: Response({'prompt': 'template'} if url.endswith('apply-template') else {'tokens': list(range(40))}))
     result = measure_request('http://local-unique/v1', [{'role': 'system', 'content': 'rule'}, {'role': 'user', 'content': 'question'}], 30, local=True, model='test')
     assert result['capacity'] == 64
     assert result['input_tokens'] == 40

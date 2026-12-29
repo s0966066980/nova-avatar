@@ -550,7 +550,7 @@ class BaseAvatar:
                 if audio_enqueue_failed:
                     break
 
-            is_speech = not (audio_frames[0][1] != 0 and audio_frames[1][1] != 0)
+            is_speech = any(frame_type == 0 for _, frame_type, _ in audio_frames)
             if (
                 not self.direct_audio_enabled
                 and is_speech
