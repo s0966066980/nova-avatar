@@ -15,7 +15,7 @@ import re
 import time
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Callable, Generator, Optional
+from typing import Any, Callable, Optional
 
 from src.config.locale import normalize_locale
 from src.llm.router import ReplyMode
@@ -60,8 +60,6 @@ FORMAT_RECOVERY_MESSAGES: dict[str, str] = {
 def format_recovery_message(locale: str = "zh-TW") -> str:
     """Return the localized format-recovery spoken fallback."""
     return FORMAT_RECOVERY_MESSAGES[normalize_locale(locale)]
-THINK_OPEN = "<think>"
-THINK_CLOSE = "</think>"
 THINK_TAG_PAIRS = (
     ("<think>", "</think>"),
     ("<thought>", "</thought>"),
@@ -271,7 +269,6 @@ class ThinkFilter:
 class ParserState(str, Enum):
     WAIT_SPEECH = "wait_speech"
     IN_SPEECH = "in_speech"
-    WAIT_BOARD = "wait_board"
     IN_BOARD = "in_board"
     DONE = "done"
 
@@ -748,8 +745,20 @@ class ResponseProtocolParser:
                 outputs = self._process_board_mode_chunk(clean_text)
                 speech_outputs.extend(outputs)
 
-        if self.mode == ReplyMode.BOARD:
-            if self._state == ParserState.IN_SPEECH and self._buffer:
+        if self.mode == ReplyMode.SIMPLE:
+            if self._protocol_wrapped and self._buffer:
+                if self._state == ParserState.IN_SPEECH or (
+                    self._state == ParserState.WAIT_SPEECH and self._buffer.strip()
+                ):
+                    leftover, self._buffer = self._buffer, ""
+                    speech_outputs.extend(self._append_speech(leftover, is_board_mode=False))
+                else:
+                    self._buffer = ""
+        elif self.mode == ReplyMode.BOARD:
+            if self._buffer and (
+                self._state == ParserState.IN_SPEECH
+                or (self._state == ParserState.WAIT_SPEECH and self._buffer.strip())
+            ):
                 leftover, self._buffer = self._buffer, ""
                 speech_outputs.extend(self._append_speech(leftover, is_board_mode=True))
             elif self._state == ParserState.IN_BOARD:
@@ -759,6 +768,8 @@ class ResponseProtocolParser:
                 self._emit_partial_items()
                 self._state = ParserState.DONE
                 self._parse_and_emit_board()
+            elif self._state == ParserState.WAIT_SPEECH:
+                self._buffer = ""
             speech_outputs.extend(self._flush_board_summary())
 
         speech_outputs.extend(self._recovery_if_needed())
