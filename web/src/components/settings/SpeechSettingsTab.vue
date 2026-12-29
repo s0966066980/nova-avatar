@@ -72,9 +72,9 @@
               min="200"
               max="1500"
               step="50"
-              v-model.number="vadDraft.min_silence_duration_ms"
+              v-model.number="vadDraft.min_silence_ms"
             >
-            <span class="std-val-pill">{{ vadDraft.min_silence_duration_ms }}ms</span>
+            <span class="std-val-pill">{{ vadDraft.min_silence_ms }}ms</span>
           </div>
         </div>
       </div>

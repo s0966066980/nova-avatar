@@ -86,8 +86,8 @@
             v-model="qualityDraft.paste_interpolation"
           >
             <option value="lanczos">Lanczos (最佳高清晰度 · 推薦)</option>
-            <option value="bicubic">Bicubic (雙立方平滑)</option>
-            <option value="bilinear">Bilinear (傳統雙線性)</option>
+            <option value="cubic">Bicubic (雙立方平滑)</option>
+            <option value="linear">Bilinear (傳統雙線性)</option>
           </select>
         </div>
       </div>
@@ -127,9 +127,9 @@
               min="-30"
               max="30"
               step="1"
-              v-model.number="qualityDraft.bbox_shift"
+              v-model.number="qualityDraft.musetalk.bbox_shift"
             >
-            <span class="std-val-pill">{{ qualityDraft.bbox_shift }}px</span>
+            <span class="std-val-pill">{{ qualityDraft.musetalk.bbox_shift }}px</span>
           </div>
         </div>
       </div>
@@ -148,9 +148,9 @@
               min="0"
               max="50"
               step="1"
-              v-model.number="qualityDraft.extra_margin"
+              v-model.number="qualityDraft.musetalk.extra_margin"
             >
-            <span class="std-val-pill">{{ qualityDraft.extra_margin }}px</span>
+            <span class="std-val-pill">{{ qualityDraft.musetalk.extra_margin }}px</span>
           </div>
         </div>
       </div>
@@ -442,9 +442,10 @@ const handleImportCharacter = async () => {
 const handleApplyVideoSettings = async () => {
   try {
     await applyVideoSettings()
-    emit('notification', { type: 'success', title: t('settings.videoOutput.savedTitle'), message: outputDimensions.value || t('settings.videoOutput.savedMessage') })
+    const savedMsg = props.isConnected ? t('settings.videoOutput.savedReconnect') : t('settings.videoOutput.saved')
+    emit('notification', { type: 'success', title: t('settings.videoOutput.title'), message: outputDimensions.value || savedMsg })
   } catch (error) {
-    emit('notification', { type: 'error', title: t('settings.videoOutput.saveFailed'), message: error.message })
+    emit('notification', { type: 'error', title: t('settings.videoOutput.title'), message: error.message })
   }
 }
 

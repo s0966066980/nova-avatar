@@ -437,3 +437,115 @@ class EndToEndProtocolStreamingTests(unittest.TestCase):
         all_speech = "".join(speech + flush_speech).strip()
         self.assertEqual(all_speech, "台灣歷史的整體結論。")
         self.assertIsNone(board)
+
+    def test_generate_response_normalizes_output_locale_for_board_titles(self):
+        for raw_locale in ("en-us", "zh_TW"):
+            with self.subTest(locale=raw_locale):
+                class IncrementalBoardLLM(BaseLLM):
+                    def chat_stream(self, message, system_prompt=None, **kwargs):
+                        del message, system_prompt, kwargs
+                        yield (
+                            '[[SPEECH]]Summary.\n[[BOARD_JSON]]'
+                            '{"title":"Details","items":[{"title":"A","content":"B"}]}[[END]]'
+                        )
+
+                config = Config()
+                config.llm.assistant_profile.output_locale = raw_locale
+                board_events = []
+                IncrementalBoardLLM(config).generate_response(
+                    "details please",
+                    stream_to_avatar=False,
+                    reply_mode=ReplyMode.BOARD,
+                    datainfo={"incremental_board": True, "on_board": board_events.append},
+                )
+                self.assertTrue(any(ev.get("kind") == "begin" for ev in board_events))
+
+    def test_split_legacy_board_marker_enters_splitter(self):
+        class SplitLegacyLLM(BaseLLM):
+            def chat_stream(self, message, system_prompt=None, **kwargs):
+                del message, system_prompt, kwargs
+                yield "口語摘要。"
+                yield "<<<"
+                yield "BOARD\n標題：步驟\n- 第一步：準備\n- 第二步：執行\nBOARD>>>"
+
+        board_events = []
+        result = SplitLegacyLLM(Config()).generate_response(
+            "步驟",
+            stream_to_avatar=False,
+            reply_mode=ReplyMode.SIMPLE,
+            datainfo={"on_board": board_events.append},
+        )
+        self.assertEqual(result, "口語摘要。")
+        self.assertNotIn("<<<BOARD", result)
+        self.assertTrue(any(ev.get("kind") == "begin" and ev.get("title") == "步驟" for ev in board_events))
+        self.assertTrue(any(ev.get("kind") == "item" and ev.get("title") == "第一步" for ev in board_events))
+
+    def test_flush_emits_held_trailing_speech_in_simple_wrapped_and_board_wait_speech(self):
+        parser_simple = ResponseProtocolParser(mode=ReplyMode.AUTO)
+        out = []
+        out.extend(parser_simple.feed("[[MODE:SIMPLE]][[SPEECH]]這是資料"))
+        self.assertEqual("".join(out), "這是")
+        tail, board = parser_simple.flush()
+        self.assertEqual("".join(out + tail), "這是資料")
+        self.assertIsNone(board)
+
+        parser_board = ResponseProtocolParser(mode=ReplyMode.BOARD)
+        out_b = parser_board.feed("口")
+        self.assertEqual(out_b, [])
+        tail_b, _ = parser_board.flush()
+        self.assertEqual("".join(out_b + tail_b), "口")
+
+    def test_llm_service_closes_client_on_remove_and_switch(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from src.llm import service as llm_service
+
+        def make_fake_llm():
+            client = Mock()
+            return SimpleNamespace(
+                config=Config(),
+                system_prompt="",
+                base_url="http://127.0.0.1:8080/v1",
+                api_key="old-key",
+                model="old-model",
+                extra_body={},
+                max_tokens=100,
+                response_max_chars=120,
+                _client=client,
+                clear_history=Mock(),
+                set_last_board=Mock(),
+                generate_response=Mock(return_value="ok"),
+            ), client
+
+        old_instances = dict(llm_service._session_llm_instances)
+        try:
+            llm_service._session_llm_instances.clear()
+
+            # 1. remove_session closes client
+            fake1, client1 = make_fake_llm()
+            llm_service._session_llm_instances[101] = fake1
+            llm_service.remove_session(101)
+            client1.close.assert_called_once()
+
+            # 2. switch_llm_endpoint closes client when base_url changes
+            fake2, client2 = make_fake_llm()
+            llm_service._session_llm_instances[102] = fake2
+            llm_service.switch_llm_endpoint(model="new-model", base_url="http://127.0.0.1:9090/v1")
+            client2.close.assert_called_once()
+            self.assertIsNone(fake2._client)
+
+            # 3. llm_response closes client when base_url changes
+            fake3, client3 = make_fake_llm()
+            llm_service._session_llm_instances[103] = fake3
+            cfg = Config()
+            cfg.llm.provider = "openai"
+            cfg.llm.base_url = "http://127.0.0.1:9999/v1"
+            cfg.llm.model = "new-model"
+            avatar = SimpleNamespace(sessionid=103, config=cfg)
+            with patch.object(llm_service, "resolve_llm_api_key", return_value="new-key"):
+                llm_service.llm_response("hi", avatar, stream_to_avatar=False)
+            client3.close.assert_called_once()
+            self.assertIsNone(fake3._client)
+        finally:
+            llm_service._session_llm_instances.clear()
+            llm_service._session_llm_instances.update(old_instances)

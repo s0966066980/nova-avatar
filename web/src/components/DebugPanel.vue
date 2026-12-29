@@ -34,7 +34,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 
 const props = defineProps({
   connectionStatus: String,
@@ -50,12 +50,21 @@ const toggleCollapse = () => {
   collapsed.value = !collapsed.value
 }
 
+let videoCheckTimer = null
+
 onMounted(() => {
   userAgent.value = navigator.userAgent.split(' ').slice(-2).join(' ')
   
-  setInterval(() => {
+  videoCheckTimer = setInterval(() => {
     videoExists.value = document.getElementById('video') !== null
   }, 1000)
+})
+
+onUnmounted(() => {
+  if (videoCheckTimer) {
+    clearInterval(videoCheckTimer)
+    videoCheckTimer = null
+  }
 })
 </script>
 

@@ -303,3 +303,32 @@ def test_apply_changed_roi_reuses_cached_matte_without_distance_transform(tmp_pa
         assert np.array_equal(out[30, 30], (90, 90, 240))
     finally:
         scene.close()
+
+
+@pytest.mark.parametrize("ext,original_name", [
+    (".png", "pic.png"),
+    (".webp", "pic.webp"),
+    (".gif", "anim.gif"),
+])
+def test_add_background_decodes_extensionless_upload_using_original_extension(
+    tmp_path, monkeypatch, ext, original_name
+):
+    from PIL import Image
+
+    monkeypatch.setattr(service, "backgrounds_root", lambda: tmp_path / "backgrounds")
+
+    def forbid_video_capture(*_args, **_kwargs):
+        raise AssertionError("cv2.VideoCapture must not be used for image or GIF uploads")
+
+    monkeypatch.setattr(service.cv2, "VideoCapture", forbid_video_capture)
+    # Write valid bytes to a real extensionless temp path like HTTP upload handlers create.
+    encoded_path = tmp_path / f"fixture{ext}"
+    Image.new("RGB", (16, 16), (40, 90, 180)).save(encoded_path)
+    extensionless = tmp_path / ".upload-123456"
+    extensionless.write_bytes(encoded_path.read_bytes())
+
+    item = service.add_background(extensionless, original_name)
+
+    assert item["id"]
+    assert item["kind"] == ("gif" if ext == ".gif" else "image")
+    assert (tmp_path / "backgrounds" / f"{item['id']}{ext}").is_file()

@@ -81,9 +81,8 @@ SECOND_TOPIC = ("順便", "另外", "以及", "還有", "介紹", "服務",
                 "also", "by the way", "as well as", "service", "services")
 _SENTENCE_END = re.compile(r"[。？！?!；;]+")
 _FOLLOWUP_FILLER = re.compile(
-    r"^[\s,，、。？！?!；;：:「」『』()"
-    r"那那麼換改問如果請問一下呢嗎吧呀啊的在去到"
-    r"what|how|about|and|in|for|the|is|it|will|be]+$",
+    r"^(?:[\s,，、。？！?!；;：:「」『』()那那麼換改問如果請問一下呢嗎吧呀啊的在去到]"
+    r"|(?<![a-z])(?:what|how|about|and|in|for|the|is|it|will|be)(?![a-z]))*$",
     re.IGNORECASE,
 )
 

@@ -262,6 +262,57 @@ class VoiceTestRouteTests(unittest.IsolatedAsyncioTestCase):
                 state.avatar_streams,
             ) = previous
 
+    async def test_run_rejects_non_dict_json_and_wrong_client_id(self):
+        previous = (
+            state.config,
+            state.voice_test_history,
+            state.voice_sessions,
+            state.avatar_streams,
+        )
+        previous_clients = dict(state.session_clients)
+        previous_roles = dict(state.session_roles)
+        tempdir = tempfile.TemporaryDirectory()
+        state.config = SimpleNamespace(
+            model=SimpleNamespace(type="musetalk", avatar_id="avatar1"),
+            llm=SimpleNamespace(provider="llamacpp", model="nova.gguf"),
+            asr=SimpleNamespace(type="whisper"),
+            tts=SimpleNamespace(type="edgetts"),
+        )
+        state.voice_test_history = VoiceTestHistory(
+            Path(tempdir.name) / "history.json"
+        )
+        state.voice_sessions = {777: _FakeVoiceSession()}
+        state.avatar_streams = {777: object()}
+        state.session_clients[777] = "owner-client-id"
+        state.session_roles[777] = "console"
+        app = web.Application()
+        app.router.add_post("/api/voice-tests/run", run_voice_test)
+        client = TestClient(TestServer(app))
+
+        try:
+            await client.start_server()
+            bad_json_resp = await client.post("/api/voice-tests/run", json=["not", "a", "dict"])
+            self.assertEqual(bad_json_resp.status, 400)
+
+            forbidden_resp = await client.post(
+                "/api/voice-tests/run",
+                json={"sessionid": 777, "prompt": "hi", "client_id": "wrong-client"},
+            )
+            self.assertEqual(forbidden_resp.status, 403)
+        finally:
+            await client.close()
+            tempdir.cleanup()
+            state.session_clients.clear()
+            state.session_clients.update(previous_clients)
+            state.session_roles.clear()
+            state.session_roles.update(previous_roles)
+            (
+                state.config,
+                state.voice_test_history,
+                state.voice_sessions,
+                state.avatar_streams,
+            ) = previous
+
 
 def test_history_kept_under_logs_moves_to_data_on_first_use(tmp_path, monkeypatch):
     from src.server import voice_test_history as module

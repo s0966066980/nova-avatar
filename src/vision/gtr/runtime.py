@@ -4,6 +4,7 @@
 """Standalone MIT-licensed LibreYOLO GTR inference runtime for person proximity."""
 from __future__ import annotations
 
+import hashlib
 import os
 from pathlib import Path
 from typing import Any, Mapping
@@ -118,7 +119,13 @@ def postprocess_depth_meters(
     return 1.0 / np.clip(inv_depth, 1e-4, None)
 
 
-def resolve_or_download_weight(model_spec: str, search_dirs: list[Path]) -> Path:
+def resolve_or_download_weight(
+    model_spec: str,
+    search_dirs: list[Path],
+    *,
+    expected_sha256: str | None = None,
+    timeout: float = 60.0,
+) -> Path:
     """Resolve local weight path or download pinned MIT LibreGTR weight on demand."""
     candidate = Path(model_spec).expanduser()
     if candidate.is_file():
@@ -136,9 +143,26 @@ def resolve_or_download_weight(model_spec: str, search_dirs: list[Path]) -> Path
     target_dir = search_dirs[0] if search_dirs else Path.cwd()
     target_dir.mkdir(parents=True, exist_ok=True)
     target = target_dir / name
-    tmp = target.with_name(f"{name}.tmp")
-    urllib.request.urlretrieve(url, tmp)
-    os.replace(tmp, target)
+    tmp = target.with_name(f"{name}.{os.getpid()}.tmp")
+    hasher = hashlib.sha256() if expected_sha256 else None
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as resp, tmp.open("wb") as out:
+            while True:
+                chunk = resp.read(1024 * 1024)
+                if not chunk:
+                    break
+                if hasher is not None:
+                    hasher.update(chunk)
+                out.write(chunk)
+        if hasher is not None and hasher.hexdigest().lower() != expected_sha256.strip().lower():
+            raise ValueError(f"模型權重 SHA-256 驗證失敗：{name}")
+        os.replace(tmp, target)
+    except Exception:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
     return target
 
 
@@ -178,12 +202,12 @@ class GTRProximityEngine:
             eval_spatial_size=(640, 640),
             mask_downsample_ratio=SEG_MASK_DOWNSAMPLE_RATIO,
         )
-        seg_ckpt = torch.load(seg_ckpt_path, map_location="cpu", weights_only=False)
+        seg_ckpt = torch.load(seg_ckpt_path, map_location="cpu", weights_only=True)
         self.seg_model.load_state_dict(unwrap_state_dict(seg_ckpt), strict=True)
         self.seg_model.deploy().to(self.device)
 
         self.depth_model = LibreGTRDepthModel(config="s", eval_spatial_size=(640, 640))
-        depth_ckpt = torch.load(depth_ckpt_path, map_location="cpu", weights_only=False)
+        depth_ckpt = torch.load(depth_ckpt_path, map_location="cpu", weights_only=True)
         self.depth_model.load_state_dict(unwrap_state_dict(depth_ckpt), strict=True)
         self.depth_model.deploy().to(self.device)
 

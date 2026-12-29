@@ -8,6 +8,7 @@ import json
 from aiohttp import web
 
 from src.utils.logging import logger
+from src.utils.paths import get_data_dir
 from src.server.session_guard import guard_session_request
 from src.server.state import state
 
@@ -74,7 +75,8 @@ async def record(request):
         logger.info(f'[錄製API] avatar_stream.recording 狀態: {avatar_stream.recording}')
         logger.info(f'[錄製API] avatar_stream 影片尺寸: width={avatar_stream.width}, height={avatar_stream.height}')
         
-        if params['type'] == 'start_record':
+        record_type = params.get('type') if isinstance(params, dict) else None
+        if record_type == 'start_record':
             logger.info(f'[錄製API] 開始錄製 sessionid={sessionid}')
             avatar_stream.start_recording()
             logger.info(f'[錄製API] start_recording 呼叫完成，當前 recording 狀態: {avatar_stream.recording}')
@@ -84,7 +86,7 @@ async def record(request):
                     {"code": 0, "msg": "ok"}
                 ),
             )
-        elif params['type'] == 'end_record':
+        elif record_type == 'end_record':
             logger.info(f'[錄製API] 停止錄製 sessionid={sessionid}')
             avatar_stream.stop_recording()
             logger.info(f'[錄製API] stop_recording 呼叫完成')
@@ -99,6 +101,14 @@ async def record(request):
             return web.Response(
                 content_type="application/json",
                 text=json.dumps(response_data),
+            )
+        else:
+            return web.Response(
+                content_type="application/json",
+                text=json.dumps(
+                    {"code": -1, "msg": f"unknown record type: {record_type}"}
+                ),
+                status=400,
             )
     except Exception as e:
         logger.exception('[錄製API] 錄製異常:')
@@ -118,13 +128,26 @@ async def download_record(request):
         if not filename:
             return web.Response(text='檔名不能為空', status=400)
         
-        # 只允許下載 records 目錄下的檔案
-        if '..' in filename or '/' in filename or '\\' in filename:
+        # 只允許下載 records 目錄下的檔案，拒絕路徑遍歷、引號與控制字元
+        if (
+            '..' in filename
+            or '/' in filename
+            or '\\' in filename
+            or '"' in filename
+            or any(ord(ch) < 32 or ord(ch) == 127 for ch in filename)
+        ):
             return web.Response(text='非法檔名', status=400)
         
-        filepath = f'data/records/{filename}'
+        records_root = (get_data_dir() / 'records').resolve()
+        candidate = records_root / filename
+        if candidate.is_symlink():
+            return web.Response(text='非法檔名', status=400)
         
-        if not os.path.exists(filepath):
+        filepath = candidate.resolve()
+        if not filepath.is_relative_to(records_root):
+            return web.Response(text='非法檔名', status=400)
+        
+        if not filepath.exists() or not filepath.is_file():
             logger.warning(f'[下載] 檔案不存在: {filepath}')
             return web.Response(text='檔案不存在', status=404)
         

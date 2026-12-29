@@ -227,3 +227,77 @@ def test_county_current_weather_identifies_the_actual_observation_station():
         assert result['station_town'] == '中正區'
         assert result['temperature_c'] == 27.5
     asyncio.run(scenario())
+
+
+def test_weather_reply_handles_none_probability_end():
+    from src.weather.weather import weather_reply
+
+    result = {
+        "county": "臺北市",
+        "town": "中正區",
+        "kind": "forecast",
+        "start_date": "2026-10-16",
+        "end_date": "2026-10-16",
+        "fetched_at": NOW.isoformat(),
+        "issued_at": None,
+        "series": {
+            "precipitation_probability_3h": [
+                {"start": "2026-10-16T12:00:00+08:00", "end": None, "value": 40.0}
+            ]
+        },
+    }
+    speech, board = weather_reply(result)
+    assert "臺北市中正區" in speech
+    assert "12:00" in board["items"][0]["body"]
+    assert "40%" in board["items"][0]["body"]
+
+
+def test_query_cached_refetches_when_observation_expired_and_falls_back_to_stale():
+    async def scenario():
+        calls = []
+        current_now = [NOW]
+        mode = ["fresh"]
+
+        async def transport(dataset, params):
+            calls.append((dataset, params))
+            if mode[0] == "fail":
+                raise WeatherUnavailable("unavailable")
+            obs_time = (current_now[0] - timedelta(minutes=5)).isoformat()
+            return observation(temperature="28.0" if len(calls) > 1 else "27.5", observed=obs_time)
+
+        weather = CwaWeather(transport=transport, clock=lambda: 0.0, now=lambda: current_now[0])
+        first = await weather.query(query("current"))
+        assert first["status"] == "available"
+        assert first["temperature_c"] == 27.5
+        assert len(calls) == 1
+
+        # Advance wall clock past 30-min observation validity while monotonic TTL is still fresh.
+        current_now[0] = NOW + timedelta(minutes=31)
+        refreshed = await weather.query(query("current"))
+        assert len(calls) == 2
+        assert refreshed["status"] == "available"
+        assert refreshed["cached"] is False
+        assert refreshed["temperature_c"] == 28.0
+
+        # Expire again and simulate refetch failure -> falls back to stale entry and evicts it.
+        current_now[0] = current_now[0] + timedelta(minutes=31)
+        mode[0] = "fail"
+        stale = await weather.query(query("current"))
+        assert len(calls) == 3
+        assert stale["status"] == "stale"
+        assert query("current") not in weather._cache
+
+    asyncio.run(scenario())
+
+
+def test_cwa_key_handles_blank_nova_key_and_export_prefix(tmp_path, monkeypatch):
+    from src.weather import weather as weather_mod
+
+    monkeypatch.delenv("NOVA_CWA_API_KEY", raising=False)
+    monkeypatch.delenv("CWA_API_KEY", raising=False)
+    monkeypatch.setattr(weather_mod, "get_secrets_dir", lambda: tmp_path)
+    (tmp_path / "cwa.env").write_text(
+        'NOVA_CWA_API_KEY=\nexport CWA_API_KEY="secret-token"\n',
+        encoding="utf-8",
+    )
+    assert weather_mod.cwa_key() == "secret-token"

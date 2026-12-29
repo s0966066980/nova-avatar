@@ -178,7 +178,6 @@ class KnowledgeService:
         *,
         supervisor: EmbeddingSupervisor | None = None,
     ) -> None:
-        self._explicit_config = config is not None
         self._config = config or KnowledgeConfig.from_environment()
         if supervisor is not None:
             self._supervisor: EmbeddingSupervisor | None = supervisor
@@ -655,30 +654,6 @@ class KnowledgeService:
                 )
         return embedded_docs
 
-    def _embed_and_write_chunks(
-        self,
-        *,
-        dataset_id: str,
-        document_id: str,
-        document_name: str,
-        text: str,
-        emb: ActiveEmbeddingConfig,
-        ensure_supervisor: bool = True,
-    ) -> int:
-        embedded_docs = self._embed_chunks(
-            dataset_id=dataset_id,
-            document_id=document_id,
-            document_name=document_name,
-            text=text,
-            emb=emb,
-            ensure_supervisor=ensure_supervisor,
-        )
-        if not embedded_docs:
-            return 0
-        store = self._get_store(emb.dim)
-        store.write_documents(embedded_docs)
-        return len(embedded_docs)
-
     def _store_new_document(
         self,
         *,
@@ -708,21 +683,27 @@ class KnowledgeService:
 
         doc_id = uuid4().hex
         stored_rel = f"{dataset_id}/{doc_id}{ext}"
+        embed_emb = emb
         embedded_docs: list[Document] = []
         if text:
             self._ensure_supervisor_running()
-            emb = self._active_embedding()
+            embed_emb = self._active_embedding()
             embedded_docs = self._embed_chunks(
                 dataset_id=dataset_id,
                 document_id=doc_id,
                 document_name=safe_name,
                 text=text,
-                emb=emb,
+                emb=embed_emb,
                 ensure_supervisor=False,
             )
 
         with self._lock:
             emb = self._active_embedding()
+            if embedded_docs and (emb.model_id != embed_emb.model_id or emb.dim != embed_emb.dim):
+                raise KnowledgeError(
+                    "上傳期間嵌入模型已變更，請重新上傳文件",
+                    status_code=409,
+                )
             registry = self._load_registry()
             dataset = registry["datasets"].get(dataset_id)
             if dataset is None:
@@ -912,7 +893,8 @@ class KnowledgeService:
             raw_bytes = _decode_b64_payload(request.content_b64, self._config.max_upload_bytes)
             display_name = safe_name
             if request.name is not None:
-                display_name, _ = _normalize_rename(request.name, old_ext=new_ext)
+                display_name, display_ext = _normalize_rename(request.name, old_ext=new_ext)
+                new_ext = display_ext
             try:
                 text = parse_document_bytes(safe_name, raw_bytes)
             except DocumentParseError as exc:
@@ -932,21 +914,27 @@ class KnowledgeService:
                 raise KnowledgeError("檔案大小超過上限")
             text = request.content.strip()
 
+        embed_emb = emb
         embedded_docs: list[Document] = []
         if text:
             self._ensure_supervisor_running()
-            emb = self._active_embedding()
+            embed_emb = self._active_embedding()
             embedded_docs = self._embed_chunks(
                 dataset_id=request.dataset_id,
                 document_id=request.document_id,
                 document_name=display_name,
                 text=text,
-                emb=emb,
+                emb=embed_emb,
                 ensure_supervisor=False,
             )
 
         with self._lock:
             emb = self._active_embedding()
+            if embedded_docs and (emb.model_id != embed_emb.model_id or emb.dim != embed_emb.dim):
+                raise KnowledgeError(
+                    "更新期間嵌入模型已變更，請重新儲存或上傳文件",
+                    status_code=409,
+                )
             registry = self._load_registry()
             dataset, doc_record = self._require_dataset_and_document(
                 registry, request.dataset_id, request.document_id
