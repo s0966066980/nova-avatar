@@ -7,15 +7,13 @@
 # Based on LiveTalking (C) 2024 LiveTalking@lipku https://github.com/lipku/LiveTalking (Apache-2.0).
 
 import asyncio
-import json
-import logging
 import math
 import threading
 import time
-from typing import Tuple, Dict, Optional, Set, Union
+from typing import Tuple, Optional, Set, Union
 from av.frame import Frame
 from av.packet import Packet
-from av import AudioFrame, VideoFrame
+from av import AudioFrame
 import fractions
 import numpy as np
 
@@ -43,9 +41,7 @@ from aiortc import (
     MediaStreamTrack,
 )
 
-logging.basicConfig()
-logger = logging.getLogger(__name__)
-from logger import logger as mylogger
+from src.utils.logging import logger as mylogger
 
 
 class _MediaPacingClock:
@@ -95,10 +91,8 @@ class PlayerStreamTrack(MediaStreamTrack):
         self._queue = asyncio.Queue(
             maxsize=max(1, round(MAX_MEDIA_BUFFER_SECONDS / packet_time))
         )
-        self.timelist = [] #記錄最近包的時間戳
         self.current_frame_count = 0
         self._last_video_item = None
-        self._independent_audio = False
         self._last_committed_audio_event = None
         self._last_video_release_at: Optional[float] = None
         self._last_audio_release_at: Optional[float] = None
@@ -167,7 +161,6 @@ class PlayerStreamTrack(MediaStreamTrack):
         """PCM comes from TTS only; this track owns all intervening silence."""
         if self.kind != "audio":
             raise ValueError("independent audio requires an audio track")
-        self._independent_audio = True
 
     def video_is_current(self, eventpoint, max_lag_frames: int = 4) -> bool:
         """Reject visual work more than 80 ms behind the committed PCM unit."""
@@ -278,7 +271,6 @@ class PlayerStreamTrack(MediaStreamTrack):
         else:
             self._pacing_clock.ensure_started(now)
             self._timestamp = 0
-            self.timelist.append(self._start)
             mylogger.info("%s start:%f", self.kind, self._start)
 
         if self.kind == "video":
@@ -574,7 +566,12 @@ class HumanPlayer:
         ):
             first_audio = self.__audio._queue._queue[0]
             second_audio = self.__audio._queue._queue[1]
-            if first_audio[1] is not None or second_audio[1] is not None:
+            first_video = self.__video._queue._queue[0]
+            if (
+                first_audio[1] is not None
+                or second_audio[1] is not None
+                or first_video[1] is not None
+            ):
                 break
             self.__audio._queue.get_nowait()
             self.__audio._queue.get_nowait()
@@ -635,8 +632,20 @@ class HumanPlayer:
             stop_audio = getattr(self.__container, "stop_audio_output", None)
             if callable(stop_audio):
                 stop_audio()
-            self.__thread.join()
+            thread = self.__thread
             self.__thread = None
+            if thread is not threading.current_thread():
+                try:
+                    asyncio.get_running_loop()
+                except RuntimeError:
+                    thread.join(timeout=2.0)
+                else:
+                    threading.Thread(
+                        target=thread.join,
+                        args=(5.0,),
+                        name="media-player-join",
+                        daemon=True,
+                    ).start()
 
         if not self.__started and self.__container is not None:
             #self.__container.close()

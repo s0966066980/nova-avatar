@@ -33,13 +33,9 @@ class MuseAudioStreamHandler(BaseAudioStreamHandler):
     用於 MuseTalk Avatar 模型，提取 Whisper 音訊特徵。
     """
     def __init__(self, config, parent, audio_processor: Audio2Feature):
-        super().__init__(config, parent)
+        super().__init__(config, parent, use_mp_queues=False)
         self.audio_processor = audio_processor
         self.queue = Queue(maxsize=max(1, round(self.fps * 2.0)))
-        # MuseTalk inference runs in threads in this process.  A thread queue
-        # avoids multiprocessing pipe/pickle overhead for numpy feature data.
-        self.feat_queue = Queue(maxsize=2)
-        self.output_queue = Queue()
         self._paired_audio_frames = deque()
         self._paired_audio_lock = Lock()
         # A short first batch gets the first mouth/audio frame onto WebRTC

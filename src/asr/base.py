@@ -109,20 +109,26 @@ class BaseASR(ABC):
         Returns:
             臨時檔案路徑
         """
+        temp_wav_path = None
         try:
             # 嘗試讀取音訊並轉換為 wav
             audio_stream = BytesIO(audio_bytes)
             data, samplerate = sf.read(audio_stream)
             
             # 建立臨時 wav 檔案
-            temp_fd, temp_path = tempfile.mkstemp(suffix='.wav')
+            temp_fd, temp_wav_path = tempfile.mkstemp(suffix='.wav')
             os.close(temp_fd)
             
-            sf.write(temp_path, data, samplerate)
-            logger.debug(f'[ASR] 音訊已儲存: {temp_path}, 取樣率: {samplerate}Hz')
-            return temp_path
+            sf.write(temp_wav_path, data, samplerate)
+            logger.debug(f'[ASR] 音訊已儲存: {temp_wav_path}, 取樣率: {samplerate}Hz')
+            return temp_wav_path
 
         except Exception as e:
+            if temp_wav_path and os.path.exists(temp_wav_path):
+                try:
+                    os.unlink(temp_wav_path)
+                except OSError:
+                    pass
             logger.warning(f'[ASR] 音訊格式轉換失敗，儲存原始格式: {e}')
             # 如果轉換失敗，直接儲存原始位元組
             temp_fd, temp_path = tempfile.mkstemp(suffix='.webm')
@@ -139,19 +145,6 @@ class BaseASR(ABC):
             if not self._initialized:
                 self._load_model()
                 self._initialized = True
-    
-    def transcribe_text(self, audio_bytes: bytes) -> str:
-        """
-        簡化介面：只返回識別的文本
-        
-        Args:
-            audio_bytes: 音訊檔案的位元組資料
-            
-        Returns:
-            識別的文本字串
-        """
-        result = self.transcribe(audio_bytes)
-        return result.get("text", "")
     
     def set_language(self, language: str):
         """

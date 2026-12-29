@@ -4,29 +4,22 @@
 # Modified by HongXian0903 for integration with Nova Avatar, 2026.
 # See third_party/licenses/MuseTalk-LICENSE.txt.
 
-import math
 import torch
 import numpy as np
 
 #from .utils import *
-import subprocess
 import os
 import time
-import torch.nn.functional as F
 import cv2
 import glob
-import copy
 
 import queue
-from queue import Queue
 from threading import Thread, Event
-import torch.multiprocessing as mp
 
-from src.avatars.musetalk.utils.utils import get_file_type,get_video_fps,datagen
 #from musetalk.utils.preprocessing import get_landmark_and_bbox,read_imgs,coord_placeholder
 from src.avatars.musetalk.myutil import get_image_blending
 from src.avatars.mouth_quality import enhance_from_config
-from src.avatars.musetalk.utils.utils import load_all_model, load_sd_vae_model, load_unet_model
+from src.avatars.musetalk.utils.utils import load_sd_vae_model, load_unet_model
 from src.avatars.musetalk.models.unet import PositionalEncoding
 from src.avatars.musetalk.whisper.audio2feature import Audio2Feature
 from types import SimpleNamespace
@@ -35,8 +28,6 @@ from src.avatars.musetalk.audio_stream_handler import (
     MuseAudioStreamHandler,
     MuseInferenceBatch,
 )
-import asyncio
-from av import AudioFrame, VideoFrame
 from src.avatars.asset_io import coords_present, load_avatar_tensors, load_coords
 from src.avatars.base import BaseAvatar
 
@@ -185,12 +176,17 @@ def load_model(
         else ("mps" if (hasattr(torch.backends, "mps") and torch.backends.mps.is_available()) else "cpu")
     )
     timesteps = torch.tensor([0], device=device)
-    pe = PositionalEncoding(d_model=384).half().to(device)
     target_dtype = torch.float16 if device.type == "cuda" else torch.float32
+    use_float16 = target_dtype == torch.float16
+    pe = PositionalEncoding(d_model=384)
+    if use_float16:
+        pe = pe.half()
+    pe = pe.to(device)
 
     def _load_sd_vae():
-        loaded = load_sd_vae_model(device=device, use_float16=True)
-        loaded.vae = loaded.vae.half().to(device)
+        loaded = load_sd_vae_model(device=device, use_float16=use_float16)
+        vae_mod = loaded.vae.half() if use_float16 else loaded.vae
+        loaded.vae = vae_mod.to(device)
         return loaded
 
     def _load_pytorch_unet():
@@ -200,11 +196,12 @@ def load_model(
                 unet_model_path=str(unet_model_path),
                 unet_config=str(unet_config),
                 device=device,
-                use_float16=True,
+                use_float16=use_float16,
             )
         else:
-            loaded = load_unet_model(device=device, use_float16=True)
-        loaded.model = loaded.model.half().to(device)
+            loaded = load_unet_model(device=device, use_float16=use_float16)
+        unet_mod = loaded.model.half() if use_float16 else loaded.model
+        loaded.model = unet_mod.to(device)
         return loaded
 
     def _load_pytorch_unet_module():
@@ -593,45 +590,9 @@ class MuseTalkAvatar(BaseAvatar):
 
         self.audio_stream = MuseAudioStreamHandler(config, self, self.audio_processor)
         self.audio_stream.warm_up()
-        
-        self.render_event = mp.Event()
 
     # def __del__(self):
     #     logger.info(f'musereal({self.sessionid}) delete')
-    
-
-    def __mirror_index(self, index):
-        size = len(self.coord_list_cycle)
-        turn = index // size
-        res = index % size
-        if turn % 2 == 0:
-            return res
-        else:
-            return size - res - 1  
-
-    def __warm_up(self): 
-        self.audio_stream.run_step()
-        whisper_chunks = self.audio_stream.get_next_feat()
-        whisper_batch = np.stack(whisper_chunks)
-        latent_batch = []
-        for i in range(self.batch_size):
-            idx = self.__mirror_index(self.idx+i)
-            latent = self.input_latent_list_cycle[idx]
-            latent_batch.append(latent)
-        latent_batch = torch.cat(latent_batch, dim=0)
-        logger.info('infer=======')
-        # for i, (whisper_batch,latent_batch) in enumerate(gen):
-        audio_feature_batch = torch.from_numpy(whisper_batch)
-        audio_feature_batch = audio_feature_batch.to(device=self.unet.device,
-                                                        dtype=self.unet.model.dtype)
-        audio_feature_batch = self.pe(audio_feature_batch)
-        latent_batch = latent_batch.to(device=self.unet.device, dtype=self.unet.model.dtype)
-
-        pred_latents = self.unet.model(latent_batch, 
-                                    self.timesteps, 
-                                    encoder_hidden_states=audio_feature_batch).sample
-        recon = self.vae.decode_latents(pred_latents)
-      
 
     def _changed_bbox_for_frame(self, frame_idx: int) -> tuple[int, int, int, int] | tuple[()]:
         cache = getattr(self, "_speech_changed_bboxes", None)
@@ -807,7 +768,13 @@ class MuseTalkAvatar(BaseAvatar):
             if (video_track and self.audio_stream.queue.empty()
                     and video_track._queue.qsize() >= MIN_VIDEO_BUFFER_FRAMES):
                 logger.debug('sleep qsize=%d',video_track._queue.qsize())
-                time.sleep(0.04*video_track._queue.qsize()*0.8)
+                sleep_deadline = time.perf_counter() + 0.04 * video_track._queue.qsize() * 0.8
+                while (
+                    not quit_event.is_set()
+                    and self.audio_stream.queue.empty()
+                    and time.perf_counter() < sleep_deadline
+                ):
+                    quit_event.wait(timeout=min(0.01, max(0.0, sleep_deadline - time.perf_counter())))
             # if video_track._queue.qsize()>=5:
             #     print('sleep qsize=',video_track._queue.qsize())
             #     time.sleep(0.04*video_track._queue.qsize()*0.8)

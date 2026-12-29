@@ -9,6 +9,7 @@ MuseTalk 的口型模型輸出固定 256 像素。貼回較大的臉框時，
 from __future__ import annotations
 
 from dataclasses import asdict, is_dataclass
+import math
 from typing import Any, Mapping, Optional
 
 import cv2
@@ -249,6 +250,8 @@ def _bounded_float(value: Any, name: str) -> float:
         number = float(value)
     except (TypeError, ValueError) as exc:
         raise QualityError(f"{name} 必須是數字") from exc
+    if math.isnan(number) or math.isinf(number):
+        raise QualityError(f"{name} 必須是有限數字")
     if number < lo or number > hi:
         raise QualityError(f"{name} 必須介於 {lo} 與 {hi}")
     return number

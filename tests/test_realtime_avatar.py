@@ -592,21 +592,35 @@ def test_render_throttles_only_idle_when_video_queue_is_full(monkeypatch, queued
         def start(self): pass
         def join(self): pass
     monkeypatch.setattr(module, 'Thread', Thread)
-    monkeypatch.setattr(module.time, 'sleep', delays.append)
+    clock = [0.0]
+    monkeypatch.setattr(module.time, 'perf_counter', lambda: clock[0])
+    def _fake_wait(timeout=0.0):
+        delays.append(timeout)
+        clock[0] += timeout
+        return False
+    monkeypatch.setattr(quit_event, 'wait', _fake_wait)
     avatar = module.MuseTalkAvatar.__new__(module.MuseTalkAvatar)
     avatar.batch_size = 8
     avatar.max_tts_audio_wait_seconds = .2
     avatar.init_customindex = lambda: None
     avatar.tts = SimpleNamespace(render=lambda _: None, has_pending_work=lambda: False)
+    step_calls = [0]
+    def _run_step():
+        step_calls[0] += 1
+        if step_calls[0] > 1:
+            quit_event.set()
     avatar.audio_stream = SimpleNamespace(
         queue=SimpleNamespace(qsize=lambda: queued_audio, empty=lambda: queued_audio == 0),
         startup_batch_emitted=True, startup_batch_size=4,
-        feat_queue=None, output_queue=None, run_step=quit_event.set,
+        feat_queue=None, output_queue=None, run_step=_run_step,
     )
     for name in ('input_latent_list_cycle', 'res_frame_queue', 'vae', 'unet', 'pe', 'timesteps'):
         setattr(avatar, name, None)
     avatar.render(quit_event, video_track=SimpleNamespace(_queue=SimpleNamespace(qsize=lambda: 6)))
-    assert delays == pytest.approx(expected_delay)
+    if expected_delay:
+        assert sum(delays) == pytest.approx(expected_delay[0])
+    else:
+        assert delays == []
 
 
 def test_renderer_gap_does_not_delay_matching_video_after_audio_resumes():

@@ -161,7 +161,7 @@ def list_avatar_characters() -> List[Dict[str, Any]]:
 
     characters: List[Dict[str, Any]] = []
     for child in sorted(root.iterdir(), key=lambda p: p.name.lower()):
-        if not child.is_dir() or child.name.startswith("."):
+        if child.is_symlink() or not child.is_dir() or child.name.startswith("."):
             continue
         engine = detect_avatar_type(child)
         if not engine:
@@ -252,10 +252,16 @@ def apply_engine_paths(config: Any, engine: str, avatar_id: str) -> None:
 def resolve_preview_path(avatar_id: str) -> Optional[Path]:
     if not is_safe_avatar_id(avatar_id):
         return None
-    avatar_dir = (avatars_root() / avatar_id).resolve()
+    raw_dir = avatars_root() / avatar_id
+    if raw_dir.is_symlink():
+        return None
+    avatar_dir = raw_dir.resolve()
     root = avatars_root().resolve()
     if root not in avatar_dir.parents and avatar_dir != root:
         return None
     if not avatar_dir.is_dir():
         return None
-    return find_preview_image(avatar_dir)
+    preview = find_preview_image(avatar_dir)
+    if preview is None or preview.is_symlink():
+        return None
+    return preview

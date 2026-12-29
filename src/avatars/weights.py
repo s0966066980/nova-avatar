@@ -86,7 +86,7 @@ def install_weights(staging: Path, weights_id: str, description: str = "") -> No
     if not is_safe_avatar_id(weights_id):
         raise ValueError("權重名稱只能使用英文、數字、.、- 和 _，且須以英文或數字開頭")
     target = weights_root() / weights_id
-    if target.exists():
+    if target.is_symlink() or target.exists():
         raise ValueError(f"MuseTalk 權重 {weights_id} 已存在")
     unet, config = staging / "unet.pth", staging / "musetalk.json"
     if not unet.is_file() or not unet.stat().st_size or not config.is_file():
@@ -101,7 +101,7 @@ def install_weights(staging: Path, weights_id: str, description: str = "") -> No
 def delete_weights(weights_id: str) -> None:
     """Move a set into the recycle bin; the original weights have no id to name."""
     folder = weights_root() / weights_id
-    if not is_safe_avatar_id(weights_id) or not folder.is_dir():
+    if not is_safe_avatar_id(weights_id) or folder.is_symlink() or not folder.is_dir():
         raise ValueError("找不到這組 MuseTalk 權重")
     move_to_trash(folder, weights_root() / TRASH_DIR, name=f"{weights_id}-{uuid4().hex[:12]}")
 
@@ -127,7 +127,7 @@ def _archived(archive_name: str) -> tuple[Path, str]:
 def restore_weights(archive_name: str) -> None:
     source, weights_id = _archived(archive_name)
     target = weights_root() / weights_id
-    if target.exists():
+    if target.is_symlink() or target.exists():
         raise ValueError(f"MuseTalk 權重 {weights_id} 已存在，無法復原")
     source.rename(target)
 
@@ -145,8 +145,10 @@ def weights_files(weights_id: str) -> tuple[Path, Path]:
     if not is_safe_avatar_id(weights_id):
         raise ValueError("無效的 MuseTalk 權重 ID")
     folder = weights_root() / weights_id
+    if folder.is_symlink() or not folder.is_dir():
+        raise ValueError(f"MuseTalk 權重 {weights_id} 不完整或已移除")
     unet, config = folder / "unet.pth", folder / "musetalk.json"
-    if not unet.is_file() or not config.is_file():
+    if unet.is_symlink() or config.is_symlink() or not unet.is_file() or not config.is_file():
         raise ValueError(f"MuseTalk 權重 {weights_id} 不完整或已移除")
     _check_config(config, weights_id)
     return unet, config

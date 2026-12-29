@@ -95,13 +95,17 @@ class BaseTTS:
         """Return whether text is queued or an engine is currently synthesizing it."""
         return self._synthesis_active.is_set() or not self.msgqueue.empty()
 
-    def _wait_for_fragment_playback_end(self, eventpoint: dict) -> None:
+    def _wait_for_fragment_playback_end(self, eventpoint: dict, quit_event=None) -> None:
         if not eventpoint.get("turn_id"):
             return
         ended = getattr(self.parent, "fragment_playback_ended", None)
         if not callable(ended):
             return
-        while self.state == State.RUNNING and not ended(eventpoint):
+        while (
+            self.state == State.RUNNING
+            and (quit_event is None or not quit_event.is_set())
+            and not ended(eventpoint)
+        ):
             time.sleep(0.01)
 
     def notify_fragment_synthesis_failed(
@@ -118,7 +122,7 @@ class BaseTTS:
 
     def render(self, quit_event) -> None:
         """啟動獨立執行緒持續消費佇列，呼叫具體引擎的 txt_to_audio。"""
-        process_thread = Thread(target=self.process_tts, args=(quit_event,))
+        process_thread = Thread(target=self.process_tts, args=(quit_event,), daemon=True)
         process_thread.start()
 
     def process_tts(self, quit_event) -> None:
@@ -132,7 +136,7 @@ class BaseTTS:
             self._synthesis_active.set()
             try:
                 self.txt_to_audio(msg)
-                self._wait_for_fragment_playback_end(msg[1])
+                self._wait_for_fragment_playback_end(msg[1], quit_event=quit_event)
             except Exception:
                 logger.exception("TTS synthesis failed")
             finally:

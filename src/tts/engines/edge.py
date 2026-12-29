@@ -158,29 +158,6 @@ class _GatedFrameSink:
         self._lock = threading.Lock()
         self._released = False
         self._cancelled = False
-        self._space: Optional[asyncio.Event] = None
-        self._loop: Optional[asyncio.AbstractEventLoop] = None
-
-    def bind(self) -> None:
-        try:
-            self._loop = asyncio.get_running_loop()
-        except RuntimeError:
-            self._loop = None
-        self._space = asyncio.Event()
-        self._space.set()
-
-    def _wake(self) -> None:
-        space = self._space
-        if space is None:
-            return
-        loop = self._loop
-        if loop is not None and loop.is_running():
-            try:
-                loop.call_soon_threadsafe(space.set)
-                return
-            except RuntimeError:
-                pass
-        space.set()
 
     def emit(self, samples: np.ndarray, eventpoint: dict) -> None:
         live = False
@@ -217,13 +194,11 @@ class _GatedFrameSink:
                 samples, eventpoint = self._buffer.popleft()
             self.parent.put_audio_frame(samples, eventpoint)
             self.first_pcm.set()
-        self._wake()
 
     def cancel(self) -> None:
         with self._lock:
             self._cancelled = True
             self._buffer.clear()
-        self._wake()
 
 
 
@@ -797,7 +772,9 @@ class EdgeTTS(BaseTTS):
         retry_timeout_seconds = EDGE_RETRY_STREAM_TIMEOUT_SECONDS
         if frame_sink is None:
             frame_sink = _DirectFrameSink(self.parent)
-        frame_sink.bind()
+        bind = getattr(frame_sink, "bind", None)
+        if callable(bind):
+            bind()
         for attempt in range(1, EDGE_MAX_ATTEMPTS + 1):
             first_byte_timeout = (
                 EDGE_INITIAL_STREAM_TIMEOUT_SECONDS
