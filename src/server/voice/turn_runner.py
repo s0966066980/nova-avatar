@@ -450,6 +450,7 @@ def handle_turn_error(session, exc: Exception, turn_id: str, generation: int) ->
     from src.llm.cloud_presets import CloudLLMError
     from src.llm.context_usage import ContextCapacityError
     from src.server.attachments import AttachmentError
+    from src.server.voice.events import remember_turn_id
 
     if isinstance(exc, CloudLLMError):
         if session._turn_context is not None:
@@ -461,12 +462,15 @@ def handle_turn_error(session, exc: Exception, turn_id: str, generation: int) ->
     elif isinstance(exc, AttachmentError):
         if session._turn_context is not None:
             session._turn_context.fail("attachment_error")
-        session._history_finalized_turns.add(turn_id)
+        remember_turn_id(session._history_finalized_turns, turn_id)
         session._emit("state", state="error", error=str(exc), turn_id=turn_id)
         session._emit_turn_metrics("attachment_error", turn_id=turn_id)
     elif isinstance(exc, ContextCapacityError):
-        session._history_finalized_turns.add(turn_id)
+        if session._turn_context is not None:
+            session._turn_context.fail("context_capacity")
+        remember_turn_id(session._history_finalized_turns, turn_id)
         session._emit("state", state="error", error="context_capacity", turn_id=turn_id)
+        session._emit_turn_metrics("context_capacity", turn_id=turn_id)
     else:
         if session._turn_context is not None:
             session._turn_context.fail("pipeline_error")

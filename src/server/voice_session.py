@@ -109,8 +109,8 @@ class VoiceTurnSession:
         self._played_fragment_sequences: set[int] = set()
         self._ended_fragment_sequences: set[int] = set()
         self._played_fragments: list[str] = []
-        self._history_finalized_turns: set[str] = set()
-        self._metrics_emitted_turns: set[str] = set()
+        self._history_finalized_turns: dict[str, None] = {}
+        self._metrics_emitted_turns: dict[str, None] = {}
         self._board_display_receipts: set[tuple[str, str, int, str]] = set()
         self._conversation_dirty = False
         self._idle_reset_task: Optional[asyncio.Task] = None
@@ -235,11 +235,14 @@ class VoiceTurnSession:
 
     async def _apply_conversation_control(
         self, values: dict, *, skip_melo_warm: bool = False
-    ) -> None:
+    ) -> bool:
         try:
             await self.apply_conversation(values, skip_melo_warm=skip_melo_warm)
+            return True
         except (ValueError, RuntimeError, TypeError) as exc:
-            self._emit("conversation_settings_error", error=str(exc), **self._conversation)
+            if not getattr(exc, "_conversation_error_emitted", False):
+                self._emit("conversation_settings_error", error=str(exc), **self._conversation)
+            return False
 
     async def apply_conversation(
         self, values: dict, *, skip_melo_warm: bool = False
@@ -304,6 +307,10 @@ class VoiceTurnSession:
                         error=err_code,
                         **self._conversation,
                     )
+                    try:
+                        setattr(exc, "_conversation_error_emitted", True)
+                    except AttributeError:
+                        pass
                     raise
                 finally:
                     self._settings_switching = False
@@ -414,7 +421,14 @@ class VoiceTurnSession:
             "fragment_sequence": 0,
         }
         self._emit("state", state="tts_ready", turn_id=self._turn_id)
-        self.avatar.put_msg_txt(text, envelope)
+        try:
+            self.avatar.put_msg_txt(text, envelope)
+        except Exception:
+            if self._turn_context is not None and not self._turn_context.terminal:
+                self._turn_context.fail("tts_error")
+            self._turn_id = None
+            self._refresh_gate()
+            raise
         return {"turn_id": self._turn_id, "delivery": "events"}
 
     async def cancel_text_request(self, request_id: str) -> None:
@@ -516,25 +530,31 @@ class VoiceTurnSession:
             self._turn_context.cancel("interrupt")
         self._commit_history("interrupt")
         self._generation += 1
+        gen = self._generation
         self._close_gate()
         if self._turn_task:
             self._turn_task.cancel()
             self._turn_task = None
         if self._tail_task:
             self._tail_task.cancel()
+            self._tail_task = None
+        if self._finalize_task:
+            self._finalize_task.cancel()
+            self._finalize_task = None
         self.avatar.flush_talk()
         if self._media_player is not None:
             self._media_player.discard_stale_media()
         self._output_active = False
         if self._metrics is not None:
             self._metrics.mark_output_stopped()
-        self._emit("turn_cancelled", turn_id=self._turn_id)
-        self._emit("state", state="tail_guard", turn_id=self._turn_id)
+        self._emit("turn_cancelled", turn_id=interrupted_turn_id)
+        self._emit("state", state="tail_guard", turn_id=interrupted_turn_id)
         await asyncio.sleep(0.3)
-        self._turn_id = None
-        self._manual_pause = False
-        self._capture_requested = True
-        self._refresh_gate()
+        if self._generation == gen and not self._closed:
+            self._turn_id = None
+            self._manual_pause = False
+            self._capture_requested = True
+            self._refresh_gate()
         self._emit_turn_metrics("interrupt", turn_id=interrupted_turn_id)
 
     async def close(self) -> None:
@@ -720,7 +740,7 @@ class VoiceTurnSession:
         target_turn = turn_id or self._turn_id
         if not target_turn or target_turn in self._history_finalized_turns:
             return False
-        self._history_finalized_turns.add(target_turn)
+        events.remember_turn_id(self._history_finalized_turns, target_turn)
         played_text = self.played_assistant_text
         self._emit(
             "turn_committed",

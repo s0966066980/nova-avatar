@@ -424,6 +424,33 @@ class SettingsApiTests(unittest.TestCase):
             result = apply_vad_settings(self.config, {"enabled": False})
         self.assertFalse(result["enabled"])
 
+    def test_clamp_number_rejects_bool_nan_and_inf(self):
+        from src.server.runtime_settings import SettingsError
+        from src.server.settings import vad as vad_settings
+
+        for bad in (True, False, "nan", float("nan"), float("inf"), float("-inf")):
+            with self.assertRaises(SettingsError):
+                vad_settings._clamp_number("threshold", bad, 0.5)
+
+    def test_apply_vad_settings_atomic_on_validation_and_persist_failure(self):
+        from src.server.runtime_settings import SettingsError
+        from src.server.settings import vad as vad_settings
+
+        self.config.vad.threshold = 0.5
+        self.config.vad.enabled = True
+        with patch.object(vad_settings, "_module_installed", return_value=True):
+            with self.assertRaises(SettingsError):
+                vad_settings.apply_vad_settings(self.config, {"threshold": 0.8, "min_speech_ms": "nan"})
+        self.assertEqual(self.config.vad.threshold, 0.5)
+
+        with patch.object(vad_settings, "_module_installed", return_value=True), patch.object(
+            vad_settings, "persist_overrides", side_effect=OSError("disk full")
+        ):
+            with self.assertRaisesRegex(OSError, "disk full"):
+                vad_settings.apply_vad_settings(self.config, {"threshold": 0.8, "enabled": False})
+        self.assertEqual(self.config.vad.threshold, 0.5)
+        self.assertTrue(self.config.vad.enabled)
+
 
 if __name__ == "__main__":
     unittest.main()

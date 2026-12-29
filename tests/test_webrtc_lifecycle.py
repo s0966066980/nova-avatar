@@ -139,3 +139,34 @@ def test_voice_cleanup_failure_still_closes_peer_and_releases_capacity(rtc):
         assert rtc.peers[0].connectionState == 'closed'
         assert not state.avatar_streams and not state.pcs
     asyncio.run(run())
+
+
+def test_offer_registers_cleanup_before_create_avatar_and_rechecks_switching_after_evict(rtc, monkeypatch):
+    seen = {}
+
+    def build(*args):
+        sid = args[3]
+        seen['cleanup_registered'] = sid in state.session_cleanups
+        raise RuntimeError('create failed')
+
+    monkeypatch.setattr(webrtc, 'create_avatar', build)
+
+    async def run():
+        with pytest.raises(RuntimeError, match='create failed'):
+            await webrtc.offer(rtc.request('console'))
+        assert seen.get('cleanup_registered') is True
+        assert not state.avatar_streams and not state.session_cleanups
+
+        state.add_session(99, object(), role='stage')
+
+        async def fake_evict():
+            state.remove_session(99)
+            state.switching = True
+
+        monkeypatch.setattr(webrtc, '_evict_stage_sessions', fake_evict)
+        takeover_req = AsyncMock()
+        takeover_req.json.return_value = dict(client_role='stage', sdp='good', type='offer', takeover=True)
+        resp = await webrtc.offer(takeover_req)
+        assert resp.status == 409
+
+    asyncio.run(run())

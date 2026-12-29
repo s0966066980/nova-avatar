@@ -403,3 +403,28 @@ def test_offer_rejects_with_409_while_settings_applying(deferred_env, monkeypatc
     )
     assert resp.status == 409
     assert json.loads(resp.text)["code"] == -1
+
+
+def test_apply_pending_drops_4xx_entry_and_continues_to_valid_entry(deferred_env):
+    ds = deferred_env.module
+    applied = []
+
+    @ds.defer_when_connected("無效項目", lambda cfg: {})
+    async def bad_handler(request):
+        return web.json_response({"code": -1, "msg": "invalid"}, status=400)
+
+    @ds.defer_when_connected("有效項目", lambda cfg: {})
+    async def good_handler(request):
+        applied.append(await request.json())
+        return web.json_response({"code": 0, "msg": "ok"})
+
+    state.avatar_streams[1] = object()
+    assert asyncio.run(bad_handler(_FakeRequest({"v": 1}))).status == 202
+    assert asyncio.run(good_handler(_FakeRequest({"v": 2}))).status == 202
+    state.avatar_streams.clear()
+
+    asyncio.run(ds.apply_pending())
+
+    assert applied == [{"v": 2}]
+    assert ds.snapshot()["items"] == []
+    assert json.loads(deferred_env.pending_path.read_text(encoding="utf-8")) == {}

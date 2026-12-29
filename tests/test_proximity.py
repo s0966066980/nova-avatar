@@ -199,6 +199,7 @@ def test_proximity_locale_select_switches_locale_and_speaks_second_greeting() ->
 
     async def _apply_ctrl(ctrl, **_kw):
         calls.append(("locale", ctrl["locale"]))
+        return True
 
     async def _speak(text, interrupt=True):
         calls.append(("speak", text, interrupt))
@@ -289,7 +290,7 @@ def test_proximity_settings_validation_persistence_and_routes(tmp_path, monkeypa
             put_body = await put_res.json()
             assert put_body["data"]["enabled"] is True
             assert put_body["data"]["trigger_distance_m"] == 0.6
-            assert put_body["data"]["leave_distance_m"] == 0.9
+            assert put_body["data"]["leave_distance_m"] == 0.8
             assert put_body["data"]["status"]["state"] == "unavailable"
 
             preview_res = await client.get("/api/proximity/preview.jpg")
@@ -299,6 +300,39 @@ def test_proximity_settings_validation_persistence_and_routes(tmp_path, monkeypa
     loaded = overrides.load_runtime_overrides()
     assert loaded["proximity"]["trigger_distance_m"] == 0.6
     assert loaded["proximity"]["cooldown_seconds"] == 45.0
+
+
+def test_proximity_locale_select_aborts_greeting_on_failed_switch() -> None:
+    cfg = Config()
+    speak = AsyncMock()
+    session = SimpleNamespace(
+        config=cfg,
+        _apply_conversation_control=AsyncMock(return_value=False),
+        start_read_aloud_turn=speak,
+    )
+
+    async def _run():
+        handle_control(session, '{"type":"proximity_locale_select","locale":"ja-JP"}')
+        await asyncio.sleep(0.05)
+
+    asyncio.run(_run())
+    speak.assert_not_awaited()
+
+
+def test_proximity_preserves_leave_distance_and_rejects_bad_camera_source() -> None:
+    from src.config.schema import ProximityConfig
+
+    current = ProximityConfig(enabled=False, trigger_distance_m=0.5, leave_distance_m=2.0)
+    updated = validate_proximity_settings({"enabled": True}, current)
+    assert updated.enabled is True
+    assert updated.leave_distance_m == 2.0
+
+    bumped = validate_proximity_settings({"trigger_distance_m": 2.0}, current)
+    assert bumped.leave_distance_m == 2.3
+
+    for bad_source in ("--help", "-i", "0\x00evil", "0\nevil", "0\revil"):
+        with pytest.raises(ValueError):
+            validate_proximity_settings({"camera_source": bad_source}, current)
 
 
 def test_proximity_worker_preview_rendering_and_service_read(tmp_path) -> None:

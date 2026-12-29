@@ -4,7 +4,9 @@
 """Silero VAD runtime settings, dependency checks, and warmup."""
 from __future__ import annotations
 
+from copy import deepcopy
 import importlib.util
+import math
 from typing import Any, Dict
 
 from src.server.settings.common import (
@@ -82,9 +84,13 @@ def vad_snapshot(config) -> Dict[str, Any]:
 
 def _clamp_number(name: str, value, current):
     low, high = VAD_RANGES[name]
+    if isinstance(value, bool):
+        raise SettingsError(f"{name} 需要是數字")
     try:
         number = float(value)
     except (TypeError, ValueError):
+        raise SettingsError(f"{name} 需要是數字")
+    if not math.isfinite(number):
         raise SettingsError(f"{name} 需要是數字")
     number = max(low, min(high, number))
     return number if isinstance(current, float) else int(round(number))
@@ -109,13 +115,20 @@ def apply_vad_settings(config, params: Dict[str, Any]) -> Dict[str, Any]:
             extra={"missing_package": meta["package"]},
         )
 
+    staged = {
+        name: _clamp_number(name, params[name], getattr(vad, name))
+        for name in VAD_RANGES
+        if name in params and params[name] is not None
+    }
+
     previous = f"{vad.type}({'on' if vad.enabled else 'off'})"
+    prev_vad_state = deepcopy(vars(vad))
+    prev_asr_mode = config.asr.mode
 
     vad.type = engine_type
     vad.enabled = enabled
-    for name in VAD_RANGES:
-        if name in params and params[name] is not None:
-            setattr(vad, name, _clamp_number(name, params[name], getattr(vad, name)))
+    for name, value in staged.items():
+        setattr(vad, name, value)
     config.asr.mode = "server"
 
     warmup_error = ""
@@ -129,7 +142,13 @@ def apply_vad_settings(config, params: Dict[str, Any]) -> Dict[str, Any]:
             warmup_error = str(exc)
             logger.warning(f"[VAD] 預熱 {engine_type} 失敗: {exc}")
 
-    persist_overrides(config)
+    try:
+        persist_overrides(config)
+    except Exception:
+        for key, value in prev_vad_state.items():
+            setattr(vad, key, value)
+        config.asr.mode = prev_asr_mode
+        raise
     logger.info(f"VAD 已更新: {previous} -> {vad.type}({'on' if vad.enabled else 'off'})")
 
     snapshot = vad_snapshot(config)

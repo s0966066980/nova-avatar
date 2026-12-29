@@ -65,6 +65,8 @@ def validate_proximity_settings(payload: dict, current: ProximityConfig) -> Prox
     camera_source = str(payload.get("camera_source", current.camera_source) or "").strip()
     if not camera_source or len(camera_source) > 256:
         raise ValueError("攝影機來源不可為空")
+    if camera_source.startswith("-") or any(ch in camera_source for ch in ("\x00", "\n", "\r")):
+        raise ValueError("攝影機來源格式不正確")
 
     trigger_distance_m = _parse_float(
         payload.get("trigger_distance_m", current.trigger_distance_m),
@@ -82,7 +84,15 @@ def validate_proximity_settings(payload: dict, current: ProximityConfig) -> Prox
         if leave_distance_m <= trigger_distance_m:
             raise ValueError("離開重設距離必須大於觸發距離")
     else:
-        leave_distance_m = round(trigger_distance_m + 0.3, 2)
+        existing_leave = getattr(current, "leave_distance_m", None)
+        if (
+            existing_leave is None
+            or isinstance(existing_leave, bool)
+            or float(existing_leave) < trigger_distance_m + 0.1
+        ):
+            leave_distance_m = round(trigger_distance_m + 0.3, 2)
+        else:
+            leave_distance_m = round(float(existing_leave), 3)
 
     dwell_seconds = _parse_float(
         payload.get("dwell_seconds", current.dwell_seconds),
