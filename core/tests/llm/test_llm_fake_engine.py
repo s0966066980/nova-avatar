@@ -35,6 +35,7 @@ from nova_llm.adapter import InProcessLlmService
 from nova_llm.config_section import llm_session, reply_rules
 from nova_llm.engines import ENGINES, FakeLLM, OpenAILLM
 from nova_llm.engines.fake import answer_chunks
+from nova_llm.request_context import RequestQuestion, with_activation_rule
 
 pytestmark = pytest.mark.llm
 
@@ -231,3 +232,34 @@ def test_an_empty_scripted_answer_is_a_model_that_says_nothing():
     events = list(service.reply(_request(stream_speech=True)))
 
     assert events[-1] == ReplyDone(spoken="", visible="")
+
+
+@pytest.mark.parametrize("fields, carried", [
+    ({"report_mode": True}, True), ({"reply_mode": "auto"}, True),
+    ({}, False), ({"reply_mode": "simple"}, False), ({"reply_mode": "board"}, False),
+])
+def test_the_saved_activation_rule_sits_beside_the_question_only_when_the_model_chooses(fields, carried):
+    asked = []
+
+    class Recording(FakeLLM):
+        def chat_stream(self, message, *args, **kwargs):
+            asked.append(message)
+            return super().chat_stream(message, *args, **kwargs)
+
+    service = InProcessLlmService(create_engine=lambda **options: Recording(**options))
+    request = _request(**fields)
+    rules = request.rules.model_copy(update={"activation": "只在訪客要求時用看板。"})
+    list(service.reply(request.model_copy(update={"rules": rules})))
+
+    assert str(asked[0]) == "嗨"  # history and identity checks keep the visitor's words
+    assert ("只在訪客要求時用看板。" in getattr(asked[0], "request_instructions", "")) is carried
+
+
+def test_the_activation_rule_precedes_web_instructions_and_keeps_the_web_flag():
+    question = RequestQuestion("問題", "網頁資料")
+    question.web_evidence = True
+
+    asked = with_activation_rule(question, "規則")
+
+    assert asked.request_instructions == "[看板啟用規則]\n規則\n\n網頁資料"
+    assert asked.web_evidence is True
