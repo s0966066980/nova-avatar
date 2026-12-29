@@ -133,7 +133,7 @@
           />
         </div>
 
-        <!-- ── 大重點 2：AI 對話與迎賓 ── -->
+        <!-- ── 大重點 2：對話功能 ── -->
         <div
           v-show="activeSettingsTab === 'ai-greeting'"
           class="settings-pillar-panel"
@@ -414,7 +414,7 @@ const settingsTabs = computed(() => [
   {
     id: 'ai-greeting',
     icon: 'bi bi-cpu-fill',
-    label: 'AI 對話與迎賓',
+    label: '對話功能',
     dirty: Boolean(llmDirty.value || promptDirty.value || rulesDirty.value || stageDirty.value),
     subTabs: [
       { id: 'model', label: '模型與後端', icon: 'bi bi-hdd-network', dirty: Boolean(llmDirty.value) },

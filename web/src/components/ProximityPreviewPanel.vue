@@ -186,6 +186,12 @@ onUnmounted(() => {
   object-fit: contain;
   border: 1px solid rgba(148, 163, 184, 0.25);
 }
+@media (max-height: 820px) {
+  .proximity-preview-panel {
+    max-height: 44vh;
+    overflow-y: auto;
+  }
+}
 .preview-empty {
   padding: 16px 8px;
   text-align: center;

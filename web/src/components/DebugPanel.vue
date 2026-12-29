@@ -71,21 +71,24 @@ onUnmounted(() => {
 <style scoped>
 .debug-panel {
   position: fixed;
-  bottom: 20px;
+  bottom: 84px;
   right: 20px;
-  background: rgba(0, 0, 0, 0.9);
-  color: white;
+  max-width: 300px;
+  background: var(--bg-solid);
+  color: var(--text);
+  border: 1px solid var(--border);
   border-radius: 8px;
   padding: 0;
-  min-width: 300px;
+  min-width: 260px;
   font-size: 12px;
-  z-index: 9999;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  z-index: 1200;
+  box-shadow: var(--shadow-2);
 }
 
 .debug-header {
   padding: 10px 15px;
-  background: #333;
+  background: var(--bg-raised);
+  border-bottom: 1px solid var(--border);
   border-radius: 8px 8px 0 0;
   cursor: pointer;
   font-weight: bold;
@@ -95,7 +98,7 @@ onUnmounted(() => {
 }
 
 .debug-header:hover {
-  background: #444;
+  background: var(--bg-hover);
 }
 
 .debug-content {

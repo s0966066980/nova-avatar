@@ -131,7 +131,11 @@ const {
 </script>
 
 <style scoped>
-.weather-layout { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(300px, 1fr); gap: 18px; align-items: start; margin-top: 18px; }
+.weather-layout { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(300px, 1fr); gap: 18px; align-items: start; margin-top: 0; }
+@media (min-width: 1280px) and (min-height: 640px) {
+  .weather-layout { flex: 1 1 0; min-height: 0; height: 100%; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+  .weather-card { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+}
 .weather-card { padding: 24px; border: 1px solid var(--border-default); border-radius: var(--radius-lg); background: var(--bg-surface); color: var(--text-primary); }
 .weather-heading, .weather-actions { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 .weather-heading { align-items: flex-start; }

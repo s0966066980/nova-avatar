@@ -4,6 +4,7 @@
   <div
     v-show="active"
     class="settings-category-panel"
+    :class="subTab === 'background' ? 'is-background-view' : 'is-board-view'"
     id="settings-panel-stage"
     role="tabpanel"
     aria-labelledby="railTab-stage"
@@ -303,9 +304,10 @@
       <span style="font-size: 14px; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 6px;">
         <i class="bi bi-eye-fill" style="color: var(--brand-light);"></i> 9:16 舞台即時對照全景 (所見即所得)
       </span>
-      <div
-        ref="stagePreviewRef"
-        class="interactive-large-stage stage-direct-editor standalone-stage-preview" data-composer-canvas
+      <div class="stage-preview-viewport">
+        <div
+          ref="stagePreviewRef"
+          class="interactive-large-stage stage-direct-editor standalone-stage-preview" data-composer-canvas
         :data-board-style="selectedBoardStyle"
         @pointermove="moveStageDirectEdit"
         @pointerup="finishStageDirectEdit"
@@ -377,6 +379,7 @@
         >
           <span class="stage-preview-said">準備好後，直接開始對話</span>
           <div class="stage-preview-reply">「即時字幕帶展示區域」</div>
+        </div>
         </div>
       </div>
       <span style="font-size: 11.5px; color: var(--text-tertiary);">
@@ -714,6 +717,9 @@ defineExpose({
 </script>
 
 <style scoped>
-.stage-layout-preview .standalone-stage-preview{width:100%;max-width:calc(min(82dvh,760px) * .5625);height:auto;min-height:0;aspect-ratio:9 / 16;margin-inline:auto;border:0;box-shadow:0 0 0 1px var(--border-subtle)}
+.stage-layout-preview .standalone-stage-preview{width:auto;max-width:100%;max-height:100%;height:100%;min-height:0;aspect-ratio:9 / 16;margin-inline:auto;border:0;box-shadow:0 0 0 1px var(--border-subtle)}
+@media (max-width: 1279px), (max-height: 639px) {
+  .stage-layout-preview .standalone-stage-preview{width:100%;max-width:calc(min(82dvh,760px) * .5625);height:auto}
+}
 .stage-preview-composer{z-index:6;cursor:grab;touch-action:none}
 </style>

@@ -356,6 +356,9 @@ onMounted(() => {
 
 <style scoped>
 .proximity-card { grid-column: 1 / -1; }
+@media (min-width: 1280px) and (min-height: 640px) {
+  .proximity-card { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+}
 .proximity-badge {
   font-size: 12px;
   padding: 4px 10px;

@@ -2480,8 +2480,17 @@ defineExpose({
     grid-template-columns: 1fr;
   }
 }
+@media (min-width: 1280px) and (min-height: 640px) {
+  .kw-root {
+    aspect-ratio: auto;
+    flex: 1 1 0;
+    height: 100%;
+    min-height: 0;
+  }
+}
 @media (max-height: 820px) {
-  .kw-hero { padding: 12px 16px 10px; gap: 8px; }
+  .kw-studio-shell { padding: 10px; gap: 8px; }
+  .kw-hero { padding: 8px 14px; gap: 6px; }
   .kw-title-line h2 { font-size: 16px; }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -367,9 +367,19 @@
     /* ══════════════════════════════════════════════════════════════
        5. 頁面視圖容器 (Page Views)
        ══════════════════════════════════════════════════════════════ */
+    .app-root-shell {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      height: 100dvh;
+      width: 100%;
+      overflow: hidden;
+    }
+
     .app-viewport {
-      height: calc(100vh - 60px);
-      width: 100vw;
+      flex: 1 1 0;
+      min-height: 0;
+      width: 100%;
       overflow: hidden;
       position: relative;
     }
@@ -389,9 +399,10 @@
     .studio-layout {
       width: 100%;
       height: 100%;
+      min-height: 0;
       padding: 16px 24px;
       display: grid;
-      grid-template-columns: 1fr 480px;
+      grid-template-columns: minmax(0, 1fr) clamp(380px, 35vw, 490px);
       gap: 18px;
     }
 
@@ -401,6 +412,8 @@
       border-radius: var(--radius-lg);
       display: flex;
       flex-direction: column;
+      min-width: 0;
+      min-height: 0;
       overflow: hidden;
       box-shadow: var(--shadow-sm);
     }
@@ -445,7 +458,8 @@
     .quick-chips-row::-webkit-scrollbar { display: none; }
 
     .chat-flow-container {
-      flex: 1;
+      flex: 1 1 60px;
+      min-height: 60px;
       overflow-y: auto;
       padding: 18px;
       display: flex;
@@ -499,8 +513,9 @@
     }
 
     .studio-input-dock {
-      min-height: 180px;
-      overflow-y: auto;
+      flex: none;
+      min-height: 0;
+      overflow: visible;
       padding: 12px 16px;
       border-top: 1px solid var(--border-subtle);
       background: var(--bg-surface-elevated);
@@ -581,6 +596,8 @@
       border-radius: var(--radius-lg);
       display: flex;
       flex-direction: column;
+      min-width: 0;
+      min-height: 0;
       overflow: hidden;
       box-shadow: var(--shadow-sm);
     }
@@ -596,6 +613,8 @@
     }
     .stage-viewport-center {
       flex: 1;
+      min-height: 0;
+      padding: 8px 12px;
       position: relative;
       background: #020408;
       display: flex;
@@ -605,7 +624,9 @@
     }
 
     .stage-ratio-box {
-      height: 94%;
+      height: 100%;
+      max-height: 100%;
+      max-width: 100%;
       aspect-ratio: 9 / 16;
       border-radius: var(--radius-md);
       background: radial-gradient(ellipse at 50% 30%, #1e2638 0%, #080c14 85%);
@@ -727,6 +748,8 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
     }
     .stage-footer-actions {
       display: flex;
@@ -758,15 +781,19 @@
        7. 頁面 B：★ 獨立滿板系統設定中心 (Full Bleed Settings Suite)
        ══════════════════════════════════════════════════════════════ */
     .settings-page-layout {
-      width: 100vw;
+      width: 100%;
+      min-width: 0;
       height: 100%;
       display: flex;
+      overflow: hidden;
       background: var(--bg-page);
     }
 
     /* 左側類別導覽軌 (Fixed Left Rail) */
     .settings-sidebar-rail {
-      width: 260px;
+      width: clamp(220px, 16vw, 256px);
+      min-height: 0;
+      overflow: hidden;
       border-right: 1px solid var(--border-subtle);
       background: var(--bg-surface);
       display: flex;
@@ -834,10 +861,11 @@
       color: var(--brand-light);
     }
 
-    /* ★ 右側主設定空間：100% 滿板自適應，絕無 1100px 截斷！ */
+    /* ★ 右側主設定空間：吃掉導覽軌以外的寬度 */
     .settings-main-container {
-      flex: 1;
-      width: calc(100vw - 260px);
+      flex: 1 1 0;
+      min-width: 0;
+      min-height: 0;
       display: flex;
       flex-direction: column;
       overflow: hidden;
@@ -845,9 +873,13 @@
 
     .settings-content-scroll {
       flex: 1;
+      min-width: 0;
+      min-height: 0;
       overflow-y: auto;
       padding: 22px 28px;
       width: 100%;
+      display: flex;
+      flex-direction: column;
     }
 
     /* ★ 滿板雙欄卡片網格 (Full Bleed Bento Cards Layout) */
@@ -869,13 +901,21 @@
       flex-direction: column;
       gap: 16px;
       box-shadow: var(--shadow-sm);
+      min-width: 0;
+      container-type: inline-size;
     }
     .card-title-row {
       display: flex;
       justify-content: space-between;
       align-items: flex-start;
+      flex-wrap: wrap;
+      gap: 10px 12px;
       border-bottom: 1px solid var(--border-subtle);
       padding-bottom: 12px;
+    }
+    .card-title-row > :first-child {
+      flex: 1 1 12rem;
+      min-width: 0;
     }
     .card-title-row .btn-apply-primary,
     .card-title-row .btn-restore-gray {
@@ -903,7 +943,7 @@
     /* 公整表單行 (Form Row) - 寬敞自適應 */
     .setting-form-row {
       display: grid;
-      grid-template-columns: 200px 1fr;
+      grid-template-columns: minmax(140px, 200px) minmax(0, 1fr);
       align-items: center;
       gap: 18px;
       padding: 4px 0;
@@ -915,6 +955,7 @@
       display: flex;
       flex-direction: column;
       gap: 2px;
+      min-width: 0;
     }
     .field-main-label {
       font-size: 13px;
@@ -932,6 +973,13 @@
       align-items: center;
       gap: 12px;
       width: 100%;
+      min-width: 0;
+    }
+    @container (max-width: 480px) {
+      .setting-form-row {
+        grid-template-columns: 1fr;
+        gap: 6px;
+      }
     }
     .field-control-area.flex-col {
       flex-direction: column;
@@ -1067,7 +1115,7 @@
     /* 滿板選項卡片網格 */
     .grid-options-row {
       display: grid;
-      grid-template-columns: repeat(2, 1fr);
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
       gap: 12px;
     }
     .option-card-btn {
@@ -1093,7 +1141,9 @@
     .opt-header-line {
       display: flex;
       justify-content: space-between;
-      align-items: center;
+      align-items: flex-start;
+      flex-wrap: wrap;
+      gap: 4px 8px;
     }
     .opt-title {
       font-size: 13.5px;
@@ -1102,11 +1152,13 @@
     }
     .opt-badge {
       font-size: 10px;
-      padding: 1px 6px;
+      padding: 2px 6px;
       border-radius: 4px;
       background: var(--success-surface);
       color: var(--success);
       font-weight: 700;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
     .opt-detail {
       font-size: 11.5px;
@@ -1117,7 +1169,7 @@
     /* 滿板大尺寸角色縮圖 */
     .avatar-cards-grid {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
       gap: 12px;
     }
     .avatar-item-card {
@@ -1476,7 +1528,83 @@
       to { opacity: 1; transform: translateY(0); }
     }
 
-    @media (max-width: 1280px) {
+    /* ══ 16:9 一屏版面（至少 1280×640）══════════════════════════════
+       分頁填滿可視高度；每個區塊固定在自己的格子內，內容多時在區塊內捲動，
+       不撐開頁面也不覆蓋其他區塊。較小的視窗回到單欄整頁捲動。 */
+    @media (min-width: 1280px) and (min-height: 640px) {
+      .settings-content-scroll {
+        overflow: hidden;
+      }
+      .settings-content-scroll > .runtime-state-banner {
+        flex: none;
+        margin-bottom: 10px;
+      }
+      .settings-pillar-panel,
+      #catPanel-knowledge {
+        flex: 1 1 0;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      .settings-pillar-panel > .settings-category-panel {
+        flex: 1 1 0;
+        min-height: 0;
+        grid-template-rows: minmax(0, 1fr);
+        align-items: stretch;
+      }
+      #catPanel-avatar { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); }
+      #catPanel-musetalk-weights { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+      #settings-panel-stage.is-background-view { grid-template-columns: minmax(0, 1fr); }
+      #settings-panel-stage.is-board-view { grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.75fr); }
+      #catPanel-ai, #catPanel-voice, #catPanel-experience { grid-template-columns: minmax(0, 1fr); }
+      .settings-category-panel:not(#catPanel-greeting) > .setting-card,
+      .knowledge-subpanel > .setting-card {
+        min-height: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+      }
+      .settings-category-panel:not(#catPanel-greeting) > .setting-card > .card-title-row,
+      .knowledge-subpanel > .setting-card > .card-title-row {
+        position: sticky;
+        top: -16px;
+        z-index: 8;
+        background: var(--bg-solid);
+        border-bottom: 1px solid var(--border);
+      }
+      .stage-live-preview-card {
+        min-height: 0;
+        overflow: hidden;
+        justify-content: flex-start;
+      }
+      .stage-preview-viewport {
+        flex: 1 1 0;
+        width: 100%;
+        min-height: 0;
+        container-type: size;
+        display: grid;
+        place-items: center;
+        overflow: hidden;
+      }
+      .stage-preview-viewport > .interactive-large-stage {
+        height: min(100cqh, calc(100cqw * 16 / 9));
+        width: auto;
+        max-width: 100%;
+        max-height: 100%;
+        min-height: 0;
+        aspect-ratio: 9 / 16;
+      }
+    }
+
+    @media (max-height: 820px) {
+      .rail-header { padding: 12px 16px 8px; }
+      .rail-nav-list { padding: 6px 8px; gap: 2px; }
+      .rail-nav-item { padding: 8px 12px; }
+      .settings-fixed-footer { height: 50px; }
+      .studio-input-dock { min-height: 0; padding: 8px 14px 12px; gap: 6px; }
+    }
+
+    @media (max-width: 1279px) {
       .settings-category-panel {
         grid-template-columns: 1fr;
       }
@@ -1492,7 +1620,7 @@
         display: none;
       }
       .settings-sidebar-rail { width: 220px; }
-      .settings-main-container { width: calc(100vw - 220px); min-width: 0; }
+      .settings-main-container { flex: 1 1 0; width: auto; min-width: 0; }
       .settings-content-scroll { padding: 18px; }
       .setting-card { min-width: 0; }
       .setting-form-row { grid-template-columns: minmax(150px, 36%) minmax(0, 1fr); }
@@ -1513,7 +1641,7 @@
       }
       .settings-page-layout { min-height: calc(100vh - 60px); height: auto; }
       .settings-sidebar-rail { width: 190px; }
-      .settings-main-container { width: calc(100vw - 190px); }
+      .settings-main-container { flex: 1 1 0; width: auto; min-width: 0; }
       .settings-category-panel { gap: 14px; }
       .setting-card { padding: 16px; }
       .setting-form-row { grid-template-columns: 1fr; gap: 8px; }

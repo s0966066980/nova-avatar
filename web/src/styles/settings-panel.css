@@ -12,8 +12,8 @@
 .settings-page-layout .runtime-state-banner.error { color: var(--warning); background: var(--warning-surface); border-color: color-mix(in srgb, var(--warning) 45%, transparent); }
 .settings-page-layout .btn-retry { margin-left: auto; flex-shrink: 0; padding: 6px 12px; color: var(--text-primary); background: var(--bg-surface); border: 1px solid var(--border-default); border-radius: var(--radius-sm); font-weight: 600; }
 .settings-page-layout .unified-role-panel { display: block; }
-.settings-page-layout .knowledge-hub-panel { display: flex; flex-direction: column; gap: 16px; width: 100%; min-width: 0; }
-.settings-page-layout .knowledge-subpanel { width: 100%; min-width: 0; }
+.settings-page-layout .knowledge-hub-panel { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 0; width: 100%; min-width: 0; }
+.settings-page-layout .knowledge-subpanel { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; width: 100%; min-width: 0; }
 .settings-page-layout .btn-secondary { padding: 6px 14px; border-radius: var(--radius-sm); background: var(--bg-surface-elevated); border: 1px solid var(--border-default); color: var(--text-primary); font-size: 13px; }
 .settings-page-layout .btn-danger { padding: 6px 14px; border-radius: var(--radius-sm); background: var(--danger); color: #fff; border: none; font-size: 13px; font-weight: 600; }
 .settings-page-layout .empty-state-card { min-height: 150px; padding: 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; text-align: center; color: var(--text-tertiary); background: var(--bg-input); border: 1px dashed var(--border-default); border-radius: var(--radius-md); }
@@ -104,8 +104,21 @@
 }
 
 .settings-page-layout .settings-pillar-panel {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   width: 100%;
   min-width: 0;
+}
+
+@media (max-width: 1279px), (max-height: 639px) {
+  .settings-page-layout .settings-pillar-panel,
+  .settings-page-layout .knowledge-hub-panel,
+  .settings-page-layout .knowledge-subpanel {
+    flex: none;
+    overflow: visible;
+  }
 }
 
 .settings-page-layout .footer-status-info {

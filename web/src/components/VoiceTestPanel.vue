@@ -431,5 +431,6 @@ details { margin-top: 12px; } summary { cursor: pointer; color: var(--brand-ligh
 .history-latency { font: 600 11px/1 var(--font-mono); color: var(--text-secondary); }
 .empty-state { padding: 22px; color: var(--text-muted); text-align: center; font-size: 12px; }
 @media (max-width: 900px) { .test-grid, .detail-grid, .content-pair { grid-template-columns: 1fr; }.metric-grid { grid-template-columns: repeat(2, 1fr); }.checks-grid { grid-template-columns: 1fr; } }
+@media (max-height: 820px) { .voice-test-panel { max-height: 44vh; padding: 12px 14px; } }
 @media (max-width: 560px) { .voice-test-panel { margin-inline: 8px; padding: 12px; }.history-heading { align-items: stretch; flex-direction: column; }.history-item { grid-template-columns: 24px minmax(0, 1fr) 14px; }.history-latency { display: none; } }
 </style>

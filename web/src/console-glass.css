@@ -212,19 +212,30 @@
   .confirm-dialog, .rc-dialog { background: var(--bg-solid); border-color: var(--border) }
 }
 
-/* 捲動時留在上方的卡片標題：真的有內容捲到底下時才出現底色 */
+/* 捲動時留在上方的卡片標題：統一用不透明表面避免捲動透字重疊 */
 @keyframes pinned { to { background: var(--bg-solid); box-shadow: 0 1px var(--border) } }
 @media (min-width: 1280px) and (min-height: 640px) {
-  #app .setting-card > .card-title-row { background: none }
-  #app .settings-category-panel:not(#catPanel-interaction, #settings-panel-stage) > .setting-card > .card-title-row,
-  #app .settings-category-panel:not(#settings-panel-stage) > .settings-column > .setting-card > .card-title-row {
-    top: -16px; margin: -16px -18px 0; padding: 16px 18px 8px; animation: pinned linear both; animation-timeline: scroll(nearest); animation-range: 0 24px;
+  #app .settings-category-panel:not(#catPanel-greeting) > .setting-card > .card-title-row,
+  #app .knowledge-subpanel > .setting-card > .card-title-row {
+    position: sticky;
+    top: -16px;
+    z-index: 8;
+    margin: -16px -18px 0;
+    padding: 16px 18px 10px;
+    background: var(--bg-solid);
+    border-bottom: 1px solid var(--border);
+  }
+  #app .greeting-card > .card-title-row {
+    position: static;
+    margin: 0;
+    padding: 0 0 4px;
+    background: none;
+    border-bottom: 0;
   }
 }
-@media (min-width: 1600px) and (min-height: 640px) {
-  #app .stage-settings .setting-card > .card-title-row {
-    top: -16px; margin: -16px -18px 0; padding: 16px 18px 8px; animation: pinned linear both; animation-timeline: scroll(nearest); animation-range: 0 24px;
-  }
+@media (max-height: 820px) {
+  #app .settings-subtabs-header { margin: 0 4px 8px; padding: 8px 16px; }
+  #app .settings-fixed-footer { margin: 8px 4px 0; height: 50px; }
 }
 /* 讓選單展開後也是同一套外觀（Chrome 135+；其他瀏覽器用原生選單） */
 @supports (appearance: base-select) {

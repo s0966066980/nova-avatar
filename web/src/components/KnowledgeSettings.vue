@@ -980,6 +980,18 @@ defineExpose({
   padding: 1px 7px;
 }
 .rag-results p { white-space: pre-wrap; margin: 0; font-size: 12px; color: var(--text-secondary); }
+@media (min-width: 1280px) and (min-height: 640px) {
+  .rag-studio {
+    aspect-ratio: auto;
+    flex: 1 1 0;
+    height: 100%;
+    min-height: 0;
+  }
+}
+@media (max-height: 820px) {
+  .rag-topbar { padding: 8px 14px; }
+  .rag-guidance-banner { padding: 6px 12px; }
+}
 @media (max-width: 959px) {
   .rag-studio {
     aspect-ratio: auto;

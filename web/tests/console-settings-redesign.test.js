@@ -21,6 +21,8 @@ test('SettingsPanel 重構為五大重點分類與頂部水平子分頁，並於
     assert.ok(settingsPanel.includes(pillar), `missing pillar ${pillar}`)
   }
 
+  assert.match(settingsPanel, /label:\s*'對話功能'/)
+  assert.doesNotMatch(settingsPanel, /AI 對話與迎賓/)
   assert.match(settingsPanel, /class="settings-subtabs-bar"/)
   assert.match(settingsPanel, /class="dirty-dot"/)
   assert.match(settingsPanel, /儲存目前變更/)

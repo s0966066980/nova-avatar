@@ -195,9 +195,9 @@
             <div class="avatar-name-txt">{{ char.label || char.name || char.id }}</div>
             <div class="avatar-specs-txt">{{ char.resolution || '1080x1920' }} · {{ char.fps || 25 }}fps · {{ selectedEngine }}</div>
           </div>
-          <div style="padding: 0 10px 10px; display: flex; justify-content: space-between; align-items: center; gap: 8px;">
-            <small>{{ char.green_screen ? '綠幕角色 · 可換背景' : '既有角色' }}</small>
-            <button type="button" class="btn-secondary" style="padding: 3px 8px; font-size: 11px;"
+          <div style="padding: 0 10px 10px; margin-top: auto; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 8px;">
+            <small style="min-width: 0;">{{ char.green_screen ? '綠幕角色 · 可換背景' : '既有角色' }}</small>
+            <button type="button" class="btn-secondary" style="padding: 3px 8px; font-size: 11px; flex-shrink: 0; white-space: nowrap;"
               :disabled="runtime.avatar.avatar_id === char.id || importing"
               :aria-label="`刪除 ${char.label || char.id}`"
               @click.stop="requestDeleteAvatar(char)">刪除</button>

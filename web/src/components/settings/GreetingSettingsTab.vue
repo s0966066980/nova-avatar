@@ -7,36 +7,47 @@
     role="tabpanel"
     aria-labelledby="railTab-greeting"
   >
-    <header class="greeting-page-head">
+    <header class="greeting-page-head greeting-save-bar">
       <div class="greeting-title-block">
         <h2>迎賓與推薦提問</h2>
         <p>獨立切換固定預寫與 AI 自動生成 Prompt；預覽為單次隔離呼叫，套用後於下一場新舞台連線／完整重置生效。</p>
       </div>
-      <span class="greeting-chip" :class="stageDirty ? 'is-warn' : 'is-ok'">
-        <span class="greeting-dot"></span>
-        {{ stageDirty ? '草稿未套用' : '已同步舞台' }}
-      </span>
+      <div class="greeting-save-meta">
+        <span class="greeting-chip" :class="stageGreetingInvalid ? 'is-danger' : (stageDirty ? 'is-warn' : 'is-ok')">
+          <span class="greeting-dot"></span>
+          {{ stageGreetingInvalid ? '欄位待修正' : (stageDirty ? '草稿未套用' : '已同步舞台') }}
+        </span>
+        <button
+          type="button"
+          class="btn-apply-primary greeting-btn"
+          :disabled="applyingStage || stageGreetingInvalid"
+          @click="handleApplyStageWelcome"
+        >
+          <i class="bi" :class="applyingStage ? 'bi-arrow-repeat spin' : 'bi-check2'" aria-hidden="true"></i>
+          套用歡迎詞與提問
+        </button>
+      </div>
     </header>
-
-    <div
-      class="status-banner greeting-banner"
-      :class="{ 'is-warn': stageDirty }"
-      role="status"
-      aria-live="polite"
-    >
-      <i class="bi" :class="stageDirty ? 'bi-exclamation-circle' : 'bi-info-circle'" aria-hidden="true"></i>
-      <div v-if="stageDirty">
-        <strong>有尚未套用的迎賓設定。</strong>
-        編輯與「預覽草稿」不會影響現場舞台；點擊下方「套用歡迎詞與提問」後才同步。
-      </div>
-      <div v-else>
-        <strong>歡迎詞</strong>僅讀主數位人角色設定（不讀對話記憶、知識庫或交接工具）；
-        <strong>推薦提問</strong>可選搭本角色已綁定知識庫前段摘要；全程獨立單次呼叫，<strong>不寫入對話記憶</strong>。
-      </div>
-    </div>
 
     <div class="greeting-layout-a">
       <div class="greeting-stack-col">
+        <div
+          class="status-banner greeting-banner"
+          :class="{ 'is-warn': stageDirty }"
+          role="status"
+          aria-live="polite"
+        >
+          <i class="bi" :class="stageDirty ? 'bi-exclamation-circle' : 'bi-info-circle'" aria-hidden="true"></i>
+          <div v-if="stageDirty">
+            <strong>有尚未套用的迎賓設定。</strong>
+            編輯與「預覽草稿」不會影響現場舞台；點擊上方「套用歡迎詞與提問」後才同步。
+          </div>
+          <div v-else>
+            <strong>歡迎詞</strong>僅讀主數位人角色設定（不讀對話記憶、知識庫或交接工具）；
+            <strong>推薦提問</strong>可選搭本角色已綁定知識庫前段摘要；全程獨立單次呼叫，<strong>不寫入對話記憶</strong>。
+          </div>
+        </div>
+
         <!-- 卡片 1：舞台歡迎詞 -->
         <section class="setting-card greeting-card">
           <div class="card-title-row">
@@ -455,36 +466,38 @@
               {{ stagePreviewBadge }}
             </span>
           </div>
-          <div class="greeting-stage-frame">
-            <div class="greeting-stage-top">
-              <span class="greeting-stage-live-pill"><i></i> Nova 舞台</span>
-              <span class="greeting-mono">9:16</span>
-            </div>
-            <svg class="greeting-stage-avatar-sil" viewBox="0 0 120 185" fill="none" aria-hidden="true">
-              <circle cx="60" cy="48" r="26" fill="#8ab4ff" />
-              <path d="M20 175c0-42 18-76 40-76s40 34 40 76" fill="#8ab4ff" />
-            </svg>
-            <div class="greeting-stage-overlay-bottom">
-              <div v-if="previewStageWelcomeText" class="greeting-stage-welcome-bubble">
-                <div class="greeting-stage-welcome-meta">
-                  <span>{{ selectedWelcomeMode === 'ai' ? 'AI 歡迎詞' : '固定歡迎詞' }}</span>
-                  <span>{{ selectedWelcomeSpeak ? '自動播報' : '僅文字' }}</span>
-                </div>
-                <div>{{ previewStageWelcomeText }}</div>
+          <div class="greeting-stage-viewport">
+            <div class="greeting-stage-frame">
+              <div class="greeting-stage-top">
+                <span class="greeting-stage-live-pill"><i></i> Nova 舞台</span>
+                <span class="greeting-mono">9:16</span>
               </div>
-              <div v-else class="greeting-stage-welcome-bubble greeting-stage-empty-hint">
-                <div class="greeting-stage-welcome-meta">
-                  <span>{{ selectedWelcomeMode === 'ai' ? 'AI 歡迎詞' : '固定歡迎詞' }}</span>
-                  <span>{{ selectedWelcomeSpeak ? '自動播報' : '僅文字' }}</span>
+              <svg class="greeting-stage-avatar-sil" viewBox="0 0 120 185" fill="none" aria-hidden="true">
+                <circle cx="60" cy="48" r="26" fill="#8ab4ff" />
+                <path d="M20 175c0-42 18-76 40-76s40 34 40 76" fill="#8ab4ff" />
+              </svg>
+              <div class="greeting-stage-overlay-bottom">
+                <div v-if="previewStageWelcomeText" class="greeting-stage-welcome-bubble">
+                  <div class="greeting-stage-welcome-meta">
+                    <span>{{ selectedWelcomeMode === 'ai' ? 'AI 歡迎詞' : '固定歡迎詞' }}</span>
+                    <span>{{ selectedWelcomeSpeak ? '自動播報' : '僅文字' }}</span>
+                  </div>
+                  <div>{{ previewStageWelcomeText }}</div>
                 </div>
-                <div>{{ selectedWelcomeMode === 'ai' ? '尚未預覽草稿；套用後於新連線自動生成。' : '留空則進場不顯示歡迎氣泡。' }}</div>
-              </div>
-              <div
-                v-for="(q, idx) in previewStagePrompts"
-                :key="`stage-pill-${idx}`"
-                class="greeting-stage-prompt-pill"
-              >
-                {{ q }}
+                <div v-else class="greeting-stage-welcome-bubble greeting-stage-empty-hint">
+                  <div class="greeting-stage-welcome-meta">
+                    <span>{{ selectedWelcomeMode === 'ai' ? 'AI 歡迎詞' : '固定歡迎詞' }}</span>
+                    <span>{{ selectedWelcomeSpeak ? '自動播報' : '僅文字' }}</span>
+                  </div>
+                  <div>{{ selectedWelcomeMode === 'ai' ? '尚未預覽草稿；套用後於新連線自動生成。' : '留空則進場不顯示歡迎氣泡。' }}</div>
+                </div>
+                <div
+                  v-for="(q, idx) in previewStagePrompts"
+                  :key="`stage-pill-${idx}`"
+                  class="greeting-stage-prompt-pill"
+                >
+                  {{ q }}
+                </div>
               </div>
             </div>
           </div>
@@ -494,28 +507,6 @@
         </div>
       </aside>
     </div>
-
-    <!-- 單一浮動膠囊儲存列 -->
-    <footer class="greeting-save-bar">
-      <div class="greeting-save-meta">
-        <span class="greeting-chip" :class="stageGreetingInvalid ? 'is-danger' : (stageDirty ? 'is-warn' : 'is-ok')">
-          <span class="greeting-dot"></span>
-          {{ stageGreetingInvalid ? '欄位待修正' : (stageDirty ? '有未儲存變更' : '已同步') }}
-        </span>
-        <span class="greeting-hint">
-          {{ stageGreetingInvalid ? '請修正紅色提示欄位後再套用。' : '套用後，AI 模式於下一場新舞台連線／完整重置生效。' }}
-        </span>
-      </div>
-      <button
-        type="button"
-        class="btn-apply-primary greeting-btn"
-        :disabled="applyingStage || stageGreetingInvalid"
-        @click="handleApplyStageWelcome"
-      >
-        <i class="bi" :class="applyingStage ? 'bi-arrow-repeat spin' : 'bi-check2'" aria-hidden="true"></i>
-        套用歡迎詞與提問
-      </button>
-    </footer>
   </div>
 </template>
 
@@ -783,17 +774,17 @@ const handleApplyStageWelcome = async () => {
 }
 
 .greeting-page-head {
+  flex: none;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px 16px;
   flex-wrap: wrap;
-  padding: 2px 6px 0;
 }
 
 .greeting-title-block h2 {
   margin: 0;
-  font-size: 22px;
+  font-size: 18px;
   font-weight: 600;
   line-height: 1.3;
   letter-spacing: -0.02em;
@@ -801,8 +792,8 @@ const handleApplyStageWelcome = async () => {
 }
 
 .greeting-title-block p {
-  margin: 4px 0 0;
-  font-size: 13px;
+  margin: 2px 0 0;
+  font-size: 12px;
   color: var(--text-2);
   max-width: 68ch;
 }
@@ -1226,6 +1217,13 @@ const handleApplyStageWelcome = async () => {
   color: var(--text);
 }
 
+.greeting-stage-viewport {
+  width: 100%;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
 .greeting-stage-frame {
   aspect-ratio: 9 / 16;
   max-height: 510px;
@@ -1240,7 +1238,7 @@ const handleApplyStageWelcome = async () => {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 14px;
+  padding: 12px;
   color: #f1f3f8;
 }
 
@@ -1286,16 +1284,18 @@ const handleApplyStageWelcome = async () => {
   z-index: 2;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 5px;
+  max-height: 78%;
+  overflow-y: auto;
 }
 
 .greeting-stage-welcome-bubble {
-  padding: 10px 12px;
-  border-radius: 14px;
+  padding: 8px 10px;
+  border-radius: 12px;
   background: rgb(16 18 26 / 0.82);
   border: 1px solid rgb(138 180 255 / 0.42);
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: 11px;
+  line-height: 1.45;
   word-break: break-word;
 }
 
@@ -1312,9 +1312,9 @@ const handleApplyStageWelcome = async () => {
 }
 
 .greeting-stage-prompt-pill {
-  padding: 6px 11px;
+  padding: 5px 10px;
   border-radius: 99px;
-  font-size: 11.5px;
+  font-size: 11px;
   color: #f1f3f8;
   background: rgb(255 255 255 / 0.11);
   border: 1px solid rgb(255 255 255 / 0.16);
@@ -1327,12 +1327,12 @@ const handleApplyStageWelcome = async () => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px 14px;
   flex-wrap: wrap;
-  min-height: 54px;
-  padding: 8px 18px;
+  min-height: 46px;
+  padding: 8px 16px;
   border: 1px solid var(--border);
-  border-radius: 30px;
+  border-radius: var(--radius-lg);
   background: var(--bg-surface);
   box-shadow: var(--shadow-1);
 }
@@ -1342,6 +1342,61 @@ const handleApplyStageWelcome = async () => {
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
+}
+
+@media (min-width: 1280px) and (min-height: 640px) {
+  .greeting-tab-root {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .greeting-layout-a {
+    flex: 1 1 0;
+    min-height: 0;
+    align-items: stretch;
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .greeting-stack-col {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-right: 4px;
+  }
+
+  .greeting-preview-sticky {
+    position: sticky;
+    top: 0;
+    min-height: 0;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .greeting-stage-card {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .greeting-stage-viewport {
+    flex: 1 1 0;
+    min-height: 0;
+    container-type: size;
+  }
+
+  .greeting-stage-frame {
+    height: min(100cqh, calc(100cqw * 16 / 9));
+    width: auto;
+    max-width: 100%;
+    max-height: 100%;
+  }
 }
 
 @media (max-width: 1080px) {
