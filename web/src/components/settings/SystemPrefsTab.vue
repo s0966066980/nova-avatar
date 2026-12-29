@@ -19,7 +19,7 @@
       <div class="setting-form-row">
         <div class="field-label-group">
           <span class="field-main-label">介面色彩主題</span>
-          <span class="field-sub-hint">目前套用的主題會以紫色外框標示。</span>
+          <span class="field-sub-hint">目前套用的主題會以品牌藍色外框標示。</span>
         </div>
         <div class="field-control-area">
           <div class="grid-options-row theme-choice-grid" role="radiogroup" aria-label="介面色彩主題">
@@ -107,7 +107,7 @@ defineProps({
   active: { type: Boolean, default: false },
   subTab: { type: String, default: 'appearance' },
   settings: { type: Object, required: true },
-  selectedThemeValue: { type: String, default: 'obsidian' }
+  selectedThemeValue: { type: String, default: 'system' }
 })
 
 const emit = defineEmits(['select-theme', 'language-change', 'request-reset'])
@@ -115,7 +115,8 @@ const emit = defineEmits(['select-theme', 'language-change', 'request-reset'])
 const selectTheme = (themeId) => emit('select-theme', themeId)
 
 const themeOptions = [
-  { id: 'obsidian', icon: '🌑', label: '極夜黑 (Obsidian)', desc: '專業深邃視覺，減少螢幕反光' },
-  { id: 'bento', icon: '☀️', label: '晨曦白 (Bento)', desc: '清透柔和淺色，展場明亮首選' }
+  { id: 'system', icon: '🖥️', label: '跟隨系統', desc: '自動依作業系統深淺色切換' },
+  { id: 'light', icon: '☀️', label: '淺色', desc: '清透柔和玻璃淺色，展場明亮首選' },
+  { id: 'dark', icon: '🌑', label: '深色', desc: '深邃低反光玻璃深色，與舞台一致' }
 ]
 </script>

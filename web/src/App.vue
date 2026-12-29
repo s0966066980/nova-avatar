@@ -7,7 +7,7 @@ Substantially modified by HongXian0903, 2026.
 See LICENSE and NOTICE.
 -->
 <template>
-  <div class="app-root-shell" :data-sample="currentTheme">
+  <div class="app-root-shell">
 
     <!-- ══════════════════════════════════════════════════════════════
          1. 應用主頂部導航列 (App Top Navbar)
@@ -496,6 +496,7 @@ import { applyTurnCommitted } from './consoleTurnCommit.js'
 import { applyConsoleBoardEvent, createConsoleBoardState } from './consoleBoardState.js'
 import { boardReopenPresentation, placeStageBoard, STAGE_BOARD_PREVIEW_ITEMS, STAGE_BOARD_PREVIEW_TITLE } from './stageBoardLayout.js'
 import { LEGACY_STORAGE_KEYS, STORAGE_KEYS, readMigratedStorage } from './storageKeys.js'
+import { applyThemePreference, readThemePreference, saveThemePreference } from './consoleTheme.js'
 import { renderSafeMarkdown } from './sanitizeHtml.js'
 
 const { t, setLocale, loadLocale } = useI18n()
@@ -596,7 +597,7 @@ const settingsPanelRef = ref(null)
 const settingsOpened = ref(false)
 const pendingSettingsTab = ref(null)
 const currentMainView = ref('console')
-const currentTheme = ref('obsidian')
+const currentTheme = ref('system')
 
 watch(settingsPanelRef, (panel) => {
   if (panel && pendingSettingsTab.value) {
@@ -622,16 +623,12 @@ const switchMainView = (viewKey, subTabKey = null) => {
 const openStageWindow = () => {
   window.open('stage.html', '_blank')
 }
-const setDesignSample = (sampleKey) => {
-  const isWhite = (sampleKey === 'bento' || sampleKey === 'white' || sampleKey === 'light')
-  const resolvedKey = isWhite ? 'bento' : 'obsidian'
-  currentTheme.value = resolvedKey
-  document.body.setAttribute('data-sample', resolvedKey)
-  document.documentElement.setAttribute('data-theme', isWhite ? 'light' : 'dark')
-  localStorage.setItem(STORAGE_KEYS.designSample, resolvedKey)
-  updateTheme(isWhite ? 'white' : 'dark')
+const setDesignSample = (preference) => {
+  const value = saveThemePreference(localStorage, preference)
+  currentTheme.value = applyThemePreference(value)
+  appSettings.value.theme = value
   if (settingsPanelRef.value?.syncTheme) {
-    settingsPanelRef.value.syncTheme(resolvedKey)
+    settingsPanelRef.value.syncTheme(value)
   }
 }
 const stageCaptionText = computed(() => {
@@ -760,7 +757,7 @@ const consoleBoardOpenPresentation = computed(() => boardReopenPresentation(
 const appSettings = ref({
   showDebugPanel: false,
   showTimestamp: true,
-  theme: 'dark',
+  theme: 'system',
   uiLanguage: 'zh-TW'
 })
 
@@ -1035,102 +1032,9 @@ const onSettingsChanged = (newSettings) => {
   }
 }
 
-// 更新主題 (樣式 A: Obsidian Dark vs 樣式 C: Bento White)
+// 更新主題（color-scheme 由 consoleTheme.js 控制 <html data-theme>）
 const updateTheme = (theme) => {
-  const root = document.documentElement
-
-  if (theme === 'auto') {
-    // 跟隨系統
-    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
-    theme = prefersDark ? 'dark' : 'white'
-  }
-
-  const isWhite = (theme === 'light' || theme === 'white' || theme === 'bento')
-  currentTheme.value = isWhite ? 'white' : 'dark'
-  const sampleKey = isWhite ? 'bento' : 'obsidian'
-
-  if (typeof document !== 'undefined' && document.body) {
-    document.body.setAttribute('data-theme', currentTheme.value)
-    document.body.setAttribute('data-sample', sampleKey)
-  }
-
-  if (isWhite) {
-    // 樣式 C：Bento 淺色模式 (純淨明亮、灰階微階層)
-    root.style.setProperty('--primary', '#6366f1')
-    root.style.setProperty('--primary-dark', '#4f46e5')
-    root.style.setProperty('--primary-light', '#818cf8')
-    root.style.setProperty('--brand', '#6366f1')
-    root.style.setProperty('--brand-light', '#818cf8')
-    root.style.setProperty('--brand-dark', '#4f46e5')
-    root.style.setProperty('--brand-surface', 'rgba(99, 102, 241, 0.08)')
-    root.style.setProperty('--success', '#059669')
-    root.style.setProperty('--success-surface', 'rgba(5, 150, 105, 0.1)')
-    root.style.setProperty('--warning', '#d97706')
-    root.style.setProperty('--warning-surface', 'rgba(217, 119, 6, 0.1)')
-    root.style.setProperty('--danger', '#dc2626')
-    root.style.setProperty('--danger-surface', 'rgba(220, 38, 38, 0.1)')
-    root.style.setProperty('--bg-primary', '#f8fafc')
-    root.style.setProperty('--bg-secondary', '#ffffff')
-    root.style.setProperty('--bg-tertiary', '#f1f5f9')
-    root.style.setProperty('--bg-surface', '#ffffff')
-    root.style.setProperty('--bg-surface-elevated', '#f1f5f9')
-    root.style.setProperty('--bg-surface-hover', '#e2e8f0')
-    root.style.setProperty('--bg-surface-active', '#cbd5e1')
-    root.style.setProperty('--text-primary', '#0f172a')
-    root.style.setProperty('--text-secondary', '#334155')
-    root.style.setProperty('--text-tertiary', '#64748b')
-    root.style.setProperty('--text-muted', '#94a3b8')
-    root.style.setProperty('--border', 'rgba(0, 0, 0, 0.12)')
-    root.style.setProperty('--border-subtle', 'rgba(0, 0, 0, 0.06)')
-    root.style.setProperty('--border-emphasis', 'rgba(99, 102, 241, 0.5)')
-    root.style.setProperty('--shadow-sm', '0 1px 2px rgba(0, 0, 0, 0.05)')
-    root.style.setProperty('--shadow', '0 4px 12px rgba(0, 0, 0, 0.06)')
-    root.style.setProperty('--shadow-lg', '0 12px 30px rgba(0, 0, 0, 0.08)')
-    root.style.setProperty('--bg-gradient', 'linear-gradient(135deg, #f8fafc 0%, #edf2f7 100%)')
-    root.style.setProperty('--surface', '#ffffff')
-    root.style.setProperty('--surface-elevated', '#f1f5f9')
-    root.style.setProperty('--surface-hover', '#e2e8f0')
-    root.style.setProperty('--input-surface', '#ffffff')
-    root.style.setProperty('--focus-ring', 'rgba(99, 102, 241, 0.25)')
-  } else {
-    // 樣式 A：Obsidian 深色模式（預設）
-    root.style.setProperty('--primary', '#6366f1')
-    root.style.setProperty('--primary-dark', '#4f46e5')
-    root.style.setProperty('--primary-light', '#818cf8')
-    root.style.setProperty('--brand', '#6366f1')
-    root.style.setProperty('--brand-light', '#818cf8')
-    root.style.setProperty('--brand-dark', '#4f46e5')
-    root.style.setProperty('--brand-surface', 'rgba(99, 102, 241, 0.14)')
-    root.style.setProperty('--success', '#10b981')
-    root.style.setProperty('--success-surface', 'rgba(16, 185, 129, 0.14)')
-    root.style.setProperty('--warning', '#f59e0b')
-    root.style.setProperty('--warning-surface', 'rgba(245, 158, 11, 0.14)')
-    root.style.setProperty('--danger', '#ef4444')
-    root.style.setProperty('--danger-surface', 'rgba(239, 68, 68, 0.14)')
-    root.style.setProperty('--bg-primary', '#080b11')
-    root.style.setProperty('--bg-secondary', '#0e131f')
-    root.style.setProperty('--bg-tertiary', '#151d2f')
-    root.style.setProperty('--bg-surface', '#0e131f')
-    root.style.setProperty('--bg-surface-elevated', '#151d2f')
-    root.style.setProperty('--bg-surface-hover', '#1d273e')
-    root.style.setProperty('--bg-surface-active', '#253350')
-    root.style.setProperty('--text-primary', '#f8fafc')
-    root.style.setProperty('--text-secondary', '#cbd5e1')
-    root.style.setProperty('--text-tertiary', '#94a3b8')
-    root.style.setProperty('--text-muted', '#64748b')
-    root.style.setProperty('--border', 'rgba(255, 255, 255, 0.13)')
-    root.style.setProperty('--border-subtle', 'rgba(255, 255, 255, 0.07)')
-    root.style.setProperty('--border-emphasis', 'rgba(99, 102, 241, 0.55)')
-    root.style.setProperty('--shadow-sm', '0 1px 3px rgba(0, 0, 0, 0.3)')
-    root.style.setProperty('--shadow', '0 4px 14px rgba(0, 0, 0, 0.4)')
-    root.style.setProperty('--shadow-lg', '0 12px 36px rgba(0, 0, 0, 0.6)')
-    root.style.setProperty('--bg-gradient', 'linear-gradient(135deg, #080b11 0%, #0e131f 100%)')
-    root.style.setProperty('--surface', '#0e131f')
-    root.style.setProperty('--surface-elevated', '#151d2f')
-    root.style.setProperty('--surface-hover', '#1d273e')
-    root.style.setProperty('--input-surface', '#0a0e18')
-    root.style.setProperty('--focus-ring', 'rgba(129, 140, 248, 0.34)')
-  }
+  currentTheme.value = applyThemePreference(theme)
 }
 
 // 檢查後端是否就緒
@@ -1550,13 +1454,10 @@ onMounted(async () => {
     }
   }
 
-  // 應用初始主題
-  const savedSample = readMigratedStorage(
-    localStorage,
-    STORAGE_KEYS.designSample,
-    LEGACY_STORAGE_KEYS.designSample
-  ) || 'obsidian'
-  setDesignSample(savedSample)
+  // 應用初始主題（支援舊版 designSample 儲存鍵遷移）
+  const initialTheme = readThemePreference(localStorage)
+  appSettings.value.theme = initialTheme
+  currentTheme.value = applyThemePreference(initialTheme)
 
   document.addEventListener('click', handleToolsOutsideClick)
   document.addEventListener('keydown', handleToolsKeydown)
