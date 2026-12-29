@@ -318,12 +318,13 @@ import GreetingSettingsTab from './settings/GreetingSettingsTab.vue'
 import SpeechSettingsTab from './settings/SpeechSettingsTab.vue'
 import SystemPrefsTab from './settings/SystemPrefsTab.vue'
 import { LEGACY_STORAGE_KEYS, STORAGE_KEYS, readMigratedStorage } from '../storageKeys.js'
+import { normalizeThemePreference } from '../consoleTheme.js'
 import '../styles/settings-panel.css'
 
 const { t, setLocale } = useI18n()
 const props = defineProps({
   isConnected: { type: Boolean, default: false },
-  currentTheme: { type: String, default: 'obsidian' },
+  currentTheme: { type: String, default: 'system' },
   initialTab: { type: String, default: 'avatar-stage' }
 })
 
@@ -461,14 +462,11 @@ const currentPillar = computed(() => settingsTabs.value.find((tab) => tab.id ===
 const defaultSettings = {
   showDebugPanel: false,
   showTimestamp: true,
-  theme: 'obsidian',
+  theme: 'system',
   uiLanguage: 'zh-TW'
 }
-const normalizeThemeValue = (theme) => (
-  theme === 'bento' || theme === 'white' || theme === 'light' ? 'bento' : 'obsidian'
-)
 const settings = ref({ ...defaultSettings })
-const selectedThemeValue = ref(normalizeThemeValue(props.currentTheme))
+const selectedThemeValue = ref(normalizeThemePreference(props.currentTheme))
 
 const forwardNotification = (payload, maybeType) => {
   if (payload && typeof payload === 'object') {
@@ -531,14 +529,15 @@ const handleTabKeydown = (event, currentIndex) => {
 }
 
 const selectTheme = (theme) => {
-  selectedThemeValue.value = theme
-  settings.value.theme = theme
-  emit('switch-theme', theme)
+  const normalized = normalizeThemePreference(theme)
+  selectedThemeValue.value = normalized
+  settings.value.theme = normalized
+  emit('switch-theme', normalized)
 }
 
 const onLanguageChange = () => setLocale(settings.value.uiLanguage)
 const syncTheme = (theme) => {
-  selectedThemeValue.value = normalizeThemeValue(theme)
+  selectedThemeValue.value = normalizeThemePreference(theme)
   settings.value.theme = selectedThemeValue.value
 }
 
@@ -672,7 +671,8 @@ onMounted(() => {
       console.error(e)
     }
   }
-  selectedThemeValue.value = normalizeThemeValue(props.currentTheme)
+  selectedThemeValue.value = normalizeThemePreference(props.currentTheme)
+  settings.value.theme = selectedThemeValue.value
 })
 
 watch([activeSettingsTab, () => activeSubTabs['avatar-stage']], ([tab, sub]) => {
@@ -684,7 +684,7 @@ watch(settings, () => {
 }, { deep: true })
 
 watch(() => props.currentTheme, (theme) => {
-  if (theme) selectedThemeValue.value = normalizeThemeValue(theme)
+  if (theme) selectedThemeValue.value = normalizeThemePreference(theme)
 })
 
 const openSettings = (tab = 'avatar-stage') => {

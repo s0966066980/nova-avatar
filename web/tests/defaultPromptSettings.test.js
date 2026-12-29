@@ -237,8 +237,8 @@ test('全域儲存會處理 Prompt、Rule，且 Prompt 編輯器有足夠高度'
 })
 
 test('主題選擇會將執行中的 dark 或 white 狀態對應至可見樣式', () => {
-  assert.match(panel, /const normalizeThemeValue = \(theme\)/)
-  assert.match(panel, /normalizeThemeValue\(props\.currentTheme\)/)
+  assert.match(panel, /normalizeThemePreference/)
+  assert.match(panel, /normalizeThemePreference\(props\.currentTheme\)/)
   assert.match(panel, /@click="selectTheme\(theme\.id\)"/)
 })
 
