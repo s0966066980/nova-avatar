@@ -197,6 +197,7 @@ Nova Avatar 自行撰寫的程式碼採 [Apache-2.0](LICENSE) 授權。MuseTalk 
 
 ## 最近更新紀錄
 
+- **2026-12-29**：移除已刪除的兩張 TensorRT 視覺對照圖（`docs/reports/musetalk-trt-fp16-int8-comparison-2026-12-17.png`、`docs/reports/musetalk-trt-taesd-comparison-2026-12-22.png`）與 `docs/realtime-avatar.md` 失效連結。
 - **2026-12-29**：完成效能加速、精簡瘦身、舊 Bug 補測與隱含規則盤點：新增 [隱含工程規則](docs/implicit-rules.md) 並修正文件漂移與無效 YAML 區段；刪除 `tools/skill-maintenance/`（C10）、將迎賓設定精簡為極簡靜態表單（C4）並清除 61 條未使用 CSS 選擇器與重複神經 TTS 工具函式；修復 11+ 項 live 問題（含 `prewarm_melotts` 參數、四語系驗證、延遲設定錯誤保留與未知鍵值略過、PTT、WebRTC 握手逾時、Edge TTS 節流、DOCX 順序、WebRTC 自動播放降級等）並補齊 `test_session_guard.py` 與 `test_phase2_regressions.py` 迴歸測試；最佳化 Whisper 直傳 PCM、MuseTalk GPU log-mel 與平行載圖、GTR FP16、pypdfium2 PDF 解析、LLM KV 前綴快取、並行預熱及前端 Playwright 測試加速（`npm test` 24.18s → 8.67s）。
 - **2026-12-29**：重構獨立舞台（`web/stage.html`）與舞台附件輸入列（`ConversationComposer.vue`）為零文字空間介面：全改用 SF Symbols 規範向量圖示、取消遮擋式語言彈窗與下拉選單並改為右上常駐 1-Tap 四語毛玻璃分段軌（`[ 🌐 | 中 | EN | 日 | 한 ]`，首次進場／重連與靠近偵測自動點亮光暈）、升級多狀態動態語音球與無文字狀態／斷線恢復晶片（全部保留 `.sr-only` 與 `aria-label` 無障礙標註）；同步更新四語人物靠近第一段招呼詞（`src/config/locale.py`：「您好，歡迎蒞臨，請選擇使用語言」）與對應前後端測試。
 - **2026-12-29**：將設定中心分類「AI 對話與迎賓」更名為「**對話功能**」，並全面修正即時演播控制台與系統設定中心 5 大分類 16 個子分頁於 16:9 視窗（`1280×720`／`1920×1080`）的排版：改採 Flex 全高外殼與格內獨立捲動、消除外層雙捲軸與置頂標題遮擋、整合迎賓設定頁頂部操作列並移除巢狀底列、修正 9:16 舞台預覽縮放與除錯／診斷浮層高度，新增 `web/tests/console-16x9-layout.test.js` 迴歸測試。

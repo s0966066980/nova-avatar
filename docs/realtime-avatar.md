@@ -45,8 +45,7 @@ uv run python scripts/ops/build_musetalk_tensorrt.py --taesd-all --avatar museta
 端到端 **`12.96 ms/幀`（`77.1 FPS`，`p95 = 13.30 ms/幀`）**；對 PyTorch TAESD
 `PSNR = 57.42 dB`、`SSIM = 0.99913`；PyTorch CUDA 配置由 `1881.4 MB` 降至
 `76.3 MB`（省 `1805.1 MB`），啟動峰值行程 RSS 由 `7679.1 MB` 降至 `4410.0 MB`
-（省 `3269.1 MB`）。視覺對照圖位於
-[musetalk-trt-taesd-comparison-2026-12-22.png](reports/musetalk-trt-taesd-comparison-2026-12-22.png)。
+（省 `3269.1 MB`）。
 
 Engine 需與目前模型、GPU 及 TensorRT 相容；換機或更新模型後重新建置。
 需要下載 TAESD 時可使用：
