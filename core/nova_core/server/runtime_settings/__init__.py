@@ -59,6 +59,7 @@ from nova_core.server.runtime_settings.speech import (  # noqa: F401
     stt_snapshot,
     speech_snapshot,
     apply_stt_settings,
+    apply_pronunciations,
     validate_role_tts_settings,
     preview_profile_voice,
 )

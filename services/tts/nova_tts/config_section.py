@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from nova_contracts.tts import TtsEngineSettings, TtsVoice
+from nova_contracts.tts import PronunciationRule, TtsEngineSettings, TtsVoice
 from nova_tts import google_auth, voice_catalog
 from nova_tts.engines import google as google_engine
 from nova_tts.voice_catalog import REMOVED_TTS_FIELDS, migrate_tts_config
@@ -225,5 +225,43 @@ def google_voice_tier(voice_name: str) -> str:
 
 
 def engine_settings(config: Any) -> TtsEngineSettings:
-    """What every voice of the process shares, from ``audio``."""
-    return TtsEngineSettings(frames_per_second=int(config.audio.fps))
+    """What every voice of the process shares, from ``audio`` and ``pronunciations``."""
+    return TtsEngineSettings(
+        frames_per_second=int(config.audio.fps),
+        pronunciations=tuple(PronunciationRule(**rule) for rule in getattr(config, "pronunciations", ())),
+    )
+
+
+MAX_PRONUNCIATIONS = 200
+MAX_PRONUNCIATION_CHARS = 50
+
+
+def validate_pronunciations(rules: Any) -> list[dict[str, str]]:
+    """The ``pronunciations`` section, trimmed; ``ValueError`` text is for the administrator."""
+    if not isinstance(rules, list):
+        raise ValueError("發音替換格式不正確")
+    if len(rules) > MAX_PRONUNCIATIONS:
+        raise ValueError(f"發音替換最多 {MAX_PRONUNCIATIONS} 筆")
+    result: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for rule in rules:
+        if not isinstance(rule, dict) or not all(isinstance(rule.get(key), str) for key in ("source", "spoken")):
+            raise ValueError("發音替換格式不正確")
+        source, spoken = rule["source"].strip(), rule["spoken"].strip()
+        try:
+            (source + spoken).encode("utf-8")
+        except UnicodeEncodeError:
+            # A lone surrogate survives YAML but not the contract, so it would stop the next start.
+            raise ValueError("發音替換格式不正確") from None
+        # A replacement with nothing to say would leave its fragment without audio.
+        if not all(any(char.isalnum() for char in value) for value in (source, spoken)):
+            raise ValueError("發音替換的原文與替代寫法都要填寫可唸的文字")
+        if max(len(source), len(spoken)) > MAX_PRONUNCIATION_CHARS:
+            raise ValueError(f"發音替換每欄最多 {MAX_PRONUNCIATION_CHARS} 字")
+        if source == spoken:
+            raise ValueError(f"發音替換的原文與替代寫法不能相同：{source}")
+        if source.lower() in seen:
+            raise ValueError(f"發音替換的原文重複：{source}")
+        seen.add(source.lower())
+        result.append({"source": source, "spoken": spoken})
+    return result

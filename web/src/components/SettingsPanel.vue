@@ -97,6 +97,7 @@
             <SettingsVisitorCard />
             <SettingsVadCard />
             <SettingsSttCard />
+            <SettingsPronunciationCard />
           </div>
         </div>
 
@@ -203,6 +204,7 @@ import SettingsStagePreview from './settings/SettingsStagePreview.vue'
 import SettingsVisitorCard from './settings/SettingsVisitorCard.vue'
 import SettingsVadCard from './settings/SettingsVadCard.vue'
 import SettingsSttCard from './settings/SettingsSttCard.vue'
+import SettingsPronunciationCard from './settings/SettingsPronunciationCard.vue'
 import SettingsAvatarTab from './settings/SettingsAvatarTab.vue'
 import SettingsMouthQuality from './settings/SettingsMouthQuality.vue'
 import SettingsStageTab from './settings/SettingsStageTab.vue'
@@ -300,7 +302,10 @@ const {
   vadDirty,
   applyVadSettings,
   sttDirty,
-  applySttSettings
+  applySttSettings,
+  pronunciationDirty,
+  pronunciationError,
+  applyPronunciations
 } = useRuntimeSettings()
 
 const notifyError = (error) => emit('notification', error.message, 'error')
@@ -312,13 +317,13 @@ const editRoleProfile = (profileId, section) => {
 }
 
 const savingSettings = ref(false)
-const pageInvalid = computed(() => (activePage.value === 'interaction' && visitorResetError.value) || (activePage.value === 'stage' && (stageCaptionLengthError.value || boardSizeError.value)))
+const pageInvalid = computed(() => (activePage.value === 'interaction' && (visitorResetError.value || pronunciationError.value)) || (activePage.value === 'stage' && (stageCaptionLengthError.value || boardSizeError.value)))
 const hasUnsavedChanges = computed(() => {
   const states = {
     roles: profilesRef.value?.dirty || profilesRef.value?.pendingApply,
     greeting: greetingRef.value?.dirty,
     stage: stageDirty.value,
-    interaction: visitorDirty.value || vadDirty.value || sttDirty.value
+    interaction: visitorDirty.value || vadDirty.value || sttDirty.value || pronunciationDirty.value
   }
   return Boolean(states[activePage.value])
 })
@@ -333,6 +338,7 @@ const saveActiveSettings = async () => {
       if (visitorDirty.value) results.push(await applyVisitorSettings())
       if (vadDirty.value) results.push(await applyVadSettings())
       if (sttDirty.value) results.push(await applySttSettings())
+      if (pronunciationDirty.value) results.push(await applyPronunciations())
     }
     const warning = results.find(result => result?.warmup_error)?.warmup_error
     if (warning) emit('notification', t(warning), 'warning')
@@ -401,7 +407,7 @@ watch(activeSettingsTab, (tab) => {
   .role-seg-panel > .role-compose { flex: 1 1 0; min-height: 0; }
 }
 
-/* 數位人、AI 與知識設定：標題與三個分頁（設定檔｜角色組合與交接｜訪客互動與語音辨識） */
+/* 數位人、AI 與知識設定：標題與三個分頁（設定檔｜角色組合與交接｜訪客互動與語音） */
 .role-page-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; min-width: 0; }
 .role-page-title { min-width: 0; }
 .role-page-title h2 { font-size: 22px; font-weight: 700; line-height: 1.25; margin: 0; }
