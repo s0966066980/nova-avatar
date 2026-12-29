@@ -78,3 +78,4 @@ SPDX-License-Identifier: Apache-2.0
 | [0025](adr/0025-neural-tts-magpie.md) | 導入 NVIDIA MagpieTTS Multilingual 357M 本機神經語音（`NeMo-Speech.cpp` C ABI 串流整合，並已移除 BlueMagpie-TTS 與 Chatterbox） |
 | [0026](adr/0026-musetalk-trt-taesd-and-on-demand-vae.md) | MuseTalk TensorRT TAESD 與按需卸載閒置 PyTorch 權重 |
 | [0027](adr/0027-musetalk-weights-trt-cache-and-anime-face-detector.md) | MuseTalk 可切換權重、每權重 TRT 快取、動漫臉偵測器隔離與移除預錄呈現 |
+| [0028](adr/0028-ai-generated-stage-welcome-and-recommended-prompts.md) | 舞台歡迎詞與訪客推薦提問獨立雙模式 AI 自動生成（無歷史、有界上下文與省略控制台試聽） |
