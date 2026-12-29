@@ -33,6 +33,7 @@ the root Apache-2.0 license.
 | LLM | Anthropic Claude, OpenAI GPT, Google Gemini Developer API, NVIDIA hosted NIM, or an operator-configured OpenAI-compatible endpoint | Optional API-key integrations for streamed text generation | Provider terms, model terms and usage charges apply to the operator's account. Nova Avatar bundles no API key or cloud model weights. |
 | TTS | Edge TTS | **Development only** | Still the development default. A non-public Microsoft endpoint with no formal commercial license, and it needs Internet access. Must not be used in a commercial deployment. |
 | TTS | Google Cloud Text-to-Speech (`googletts` engine) | Optional paid cloud engine; needs server-side credentials ([details](#google-cloud-text-to-speech)) | **Paid API**: usage, billing and commercial terms follow the operator's Google Cloud Platform service agreement. |
+| TTS | NVIDIA MagpieTTS Multilingual 357M (`magpietts` engine) | Optional local engine on an NVIDIA GPU; built and downloaded by the operator, not bundled ([details](#nvidia-magpietts)) | Runtime code is Apache-2.0; the weights are under the **NVIDIA Open Model License**. |
 | Avatar | MuseTalk | Supported; the path recommended by the review profile | Code is MIT; models and dependencies carry their own terms. |
 | Scene | Server-side green-screen compositing (`avatar/nova_render/scene/`) | Supported for MuseTalk green-screen avatars | Background images, videos, GIFs and source assets need a separate rights review. |
 | Retrieval | Embedded Haystack (`haystack-ai`) with local Qdrant (`qdrant-haystack`) and CPU llama.cpp BGE-M3 embedding | Optional, disabled by default | Embedded in `services/llm/`; Haystack and Qdrant are Apache-2.0, `pypdf` is BSD-3-Clause, `python-docx` is MIT; review BGE-M3 and document rights. See [services/llm/README.md](services/llm/README.md). |
@@ -309,7 +310,7 @@ controlling for those files.
 
 ## Optional TTS backends
 
-The TTS engines are Edge TTS and Google Cloud Text-to-Speech.
+The TTS engines are Edge TTS, Google Cloud Text-to-Speech and NVIDIA MagpieTTS.
 Verify the exact
 code, service, voice, model, and checkpoint terms before redistribution or
 commercial packaging. The Console engine catalog shows each engine's usage
@@ -335,6 +336,28 @@ classification in its label.
   billing alerts in the Google Cloud Console.
 - Usage, billing, and commercial terms are governed by the operator's Google
   Cloud Platform service agreement.
+
+### NVIDIA MagpieTTS
+
+- Usage classification: **NVIDIA Open Model License** (the model card states the
+  model is ready for commercial use; review the
+  [license](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license)
+  before redistribution).
+- Role: optional local TTS engine (`magpietts`). Nova Avatar bundles neither the
+  runtime nor the weights; `services/tts/scripts/setup-magpie-tts.sh` builds and
+  downloads them on the operator's machine.
+- Runtime: [NVIDIA/NeMo-Speech.cpp](https://github.com/NVIDIA/NeMo-Speech.cpp)
+  v0.4.0 (commit `0ebf18b708e45a699177cb90814f81217eb0e598`), Apache-2.0,
+  Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. Its own
+  `THIRD_PARTY_NOTICES.md` lists everything it incorporates; the build used here
+  includes llama.cpp / ggml (MIT), Open JTalk with MeCab and the NAIST Japanese
+  dictionary (BSD-3-Clause and the notices in their `COPYING` files), CppJieba and
+  limonp (MIT), jieba, pypinyin and pypinyin-dict data (MIT), and links the NVIDIA CUDA runtime
+  (NVIDIA Software License Agreement and CUDA Supplement).
+- Weights: [`nvidia/magpie_tts_multilingual_357m`](https://huggingface.co/nvidia/magpie_tts_multilingual_357m)
+  (with its tokenizer dictionaries) and
+  [`nvidia/nemo-nano-codec-22khz-1.89kbps-21.5fps`](https://huggingface.co/nvidia/nemo-nano-codec-22khz-1.89kbps-21.5fps),
+  both under the NVIDIA Open Model License.
 
 ### Edge TTS
 

@@ -97,6 +97,12 @@
             <option v-for="voice in googleVoiceOptions" :key="voice.id" :value="voice.id">{{ formatGoogleVoiceOptionLabel(voice) }}</option>
           </select>
         </label>
+        <label v-else-if="usesMagpieVoice">{{ t('中文聲音') }}
+          <select v-model="profile.tts.ref_file">
+            <option value="" disabled>{{ t('請選擇聲線') }}</option>
+            <option v-for="voice in foreignVoiceOptions({ locale: 'zh-TW', field: 'ref_file' })" :key="voice.id" :value="voice.id">{{ t(voice.label || voice.name) }}</option>
+          </select>
+        </label>
         <label v-else-if="usesEdgeVoice">{{ t('聲線（台灣華語）') }}
           <select :value="profile.tts.ref_file || ''" @change="chooseVoice($event.target.value)">
             <option value="" disabled>{{ t('請選擇聲線') }}</option>
@@ -112,6 +118,7 @@
         </div>
         <p v-if="googleCredentialsMissing" class="profile-alert" role="status">{{ t('伺服器端憑證尚未就緒：{0}', t(GOOGLE_CREDENTIALS_HINT)) }}</p>
       </template>
+      <p v-if="engineProblem" class="profile-alert" role="status">{{ t(engineProblem) }}</p>
       <p v-if="voiceProblem" id="profile-voice-problem" class="profile-alert" role="alert">{{ voiceProblem }}</p>
       <div class="profile-preview">
         <button type="button" :disabled="previewDisabled('ref_file')" @click="previewVoice('ref_file')"><i class="bi bi-play-circle" aria-hidden="true"></i> {{ t('試聽中文聲音') }}</button>
@@ -173,7 +180,7 @@ const sections = [
   { id: 'voice', icon: 'bi bi-soundwave', label: '聲音' }
 ]
 const ruleFields = [{ key: 'activation', label: '何時使用看板' }, { key: 'speech', label: '口語回覆規則' }, { key: 'board', label: '看板內容規則' }]
-// A voice is an Edge or Google voice name; the server rejects file paths.
+// A voice is a name the server knows; the server rejects file paths.
 const { speech, previewProfileVoice, refreshingGoogleVoices, refreshGoogleTtsVoices } = useRuntimeSettings()
 const voiceProblem = computed(() => ttsVoiceProblem(profile.value.tts, speech.tts.engines))
 function chooseVoice(id) { profile.value.tts.ref_file = id }
@@ -192,7 +199,7 @@ const edgeVoiceOptions = computed(() => withCurrentVoice(
 const googleVoiceOptions = computed(() => withCurrentVoice(
   speech.tts.google_voices['zh-TW'] || GOOGLE_VOICES, profile.value.tts.ref_file))
 const foreignVoiceOptions = ({ locale, field }) => withCurrentVoice(
-  (usesGoogleVoice.value ? speech.tts.google_voices : speech.tts.edge_voices)[locale] || [], profile.value.tts[field])
+  (usesGoogleVoice.value ? speech.tts.google_voices : usesMagpieVoice.value ? speech.tts.magpie_voices : speech.tts.edge_voices)?.[locale] || [], profile.value.tts[field])
 const googleVoicesError = ref('')
 async function reloadGoogleVoices() {
   googleVoicesError.value = ''
@@ -207,6 +214,12 @@ function updateSpeakingRate(raw) {
 const voiceSource = computed(() => voiceSourceOf(speech.tts.engines, profile.value.tts.type))
 const usesEdgeVoice = computed(() => voiceSource.value === VOICE_SOURCE.EDGE)
 const usesGoogleVoice = computed(() => voiceSource.value === VOICE_SOURCE.GOOGLE)
+const usesMagpieVoice = computed(() => voiceSource.value === VOICE_SOURCE.MAGPIE)
+// Why this machine cannot run the engine; Google's missing credentials have their own notice.
+const engineProblem = computed(() => {
+  const engine = speech.tts.engines.find(item => item.id === profile.value.tts.type)
+  return engine?.available === false && !usesGoogleVoice.value ? engine.message || '' : ''
+})
 // Preview one unsaved voice at a time, named by its ``tts`` field.
 const idle = { field: '', busy: false, audio: '', error: '' }
 const preview = ref(idle)

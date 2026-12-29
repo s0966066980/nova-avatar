@@ -31,6 +31,8 @@ def voices_for_tts(tts_type: str | None = None, *, refresh: bool = False) -> dic
     if engine == 'googletts':
         catalog = tts_section.list_google_voices(refresh=refresh)
         return {locale: list(catalog.get(locale, ())) for locale in LOCALES}
+    if engine == 'magpietts':
+        return {locale: [dict(voice) for voice in items] for locale, items in tts_section.MAGPIE_VOICES.items()}
     return {locale: [dict(voice) for voice in items] for locale, items in VOICES.items()}
 
 
@@ -48,7 +50,7 @@ def defaults(config) -> dict:
 def validate(values: dict, current: dict, engine: str = 'edgetts') -> dict:
     """Check a conversation setting change for the TTS `engine` that speaks it.
 
-    Edge TTS and Google Cloud TTS let the conversation choose the voice of every
+    Edge TTS, Google Cloud TTS and MagpieTTS let the conversation choose the voice of every
     language; any other engine's ``zh-TW`` voice is the role's own voice
     ID, which the engine validates.
     """
@@ -76,6 +78,11 @@ def validate(values: dict, current: dict, engine: str = 'edgetts') -> dict:
             )
             if voice not in known_ids and not valid_fallback:
                 raise ValueError('聲音與語系不符，請從聲音清單選擇')
+        return candidate
+    if voice_source == tts_section.VOICE_SOURCE_MAGPIE:
+        if not all(tts_section.is_magpie_voice_for_locale(candidate[item.voice_key], locale)
+                   for locale, item in checked.items()):
+            raise ValueError('聲音與語系不符，請從聲音清單選擇')
         return candidate
     for locale, item in checked.items():
         if locale == 'zh-TW' and voice_source != tts_section.VOICE_SOURCE_EDGE:
@@ -105,9 +112,9 @@ def configure_avatar(avatar, values: dict) -> None:
     profile.output_locale = values['locale']
     config.llm.assistant_profile = profile
     tts_type = getattr(getattr(config, 'tts', None), 'type', '')
-    if tts_type in {'edgetts', 'googletts'}:
+    if tts_type in tts_section.VOICE_CHOICE_ENGINES:
         config.tts.ref_file = values[LOCALES[values['locale']].voice_key]
-        if tts_type == 'googletts':
+        if tts_type != 'edgetts':
             for code, item in LOCALES.items():
                 if code != 'zh-TW':
                     setattr(config.tts, item.tts_field, values[item.voice_key])
@@ -126,6 +133,12 @@ async def warm_voice(config, values: dict, tts: TtsService | None = None) -> Non
         })
         try:
             await asyncio.to_thread(tts.prepare_voice, VoicePreparation(voice=voice, timeout_seconds=5))
+        except TtsError:
+            raise RuntimeError('voice_unavailable') from None
+    elif tts_type == 'magpietts' and tts is not None:
+        voice = tts_section.voice(config.tts).model_copy(update={'voice': target_voice})
+        try:
+            await asyncio.to_thread(tts.prepare_voice, VoicePreparation(voice=voice))
         except TtsError:
             raise RuntimeError('voice_unavailable') from None
     elif tts_type == 'googletts':

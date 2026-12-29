@@ -14,19 +14,20 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from nova_contracts.locales import DEFAULT_LOCALE, LOCALES
 from nova_core.utils.logging import logger
 
 # Edge voice names name voices on the server side.
 SERVER_SIDE_REFERENCE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}")
 # The TTS engines a console offers (the engine lists and the voice catalog).
-TTS_ENGINES = frozenset({"edgetts", "googletts"})
+TTS_ENGINES = frozenset({"edgetts", "googletts", "magpietts"})
 # Engines a configuration may name without any console offering them: the
 # silent fake of tests and rehearsals (spec decision 15).
 TEST_TTS_ENGINES = frozenset({"fake"})
 # Every engine nova_tts.factory builds.
 CONFIGURABLE_TTS_ENGINES = TTS_ENGINES | TEST_TTS_ENGINES
 # Engines that speak every conversation language, not only zh-TW.
-MULTILINGUAL_TTS_ENGINES = frozenset({"edgetts", "googletts"}) | TEST_TTS_ENGINES
+MULTILINGUAL_TTS_ENGINES = TTS_ENGINES | TEST_TTS_ENGINES
 DEFAULT_EDGE_VOICE = "zh-TW-HsiaoChenNeural"
 DEFAULT_GOOGLE_VOICE = "cmn-TW-Wavenet-A"
 # The Google Cloud voice of each conversation language a profile starts with.
@@ -63,6 +64,25 @@ EDGE_TTS_VOICES = {
     "ja-JP": EDGE_TTS_JA_JP_VOICES,
     "ko-KR": EDGE_TTS_KO_KR_VOICES,
 }
+# MagpieTTS speaks every language with the same speakers, so a voice names both:
+# ``ja-JP-Magpie-Aria``. The first speaker is the default.
+MAGPIE_SPEAKERS = (("Aria", "女聲"), ("Sofia", "女聲"), ("Jason", "男聲"), ("John", "男聲"), ("Leo", "男聲"))
+MAGPIE_VOICES = {
+    locale: tuple({"id": f"{locale}-Magpie-{name}", "name": name, "label": f"{name}（{gender}）"}
+                  for name, gender in MAGPIE_SPEAKERS)
+    for locale in LOCALES
+}
+
+
+def magpie_speaker(voice: str) -> tuple[str, str]:
+    """The language code and speaker a MagpieTTS voice names; ``ValueError`` for another voice."""
+    for locale, voices in MAGPIE_VOICES.items():
+        for item in voices:
+            if item["id"] == voice:
+                return locale[:2], item["name"]
+    raise ValueError(f"不是 MagpieTTS 聲線：{voice!r}")
+
+
 # Settings of TTS engines removed over time; dropped from saved settings on load.
 REMOVED_TTS_FIELDS = ("mode", "language", "speaker", "instruct", "device",
                       "ref_text", "tts_server", "model")
@@ -162,6 +182,8 @@ def migrate_tts_values(values: dict, *, where: str) -> bool:
                 updated = DEFAULT_EDGE_VOICE
             elif engine == "googletts":
                 updated = DEFAULT_GOOGLE_VOICE
+            elif engine == "magpietts":
+                updated = MAGPIE_VOICES[DEFAULT_LOCALE][0]["id"]
             logger.warning("%s 的 tts.ref_file 不是有效的聲線，已改為「%s」：%r", where, updated, current)
         if updated != current:
             values["ref_file"] = updated

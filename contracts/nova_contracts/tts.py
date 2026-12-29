@@ -15,7 +15,7 @@ In-process (spec decision 21) the real-time path does not go through
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from typing import TYPE_CHECKING, Any, Literal, Optional, Protocol, runtime_checkable
 
 from pydantic import ConfigDict, Field, field_validator
@@ -35,7 +35,7 @@ if TYPE_CHECKING:  # numpy is the caller's dependency, never this package's.
 
 # "fake" speaks silence of a known length (spec decision 15): a configuration may
 # name it for tests and rehearsals, but no console lists it.
-TtsEngine = Literal["edgetts", "googletts", "fake"]
+TtsEngine = Literal["edgetts", "googletts", "magpietts", "fake"]
 
 PCM_MEDIA_TYPE = "audio/L16;rate=16000"
 
@@ -123,7 +123,7 @@ class PlayableFragment(ContractModel):
 class TtsVoice(ContractModel):
     """The voice a role speaks with: its engine and what that engine needs.
 
-    ``voice`` is an Edge voice name or a Google Cloud voice name, one the core
+    ``voice`` is an Edge, Google Cloud or MagpieTTS voice name, one the core
     validated (AGENTS.md Coding Standards rule 1), never a path.
     """
 
@@ -152,7 +152,7 @@ class TtsEngineSettings(ContractModel):
 
 
 class VoicePreparation(ContractModel):
-    """Make a voice ready to speak: warm Edge's connection."""
+    """Make a voice ready to speak: warm Edge's connection or load a local model."""
 
     voice: TtsVoice
     # Edge warm-up limit; ``None`` is the layer's default.
@@ -297,6 +297,14 @@ class TtsRuntime(Protocol):
 
     def open_channel(self, voice: TtsVoice, sink: AudioSink) -> SpeechChannel:
         """A new channel speaking ``voice`` into ``sink``."""
+        ...
+
+    def keep_engines(self, engines: Collection[str]) -> None:
+        """The engines the roles in service speak with.
+
+        A local model among them is loaded in the background; one no longer among
+        them is released once no conversation uses it.
+        """
         ...
 
     def close(self, *, force: bool = False) -> None:

@@ -508,6 +508,7 @@ class VoiceTurnSession:
 
     async def apply_conversation(self, values: dict) -> None:
         from nova_core.server.conversations import validate, check_language_support, configure_avatar, warm_voice
+        from nova_tts import config_section as tts_section
         async with self._settings_lock:
             identity = self._voice_identity()
             candidate = await asyncio.to_thread(validate, values, self._conversation, identity[1])
@@ -518,7 +519,7 @@ class VoiceTurnSession:
                                   for key in ('locale', *VOICE_KEYS))
             if language_change:
                 tts_type = getattr(self.config.tts, 'type', '')
-                if (tts_type not in {'edgetts', 'googletts'}
+                if (tts_type not in tts_section.VOICE_CHOICE_ENGINES
                         and any(candidate[key] != self._conversation[key]
                                 for key in VOICE_KEYS)):
                     raise ValueError('voice_controls_require_edge_tts')

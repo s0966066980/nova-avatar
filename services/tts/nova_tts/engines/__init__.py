@@ -13,11 +13,13 @@ from nova_tts.base import BaseTTS, State
 from .edge import EdgeTTS
 from .google import GoogleCloudTTS
 from .fake import FakeTTS
+from .magpie import MagpieTTS
 
 __all__ = [
     "BaseTTS",
     "State",
     "EdgeTTS",
     "GoogleCloudTTS",
+    "MagpieTTS",
     "FakeTTS",
 ]

@@ -173,6 +173,39 @@ test('切到 Google Cloud TTS 會帶入預設雙語 Google 聲線與 speaking_ra
   assert.equal(validEdgeEn.voice_en_us, 'en-US-AriaNeural')
 })
 
+test('切到 MagpieTTS 會帶入四種語言的 Aria，切回其他引擎不留下它的聲線', () => {
+  const catalog = [...engines, { id: 'googletts', voice_source: 'google_voice' }, { id: 'magpietts', voice_source: 'magpie_voice' }]
+  const voices = ({ ref_file, voice_en_us, voice_ja_jp, voice_ko_kr }) => [ref_file, voice_en_us, voice_ja_jp, voice_ko_kr]
+  const tts = { type: 'edgetts', ref_file: 'zh-TW-HsiaoChenNeural', voice_en_us: 'en-US-JennyNeural', voice_ja_jp: 'ja-JP-NanamiNeural' }
+  switchTtsEngine(tts, 'magpietts', catalog)
+  assert.deepEqual(voices(tts), ['zh-TW-Magpie-Aria', 'en-US-Magpie-Aria', 'ja-JP-Magpie-Aria', 'ko-KR-Magpie-Aria'])
+  assert.equal(ttsVoiceProblem(tts, catalog), '')
+  switchTtsEngine(tts, 'googletts', catalog)
+  assert.deepEqual(voices(tts), ['cmn-TW-Wavenet-A', 'en-US-Neural2-F', 'ja-JP-Standard-A', 'ko-KR-Standard-A'])
+  switchTtsEngine(tts, 'magpietts', catalog)
+  switchTtsEngine(tts, 'edgetts', catalog)
+  assert.deepEqual(voices(tts), ['zh-TW-HsiaoChenNeural', 'en-US-JennyNeural', 'ja-JP-NanamiNeural', 'ko-KR-SunHiNeural'])
+})
+
+test('設定檔編輯器：MagpieTTS 列出各語言的聲線，未安裝時顯示原因', async t => {
+  const { stub } = runtimeStub()
+  stub.speech.tts.engines.push({ id: 'magpietts', label: 'NVIDIA MagpieTTS', voice_source: 'magpie_voice', available: false, message: '尚未安裝 MagpieTTS' })
+  stub.speech.tts.magpie_voices = Object.fromEntries(['zh-TW', 'en-US', 'ja-JP', 'ko-KR'].map(locale => [
+    locale, ['Aria', 'Leo'].map(name => ({ id: `${locale}-Magpie-${name}`, name, label: name }))]))
+  const Editor = await loadEditor(stub)
+  const profile = editorProfile({ type: 'magpietts', ref_file: 'zh-TW-Magpie-Aria', voice_en_us: 'en-US-Magpie-Aria',
+    voice_ja_jp: 'ja-JP-Magpie-Leo', voice_ko_kr: 'ko-KR-Magpie-Aria' })
+  const view = mount(Editor, { modelValue: profile, initialSection: 'voice' })
+  t.after(() => view.unmount())
+  await settle()
+
+  assert.match(textContent(view.root), /尚未安裝 MagpieTTS/)
+  for (const [label, locale] of [['中文聲音', 'zh-TW'], ['英文聲音', 'en-US'], ['日文聲音', 'ja-JP'], ['韓文聲音', 'ko-KR']]) {
+    const select = all(all(view.root, n => n.type === 'label' && textContent(n).startsWith(label))[0], n => n.type === 'select')[0]
+    assert.deepEqual(all(select, n => n.type === 'option').map(n => n.props.value), ['', `${locale}-Magpie-Aria`, `${locale}-Magpie-Leo`])
+  }
+})
+
 test('設定檔編輯器：Google Cloud TTS 顯示雙語聲線（含階級）、語速控制、憑證提示與重新載入聲線', async t => {
   const { stub } = runtimeStub()
   stub.speech.tts.engines.push({ id: 'googletts', label: 'Google Cloud TTS (Paid API)', voice_source: 'google_voice' })

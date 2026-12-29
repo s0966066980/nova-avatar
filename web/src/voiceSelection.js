@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { t } from './composables/useI18n.js'
-// Voice choices of an avatar profile: Edge TTS and Google Cloud TTS each name a server-side voice.
+// Voice choices of an avatar profile: every engine names a server-side voice.
 
 export const DEFAULT_EDGE_VOICE = 'zh-TW-HsiaoChenNeural'
 export const DEFAULT_GOOGLE_VOICE = 'cmn-TW-Wavenet-A'
@@ -30,7 +30,12 @@ export const GOOGLE_VOICES = [
 ]
 // What an engine's voice is chosen from, as the server's engine catalog declares
 // it (``speech.tts.engines[].voice_source``); the console never names an engine.
-export const VOICE_SOURCE = { EDGE: 'edge_voice', GOOGLE: 'google_voice' }
+export const VOICE_SOURCE = { EDGE: 'edge_voice', GOOGLE: 'google_voice', MAGPIE: 'magpie_voice' }
+
+// The source a saved voice name belongs to.
+const sourceOfVoice = id => /-Magpie-/.test(id) ? VOICE_SOURCE.MAGPIE
+  : /Neural$/i.test(id) ? VOICE_SOURCE.EDGE : VOICE_SOURCE.GOOGLE
+const magpieDefault = locale => `${locale}-Magpie-Aria`
 
 export const voiceSourceOf = (engines, type) =>
   (Array.isArray(engines) ? engines : []).find(item => item.id === type)?.voice_source || VOICE_SOURCE.EDGE
@@ -39,13 +44,14 @@ export const voiceSourceOf = (engines, type) =>
 export function switchTtsEngine(tts, engine, engines) {
   if (tts.type === engine) return
   tts.type = engine
-  const google = voiceSourceOf(engines, engine) === VOICE_SOURCE.GOOGLE
-  tts.ref_file = google ? DEFAULT_GOOGLE_VOICE : DEFAULT_EDGE_VOICE
+  const source = voiceSourceOf(engines, engine)
+  const google = source === VOICE_SOURCE.GOOGLE
+  const magpie = source === VOICE_SOURCE.MAGPIE
+  tts.ref_file = google ? DEFAULT_GOOGLE_VOICE : magpie ? magpieDefault('zh-TW') : DEFAULT_EDGE_VOICE
   for (const voice of FOREIGN_VOICES) {
     const current = String(tts[voice.field] || '').trim()
-    // Edge voice names end in "Neural"; Google Cloud ones do not.
-    if (!current.startsWith(voice.locale.slice(0, 3)) || /Neural$/i.test(current) === google) {
-      tts[voice.field] = google ? voice.google : voice.edge
+    if (!current.startsWith(voice.locale.slice(0, 3)) || sourceOfVoice(current) !== source) {
+      tts[voice.field] = google ? voice.google : magpie ? magpieDefault(voice.locale) : voice.edge
     }
   }
   if (google && (tts.speaking_rate === undefined || tts.speaking_rate === null || !Number.isFinite(Number(tts.speaking_rate)))) {

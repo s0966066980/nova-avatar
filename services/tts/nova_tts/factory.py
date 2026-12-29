@@ -10,12 +10,13 @@
 from typing import Type
 
 from nova_contracts.tts import AudioSink
-from .engines import BaseTTS, EdgeTTS, FakeTTS, GoogleCloudTTS
+from .engines import BaseTTS, EdgeTTS, FakeTTS, GoogleCloudTTS, MagpieTTS
 
 # Keep in step with nova_tts.voice_catalog.CONFIGURABLE_TTS_ENGINES.
 _ENGINE_MAP: dict[str, Type[BaseTTS]] = {
     "edgetts": EdgeTTS,
     "googletts": GoogleCloudTTS,
+    "magpietts": MagpieTTS,
     "fake": FakeTTS,
 }
 

@@ -39,6 +39,7 @@ export const speech = reactive({
     // By conversation language.
     edge_voices: {},
     google_voices: {},
+    magpie_voices: {},
     google_voices_source: 'fallback',
     google_tts_credentials: null,
     pronunciations: [],

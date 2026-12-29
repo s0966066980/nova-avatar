@@ -40,20 +40,21 @@ def clean_notice():
     voice_catalog.clear_removed_engine_notice()
 
 
-def test_only_edge_tts_and_google_tts_are_offered():
-    assert set(TTS_ENGINE_META) == {"edgetts", "googletts"}
+def test_only_the_current_engines_are_offered():
+    assert set(TTS_ENGINE_META) == {"edgetts", "googletts", "magpietts"}
     engines = {item["id"] for item in speech_snapshot(Config(), tts=in_process_tts())["tts"]["engines"]}
-    assert engines == {"edgetts", "googletts"}
+    assert engines == {"edgetts", "googletts", "magpietts"}
     assert voice_catalog.TTS_ENGINES == frozenset(TTS_ENGINE_META)
 
 
 def test_every_engine_tells_the_console_what_its_voice_is_chosen_from():
-    from nova_tts.config_section import VOICE_SOURCE_EDGE, VOICE_SOURCE_GOOGLE
+    from nova_tts.config_section import VOICE_SOURCE_EDGE, VOICE_SOURCE_GOOGLE, VOICE_SOURCE_MAGPIE
 
     catalog = {item["id"]: item for item in speech_snapshot(Config(), tts=in_process_tts())["tts"]["engines"]}
     assert {key: item["voice_source"] for key, item in catalog.items()} == {
         "edgetts": VOICE_SOURCE_EDGE,
         "googletts": VOICE_SOURCE_GOOGLE,
+        "magpietts": VOICE_SOURCE_MAGPIE,
     }
 
 
