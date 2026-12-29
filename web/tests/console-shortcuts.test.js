@@ -65,6 +65,15 @@ for (const readAloud of [false, true]) {
   })
 }
 
+for (const name of ['核心技術優勢', '部署步驟']) {
+  test(`標示 BOARD 的快捷指令「${name}」明確要求看板`, async t => {
+    const view = await consoleView(t)
+    button(view.root, name).props.onClick()
+    await settle()
+    assert.match(view.calls.find(call => call.url === '/human').body.text, /看板/)
+  })
+}
+
 function visible(node) {
   return Boolean(node) && node.style.display !== 'none' && (!node.parent || visible(node.parent))
 }
