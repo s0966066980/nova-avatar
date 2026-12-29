@@ -167,11 +167,12 @@ def persist_runtime_overrides(config) -> None:
             "model_size": asr.model_size,
             "device": asr.device,
         }
+    payload["pronunciations"] = [dict(rule) for rule in getattr(config, "pronunciations", ())]
     # No tts block: the default voice is the main role profile's (see loader).
     RUNTIME_OVERRIDES_FILE.parent.mkdir(parents=True, exist_ok=True)
     header = (
         "# 由設定面板自動生成，請勿手改關鍵結構。\n"
-        "# 會在啟動時覆蓋主配置中的 llm（含 reply_rules）/ model / video / reply_streaming / vad / asr。\n"
+        "# 會在啟動時覆蓋主配置中的 llm（含 reply_rules）/ model / video / reply_streaming / vad / asr / pronunciations。\n"
     )
     text = yaml.safe_dump(payload, allow_unicode=True, sort_keys=False)
     # Write and replace in the same directory so a process restart sees either

@@ -135,11 +135,20 @@ class TtsVoice(ContractModel):
     edge_connection_reuse: bool = True
 
 
+class PronunciationRule(ContractModel):
+    """A word the voice misreads and the spelling it is given instead."""
+
+    source: str = Field(min_length=1, max_length=50)
+    spoken: str = Field(min_length=1, max_length=50)
+
+
 class TtsEngineSettings(ContractModel):
     """What every voice of the process shares (``PUT /engine``)."""
 
     # The renderer's audio frame rate: one PCM frame is 1/frames_per_second s.
     frames_per_second: int = Field(default=50, ge=1, le=1000)
+    # Applied to Chinese voices only, and never to the text the core displays.
+    pronunciations: tuple[PronunciationRule, ...] = Field(default=(), max_length=200)
 
 
 class VoicePreparation(ContractModel):
@@ -157,6 +166,8 @@ class SynthesisRequest(ContractModel):
     voice: TtsVoice
     # Stop returning audio after this many seconds (a preview's bound).
     max_seconds: Optional[float] = Field(default=None, gt=0)
+    # False speaks the text exactly as written (comparing spellings in the console).
+    apply_pronunciations: bool = True
 
 
 # ------------------------------------------------------------------ the service
@@ -302,6 +313,7 @@ __all__ = [
     "AudioSink",
     "FragmentEnvelope",
     "PlayableFragment",
+    "PronunciationRule",
     "SpeechChannel",
     "SynthesisRequest",
     "TtsEngine",

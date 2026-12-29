@@ -11,6 +11,7 @@ SPDX-License-Identifier: Apache-2.0
 
 - 把核心切好的可播回覆片段合成為 PCM，經 `SpeechChannel` 串流給核心；核心再把 PCM 交給數位人渲染，本層不持有渲染器。
 - Edge 的重試與端點切換（`engines/edge`、`edge_endpoint`）、預取與播放柵欄（`engines/prefetching`）。
+- 發音替換（`pronunciation`）：送進引擎前，把中文聲線會唸錯的詞換成替代寫法；核心顯示的文字不變。
 - 聲音資產：引擎與 Edge、Google Cloud 聲線清單（`voice_catalog`）。
 
 ## 安裝
@@ -31,6 +32,7 @@ services/tts/
 ├── nova_tts/
 │   ├── adapter.py、config_section.py   核心使用的入口與設定段落
 │   ├── engines/       edge、google、fake，以及預取與播放柵欄
+│   ├── pronunciation.py   發音替換規則的比對與替換
 │   ├── voice_catalog.py   引擎與 Edge 聲線清單、已存設定的遷移
 │   └── edge_*.py      Edge 端點與連線
 ├── scripts/           Google Cloud TTS 憑證設定
@@ -66,6 +68,15 @@ services/tts/
 聲音來源是這兩種以外的新種類時，才需要同時擴充前端的 `web/src/voiceSelection.js`。
 
 聲線、權重與雲端服務的授權各自獨立，不假設與根目錄的 Apache-2.0 相同；見 [`THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md)。
+
+## 發音替換
+
+管理者在控制台「數位人、AI 與知識設定」→「訪客互動與語音」維護「原文 → 替代寫法」，例如「主播 → 主擘」。所有數位人與引擎共用，存在 `config/runtime_overrides.yaml` 的 `pronunciations`。
+
+- 照字面比對，重疊時最長的優先，結果不再套用其他規則；英文不分大小寫，只比對完整單字。
+- 只用在中文聲線；儲存後從每場對話的下一個輪次生效，不必斷線。
+- 控制台試聽單詞時照所寫的字合成，不套用規則。
+- 同一個替代寫法在不同聲線的效果可能不同，更換聲線後請重新試聽。
 
 ## Google Cloud TTS 憑證與計費
 

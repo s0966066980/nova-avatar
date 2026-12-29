@@ -8,6 +8,7 @@ import asyncio
 from nova_core.server.runtime_settings import (
     preview_profile_voice,
     SettingsError,
+    apply_pronunciations,
     apply_stt_settings,
     apply_vad_settings,
     vad_snapshot,
@@ -75,6 +76,24 @@ async def set_stt_settings(request):
         return _json({"code": -1, "msg": str(exc)}, status=500)
 
 
+async def set_pronunciations(request):
+    """Save the pronunciation rules; they need no disconnect, unlike the engines."""
+    if not state.config:
+        return _json({"code": -1, "msg": "服務尚未就緒"}, status=503)
+    try:
+        params = await request.json()
+    except Exception:
+        params = None
+    try:
+        data = await asyncio.to_thread(apply_pronunciations, state.config, params, tts=state.tts)
+        return _json({"code": 0, "msg": "ok", "data": data})
+    except SettingsError as exc:
+        return _json({"code": -1, "msg": exc.message}, status=exc.status)
+    except Exception:
+        logger.exception("儲存發音替換失敗")
+        return _json({"code": -1, "msg": "發音替換儲存失敗"}, status=500)
+
+
 async def preview_voice(request):
     """Synthesize a short sentence with a profile's unsaved voice for the profile editor."""
     if not state.config:
@@ -88,7 +107,9 @@ async def preview_voice(request):
         return _json({"code": -1, "msg": "請提供要試聽的聲音設定"}, status=400)
     try:
         # Synthesizing takes seconds.
-        audio = await asyncio.to_thread(preview_profile_voice, state.config, tts, tts=state.tts)
+        audio = await asyncio.to_thread(
+            preview_profile_voice, state.config, tts, tts=state.tts, word=body.get("word"),
+        )
         return _json({"code": 0, "msg": "ok", "data": {"audio": audio}})
     except SettingsError as exc:
         return _json({"code": -1, "msg": exc.message, **exc.extra}, status=exc.status)

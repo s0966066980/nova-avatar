@@ -37,6 +37,7 @@ from nova_tts.base import BaseTTS
 from nova_tts.engines import edge
 from nova_tts.factory import create_tts_engine
 from nova_tts.google_auth import GoogleAuthError
+from nova_tts.pronunciation import spoken_text
 from nova_core.utils.logging import logger
 
 SAMPLE_RATE = 16000
@@ -73,6 +74,8 @@ class _EngineChannel:
         self._startup_lock = Lock()
         self._selection = 0
         self._quit_event = None
+        self._turn_id = None
+        self._pronunciations = settings().pronunciations
         self._engine = create_engine(voice.engine, _engine_config(voice, settings()), sink)
         self._engines = {voice.engine: self._engine}
 
@@ -116,7 +119,12 @@ class _EngineChannel:
 
     def speak(self, text: str, eventpoint: dict) -> None:
         with self._lock:
-            self._engine.put_msg_txt(text, eventpoint)
+            # A turn keeps the rules it started with.
+            turn_id = eventpoint.get("turn_id")
+            if turn_id is None or turn_id != self._turn_id:
+                self._turn_id = turn_id
+                self._pronunciations = self._settings().pronunciations
+            self._engine.put_msg_txt(spoken_text(text, self._pronunciations, self._voice), eventpoint)
 
     def flush(self) -> None:
         with self._lock:
@@ -225,6 +233,8 @@ class InProcessTtsService:
         limit = None if request.max_seconds is None else int(request.max_seconds * SAMPLE_RATE)
         sink = _CollectingSink(limit)
         text = strip_visual_markup(request.fragment.text)
+        if request.apply_pronunciations:
+            text = spoken_text(text, self._settings.pronunciations, request.voice)
         try:
             engine = self._create_engine(request.voice.engine, _engine_config(request.voice, self._settings), sink)
             engine.txt_to_audio((text, {"synthesis": request.fragment.fragment_id,

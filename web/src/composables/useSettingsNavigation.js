@@ -8,14 +8,14 @@
 import { computed, nextTick, ref } from 'vue'
 
 export function useSettingsNavigation({ initialTab, settingsContentRef }) {
-  // 訪客互動與語音辨識 is the third segment of the roles page; 'interaction' still opens it.
+  // 訪客互動與語音 is the third segment of the roles page; 'interaction' still opens it.
   const activeSettingsTab = ref(['ai', 'rag', 'roles', 'interaction', 'conversation'].includes(initialTab) ? 'roles' : initialTab || 'roles')
   const roleSegment = ref(initialTab === 'interaction' ? 'interaction' : 'profiles')
   const composeVisited = ref(false)
   const roleSegments = [
     { id: 'profiles', icon: 'bi bi-person-badge', label: '數位人設定檔', panel: 'roleSeg-profiles' },
     { id: 'compose', icon: 'bi bi-diagram-3', label: '角色組合與交接', panel: 'roleSeg-compose' },
-    { id: 'interaction', icon: 'bi bi-mic', label: '訪客互動與語音辨識', panel: 'catPanel-interaction' }
+    { id: 'interaction', icon: 'bi bi-mic', label: '訪客互動與語音', panel: 'catPanel-interaction' }
   ]
   // What the footer saves: the interaction segment keeps its own page actions.
   const activePage = computed(() => activeSettingsTab.value === 'roles' && roleSegment.value === 'interaction' ? 'interaction' : activeSettingsTab.value)

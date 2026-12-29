@@ -260,6 +260,7 @@ def speech_snapshot(config, *, tts: TtsService) -> Dict[str, Any]:
             "google_credentials_hint": _google_credentials_hint(cred_status),
             # Saved settings that named a removed engine and now use Edge TTS.
             "notice": tts_section.removed_engine_notice(),
+            "pronunciations": pronunciations_snapshot(config),
         },
     }
 
@@ -304,6 +305,27 @@ def apply_stt_settings(
     config.asr.device = device
     shared.persist_runtime_overrides(config)
     return stt_snapshot(config)
+
+
+def pronunciations_snapshot(config) -> list[dict[str, str]]:
+    return [dict(rule) for rule in getattr(config, "pronunciations", ())]
+
+
+def apply_pronunciations(config, params: Any, *, tts: TtsService) -> Dict[str, Any]:
+    """Save the pronunciation rules; each conversation uses them from its next turn."""
+    try:
+        rules = tts_section.validate_pronunciations(params.get("pronunciations") if isinstance(params, dict) else None)
+    except ValueError as exc:
+        raise SettingsError(str(exc)) from None
+    previous = config.pronunciations
+    config.pronunciations = rules
+    try:
+        shared.persist_runtime_overrides(config)
+    except Exception:
+        config.pronunciations = previous
+        raise
+    tts.apply_engine(tts_section.engine_settings(config))
+    return {"pronunciations": pronunciations_snapshot(config)}
 
 
 def validate_tts_sources(config, params: Dict[str, Any]) -> Dict[str, str]:
@@ -428,6 +450,7 @@ def _preview_tts(
     tts: TtsService,
     text: str,
     speaking_rate: float | None = None,
+    as_written: bool = False,
 ) -> str:
     """Have the TTS layer speak a bounded phrase in the voice; a WAV data URI."""
     import numpy as np
@@ -437,7 +460,8 @@ def _preview_tts(
         fragment=PlayableFragment(envelope=FragmentEnvelope(turn_id="preview", generation=0, sequence=0),
                                   text=text, estimated_seconds=0),
         voice=_voice(config, engine=engine, ref_file=ref_file, speaking_rate=speaking_rate),
-        max_seconds=PREVIEW_SECONDS,
+        max_seconds=WORD_PREVIEW_SECONDS if as_written else PREVIEW_SECONDS,
+        apply_pronunciations=not as_written,
     )
     try:
         pcm = b"".join(tts.synthesize(request))
@@ -452,17 +476,27 @@ def _preview_tts(
 
 # Short enough to fit the 5 s preview; what a visitor would hear first.
 PREVIEW_SECONDS = 5.0
+# Long enough for the longest word a pronunciation rule may hold.
+WORD_PREVIEW_SECONDS = 20.0
 
 
 PROFILE_PREVIEW_TEXT = "您好，歡迎光臨，很高興為您服務。"
 PROFILE_PREVIEW_TEXT_EN = "Hello, welcome! I am glad to assist you."
+WORD_PREVIEW_TEXT = "我想說的是{0}這個詞。"
 
 
-def preview_profile_voice(config, params: Dict[str, Any], *, tts: TtsService) -> str:
+def preview_profile_voice(config, params: Dict[str, Any], *, tts: TtsService, word: Any = None) -> str:
     """Greet in the language of a profile's (unsaved) voice; a WAV data URI.
+
+    ``word`` is spoken in a fixed Chinese sentence instead, exactly as written.
 
     Only the voice fields are read, as server-managed IDs.
     """
+    if word is not None:
+        if not isinstance(word, str) or not any(char.isalnum() for char in word):
+            raise SettingsError("請提供要試聽的詞")
+        if len(word.strip()) > tts_section.MAX_PRONUNCIATION_CHARS:
+            raise SettingsError(f"發音替換每欄最多 {tts_section.MAX_PRONUNCIATION_CHARS} 字")
     sources = validate_tts_sources(config, params)
     engine, ref_file = sources["type"], sources["ref_file"]
     meta = TTS_ENGINE_META[engine]
@@ -492,6 +526,7 @@ def preview_profile_voice(config, params: Dict[str, Any], *, tts: TtsService) ->
         engine=engine,
         ref_file=ref_file,
         tts=tts,
-        text=preview_text,
+        text=preview_text if word is None else WORD_PREVIEW_TEXT.format(word.strip()),
         speaking_rate=speaking_rate,
+        as_written=word is not None,
     )

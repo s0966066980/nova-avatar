@@ -218,6 +218,30 @@
         "title": "PlayableFragment",
         "type": "object"
       },
+      "PronunciationRule": {
+        "additionalProperties": false,
+        "description": "A word the voice misreads and the spelling it is given instead.",
+        "properties": {
+          "source": {
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          },
+          "spoken": {
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Spoken",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "spoken"
+        ],
+        "title": "PronunciationRule",
+        "type": "object"
+      },
       "ServiceHealth": {
         "additionalProperties": false,
         "description": "``GET /health`` of a processing-layer service (ADR 0027).",
@@ -265,6 +289,11 @@
             ],
             "default": null,
             "title": "Max Seconds"
+          },
+          "apply_pronunciations": {
+            "default": true,
+            "title": "Apply Pronunciations",
+            "type": "boolean"
           }
         },
         "required": [
@@ -284,6 +313,15 @@
             "minimum": 1,
             "title": "Frames Per Second",
             "type": "integer"
+          },
+          "pronunciations": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PronunciationRule"
+            },
+            "maxItems": 200,
+            "title": "Pronunciations",
+            "type": "array"
           }
         },
         "title": "TtsEngineSettings",

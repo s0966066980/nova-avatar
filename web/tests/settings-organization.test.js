@@ -82,7 +82,7 @@ test('設定導覽直接提供閒置招呼；訪客互動是數位人設定的�
     'railTab-roles', 'railTab-knowledge', 'railTab-greeting', 'railTab-avatar', 'railTab-stage', 'railTab-experience'])
   assert.doesNotMatch(textContent(view.root), /對話記憶與語系|調整保留上限與語音/)
   assert.equal(all(view.root, node => node.props.id === 'catPanel-conversation').length, 0)
-  assert.ok(!button(rail, '訪客互動'), '訪客互動與語音辨識不在左側選單')
+  assert.ok(!button(rail, '訪客互動'), '訪客互動與語音不在左側選單')
   // 知識庫與檢索 is its own category and opens its workbench on first visit without page-save footer.
   assert.doesNotMatch(textContent(all(view.root, node => node.props.id === 'catPanel-knowledge')[0]), /知識庫工作台元件/, '尚未造訪時不載入知識庫工作台')
   await all(rail, node => node.props.id === 'railTab-knowledge')[0].props.onClick()
@@ -142,7 +142,7 @@ test('數位人、AI 與知識設定分成三個分頁，方向鍵切換，組�
   const tabs = () => all(segments(), node => node.props.role === 'tab')
   // Comment nodes stand in for v-if branches that are not rendered.
   const visibleText = node => all(node, n => n.type === '#text').map(n => n.text).join('').trim()
-  assert.deepEqual(tabs().map(visibleText), ['數位人設定檔', '角色組合與交接', '訪客互動與語音辨識'])
+  assert.deepEqual(tabs().map(visibleText), ['數位人設定檔', '角色組合與交接', '訪客互動與語音'])
   assert.deepEqual(tabs().map(node => node.props['aria-selected']), [true, false, false])
   const panel = id => all(view.root, node => node.props.id === id)[0]
   assert.match(textContent(panel('roleSeg-profiles')), /數位人設定檔/)
@@ -154,7 +154,7 @@ test('數位人、AI 與知識設定分成三個分頁，方向鍵切換，組�
   assert.match(textContent(tabs()[1]), /2/, '組合分頁顯示未儲存的成員數')
   tabs()[1].props.onKeydown({ key: 'ArrowRight', preventDefault() {} })
   await settle()
-  assert.equal(button(view.root, '訪客互動與語音辨識').props['aria-selected'], true)
+  assert.equal(button(view.root, '訪客互動與語音').props['aria-selected'], true)
   assert.equal(button(view.root, '數位人、AI 與知識設定').props['aria-selected'], true, '仍在同一個左側分類')
   assert.match(textContent(panel('catPanel-interaction')), /訪客對話重置/)
   tabs()[2].props.onKeydown({ key: 'ArrowRight', preventDefault() {} })
@@ -208,7 +208,7 @@ test('語音辨識併入訪客互動頁，依後端引擎資料呈現，且不�
   await settle()
   assert.ok(!button(view.root, '語音辨識與合成'), '全域語音頁已移除')
   assert.equal(all(view.root, node => node.props.id === 'catPanel-voice').length, 0)
-  assert.equal(button(view.root, '訪客互動與語音辨識').props['aria-selected'], true)
+  assert.equal(button(view.root, '訪客互動與語音').props['aria-selected'], true)
   const panel = () => all(view.root, node => node.props.id === 'catPanel-interaction')[0]
   assert.match(textContent(panel()), /語音辨識/)
   assert.doesNotMatch(textContent(panel()), /TTS|語音合成/)

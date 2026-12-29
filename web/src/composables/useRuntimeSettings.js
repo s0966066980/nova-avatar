@@ -83,6 +83,10 @@ import {
   applySpeechSnapshot,
   loadSpeechSettings,
   applySttSettings,
+  pronunciationDraft,
+  pronunciationDirty,
+  pronunciationError,
+  applyPronunciations,
   previewProfileVoice,
   loadVadSettings,
   applyVadSettings,
@@ -254,6 +258,10 @@ export function useRuntimeSettings() {
     applyingStt,
     loadSpeechSettings,
     applySttSettings,
+    pronunciationDraft,
+    pronunciationDirty,
+    pronunciationError,
+    applyPronunciations,
     refreshingGoogleVoices,
     refreshGoogleTtsVoices
   }

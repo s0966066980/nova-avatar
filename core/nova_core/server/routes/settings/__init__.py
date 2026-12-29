@@ -21,6 +21,7 @@ from nova_core.server.routes.settings.speech import (  # noqa: F401
     set_vad_settings,
     get_speech_settings,
     set_stt_settings,
+    set_pronunciations,
     preview_voice,
     refresh_google_tts_voices,
 )

@@ -288,6 +288,8 @@ class Config:
     stage: StageConfig = field(default_factory=StageConfig)
     greeting: GreetingConfig = field(default_factory=GreetingConfig)
     conversation: ConversationConfig = field(default_factory=ConversationConfig)
+    # {"source", "spoken"} rules every role shares; validated by the TTS layer.
+    pronunciations: List[Dict[str, str]] = field(default_factory=list)
     
     # 其他動態配置
     sessionid: int = 0

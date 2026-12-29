@@ -167,6 +167,7 @@ def dict_to_config(config_dict: Dict) -> Config:
         stage=stage_config,
         greeting=greeting,
         conversation=ConversationConfig(**config_dict.get('conversation', {})),
+        pronunciations=tts_section.validate_pronunciations(config_dict.get('pronunciations') or []),
     )
 
 

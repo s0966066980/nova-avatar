@@ -6,6 +6,7 @@
 // composables/useRuntimeSettings.js composes this with the other settings.
 
 import { computed, reactive, ref } from 'vue'
+import { t } from '../composables/useI18n.js'
 import { parseJson } from './shared.js'
 
 export const vad = reactive({
@@ -41,6 +42,7 @@ export const speech = reactive({
     google_english_voices: [],
     google_voices_source: 'fallback',
     google_tts_credentials: null,
+    pronunciations: [],
     notice: ''
   }
 })
@@ -54,6 +56,46 @@ export const sttDraft = reactive({
 })
 
 export const applyingStt = ref(false)
+
+// Rules every role shares: a misread word and the spelling its voice gets instead.
+export const pronunciationDraft = ref([])
+const trimmedPronunciations = computed(() => pronunciationDraft.value.map(rule => ({
+  source: rule.source.trim(), spoken: rule.spoken.trim()
+})))
+
+export const pronunciationDirty = computed(() => (
+  JSON.stringify(trimmedPronunciations.value) !== JSON.stringify(speech.tts.pronunciations)
+))
+
+// The same checks as the server's validate_pronunciations.
+export const pronunciationError = computed(() => {
+  const rules = trimmedPronunciations.value
+  if (rules.length > 200) return t('發音替換最多 {0} 筆', 200)
+  const seen = new Set()
+  for (const { source, spoken } of rules) {
+    if (![source, spoken].every(text => /[\p{L}\p{N}]/u.test(text))) return t('發音替換的原文與替代寫法都要填寫可唸的文字')
+    if (Math.max([...source].length, [...spoken].length) > 50) return t('發音替換每欄最多 {0} 字', 50)
+    if (source === spoken) return t('發音替換的原文與替代寫法不能相同：{0}', source)
+    if (seen.has(source.toLowerCase())) return t('發音替換的原文重複：{0}', source)
+    seen.add(source.toLowerCase())
+  }
+  return ''
+})
+
+function adoptPronunciations(rules) {
+  speech.tts.pronunciations = rules.map(({ source, spoken }) => ({ source, spoken }))
+  pronunciationDraft.value = rules.map(({ source, spoken }) => ({ source, spoken }))
+}
+
+export async function applyPronunciations() {
+  const data = await parseJson(await fetch('/api/speech/pronunciations', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pronunciations: trimmedPronunciations.value })
+  }))
+  adoptPronunciations(data.pronunciations)
+  return data
+}
 
 export const vadDirty = computed(() => {
   return (
@@ -112,6 +154,7 @@ export function applySpeechSnapshot(data) {
     Object.assign(speech.tts, data.tts)
     const credentials = data.tts.google_tts_credentials ?? data.tts.google_credentials ?? speech.tts.google_tts_credentials
     speech.tts.google_tts_credentials = credentials || null
+    if (data.tts.pronunciations) adoptPronunciations(data.tts.pronunciations)
   }
 }
 
@@ -171,11 +214,12 @@ export function previewVoiceFields(tts) {
 }
 
 // Synthesize a short sentence with a profile's unsaved voice; resolves to a WAV data URI.
-export async function previewProfileVoice(tts) {
+// A word is spoken in a fixed sentence exactly as written, without the pronunciation rules.
+export async function previewProfileVoice(tts, word) {
   const data = await parseJson(await fetch('/api/speech/preview', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ tts: previewVoiceFields(tts) })
+    body: JSON.stringify({ tts: previewVoiceFields(tts), word })
   }))
   return data.audio
 }
