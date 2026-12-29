@@ -133,13 +133,14 @@ MuseTalk 綠幕角色可在伺服器端做**綠幕色鍵去背**，再放到共�
 | 中央氣象署天氣查詢 | 以兩階段輕量閘門查詢台灣即時天氣與預報，一般對話 0 ms 額外延遲（[ADR-0019](adr/0019-single-role-weather-tool-on-jetson.md)） | [CONTEXT.md](../CONTEXT.md) |
 | 對話附件 | 使用者可在一場對話附上 PDF 或圖片供分析與追問，本機 OCR，不自動成為永久知識庫（[ADR-0018](adr/0018-session-owned-conversation-attachments.md)） | [conversation-attachments.md](conversation-attachments.md) |
 | 舞台語系 | 每場舞台對話各自選擇繁體中文（`zh-TW`）、English（`en-US`）、日本語（`ja-JP`）或 한국어（`ko-KR`），同步涵蓋介面、Whisper STT 目標語言、LLM 回覆與 TTS 預設聲線（[ADR-0017](adr/0017-session-owned-stage-language.md)） | [CONTEXT.md](../CONTEXT.md) |
+| 人物靠近偵測（LibreYOLO GTR） | 內建 MIT 授權人物分割與公尺深度推論，無人時跳過深度估測並於靠近時觸發迎賓與四語選擇（[ADR-0018](adr/0018-libreyolo-proximity-sensing.md)） | [setup-and-tensorrt-guide.md](setup-and-tensorrt-guide.md) |
 | 固定朗讀 | 不載入 LLM、VAD、ASR，專用於流暢度與口型驗證 | [fixed-read-aloud.md](fixed-read-aloud.md) |
 
 ## 原始碼對照
 
 | 路徑 | 職責 |
 | --- | --- |
-| `src/server/` | aiohttp 服務、`session_guard.py`、`deferred_settings.py`、`voice_session.py`（單輪次會話）、`routes/`（WebRTC、聊天、設定、知識庫、附件、天氣、語音驗證、健康檢查） |
+| `src/server/` | aiohttp 服務、`session_guard.py`、`deferred_settings.py`、`voice_session.py`（單輪次會話）、`routes/`（WebRTC、聊天、設定、知識庫、附件、天氣、靠近偵測、影片錄製、語音驗證、健康檢查） |
 | `src/server/reply_streaming/` | 回覆語音串流：片段切分、重試、輪次狀態與電路斷路器 |
 | `src/vad/` | Silero 串流端點偵測與切句 |
 | `src/asr/` | 語音轉文字引擎：`whisper.py`（faster-whisper，CUDA 四語同步） |
@@ -153,7 +154,7 @@ MuseTalk 綠幕角色可在伺服器端做**綠幕色鍵去背**，再放到共�
 | `src/config/` | 設定載入、出廠預設與 `runtime_overrides.yaml` 執行期覆蓋持久化 |
 | `web/` | Vue 3 + Vite 控制台（`App.vue`、`SettingsPanel.vue`、`KnowledgeWorkbench.vue`、`KnowledgeSettings.vue`、`ProximityPreviewPanel.vue`）與 `stage.html` 獨立舞台 |
 | `config/` | **出廠預設設定**（`config_commercial.yaml`、`config_jetson*.yaml`）、執行期覆蓋（`runtime_overrides.yaml`、`knowledge_settings.yaml`）與憑證範本（`cwa.env.example`、`google_tts.env.example`、`llm.env.example`） |
-| `scripts/` | 依生命週期分組：`dev/`（`start-server.sh`、`start-jetson.sh`、`start-all.sh`）、`ops/`（`create_ssl_certs.sh`、`check-integration.py`、`check-cuda.py`、`setup-melotts.sh`、`setup-magpie-tts.sh`、`fix-jetson-wheel-tags.py`）與 `workers/`（`melotts_worker.py`、`magpietts_worker.py`、`yolo_proximity_worker.py`） |
+| `scripts/` | 依生命週期分組：`dev/`（`start-server.sh`、`start-jetson.sh`、`start-all.sh`、`start-backend.sh`、`start-frontend.sh`）、`ops/`（`create_ssl_certs.sh`、`check-integration.py`、`check-cuda.py`、`download_musetalk_weights.sh`、`build_musetalk_tensorrt.py`、`run_voice_soak.py`、`replay_voice_baseline.py`、`prune-trash.py`、`setup-melotts.sh`、`setup-magpie-tts.sh`、`fix-jetson-wheel-tags.py`）與 `workers/`（`melotts_worker.py`、`magpietts_worker.py`、`yolo_proximity_worker.py`） |
 | `data/` | 角色素材（`avatars/`）、背景（`backgrounds/`）與本機知識庫／Qdrant 索引（`knowledge/`，不入 Git） |
 
 ## 啟動與設定的層次
@@ -161,7 +162,7 @@ MuseTalk 綠幕角色可在伺服器端做**綠幕色鍵去背**，再放到共�
 Jetson AGX Orin 本機啟動統一透過 `bash scripts/dev/start-jetson.sh`（開發雙埠或 `--prod` 單一入口），保留 **Owned llama-server**（`:8080` 對話 LLM 與 `:11437` 按需純 CPU **嵌入模型**）與內嵌 Haystack + Qdrant 知識庫：
 
 1. **出廠預設設定**：`config/config_commercial.yaml`（Phase A 商用審查基線）、`config/config_jetson.yaml`（一般）、`config/config_jetson_read_aloud.yaml`、`config/config_jetson_realtime.yaml`。
-2. **執行期覆蓋設定**：控制台保存的 `runtime_overrides.yaml` 與 `knowledge_settings.yaml`（預設寫入 `config/`，亦可透過 `NOVA_AVATAR_STATE_DIR` 覆寫，不入 Git）。`--read-aloud` 與 `--realtime` 會忽略 `runtime_overrides.yaml`（`NOVA_AVATAR_RUNTIME_OVERRIDES_ENABLED=0`）。
+2. **執行期覆蓋設定**：控制台保存的 `runtime_overrides.yaml` 與 `knowledge_settings.yaml`（預設寫入 `config/`，亦可透過 `NOVA_AVATAR_STATE_DIR` 覆寫，不入 Git）；`pending_settings.json` 則固定位於 `--config` 同目錄。`--read-aloud` 與 `--realtime` 會忽略 `runtime_overrides.yaml`（`NOVA_AVATAR_RUNTIME_OVERRIDES_ENABLED=0`）。
 3. **伺服器端憑證隔離機密**：透過 `NOVA_AVATAR_SECRETS_DIR`（預設回退至 `config/`）讀取 `cwa.env`、`google_tts.env`、`google-tts-sa.json`、`llm.env`（不入 Git，且拒絕 symlink）。
 4. **硬體綁定快取**：透過 `NOVA_AVATAR_CACHE_DIR` 存放 TensorRT `.engine` 與 `taesd/`。
 

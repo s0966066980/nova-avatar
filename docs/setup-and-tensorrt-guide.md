@@ -181,7 +181,7 @@ bash scripts/ops/download_musetalk_weights.sh --anime-face --check
 - 目標路徑：`models/musetalk/anime-face/face_detect_v1.4_s/model.onnx`
 - 固定 revision：`784dc4c0bb692351ddcdbe6131a050b17d3025d5`
 - 固定 SHA-256：`403b5bc93b6ff789b7d183418df4a1364049bac00c24acd927604a7ff6891483`
-- 下載完成後，在控制台「**數位人與舞台 → 數位人角色 → 匯入自訂短影片**」即可選取「**動漫臉偵測器**」（使用原始框 `margins=(0, 0)` 與約 1 秒時間平滑 `median=25, mean=13`）。
+- 下載完成後，在控制台「**數位人與舞台 → 角色與引擎 → 匯入自訂短影片以產生新角色**」即可選取「**動漫臉偵測器**」（使用原始框 `margins=(0, 0)` 與約 1 秒時間平滑 `median=25, mean=13`）。
 
 **2. 放置或上傳自訂 MuseTalk 權重**：
 
@@ -210,7 +210,7 @@ models/musetalk/weights/<weights_id>/
 
 ### 4.7 人物靠近偵測（選用：內建 MIT LibreYOLO GTR）
 
-系統已內建精簡 MIT 授權 LibreYOLO GTR 推論子集（`src/vision/gtr/`，無需額外虛擬環境，見 [ADR-0018](adr/0018-libreyolo-proximity-sensing.md)）。接上 USB 攝影機並於控制台「**設定 → 知識庫與擴充能力 → 靠近偵測（YOLO）**」啟用，需備妥 `LibreGTRs-seg.pt` 與 `LibreGTRs-depth.pt` 權重。
+系統已內建精簡 MIT 授權 LibreYOLO GTR 推論子集（`src/vision/gtr/`，無需額外虛擬環境，見 [ADR-0018](adr/0018-libreyolo-proximity-sensing.md)）。接上 USB 攝影機並於控制台「**設定 → 知識庫與擴充能力 → 靠近偵測（YOLO）**」啟用，需備妥 `models/yolo/LibreGTRs-seg.pt` 與 `models/yolo/LibreGTRs-depth.pt` 權重。
 
 ### 4.8 外部 API 憑證隔離設定
 
@@ -321,7 +321,7 @@ uv run python scripts/ops/build_musetalk_tensorrt.py --weights anime-ta2-all-las
 ```yaml
 model:
   type: musetalk
-  avatar_id: musetalk_avatar
+  avatar_id: musetalk_1  # 依實際角色目錄填寫（如 musetalk_1 / musetalk_avatar）
   batch_size: 8
   musetalk:
     weights: ""  # "" 為官方原始權重；填 <id> 則啟用自訂權重
@@ -384,5 +384,5 @@ cd web && npm test && npm run build
 | 自訂權重在控制台顯示 `PyTorch 推論` | 尚未建置專屬引擎；執行 `uv run python scripts/ops/build_musetalk_tensorrt.py --weights <id>` 後重整即可。 |
 | 建置 TensorRT 時 OOM 或卡住 | 先停止運作中的 `start-jetson.sh`／`llama-server`，確保無背景 GPU 程式爭搶統一記憶體。 |
 | `choose either TensorRT VAE or the approximate tiny decoder` | `vae_engine_path` 與 `tiny_vae_engine_path`（或 `tiny_vae_path`）互斥，保留其一並將另一項設為 `""`。 |
-| 找不到 GGUF 模型或嵌入服務無法啟動 | 確認對話模型位於 `llama/`、嵌入模型位於 `models/knowledge/`，並檢查 `logs/start-all-backend.log`。 |
+| 找不到 GGUF 模型或嵌入服務無法啟動 | 確認對話模型位於 `llama/`、嵌入模型位於 `models/knowledge/`，並檢查 `logs/start-all-backend.log`（開發模式）或 `logs/start-server.log`（`--prod` 模式）。 |
 | 控制台顯示「等待斷線後套用」且無法刪除某權重 | 該設定已排入 `config/pending_settings.json`；關閉控制台與舞台所有 WebRTC 連線（或重啟後端）即會自動套用。 |

@@ -21,6 +21,8 @@ status: accepted
 
 移除本機「雲端語音額度護欄」（`src/tts/google_quota.py`）、BigQuery 帳單對帳（`src/tts/google_billing.py`）與控制台額度設定卡片／警戒橫幅；Google Cloud TTS 仍維持 opt-in 支援與**伺服器端憑證隔離**（`config/google_tts.env` / 環境變數），計費與用量上限改由部署端直接於 Google Cloud Console 控管。
 
+另註：上文原提及的 `Matcha` 並未內建於本分支；目前本機離線 TTS 引擎為 `MeloTTS` 與 `NVIDIA MagpieTTS`（見 [ADR-0025](0025-neural-tts-magpie.md)）。
+
 ## Considered Options
 
 - **維持全面禁止任何需憑證雲端 TTS（沿用 ADR-0006）**：無法在需要雙語高自然度即時語音且本機 GPU／音質尚不敷需求時提供具商用授權路徑的官方雲端選項。

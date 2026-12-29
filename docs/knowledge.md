@@ -16,16 +16,16 @@ Nova Avatar 使用內嵌的 **Haystack（`haystack-ai`）+ Qdrant（`qdrant-hays
 
 ## 控制台操作：知識庫與工作台
 
-控制台於「**設定 → 知識庫與工作台**」同一版面內以分頁隔開數位人知識範圍與知識庫管理（支援即時切換且不重載頁面）：
+控制台於「**設定 → 知識庫與擴充能力**」同一版面內以子分頁隔開數位人知識範圍與知識庫管理（支援即時切換且不重載頁面）：
 
-1. **知識庫檢索（分頁 1）**：
+1. **數位人知識範圍（子分頁）**：
    - 設定目前數位人是否啟用知識庫、勾選關聯的知識庫與文件範圍。
    - 設定**嚴格依據拒答模式（`strict_grounding`）**與自訂拒答話術（`refusal_message`）。
    - 切換至「知識庫工作台」分頁調整知識庫或文件後，範圍清單會自動同步更新。
 2. **知識庫工作台（分頁 2）**：
    - 檢視本機知識庫引擎與嵌入服務（`127.0.0.1:11437`）狀態。
    - 建立、改名、刪除知識庫。
-   - 上傳文件（支援 `.txt`、`.md`、`.pdf`、`.docx`，單檔上限 20 MB；`.pdf` 使用 `pypdf` 抽取文字層，不支援掃描版 OCR；`.docx` 使用 `python-docx`）或線上建立／編輯 `.txt`、`.md` 筆記文件。
+   - 上傳文件（支援 `.txt`、`.md`、`.pdf`、`.docx`，單檔上限 20 MB；`.pdf` 優先使用 `pypdfium2` 抽取文字層，`pypdf` 作為備援，不支援掃描版 OCR；`.docx` 使用 `python-docx`）或線上建立／編輯 `.txt`、`.md` 筆記文件。
    - 檢視唯讀文件切分片段（Chunks）並執行「測試檢索」驗證命中片段與分數。
    - 管理 `models/knowledge/` 中的 GGUF 嵌入模型（下載建議模型、切換啟用模型、重建單一或全部知識庫索引）。
 
@@ -50,4 +50,4 @@ Nova Avatar 使用內嵌的 **Haystack（`haystack-ai`）+ Qdrant（`qdrant-hays
 
 ## 授權提醒
 
-`haystack-ai`、`qdrant-haystack`、`qdrant-client`（Apache-2.0）、`pypdf`（BSD-3-Clause）、`python-docx`（MIT）、`llama.cpp`（MIT）及各嵌入模型權重與上傳文件皆保留各自授權，詳見 [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) 與 [商用交付合規檢查清單](commercial-release-checklist.md)。
+`haystack-ai`、`qdrant-haystack`、`qdrant-client`（Apache-2.0）、`pypdfium2`（主，Apache-2.0 OR BSD-3-Clause）、`pypdf`（備援，BSD-3-Clause）、`python-docx`（MIT）、`llama.cpp`（MIT）及各嵌入模型權重與上傳文件皆保留各自授權，詳見 [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) 與 [商用交付合規檢查清單](commercial-release-checklist.md)。

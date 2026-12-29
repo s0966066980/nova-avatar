@@ -61,14 +61,13 @@ llama.cpp 固定為 v0.5.0，以 `GGML_CUDA=ON`、SM 87 編譯；可用
 `NOVA_BUILD_JOBS=4` 減少編譯並行數。llama.cpp 模型統一放在專案的
 `llama/` 目錄，`config_jetson.yaml` 預設使用 `llama/LFM2.5-2.6B-Q4_K_M.gguf`，
 亦支援 `llama/Qwen3.5-4B-UD-Q4_K_XL.gguf` 與 `Qwen3.5-2B-UD-Q4_K_XL.gguf`。
-已有模型時不需下載；若需要下載 Qwen 模型，可加上 `--download-model`，
-腳本固定下載 revision 並驗證 SHA-256。
-MuseTalk、FunASR 與角色權重沿用 `models/`、`data/avatars/` 的既有檔案。
+已有模型時不需下載；其他模型請依 [setup-and-tensorrt-guide.md](setup-and-tensorrt-guide.md) 的 `hf download` 指令取得。
+MuseTalk 與角色權重沿用 `models/`、`data/avatars/` 的既有檔案。
 全新 checkout 仍需按 README 下載 MuseTalk 權重並準備角色素材。
 
 本地 CTranslate2 wheel 位於 `.local/jetson/wheels/`，依賴的原生函式庫位於
 `.local/jetson/ctranslate2/lib/`；兩者都需要保留。專案搬移到新位置時，
-重新執行 setup 以更新原生函式庫路徑。之後同步依賴使用：
+需更新 `.local/jetson/ctranslate2/lib/` 的原生函式庫路徑並重新執行 `uv sync`。之後同步依賴使用：
 
 ```bash
 uv sync --extra vad --extra musetalk
@@ -86,8 +85,10 @@ bash scripts/dev/start-jetson.sh
 使用本機 CUDA llama.cpp。Edge TTS 使用外部服務；影音解碼、WebRTC 傳輸與
 部分音訊前處理依然使用 CPU。
 
-控制台：`https://localhost:3000`；舞台：
+開發模式控制台：`https://localhost:3000`；舞台：
 `https://localhost:3000/stage.html`；後端：`https://localhost:8010/health`。
+`--prod` 單一入口模式則直接使用 `https://localhost:8010/` 與
+`https://localhost:8010/stage.html`。
 其他電腦連線時，把 localhost 換成 Orin 的區網 IP。
 
 啟動後端時，Edge TTS 會與本機模型載入並行，以目前聲線合成短句並確認
@@ -102,13 +103,9 @@ bash scripts/dev/start-jetson.sh
 重新建連的流程時，可設為 `false` 後重啟後端。此機制減少建連等待，
 Edge 服務回應時間與網路可用性仍會影響首音，瀏覽器播放權限需另外確保。
 
-舞台預設在回答播放與尾音保護結束、閒置 10 秒後重置訪客對話：清除該
-舞台會話的對話歷史、已顯示看板項目、字幕與使用者字句，保留 WebRTC
-連線和目前的收音設定。開始新的發話或對話輪次會取消倒數，輪次結束後
-重新計時。控制台會話保留自己的歷史。此功能共用伺服器輪次管理，適用於
-MuseTalk 即時呈現和朗讀模式，不增加模型推論。
+舞台採**兩階段閒置重置**（保留 WebRTC 連線和目前的收音設定）：第一階段於回答播放與尾音保護結束、閒置達 `min(idle_reset_seconds, 120)` 秒後清除字幕與已顯示看板項目但保留對話歷史（Jetson 設定檔預設 10 秒）；第二階段於閒置滿 120 秒後執行完整重置（清除對話記憶、附件與草稿）。開始新的發話或對話輪次會取消倒數，輪次結束後重新計時。控制台會話保留自己的歷史。此功能共用伺服器輪次管理，適用於 MuseTalk 即時呈現和朗讀模式，不增加模型推論。
 
-在控制台「舞台設定」的「訪客對話重置時間」調整 3–300 秒並套用；設定
+在控制台「**數位人與舞台 → 看板與字幕排版 → 舞台回答清除時間**」調整 3–300 秒並套用；設定
 會儲存至 `config/runtime_overrides.yaml`，後續閒置倒數使用新值。Jetson
 設定檔也可使用 `stage.idle_reset_seconds` 設定預設秒數。
 
@@ -128,7 +125,7 @@ PATH launcher 時直接被偵測。更新程式後需重新啟動後端才會生
 `.local/jetson/llama.cpp/build/bin/llama-server --embedding` 以 **`-ngl 0` 純 CPU 模式**按需啟動
 （監聽 `127.0.0.1:11437`），避免搶佔對話 LLM 與 MuseTalk 的 GPU 顯存；操作與
 `models/knowledge/` 嵌入模型管理見 [本機知識庫整合（Haystack + Qdrant）](knowledge.md)。
-Wav2Lip、ER-NeRF、TalkingGaussian 等其他 Avatar 尚未驗證 ARM64 相依套件。
+Wav2Lip、ER-NeRF、TalkingGaussian 與 UltraLight 已於 2026-12-07 自本分支移除。
 
 ## 背景資源管理
 
@@ -150,12 +147,12 @@ npm run build
 ```
 
 `--models` 會載入真實 MuseTalk 權重，檢查模型參數與 buffer 位於 CUDA，
-執行 UNet／VAE 暖機及 Whisper 音訊特徵提取，並執行 faster-whisper、
-FunASR 與 Silero 推論。faster-whisper 首次執行會下載 base 模型；
+執行 UNet／VAE 暖機及 Whisper 音訊特徵提取，並執行 faster-whisper 與
+Silero 推論。faster-whisper 首次執行會下載 base 模型；
 沒有使用者錄音。驗證報告保存在 `logs/jetson-cuda-verification.json`。
 
 此 cu130 PyTorch wheel 會顯示 Orin 8.7 的架構警告。這次已實際通過 CUDA
-矩陣運算、FP16 卷積與上述四種模型推論；不要只用
+矩陣運算、FP16 卷積與上述三種模型推論；不要只用
 `torch.cuda.is_available()` 判斷模型可用性。新增不同模型或 CUDA 算子時，
 也需執行實際推論確認其支援。
 
@@ -164,7 +161,7 @@ FunASR 與 Silero 推論。faster-whisper 首次執行會下載 base 模型；
 商用交付基線採用**即時 MuseTalk**（原始權重 `weights: ""`、不使用動漫臉偵測器，搭配 `Gemma-4-E2B` + `faster-whisper small` + `Silero VAD`）。於 Orin 實機啟動 `:8010` 單一入口服務並確認 `/health` 回傳 `ready: true` 後，執行 50 輪連續語音與異常恢復 soak：
 
 ```bash
-SERVER_PID=$(pgrep -f "src/app.py" | head -n1)
+SERVER_PID=$(pgrep -f "src/server/app.py" | head -n1)
 uv run python scripts/ops/run_voice_soak.py \
   --base-url https://localhost:8010 \
   --turns 50 \
@@ -206,7 +203,7 @@ Entertainment Group attribution 和 Wav2Lip **Research / Non-commercial**
 
 | 項目 | 結果 | 紀錄 |
 | --- | --- | --- |
-| 真實 CUDA 模型推論 | MuseTalk、faster-whisper、FunASR、Silero 通過 | `logs/jetson-cuda-verification.json` |
+| 真實 CUDA 模型推論 | MuseTalk、faster-whisper、FunASR（後已移除）、Silero 通過 | `logs/jetson-cuda-verification.json` |
 | 品牌、授權與整合稽核 | 通過 | `logs/jetson-integration.log` |
 | Python 全套測試 | 444 通過、4 跳過 | `logs/jetson-pytest.log` |
 | 前端測試／production build | 84 通過／成功 | `logs/jetson-web-tests.log`、`logs/jetson-web-build.log` |

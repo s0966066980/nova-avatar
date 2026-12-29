@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Current Project Workflow
 
-Updated: 2026-09-25
+Updated: 2026-12-29
 
 This document replaces informal carry-over work with a repeatable Nova Avatar
 maintenance flow. The current baseline is documented in

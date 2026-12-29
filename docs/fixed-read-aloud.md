@@ -31,7 +31,7 @@ OpenCV 工作者和 RTP 排程爭用 CPU。需要調整時可設定
 變更設定檔後須重新啟動後端；網頁切換「朗讀模式」不會切換模型
 推理設定。舊的未加速 Jetson 設定只有約 7.4fps，renderer 等待期間
 會補入靜音，曾把約 5.68 秒回覆拉成 19.3 秒，即使網路未丟包也會
-斷續。此次追查見 [電子音診斷](../.scratch/recording-stutter/audio-report.md)。
+斷續。此次追查原紀錄於 `.scratch/recording-stutter/audio-report.md`（歷史歸檔）。
 
 TAESD 是近似解碼，牙齒與唇部細節較柔；提高輸出解析度不會恢復完整 VAE 的細節。
 需要 `.local/jetson/taesd/` 與本機 TensorRT UNet engine，準備方式見
@@ -39,7 +39,7 @@ TAESD 是近似解碼，牙齒與唇部細節較柔；提高輸出解析度不�
 不能沿用加速測試的效能結論。
 
 2026-10-02 實測包含有畫面的 Chromium、原舞台背景、三輪完整固定回答。
-結果與限制見 [錄影卡頓診斷](../.scratch/recording-stutter/report.md)。
+結果與限制原紀錄於 `.scratch/recording-stutter/report.md`（歷史歸檔）。
 
 過去較低解析度與 LFM 模型的歷史測試不代表現在的 720p 已通過流暢標準。
 
@@ -57,7 +57,7 @@ TAESD 是近似解碼，牙齒與唇部細節較柔；提高輸出解析度不�
 相較原先 80ms，多留約 80ms 應對 LLM 與嘴型同時推理的短暫抖動。
 API 語意見 [W3C WebRTC](https://www.w3.org/TR/webrtc/#dom-rtcrtpreceiver-jitterbuffertarget)。
 
-正式路由、PCM 完整性與影音配對：
+以下為當時使用的歷史診斷命令紀錄（`.scratch/` 腳本已封存移除；現行壓測請見 `scripts/ops/run_voice_soak.py`）：
 
 ```bash
 NOVA_AVATAR_RUNTIME_OVERRIDES_ENABLED=0 uv run python \

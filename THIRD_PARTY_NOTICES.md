@@ -131,8 +131,10 @@ for those revisions and for any copy that still carries them.
   integration (`QdrantDocumentStore`); license: Apache-2.0; sources:
   <https://github.com/qdrant/qdrant-haystack>,
   <https://github.com/qdrant/qdrant-client>
-- `pypdf`: text-layer PDF extraction for uploaded knowledge documents;
-  license: BSD-3-Clause; source: <https://github.com/py-pdf/pypdf>
+- `pypdfium2` (primary, Apache-2.0 OR BSD-3-Clause) and `pypdf` (fallback,
+  BSD-3-Clause): text-layer PDF extraction for uploaded knowledge documents;
+  sources: <https://github.com/pypdfium2-team/pypdfium2>,
+  <https://github.com/py-pdf/pypdf>
 - `python-docx`: `.docx` text extraction for uploaded knowledge documents;
   license: MIT; source: <https://github.com/python-openxml/python-docx>
 - Embedding server: the host's llama.cpp `llama-server` (`src/llm/llamacpp.py`),
@@ -171,6 +173,12 @@ contract terms before redistribution or commercial packaging.
   service and voice terms are **not cleared for external commercial sale**.
   Retain only for internal POC evaluation and replace before customer delivery
   (see [`docs/commercial-release-checklist.md`](docs/commercial-release-checklist.md)).
+- **Google Cloud TTS (`googletts`, opt-in)**: external GCP service
+  (`texttospeech.googleapis.com`) using server-side Service Account JSON
+  (`config/google_tts.env`, see
+  [`docs/adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md`](docs/adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md)).
+  No Google Cloud client SDK is bundled; usage, billing, and commercial rights
+  are governed by the operator's Google Cloud agreement and terms.
 - **MeloTTS (`myshell-ai/MeloTTS`)**: **MIT License**. Runs inside an isolated
   `.venv-melotts` subprocess worker (`scripts/workers/melotts_worker.py`) for local
   offline ZH / EN / JP / KR speech synthesis.

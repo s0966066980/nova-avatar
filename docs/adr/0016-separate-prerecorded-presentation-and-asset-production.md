@@ -58,8 +58,7 @@ Jetson 的高解析背景合成與編碼成本不會隨嘴型推論移除而消�
 2026-10-13，已實作角色設定、候選／上一版素材、接收端媒體時鐘、
 瀏覽器合成與錄影，以及完整品質五秒離線製作。已在 Orin 製作
 1080×1920／125 影格的說話素材，並完成單畫面 MP4 錄影驗證。
-完整驗收結果與限制見 [驗證紀錄](../../.scratch/prerecorded-avatar/validation/README.md)，
-操作見 [預錄數位人](../prerecorded-avatars.md)。
+完整驗收結果與限制原紀錄於 `.scratch/prerecorded-avatar/validation/README.md` 與 `docs/prerecorded-avatars.md`（皆已隨 2026-12-28 停用移除歸檔）。
 
 ## 2026-10-13 操作修正
 
@@ -76,4 +75,4 @@ HTTP 請求不會提前釋放鎖。素材製作與套用仍要求會話斷線。
 接收端 RTCP 時鐘若晚到或暫時中斷，保留待機與語音並持續校準，
 恢復後解除等待；不將暫時缺少時序資訊記為不可恢復的媒體錯誤。
 舞台自動重連保留使用者的收音暫停選擇。
-切換、下載與雙畫面實測見 [操作修正驗證](../../.scratch/prerecorded-avatar/fixes/README.md)。
+切換、下載與雙畫面實測原紀錄於 `.scratch/prerecorded-avatar/fixes/README.md`（歷史歸檔）。

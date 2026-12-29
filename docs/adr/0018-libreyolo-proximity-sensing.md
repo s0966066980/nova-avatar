@@ -1,6 +1,14 @@
+<!--
+Copyright (c) 2026 HongXian0903
+SPDX-License-Identifier: Apache-2.0
+-->
+
+---
+status: accepted
+---
+
 # ADR 0018: 採用內建 MIT 授權 LibreYOLO GTR 進行人物靠近與公尺深度偵測
 
-- **狀態**: Accepted
 - **日期**: 2026-12-10
 - **相關模組**: `src/vision/gtr/`, `src/vision/proximity.py`, `scripts/workers/yolo_proximity_worker.py`
 
@@ -26,5 +34,5 @@
 
 ## 權衡與影響
 
-- **優點**：程式碼與權重均為 MIT（含上游保留的 Apache-2.0 元件），無 AGPL-3.0 風險；Docker 映像開箱即用，不需額外建置 `.venv-yolo`。
+- **優點**：程式碼與權重均為 MIT（含上游保留的 Apache-2.0 元件），無 AGPL-3.0 風險；主環境直接可用，不需額外建置 `.venv-yolo`（原 Docker 部署層已於 2026-12-14 停用，見 [ADR-0024](0024-jetson-docker-deployment.md)）。
 - **代價**：需在專案內維護 `src/vision/gtr/`（約 16 個精簡推論模組）並於 [`THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md) 保留 LibreYOLO、GTR 與相關 Apache-2.0 上游元件歸屬聲明；`LibreGTRs-depth` 公尺估測精度受單目深度模型與攝影機視角特性影響，必要時可在控制台調整 `trigger_distance_m` 與 `leave_distance_m`。

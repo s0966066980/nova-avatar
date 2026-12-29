@@ -1,3 +1,8 @@
+<!--
+Copyright (c) 2026 HongXian0903
+SPDX-License-Identifier: Apache-2.0
+-->
+
 ---
 status: accepted
 ---
@@ -22,14 +27,14 @@ status: accepted
 ## Implementation Status — 2026-09-01
 
 - Edge TTS＋MuseTalk 的單一會話可靠串流管線已實作：語意切片、有界背壓、generation fence、播放提交、字幕／history、錯誤恢復與分階段指標均已接入。
-- 50 回合真實 WebRTC soak 已達成首音、插話、恢復、A/V、媒體債務與 stale-output SLO；正式報告為 `.scratch/reply-voice-streaming/real-soak-mouth-continuity-50-rerun.json`。
+- 50 回合真實 WebRTC soak 已達成首音、插話、恢復、A/V、媒體債務與 stale-output SLO；歷史歸檔報告為 `.scratch/reply-voice-streaming/real-soak-mouth-continuity-50-rerun.json`（目前 repo 不含該檔）。
 - `reply_streaming.enabled` 仍預設關閉，因其他 TTS／Avatar 組合尚未取得同等 SLO；legacy 路徑保留為明確回退。
 - direct PCM／decoupled audio clock 實驗路徑未通過聽感與 A/V gate，預設關閉。正式路徑維持單一 renderer-owned audio producer。
 - MuseTalk 段落交界的視覺落差由嘴型連續控制器處理；控制器位於音訊 enqueue 之後，只改嘴部 ROI，不改變本 ADR 的音訊主時鐘。
 - Edge TTS 無首包且重試耗盡時，失敗 envelope 會切回會話 event loop 立即終止輪次，只提交已播回覆；不得留下等待 watchdog 的未結束片段。
 - Edge TTS 在服務 ready 前先完成一次無播放預熱；首包與續包使用不同逾時，避免程序冷連線落到第一輪，也避免首包短逾時截斷進行中的串流。
 - Edge 使用長生命週期本機 event loop，並在第一個可播回覆片段開始出聲後最多預取下一段；這不是持久的遠端連線，播放順序與插話丟棄契約不變。
-- MuseTalk 等待不足 PCM 的時間限制為 200ms；遠端 TTS 長尾期間必須持續推進待機影格，不能凍結上一張說話嘴型。
+- MuseTalk 等待不足 PCM 的時間限制原為 200ms（現行預設已調整為 `0.35` 秒／350ms）；遠端 TTS 長尾期間必須持續推進待機影格，不能凍結上一張說話嘴型。
 
 ## Jetson Implementation Status — 2026-10-15
 

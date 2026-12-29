@@ -5,8 +5,11 @@ SPDX-License-Identifier: Apache-2.0
 
 # ADR-0028: 舞台歡迎詞與訪客推薦提問獨立雙模式 AI 自動生成
 
-- **Status**: accepted
+- **Status**: retired
 - **Date**: 2026-12-29
+
+> [!NOTE]
+> **2026-12-29 已停用（retired）**：在 C4 精簡重構（commit `35a26a0`）中，AI 迎賓草稿生成引擎（`src/llm/greeting_generator.py`）、相關雙模式欄位與 AI 預覽端點已自專案移除；控制台「**舞台歡迎詞與推薦提問**」（`GreetingSettingsTab.vue`）簡化為極簡靜態表單，僅保留 `welcome_text`、`welcome_speak` 與 `recommended_prompts`。
 
 為讓場域管理者在不頻繁手寫文案的前提下維持一致的角色語氣與時效感，本專案參考 `fork/main`（`09f8fc3`）的有界無歷史生成設計，在保留既有固定預寫路徑的前提下，為**舞台歡迎詞**與**訪客推薦提問**各別導入獨立的 AI 自動生成模式與控制台預覽流程（詳見詞彙表 [CONTEXT.md](../../CONTEXT.md) 中的 **AI 迎賓草稿生成**）。
 

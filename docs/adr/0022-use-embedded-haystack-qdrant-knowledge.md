@@ -17,13 +17,13 @@ Nova Avatar 要讓數位人依據管理者匯入的文件回答問題，同時�
 
 1. **內嵌本機向量索引與文件解析**：
    - 知識庫檔案與 Qdrant 本機集合存放於 `data/knowledge/`，不需啟動 Docker daemon 或額外資料庫服務。
-   - 透過控制台**知識庫工作台**管理知識庫、上傳 `.txt`／`.md`／`.pdf`（文字層，使用 `pypdf`，不支援掃描版 OCR）／`.docx`（使用 `python-docx`），單檔上限 20 MB，並支援線上 `.txt`／`.md` 筆記編輯與唯讀 Chunks 預覽。
+   - 透過控制台**知識庫工作台**管理知識庫、上傳 `.txt`／`.md`／`.pdf`（文字層，優先使用 `pypdfium2`、`pypdf` 作為備援，不支援掃描版 OCR）／`.docx`（使用 `python-docx`），單檔上限 20 MB，並支援線上 `.txt`／`.md` 筆記編輯與唯讀 Chunks 預覽。
 2. **CPU `Owned llama-server --embedding`（`-ngl 0` 按需啟動）**：
    - 透過 `src/llm/llamacpp.find_llama_server` 解析本機 `llama-server`（例如 `.local/jetson/llama.cpp/build/bin/llama-server`），以 `--embedding` 監聽 loopback（預設 `127.0.0.1:11437`），**強制 `-ngl 0` 純 CPU 推論**，避免搶佔對話 LLM 與 MuseTalk 的 GPU 顯存與計算資源。
    - 採**按需延遲啟動（Lazy Start）**：僅在數位人實際啟用知識庫查詢或管理者開啟知識庫工作台、執行索引／重建／測試檢索時啟動，主程式關閉時同步優雅停止。
    - 嵌入模型 GGUF 權重存放於 `models/knowledge/`（如 `BGE-M3`、`BGE-Small-ZH v1.5`、`Qwen3-Embedding-0.6B`、`Nomic-Embed-Text v1.5` 或管理者本機放置之 GGUF）；更換嵌入模型後須重建受影響知識庫的索引。
 3. **設定檔與舊設定遷移**：
-   - 知識庫與數位人知識範圍設定改存於 `config/knowledge_settings.yaml`（列入 `.gitignore` 與 `scripts/check-integration.py` 防追蹤檢查），保存逐角色 `enabled`、`dataset_ids`（≤ 8）、`document_ids`（≤ 200）、`strict_grounding`（預設 `True`）、`refusal_message` 及全域 `embedding` 設定。
+   - 知識庫與數位人知識範圍設定改存於 `config/knowledge_settings.yaml`（列入 `.gitignore` 與 `scripts/ops/check-integration.py` 防追蹤檢查），保存逐角色 `enabled`、`dataset_ids`（≤ 8）、`document_ids`（≤ 200）、`strict_grounding`（預設 `True`）、`refusal_message` 及全域 `embedding` 設定。
    - 若僅存在舊版 `config/ragflow_settings.yaml`，首次載入自動遷移 `strict_grounding` 與 `refusal_message`，同時重設 `enabled: false` 並清空舊 RAGFlow UUID。
 4. **對話輪次檢索預算與隔離邊界**：
    - 對話輪次檢索等待逾時預算設為 **`2.0` 秒**（可由環境變數 `NOVA_KNOWLEDGE_RETRIEVAL_BUDGET_SECONDS` 覆寫），避免 Jetson Orin CPU 向量化偶爾超過 300 ms 誤觸發拒答；每輪最多取 4 段、每段最多 800 字。

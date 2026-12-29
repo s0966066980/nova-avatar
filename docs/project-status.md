@@ -1,6 +1,11 @@
+<!--
+Copyright (c) 2026 HongXian0903
+SPDX-License-Identifier: Apache-2.0
+-->
+
 # 目前專案基線
 
-更新日期：2026-09-25
+更新日期：2026-12-29
 
 此文件記錄 Nova Avatar 目前已交付能力、可重現的驗證結果與執行邊界。
 新的工作項目、舊實驗的清理與 release handoff 流程請依
@@ -18,12 +23,13 @@
 | 領域 | v1 已完成能力 |
 | --- | --- |
 | 對話與傳輸 | WebRTC 雙向音訊、Avatar 影像、事件通道、免按對話、按住說話、插話、斷線清理與伺服器擁有的單一有效輪次 |
-| 語音輸入 | Silero 服務端端點偵測（說完判定靜音 300 ms）、faster-whisper／FunASR、繁體轉換、STT 預熱、無效音訊品質閘門與執行期設定 |
-| 回覆生成 | Ollama／llama.cpp、串流 token、交易式 history、柔性回覆長度、單一 LLM 可編輯回覆規則、控制台集中管理的助手身分與 Prompt |
-| 知識庫檢索 | 可選的本機 Haystack + Qdrant 知識庫純檢索：依數位人選擇知識庫與文本、控制台測試檢索與知識庫工作台；見 [`knowledge.md`](knowledge.md)（原為 RAGFlow 檢索） |
+| 語音輸入 | Silero 服務端端點偵測（說完判定靜音 300 ms）、faster-whisper（四語系同步，FunASR 已於 2026-12-07 移除）、繁體轉換、STT 預熱、無效音訊品質閘門與執行期設定 |
+| 回覆生成 | Ollama／llama.cpp／opt-in 雲端 OpenAI 相容端點、純串流 token、交易式 history、柔性回覆長度、單一 LLM 可編輯回覆規則、控制台集中管理的助手身分與 Prompt |
+| 知識庫檢索 | 可選的本機 Haystack + Qdrant 知識庫純檢索：依數位人選擇知識庫與文本、控制台測試檢索與知識庫工作台；見 [`knowledge.md`](knowledge.md) |
 | 看板回答 | SIMPLE／BOARD 協定、口語摘要與看板項目分流、顯示確認、已顯示項目上下文與輪次隔離 |
-| 語音與字幕 | 多 TTS adapter、可靠語意切片、播放提交、字幕顯示窗口；字幕在播放結束或輪次提交後才淡出 |
-| 數字人 | MuseTalk（Supported / Commercial）、Wav2Lip（Research / Non-commercial）、Ultralight、ER-NeRF、TalkingGaussian；MuseTalk 段落連續、待機相位匹配與 4–6 影格回答收尾 settling |
+| 語音與字幕 | `MagpieTTS`／`MeloTTS`／`Edge TTS`／`Google Cloud TTS` 與 `LocaleRoutingTTS` 語系覆寫、可靠語意切片、播放提交、字幕顯示窗口；字幕在播放結束或輪次提交後才淡出 |
+| 數字人 | 即時 MuseTalk v1.5（唯一呈現引擎；可切換權重與每權重 TRT UNet / TAESD 快取，見 ADR-0026／ADR-0027）；MuseTalk 段落連續、待機相位匹配與 4–6 影格回答收尾 settling（Wav2Lip、Ultralight、ER-NeRF、TalkingGaussian 已於 2026-12-07 移除） |
+| 人物靠近偵測 | 內建 MIT LibreYOLO GTR（`src/vision/gtr/`）人物分割與公尺深度偵測，支援控制台即時預覽與四語迎賓觸發（[ADR-0018](adr/0018-libreyolo-proximity-sensing.md)） |
 | 演播場景 | MuseTalk 綠幕數位人於後端色鍵合成至共用背景（圖片、GIF、循環影片），講話中可切換背景；角色與背景可封存／復原 |
 | 設定與生命週期 | LLM、Avatar、VAD、STT、TTS、Prompt、Rule、回覆模式、知識庫與舞台設定；owned llama-server 正常關閉清理 |
 | 控制台驗證 | 自訂 Prompt 的一鍵真實語音鏈路測試、逐階段延遲與既有 SLO Gate、環境快照、實際播放回覆及本機持久歷史 |
@@ -33,7 +39,7 @@
 
 環境：NVIDIA RTX 4090、本機 llama.cpp、Edge TTS、MuseTalk、WebRTC、單一活躍會話。
 
-正式報告：`.scratch/reply-voice-streaming/real-soak-mouth-continuity-50-rerun.json`
+歷史歸檔報告：`.scratch/reply-voice-streaming/real-soak-mouth-continuity-50-rerun.json`（舊版 RTX 4090 歸檔紀錄，目前 repo 不含該檔）
 
 | 指標 | 結果 | Gate |
 | --- | ---: | ---: |
@@ -62,7 +68,7 @@ LLM → TTS → Avatar → WebRTC 完整播放，不是模擬器，也不繞過�
 
 - 每筆紀錄保存測試名稱、Prompt、實際播放回覆、UTC 起訖時間、LLM／TTS／ASR／
   數字人／角色／回覆模式快照（不含 API key）、各階段延遲與 Gate 判定。
-- 以 schema version 1 原子寫入 `logs/voice-test-history.json`，保留最近 200 筆；
+- 以 schema version 2 原子寫入 `data/voice-test-history.json`（舊版 `logs/voice-test-history.json` 僅作相容遷移），保留最近 200 筆；
   可用 `NOVA_AVATAR_VOICE_TEST_HISTORY` 指定位置。重啟時未完成的紀錄標記為
   `interrupted`。一般對話不寫入此歷史，也不保存麥克風音訊。
 - 單次判定使用首音 ≤ 2.5 s、A/V 偏差 ≤ 0.08 s、最大媒體債務 ≤ 2 s、stale
@@ -79,10 +85,10 @@ stale-output Gate；generation fence、取消或提交前檢查丟棄的媒體�
 
 - 離線專案檢查：passed。它驗證目前設定、品牌／授權必備檔案、核心 Python
   整合依賴與 MuseTalk commercial review profile，且不寫入音訊。
-- 完整 Python suite：441 passed、3 skipped、50 subtests passed（2026-09-25）。
-- Web：84 tests passed。
-- Vite production build：passed；僅保留既有大 chunk 警告。
-- 嘴型連續、待機轉場、settling、字幕生命週期、看板提交、可編輯規則、RAGFlow
+- 完整離線 Python suite：1195 passed、1 skipped、4 deselected、111 subtests passed（2026-12-29）。
+- Web：229 tests passed（2026-12-29）。
+- Vite production build：passed。
+- 嘴型連續、待機轉場、settling、字幕生命週期、看板提交、可編輯規則、Haystack + Qdrant 本機知識庫
   檢索與背景合成均有專用回歸測試。
 
 ## 正式執行設定
@@ -90,7 +96,7 @@ stale-output Gate；generation fence、取消或提交前檢查丟棄的媒體�
 以下為 `config/config.yaml` 的 checked-in 預設。本機 `config/runtime_overrides.yaml`
 （不進版控）由控制台寫入並優先生效，確認實際執行狀態時需一併檢查。
 
-- `reply_streaming.enabled: false`：v1 保留舊有與串流兩種回覆模式，串流由設定頁或 YAML 明確啟用。
+- **回覆語音串流**是唯一回覆模式（舊有的非串流模式與 `reply_streaming.enabled` 已於 2026-12-07 移除）。
 - `reply_streaming.semantic_wait_seconds: 0.5`：弱語意邊界預設等待上限（原為 5 s），
   到期時若已有可獨立朗讀的子句即在該邊界釋放；控制台可在 0.5–30 s 間調整。
 - `reply_streaming.decoupled_audio_clock: false`：正式路徑維持單一 renderer-owned 音訊 producer。
@@ -104,8 +110,8 @@ stale-output Gate；generation fence、取消或提交前檢查丟棄的媒體�
 - 正式串流 SLO 只涵蓋 Edge TTS＋MuseTalk、單一活躍會話。
 - 其他 TTS／Avatar adapter 可用，但不宣稱具有與主力組合相同的實機延遲基準。
 - direct PCM／decoupled audio clock 是預設關閉的實驗路徑，不屬於 v1 正式保證。
-- 綠幕合成依即時色差計算柔邊，尚未保存逐幀全身 alpha；切換數位人仍須斷開會話。
-- RAGFlow 的每位數位人知識庫選擇是功能路由，不是存取控制。
+- 綠幕合成依即時色差計算柔邊，尚未保存逐幀全身 alpha；連線中修改數位人／權重等五類資源設定會寫入 `config/pending_settings.json`（HTTP `202`）並於斷開所有 WebRTC 會話後自動套用。
+- 本機知識庫（Haystack + Qdrant）的每位數位人知識範圍選擇是功能路由，不是存取控制。
 - SIGKILL、斷電或核心崩潰無法觸發程序清理；外部管理的 llama-server 不由本程式終止。
 - `config/config_commercial.yaml` 是商業審查的部署起點，不是對任何模型、聲音、
   權重、資料集或服務的商業授權保證。

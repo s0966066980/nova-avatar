@@ -26,7 +26,7 @@ SPDX-License-Identifier: Apache-2.0
   啟動時會蓋過出廠預設，未被 Git 追蹤。所以某台機器實際使用的模型可能與本文不同，
   請以該機器控制台顯示的設定為準。
 
-模型檔案不加入 Git，全新 checkout 需依 [README](../README.md#系統安裝與環境建置) 自行準備。
+模型檔案不加入 Git，全新 checkout 需依 [README](../README.md#準備模型與數位人素材) 自行準備。
 
 ## A. 出廠預設的模型鏈路
 
@@ -37,7 +37,7 @@ SPDX-License-Identifier: Apache-2.0
 | 語音端點偵測（VAD） | Silero VAD | `vad.type: silero`、`device: cuda`、靜音 300 ms 判定說完 | `silero-vad` 6.2.1 套件 PyPI classifier 標示 MIT；wheel 內附 `.jit`/`.onnx` 權重但未附獨立 LICENSE 檔，**權重未獨立稽核**（見 THIRD_PARTY_NOTICES） |
 | 語音轉文字（STT） | faster-whisper `base` | `asr.model_size: base`、`device: cuda`、輸出繁體；首次執行自動下載 `base`，不隨 repo 附帶 | Whisper 為 MIT（Copyright 2022 OpenAI，見 THIRD_PARTY_NOTICES）；商用基線改採本機 `whisper-small` |
 | 語言模型（LLM） | LFM2.5-2.6B Q4_K_M | `llama/LFM2.5-2.6B-Q4_K_M.gguf`，由本機 CUDA llama.cpp v0.5.0 啟動 | **LFM Open License v1.0（自訂授權）**，商業使用以年營收低於 1,000 萬美元為條件，見本機 `llama/metadata/lfm2.5-2.6b/LICENSE`；**Phase A 商用基線改採 Apache-2.0 之 `Gemma-4-E2B`** |
-| 語音合成（TTS） | Edge TTS | `tts.type: edgetts`；需要網路，不在本機推論 | `edge-tts` 7.2.8 套件 classifier 標示 LGPLv3；線上服務與聲音條款未過商用審查，**僅限內部 POC 試用，對外商用 Blocking 必換** |
+| 語音合成（TTS） | Edge TTS | `tts.type: edgetts`；需要網路，不在本機推論 | `edge-tts` 7.4.2 套件 classifier 標示 LGPLv3；線上服務與聲音條款未過商用審查，**僅限內部 POC 試用，對外商用 Blocking 必換** |
 | 數位人嘴型 | MuseTalk v1.5（原始權重 `weights: ""`） | `models/musetalk/musetalkV15/unet.pth`（自訂權重置於 `models/musetalk/weights/<id>/`），開發測試角色 `musetalk_1` 位於 `data/avatars/` | 程式碼 MIT（Copyright 2024 Tencent Music Entertainment Group）；權重未稽核；`musetalk_1` 標記為 `user_upload` 且無肖像／聲音授權，**對外商用 Blocking 必換** |
 | 嘴型推論加速 | MuseTalk UNet FP16 TensorRT engine | 原始權重：`.local/jetson/musetalk-unet-fp16.engine`；自訂權重：`.local/jetson/weights/<id>/musetalk-unet-fp16.engine`（由 `build_musetalk_tensorrt.py --weights <id>` 建置，不入 Git） | 衍生自對應 MuseTalk UNet 權重，該權重條款未稽核 |
 | 動漫臉偵測器（選用） | `deepghs/anime_face_detection` (`face_detect_v1.4_s/model.onnx`) | 僅透過 `bash scripts/ops/download_musetalk_weights.sh --anime-face` 下載（固定 revision `784dc4c0bb692351ddcdbe6131a050b17d3025d5`，`sha256: 403b5bc93b6ff789b7d183418df4a1364049bac00c24acd927604a7ff6891483`） | **`License status: unconfirmed`**（Ultralytics YOLO / AGPL-3.0 疑慮未釐清），排除於 `config_commercial.yaml`，見 THIRD_PARTY_NOTICES |
@@ -55,8 +55,7 @@ SPDX-License-Identifier: Apache-2.0
 - TAESD 是近似解碼，牙齒與唇部細節會略柔化。啟動期失敗依序回退
   （TAESD TRT → PyTorch TAESD → SD-VAE；UNet TRT → PyTorch UNet），
   推論期失敗則釋放引擎並按需延遲載入回退模型；回退保留功能，但可能無法維持即時速度。
-- 出廠預設的 `reply_streaming.enabled` 為 `false`，也就是使用**舊有回覆模式**。
-  控制台可改為**回覆語音串流**。
+- **回覆語音串流**是唯一回覆模式（舊有的非串流模式與 `reply_streaming.enabled` 已移除，詳見 [ADR-0007](adr/0007-stream-replies-with-turn-isolation-and-audio-clock.md)）。
 
 ### 其他兩個啟動模式
 
@@ -119,21 +118,21 @@ Gemma-4-E2B 與其 mmproj 也用於**對話附件**的圖片與 PDF 頁面分析
 
 | 元件 | 說明 | 授權依據 |
 | --- | --- | --- |
-| Haystack + Qdrant（內嵌本機知識庫） | 內嵌於後端之 `haystack-ai` + `qdrant-haystack` 本機磁碟向量儲存（`data/knowledge/`），搭配 `.txt`/`.md`/`.pdf`/`.docx` 解析，只提供檢索片段，回答仍由 Nova 的 LLM 產生 | `haystack-ai`、`qdrant-haystack`、`qdrant-client` 為 Apache-2.0；`pypdf` 為 BSD-3-Clause；`python-docx` 為 MIT（見 THIRD_PARTY_NOTICES） |
+| Haystack + Qdrant（內嵌本機知識庫） | 內嵌於後端之 `haystack-ai` + `qdrant-haystack` 本機磁碟向量儲存（`data/knowledge/`），搭配 `.txt`/`.md`/`.pdf`/`.docx` 解析，只提供檢索片段，回答仍由 Nova 的 LLM 產生 | `haystack-ai`、`qdrant-haystack`、`qdrant-client` 為 Apache-2.0；`pypdfium2`（主）為 Apache-2.0 OR BSD-3-Clause、`pypdf`（備援）為 BSD-3-Clause；`python-docx` 為 MIT（見 THIRD_PARTY_NOTICES） |
 | BGE-M3 等嵌入 GGUF（`models/knowledge/`） | 由按需啟動的 CPU `Owned llama-server --embedding`（`-ngl 0`）載入，預設推薦 `bge-m3-f16.gguf`，可切換 `BGE-Small-ZH v1.5`、`Qwen3-Embedding-0.6B`、`Nomic-Embed-Text v1.5` 或自備 GGUF（預設停用） | 上游 `BAAI/bge-m3` 模型卡標示 MIT（<https://huggingface.co/BAAI/bge-m3>）；**權重與訓練資料未在本 repo 獨立稽核（列為未稽核）**，商業交付知識庫前須另行覆核 |
 | CWA OpenData（`src/weather/`） | 連線交通部中央氣象署開放資料 API（`https://opendata.cwa.gov.tw/`）提供台灣天氣查詢 | **非軟體權重，屬外部政府開放資料 API**：須依 OGDL v1.0 與平台規範標示「交通部中央氣象署」出處，並由商業營運主體申請自有正式 API Key（不可沿用開發測試 Key）；停用時設 `weather.enabled: false` |
 
 詳見 [本機知識庫整合（Haystack + Qdrant）](knowledge.md)。
 
-## C. 選用或受限的元件
+## C. 已移除或受限的元件
 
-這些元件的程式碼在 repo 內，但**本分支沒有驗證它們的 ARM64 相依套件**，
-不列為 Jetson 支援項目。
+以下舊數位人引擎已於 2026-12-07 自本分支程式碼中移除（不隨 repo 發行），
+僅保留授權邊界與歷史紀錄說明，不列為支援項目。
 
 | 元件 | 狀態 | 授權說明 |
 | --- | --- | --- |
-| Wav2Lip（Research / Non-commercial） | 僅供研究與個人非商業用途 | **不得視為具商業許可**。其整合與上游權重不得放進商業發行，見 [Wav2Lip 限制聲明](../third_party/licenses/Wav2Lip-NON-COMMERCIAL-NOTICE.txt) |
-| ER-NeRF、TalkingGaussian、UltraLight | 選用 | 須逐一審閱來源、子模組、資料集與模型；部分 TalkingGaussian 子模組帶有非商業研究條款 |
+| Wav2Lip（Research / Non-commercial） | 已移除；僅供研究與個人非商業用途 | **不得視為具商業許可**。其歷史整合與上游權重不得放進商業發行，見 [Wav2Lip 限制聲明](../third_party/licenses/Wav2Lip-NON-COMMERCIAL-NOTICE.txt) |
+| ER-NeRF、TalkingGaussian、UltraLight | 已移除 | 若取用歷史版本，須逐一審閱來源、子模組、資料集與模型；部分 TalkingGaussian 子模組帶有非商業研究條款 |
 
 ## Whisper small 與 turbo 的比較
 
@@ -147,8 +146,7 @@ OpenAI Whisper small 與 turbo：
 
 上述結論只涵蓋這兩個 Whisper 權重，不涵蓋其他模型、聲音或線上服務，也不構成商業授權保證。
 
-FunASR 只保留作比較基準：正式採用的語音模型需要「可本機部署、權重授權允許商用，
-且主要開發機構與基礎權重非中國大陸」，並明列資料與教師來源的已知與未知。
+FunASR 實作已於 2026-12-07 自本分支移除（目前僅支援 `faster-whisper`），僅保留歷史比較基準：正式採用的語音模型需要「可本機部署、權重授權允許商用，且主要開發機構與基礎權重非中國大陸」，並明列資料與教師來源的已知與未知。
 
 ## 更換模型時怎麼驗收
 

@@ -2,9 +2,12 @@
 
 # Nova Avatar 播放效能實驗
 
+> [!NOTE]
+> 本文為 2026-09-30 歷史效能實驗紀錄；目前 Jetson 預設採用 **FP16 TensorRT TAESD**（`tiny_vae_engine_path`，與 `vae_engine_path` 互斥），請參閱 [realtime-avatar.md](realtime-avatar.md) 與 [ADR-0026](adr/0026-musetalk-trt-taesd-and-on-demand-vae.md)。
+
 新增設定預設停用。2026-09-30 在 Jetson AGX Orin 64GB、50W 模式測試，
-使用 `musetalk_1`、FP16 模型、batch 8 與 H264。測量與重播工具位於
-`.scratch/avatar-performance/`，完整紀錄見該目錄的 `report.md`。
+使用 `musetalk_1`、FP16 模型、batch 8 與 H264。測量與重播工具原位於
+`.scratch/avatar-performance/`（歷史歸檔，目前 repo 不含該目錄）。
 
 ## 輸出解析度
 
@@ -25,7 +28,7 @@ video:
 ```yaml
 model:
   musetalk:
-    vae_engine_path: /home/oliver/nova-avatar/.scratch/avatar-performance/vae.engine
+    vae_engine_path: .local/jetson/vae.engine  # 與 tiny_vae_engine_path 互斥
 ```
 
 空路徑使用原始 PyTorch VAE。無法載入引擎、缺少 TensorRT、輸入超出
@@ -44,7 +47,6 @@ range、rounding 及 BGR 轉換。不要直接套用其他輸出契約的 VAE �
 
 ```yaml
 reply_streaming:
-  enabled: true
   decoupled_audio_clock: true
 ```
 
@@ -58,10 +60,9 @@ generation fencing 保留；關閉連線也會解除等待中的 PCM producer。
 音訊超過約 80ms 的嘴型結果；觀察到的流暢聲音不代表嘴型已同步。
 目前應只在隔離實驗中啟用，尚未通過 ADR-0007 要求的完整 A/V 驗收。
 
-## 重播
+## 重播（歷史實驗命令）
 
-在專案根目錄使用既有 Jetson 設定、角色素材與模型。工具自行建立一對
-本機 WebRTC peers，不必啟動或重新啟動現有 server：
+以下為當時的歷史測量命令（`.scratch/` 腳本已封存移除）；在專案根目錄使用既有 Jetson 設定、角色素材與模型：
 
 ```bash
 .venv/bin/python .scratch/avatar-performance/compare_vae.py
@@ -85,5 +86,4 @@ generation fencing 保留；關閉連線也會解除等待中的 PCM producer。
 這次相同 9.08 秒語音的原始耦合路徑花 34.51 秒播完，獨立音訊約
 9.08 秒播完，PCM 全數送出。TTS 共用事件迴圈的 PCM 背壓也已修正；
 單獨修正 TTS 而保留音訊與嘴型耦合，仍需約 30.81 秒播完。
-嘴型同步仍失敗，首音 P95 目標尚未通過。完整數值及隔離服務啟動方法
-見 [.scratch/reply-latency/report.md](../.scratch/reply-latency/report.md)。
+嘴型同步仍失敗，首音 P95 目標尚未通過。完整數值及隔離服務啟動方法原紀錄於 `.scratch/reply-latency/report.md`（歷史歸檔）。

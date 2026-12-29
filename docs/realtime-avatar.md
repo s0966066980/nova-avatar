@@ -57,11 +57,12 @@ uvx --from huggingface_hub hf download madebyollin/taesd \
   --local-dir .local/jetson/taesd
 ```
 
-## 不載入 LLM 的實測
+## 不載入 LLM 的實測（歷史重播命令）
 
 固定 PCM 重播會跑 Whisper 音訊特徵、MuseTalk 推理、貼臉、背景合成、
 H.264 編碼及真實 aiortc WebRTC 發送／接收解碼。它不執行 ASR、LLM
-或遠端 TTS，因此能隔離數字人本身的瓶頸。
+或遠端 TTS，因此能隔離數字人本身的瓶頸。現行正式壓測與基線重播工具位於
+`scripts/ops/run_voice_soak.py` 與 `scripts/ops/replay_voice_baseline.py`；以下為歷史診斷命令紀錄（`.scratch/` 腳本已封存移除）：
 
 ```bash
 NOVA_AVATAR_RUNTIME_OVERRIDES_ENABLED=0 uv run python \
@@ -110,9 +111,9 @@ LLM 或知識庫嵌入服務。profile 停用語音輸入，因此連線也不�
 這是 Orin MODE_50W、單會話、本機 WebRTC 的測試範圍；測試包含接收
 解碼，但不包含瀏覽器顯示、實際喇叭、外部網路、VAD 或對話 ASR。
 本輪未載入 LLM，不代表加入 LLM 共跑後仍維持相同效能。
-完整結果見 [診斷報告](../.scratch/realtime-avatar/report.md)。
+完整結果原保存於 `.scratch/realtime-avatar/report.md`（歷史歸檔，目前 repo 不含該檔）。
 
-實際 HTTP `/offer` → `/human` 朗讀與 WebRTC 接收解碼的重現：
+實際 HTTP `/offer` → `/human` 朗讀與 WebRTC 接收解碼的歷史重現命令（`.scratch/` 腳本已封存移除）：
 
 ```bash
 NOVA_AVATAR_RUNTIME_OVERRIDES_ENABLED=0 uv run python \

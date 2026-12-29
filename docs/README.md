@@ -16,7 +16,7 @@ SPDX-License-Identifier: Apache-2.0
 | [jetson-orin.md](jetson-orin.md) | Orin 的本機建置參考、CUDA 驗證、移植修正與驗證結果 |
 | [setup-and-tensorrt-guide.md](setup-and-tensorrt-guide.md) | 全專案完整安裝步驟、選用動漫支援、各模組依賴與 TensorRT 建置教學 |
 | [https-device-trust.md](https-device-trust.md) | 跨裝置多 SAN HTTPS 憑證產生與 Windows／macOS／iOS／Android 信任匯入 |
-| [api-setup-guide.md](api-setup-guide.md) | 各項 API（Google Cloud TTS、BigQuery 帳單同步、CWA 氣象、LLM／嵌入、管理者密碼）申請與匯入教學 |
+| [api-setup-guide.md](api-setup-guide.md) | 各項外部 API（Google Cloud TTS、CWA 氣象、雲端 LLM／嵌入服務）申請、憑證隔離與匯入教學 |
 | [../CONTEXT.md](../CONTEXT.md) | 專案詞彙表，文件與程式碼使用的共通語言 |
 | [implicit-rules.md](implicit-rules.md) | 散落在程式碼中的隱含工程規則與系統不變量 |
 
@@ -69,14 +69,15 @@ SPDX-License-Identifier: Apache-2.0
 | [0015](adr/0015-console-owned-assistant-profile.md) | 由控制台集中管理助手身分與 Prompt |
 | [0016](adr/0016-separate-prerecorded-presentation-and-asset-production.md) | 將預錄呈現與說話素材製作分離（已於 2026-12-28 停用，見 ADR-0027） |
 | [0017](adr/0017-session-owned-stage-language.md) | 各場舞台對話獨立擁有語系，控制台保存新對話預設 |
-| [0018](adr/0018-session-owned-conversation-attachments.md) | 由各場對話持有分析附件 |
+| [0018（靠近偵測）](adr/0018-libreyolo-proximity-sensing.md) | 採用內建 MIT 授權 LibreYOLO GTR 進行人物靠近與公尺深度偵測（歷史重複編號） |
+| [0018（對話附件）](adr/0018-session-owned-conversation-attachments.md) | 由各場對話持有分析附件 |
 | [0019](adr/0019-single-role-weather-tool-on-jetson.md) | 在 Jetson Orin 以單一角色與兩階段輕量閘門整合中央氣象署氣候工具 |
 | [0020](adr/0020-single-active-stage-takeover-and-session-guard.md) | `:8010` 單一入口、單一活躍舞台、跨裝置接管與會話識別保護 |
-| [0021](adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md) | 允許具備伺服器端憑證隔離與免費額度護欄之 opt-in 雲端 TTS 引擎 |
+| [0021](adr/0021-allow-credentialed-cloud-tts-with-free-tier-cap.md) | 允許具備伺服器端憑證隔離之 opt-in 雲端 TTS 引擎（本地額度護欄與 BigQuery 對帳已於 2026-12-07 移除） |
 | [0022](adr/0022-use-embedded-haystack-qdrant-knowledge.md) | 改採內嵌 Haystack + Qdrant 與 CPU llama-server 提供本機知識庫檢索 |
 | [0023](adr/0023-allow-credentialed-cloud-llm-via-openai-api.md) | 允許具備伺服器端憑證隔離之 opt-in 雲端 OpenAI 相容對話模型 |
 | [0024](adr/0024-jetson-docker-deployment.md) | Jetson AGX Orin 採單一應用容器與生命週期分層之 Docker 部署標準（已於 2026-12-14 停用） |
 | [0025](adr/0025-neural-tts-magpie.md) | 導入 NVIDIA MagpieTTS Multilingual 357M 本機神經語音（`NeMo-Speech.cpp` C ABI 串流整合，並已移除 BlueMagpie-TTS 與 Chatterbox） |
 | [0026](adr/0026-musetalk-trt-taesd-and-on-demand-vae.md) | MuseTalk TensorRT TAESD 與按需卸載閒置 PyTorch 權重 |
 | [0027](adr/0027-musetalk-weights-trt-cache-and-anime-face-detector.md) | MuseTalk 可切換權重、每權重 TRT 快取、動漫臉偵測器隔離與移除預錄呈現 |
-| [0028](adr/0028-ai-generated-stage-welcome-and-recommended-prompts.md) | 舞台歡迎詞與訪客推薦提問獨立雙模式 AI 自動生成（無歷史、有界上下文與省略控制台試聽） |
+| [0028](adr/0028-ai-generated-stage-welcome-and-recommended-prompts.md) | 舞台歡迎詞與訪客推薦提問獨立雙模式 AI 自動生成（已於 2026-12-29 精簡停用，改回極簡靜態表單） |
