@@ -219,15 +219,6 @@ See LICENSE and NOTICE.
                       </ol>
                     </details>
                   </div>
-                  <div v-if="msg.boardItems && msg.boardItems.length" class="inline-board-preview">
-                    <div class="inline-board-title"><i class="bi bi-stars"></i> 看板同步資料：</div>
-                    <ul class="inline-board-list">
-                      <li v-for="(bItem, bIdx) in msg.boardItems" :key="bIdx">
-                        <span class="num-tag">{{ String(bIdx + 1).padStart(2, '0') }}</span>
-                        <span><strong>{{ bItem.title }}：</strong>{{ bItem.body }}</span>
-                      </li>
-                    </ul>
-                  </div>
                 </div>
               </div>
 
@@ -614,25 +605,6 @@ watch(settingsPanelRef, (panel) => {
     panel.selectSettingsTab?.(tab)
   }
 })
-
-const isSettingsCenterActive = computed(() => {
-  return currentMainView.value === 'settings'
-})
-const openStudioView = () => {
-  currentMainView.value = 'console'
-}
-const openSettingsCenter = (subTab = null) => {
-  settingsOpened.value = true
-  currentMainView.value = 'settings'
-  if (subTab) {
-    if (settingsPanelRef.value?.selectSettingsTab) {
-      settingsPanelRef.value.selectSettingsTab(subTab)
-      pendingSettingsTab.value = null
-    } else {
-      pendingSettingsTab.value = subTab
-    }
-  }
-}
 const switchMainView = (viewKey, subTabKey = null) => {
   if (viewKey === 'settings') {
     settingsOpened.value = true
@@ -786,16 +758,10 @@ const consoleBoardOpenPresentation = computed(() => boardReopenPresentation(
 
 // 應用設定
 const appSettings = ref({
-  useStun: false,
-  stunServer: 'stun:stun.miwifi.com:3478',
-  customStunServer: '',
-  autoRecord: false,
-  recordFormat: 'mp4',
   showDebugPanel: false,
   showTimestamp: true,
   theme: 'dark',
-  uiLanguage: 'zh-TW',
-  videoSize: 100
+  uiLanguage: 'zh-TW'
 })
 
 const chatMessages = ref([])
@@ -821,34 +787,6 @@ const connectDisabledTitle = computed(() => {
   return ''
 })
 
-const statusClass = computed(() => {
-  return {
-    'status-connected': connectionStatus.value === 'connected',
-    'status-connecting': connectionStatus.value === 'connecting',
-    'status-disconnected': connectionStatus.value === 'disconnected'
-  }
-})
-
-const statusText = computed(() => {
-  const statusMap = {
-    'connected': t('header.status.connected'),
-    'connecting': t('header.status.connecting'),
-    'disconnected': t('header.status.disconnected')
-  }
-  return statusMap[connectionStatus.value] || t('header.status.disconnected')
-})
-
-const getVoiceButtonTitle = computed(() => {
-  if (!isConnected.value) {
-    return t('tooltips.voiceDisabled')
-  }
-  if (avatarSpeaking.value) return t('tooltips.voiceInterrupt')
-  if (handsFreeTalk.value) {
-    return isRecordingVoice.value ? t('tooltips.voiceRecording') : t('tooltips.voiceContinuous')
-  }
-  return t('tooltips.voiceHold')
-})
-
 const voiceButtonLabel = computed(() => {
   if (avatarSpeaking.value) return t('chat.voiceButtonInterrupt')
   if (handsFreeTalk.value) {
@@ -859,15 +797,6 @@ const voiceButtonLabel = computed(() => {
   return isRecordingVoice.value
     ? t('chat.voiceButtonRecording')
     : t('chat.voiceButton')
-})
-
-const voiceStateLabel = computed(() => {
-  const known = new Set([
-    'preparing', 'listening', 'speech_detected', 'stt', 'llm', 'tts_ready',
-    'avatar_speaking', 'tail_guard', 'paused', 'degraded', 'reconnecting', 'error'
-  ])
-  const key = known.has(voiceState.value) ? voiceState.value : 'paused'
-  return t(`voiceStates.${key}`)
 })
 
 function getCurrentTime() {
@@ -1096,23 +1025,13 @@ function acknowledgeRenderedBoardItems(event, count, onlyIndex = null) {
 const onSettingsChanged = (newSettings) => {
   appSettings.value = { ...newSettings }
   console.log('設定已更新:', appSettings.value)
-  
-  // 更新影片大小
-  updateVideoSize(newSettings.videoSize)
-  
+
   // 更新主題
   updateTheme(newSettings.theme)
-  
+
   // 更新介面語言
   if (newSettings.uiLanguage) {
     setLocale(newSettings.uiLanguage)
-  }
-}
-
-const updateVideoSize = (size) => {
-  const video = document.getElementById('video')
-  if (video) {
-    video.style.width = `${size}%`
   }
 }
 
@@ -1214,17 +1133,6 @@ const updateTheme = (theme) => {
   }
 }
 
-const toggleTheme = () => {
-  const next = currentTheme.value === 'dark' ? 'white' : 'dark'
-  appSettings.value.theme = next
-  updateTheme(next)
-  try {
-    localStorage.setItem(STORAGE_KEYS.theme, next)
-  } catch (e) {
-    // Ignore storage issues
-  }
-}
-
 // 檢查後端是否就緒
 const checkBackendReady = async () => {
   try {
@@ -1277,13 +1185,7 @@ const handleStartConnection = async () => {
       sessionId.value = newSessionId
       showNotification(t('notifications.connectSuccess'), 'success')
     }
-    
     if (attempt !== connectionAttempt) return
-    if (appSettings.value.autoRecord) {
-      setTimeout(() => {
-        if (attempt === connectionAttempt && connectionStatus.value === 'connected') handleStartRecord()
-      }, 1000)
-    }
   } catch (error) {
     if (attempt !== connectionAttempt || error.name === 'AbortError') return
     console.error('連線失敗:', error)
@@ -1421,16 +1323,6 @@ const addMessage = (text, type = 'user', metadata = {}) => {
     ...metadata,
   })
   scrollMessagesToEnd()
-}
-
-// 清空輸入框
-const clearInput = () => {
-  chatInput.value = ''
-}
-
-const sendChatMessage = async () => {
-  await nextTick()
-  return composerRef.value?.send()
 }
 
 const sendTTSMessage = async () => {
@@ -1652,7 +1544,6 @@ onMounted(async () => {
       const parsed = JSON.parse(savedSettings)
       if (parsed && typeof parsed === 'object') {
         appSettings.value = { ...appSettings.value, ...parsed }
-        if (parsed.videoSize !== undefined) updateVideoSize(appSettings.value.videoSize)
       }
     } catch (e) {
       console.error('Failed to parse saved settings:', e)
@@ -1713,20 +1604,6 @@ onUnmounted(() => {
   z-index: 1;
 }
 
-.video-overlay {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  background: rgba(8, 11, 17, 0.75);
-  backdrop-filter: blur(8px);
-  z-index: 5;
-  text-align: center;
-  padding: 20px;
-}
-
 .notification-container {
   position: fixed;
   top: 48px;
@@ -1781,44 +1658,6 @@ onUnmounted(() => {
 .rag-turn-references ol { padding-left: 20px; display: grid; gap: 8px; max-height: 240px; overflow: auto; }
 .rag-turn-references li { overflow-wrap: anywhere; }
 .rag-turn-references p { white-space: pre-wrap; color: var(--text-secondary); margin: 3px 0 0; line-height: 1.45; }
-
-.google-console-quota-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 16px;
-  margin: 10px 16px 0;
-  border-radius: var(--radius-sm);
-  font-size: 13px;
-  flex-shrink: 0;
-}
-
-.google-console-quota-banner.warning {
-  background: var(--warning-surface, rgba(245, 158, 11, 0.14));
-  border: 1px solid color-mix(in srgb, var(--warning, #f59e0b) 45%, transparent);
-  color: var(--warning, #f59e0b);
-}
-
-.google-console-quota-banner.danger {
-  background: rgba(239, 68, 68, 0.12);
-  border: 1px solid rgba(239, 68, 68, 0.45);
-  color: var(--danger, #f87171);
-}
-
-.google-console-quota-banner-content {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.google-console-quota-banner-details {
-  display: block;
-  margin-top: 2px;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
 
 @keyframes slideIn {
   from {

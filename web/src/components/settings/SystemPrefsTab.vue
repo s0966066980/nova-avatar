@@ -98,18 +98,6 @@
           </label>
         </div>
       </div>
-
-      <div class="setting-form-row">
-        <div class="field-label-group">
-          <span class="field-main-label">影片錄製封裝格式</span>
-        </div>
-        <div class="field-control-area">
-          <select class="std-select" v-model="settings.recordFormat">
-            <option value="mp4">MP4 (H.264 · 廣泛相容)</option>
-            <option value="webm">WebM (VP8/VP9)</option>
-          </select>
-        </div>
-      </div>
     </section>
   </div>
 </template>
