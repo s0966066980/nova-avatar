@@ -118,6 +118,7 @@ class LocaleRoutingTTS(BaseTTS):
         )
         self._engine_factory = engine_factory
         self._engines: dict[tuple[str, str, str, str], BaseTTS] = {}
+        self._engine_locks: dict[tuple[str, str, str, str], threading.Lock] = {}
         self._engines_lock = threading.RLock()
         self._state_lock = threading.Lock()
         self._active_lock = threading.Lock()
@@ -167,11 +168,18 @@ class LocaleRoutingTTS(BaseTTS):
         return child_config
 
     def _get_or_create_engine(self, effective: EffectiveTTSSpec) -> BaseTTS:
+        engine, _lock = self._get_or_create_engine_with_lock(effective)
+        return engine
+
+    def _get_or_create_engine_with_lock(
+        self, effective: EffectiveTTSSpec
+    ) -> tuple[BaseTTS, threading.Lock]:
         signature = (effective.type, effective.variant, effective.locale, effective.ref_file)
         with self._engines_lock:
             cached = self._engines.get(signature)
-            if cached is not None:
-                return cached
+            lock = self._engine_locks.get(signature)
+            if cached is not None and lock is not None:
+                return cached, lock
             factory = self._engine_factory
             if factory is None:
                 from src.tts import factory as tts_factory
@@ -179,8 +187,10 @@ class LocaleRoutingTTS(BaseTTS):
                 factory = tts_factory.create_tts_engine
             child_config = self._build_child_config(effective)
             engine = factory(effective.type, child_config, self.parent)
+            lock = threading.Lock()
             self._engines[signature] = engine
-            return engine
+            self._engine_locks[signature] = lock
+            return engine, lock
 
     def txt_to_audio(self, msg: tuple[str, dict]) -> None:
         text, raw_event = msg
@@ -197,7 +207,7 @@ class LocaleRoutingTTS(BaseTTS):
                 locale,
                 main_engine=self._main_engine,
             )
-            child = self._get_or_create_engine(effective)
+            child, engine_lock = self._get_or_create_engine_with_lock(effective)
         except Exception:
             logger.exception(
                 "TTS locale routing failed for locale=%s without fallback",
@@ -217,7 +227,11 @@ class LocaleRoutingTTS(BaseTTS):
             child.state = State.RUNNING
 
         try:
-            child.txt_to_audio((text, textevent))
+            if callable(getattr(child, "_synthesize_to_sink", None)):
+                child.txt_to_audio((text, textevent))
+            else:
+                with engine_lock:
+                    child.txt_to_audio((text, textevent))
         except Exception:
             logger.exception(
                 "TTS child synthesis failed for locale=%s engine=%s variant=%s without fallback",
@@ -252,7 +266,7 @@ class LocaleRoutingTTS(BaseTTS):
                     locale,
                     main_engine=self._main_engine,
                 )
-                child = self._get_or_create_engine(effective)
+                child, engine_lock = self._get_or_create_engine_with_lock(effective)
             except Exception:
                 logger.exception(
                     "TTS locale routing failed for locale=%s without fallback",
@@ -276,12 +290,13 @@ class LocaleRoutingTTS(BaseTTS):
                 if callable(sink_synth):
                     sink_synth((text, textevent), sink, cancel_event)
                 else:
-                    orig_parent = child.parent
-                    child.parent = _SinkParentAdapter(orig_parent, sink, cancel_event)
-                    try:
-                        child.txt_to_audio((text, textevent))
-                    finally:
-                        child.parent = orig_parent
+                    with engine_lock:
+                        orig_parent = child.parent
+                        child.parent = _SinkParentAdapter(orig_parent, sink, cancel_event)
+                        try:
+                            child.txt_to_audio((text, textevent))
+                        finally:
+                            child.parent = orig_parent
                     if not cancel_event.is_set():
                         sink.first_pcm.set()
             except Exception:
@@ -387,6 +402,7 @@ class LocaleRoutingTTS(BaseTTS):
         with self._engines_lock:
             engines = list(self._engines.values())
             self._engines.clear()
+            self._engine_locks.clear()
         for engine in engines:
             close_fn = getattr(engine, "close", None)
             if callable(close_fn):

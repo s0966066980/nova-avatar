@@ -147,17 +147,19 @@ def _build_asset_handler(assets_dir: Path):
 
 def _allowed_cors_origins() -> dict[str, aiohttp_cors.ResourceOptions]:
     """Build explicit loopback/local-dev CORS origins without wildcard+credentials."""
-    ports = {3000, 8010}
+    ports = {3000}
+    backend_port = 8010
     cfg = state.config
     app_cfg = getattr(cfg, "app", None) if cfg is not None else None
     if app_cfg is not None:
         listenport = getattr(app_cfg, "listenport", None)
         if isinstance(listenport, int) and not isinstance(listenport, bool) and listenport > 0:
-            ports.add(listenport)
+            backend_port = listenport
         web_cfg = getattr(app_cfg, "web", None)
         web_port = web_cfg.get("port") if isinstance(web_cfg, dict) else getattr(web_cfg, "port", None)
         if isinstance(web_port, int) and not isinstance(web_port, bool) and web_port > 0:
             ports.add(web_port)
+    ports.add(backend_port)
     opts = aiohttp_cors.ResourceOptions(
         allow_credentials=True,
         expose_headers="*",

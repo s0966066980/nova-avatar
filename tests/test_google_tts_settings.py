@@ -397,6 +397,55 @@ def test_apply_tts_settings_googletts_with_magpietts_override_and_rollback(monke
     assert cfg.conversation.voice_zh_tw == prev_voice
 
 
+def test_apply_tts_settings_googletts_preview_magpietts_override_voice_change(monkeypatch) -> None:
+    from src.server.settings import speech as speech_settings
+
+    cfg = Config()
+    cfg.tts.type = "googletts"
+    cfg.tts.ref_file = "cmn-TW-Wavenet-A"
+    cfg.tts.locale_overrides = {"en-US": {"type": "magpietts", "ref_file": "Aria"}}
+    cfg.conversation.locale = "zh-TW"
+    cfg.conversation.voice_zh_tw = "cmn-TW-Wavenet-A"
+    cfg.conversation.voice_en_us = "Aria"
+
+    monkeypatch.setattr(speech_settings, "_engine_available", lambda _m: True)
+    monkeypatch.setattr(google_auth, "credentials_status", lambda: _READY_CREDS)
+    monkeypatch.setattr(
+        "src.server.settings.tts_preview.list_google_voices",
+        lambda refresh=False: {
+            "zh-TW": [{"id": "cmn-TW-Wavenet-A", "label": "TW"}],
+            "en-US": [{"id": "en-US-Neural2-C", "label": "US"}],
+            "ja-JP": [{"id": "ja-JP-Neural2-B", "label": "JP"}],
+            "ko-KR": [{"id": "ko-KR-Neural2-A", "label": "KR"}],
+            "source": "api",
+            "cached": True,
+        },
+    )
+    seen_preview = {}
+
+    def fake_preview(*_a, **kwargs):
+        seen_preview.update(kwargs)
+        return "data:audio/wav;base64,AA=="
+
+    monkeypatch.setattr(speech_settings, "_preview_tts", fake_preview)
+    monkeypatch.setattr(speech_settings, "persist_overrides", lambda _c: None)
+
+    result = speech_settings.apply_tts_settings(
+        cfg,
+        {
+            "type": "googletts",
+            "locale_overrides": {"en-US": {"type": "magpietts", "ref_file": "Sofia"}},
+            "voice_zh_tw": "cmn-TW-Wavenet-A",
+            "voice_en_us": "Sofia",
+            "preview_only": True,
+        },
+        session_count=0,
+    )
+    assert result["preview_audio"] == "data:audio/wav;base64,AA=="
+    assert seen_preview["ref_file"] == "Sofia"
+    assert seen_preview["preview_locale"] == "en-US"
+
+
 def test_list_conversations_offloads_voices_for_tts(monkeypatch) -> None:
     import threading
     from src.server.state import state

@@ -176,3 +176,46 @@ def test_active_session_count_and_import_avatar_cleanup(tmp_path, monkeypatch) -
         assert leftovers == []
 
     asyncio.run(run())
+
+
+def test_import_avatar_cleans_up_duplicate_video_part_and_reuses_cleanup_helper(tmp_path, monkeypatch) -> None:
+    import asyncio
+    from io import BytesIO
+    from aiohttp import FormData, web
+    from aiohttp.test_utils import TestClient, TestServer
+    from src.config.schema import Config
+    from src.server.routes import settings as settings_routes
+    from src.server.state import state
+
+    assert not hasattr(settings_routes, "_cleanup_upload")
+
+    cfg = Config()
+    monkeypatch.setattr(state, "config", cfg, raising=False)
+    monkeypatch.setattr(state, "avatar_streams", {}, raising=False)
+    uploads = tmp_path / "uploads"
+    monkeypatch.setattr(settings_routes, "uploads_dir", lambda: uploads)
+    seen_video_paths = []
+
+    def fake_start_import_job(**kwargs):
+        seen_video_paths.append(kwargs["video_path"])
+        return type("Job", (), {"to_dict": lambda self: {"id": "j1"}})()
+
+    monkeypatch.setattr(settings_routes, "start_import_job", fake_start_import_job)
+
+    async def run():
+        app = web.Application()
+        app.router.add_post("/api/avatars/import", settings_routes.import_avatar)
+        async with TestClient(TestServer(app)) as client:
+            form = FormData()
+            form.add_field("type", "musetalk")
+            form.add_field("video", BytesIO(b"first"), filename="first.mp4", content_type="video/mp4")
+            form.add_field("video", BytesIO(b"second"), filename="second.mp4", content_type="video/mp4")
+            resp = await client.post("/api/avatars/import", data=form)
+            assert resp.status == 200
+
+    asyncio.run(run())
+    assert len(seen_video_paths) == 1
+    remaining_files = [p for p in uploads.rglob("*") if p.is_file()]
+    assert remaining_files == [seen_video_paths[0]]
+    assert seen_video_paths[0].read_bytes() == b"second"
+

@@ -158,7 +158,11 @@ class PlayerStreamTrack(MediaStreamTrack):
             await self._player.prepare_speech_start()
 
     def enable_independent_audio(self) -> None:
-        """PCM comes from TTS only; this track owns all intervening silence."""
+        """Validate that independent audio is only requested on an audio track.
+
+        Retained for caller compatibility; audio tracks always own silence and
+        receive PCM from TTS directly.
+        """
         if self.kind != "audio":
             raise ValueError("independent audio requires an audio track")
 

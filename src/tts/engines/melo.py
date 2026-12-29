@@ -132,6 +132,7 @@ class _MeloWorkerClient:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._write_lock = threading.Lock()
+        self._active_req_lock = threading.Lock()
         self._req_counter = itertools.count(1)
         self._proc: subprocess.Popen[bytes] | None = None
         self._active_req_id: str | None = None
@@ -190,6 +191,13 @@ class _MeloWorkerClient:
             except OSError:
                 pass
 
+    def cancel_active(self) -> None:
+        """Cancel the active synthesis request without blocking on stream_synthesize's _lock."""
+        with self._active_req_lock:
+            req_id = self._active_req_id
+        if req_id:
+            self.cancel(req_id)
+
     def request(self, payload: dict) -> tuple[dict, bytes]:
         with self._lock:
             proc = self._ensure_started()
@@ -225,7 +233,8 @@ class _MeloWorkerClient:
             proc = self._ensure_started()
             assert proc.stdin is not None and proc.stdout is not None
             req_id = f"melo-{next(self._req_counter)}"
-            self._active_req_id = req_id
+            with self._active_req_lock:
+                self._active_req_id = req_id
             done_seen = False
             pipe_failed = False
             cancel_sent = False
@@ -275,7 +284,8 @@ class _MeloWorkerClient:
                 self.close_unlocked()
                 raise
             finally:
-                self._active_req_id = None
+                with self._active_req_lock:
+                    self._active_req_id = None
                 if not done_seen and not pipe_failed:
                     if not cancel_sent:
                         self.cancel(req_id)
@@ -524,9 +534,11 @@ class MeloTTS(BaseTTS):
         if current is not None:
             current["cancel_event"].set()
             current["sink"].cancel()
-            req_id = current.get("req_id") or getattr(self._worker, "_active_req_id", None)
+            req_id = current.get("req_id")
             if isinstance(req_id, str) and req_id and hasattr(self._worker, "cancel"):
                 self._worker.cancel(req_id)
+            elif hasattr(self._worker, "cancel_active"):
+                self._worker.cancel_active()
         for job in list(self._prefetch_jobs):
             job["cancel_event"].set()
             job["sink"].cancel()

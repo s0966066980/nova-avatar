@@ -306,14 +306,15 @@ test('stage.html hides proximity modal on speech_detected, re-enables languageBt
   assert.equal(sentAfter, sentBefore + 1, 'displayedBoardReceipts should have been cleared in teardown')
 })
 
-test('stage.html reconnects when retrying mic on a recvonly audio transceiver', async () => {
+test('stage.html reconnects when retrying mic on a recvonly audio transceiver and reuses acquired stream', async () => {
   let micCalls = 0
+  let stopped = 0
   const stage = stageAuditHarness({
     proximityEnabled: false,
     getUserMediaHandler: async () => {
       micCalls += 1
       if (micCalls === 1) throw Object.assign(new Error('denied'), { name: 'NotAllowedError' })
-      const track = { kind: 'audio', enabled: false, stop() {} }
+      const track = { kind: 'audio', enabled: false, stop() { stopped += 1 } }
       return { getAudioTracks: () => [track], getTracks: () => [track] }
     }
   })
@@ -321,11 +322,15 @@ test('stage.html reconnects when retrying mic on a recvonly audio transceiver', 
   stage.markConnected()
   assert.equal(stage.offers.length, 1)
   assert.equal(stage.peer.getTransceivers()[0].direction, 'recvonly')
+  assert.equal(micCalls, 1)
 
-  // User taps mic to retry; should reconnect/renegotiate with mic attached
+  // User taps mic to retry; should reconnect/renegotiate with the acquired stream attached (no extra getUserMedia, no premature stop)
   stage.element('mic').dispatch('pointerdown')
   await new Promise(r => setTimeout(r, 20))
   assert.ok(stage.offers.length >= 2, 'Should have reconnected when retrying mic on recvonly transceiver')
+  assert.equal(micCalls, 2, 'Must reuse the acquired mic stream instead of calling getUserMedia again')
+  assert.equal(stopped, 0, 'Must not stop the handed-off mic stream during teardown/connect')
+  assert.equal(stage.peer.getTransceivers()[0].direction, 'sendrecv', 'Reconnected audio transceiver must be sendrecv')
 })
 
 test('conversationAttachments.attachmentRequest preserves plain-text error codes on 409/404', async () => {

@@ -579,3 +579,74 @@ def test_locale_routing_tts_prefetches_next_fragment_before_playback_end_and_can
         quit_event.set()
 
 
+def test_locale_routing_tts_serializes_parent_adapter_swap_for_legacy_child() -> None:
+    import threading
+    import numpy as np
+
+    orig_parent = _FakeParent()
+    first_entered = Event()
+    release_first = Event()
+    second_entered = Event()
+    overlapped = Event()
+    active_lock = threading.Lock()
+    active_count = 0
+
+    class _SlowLegacyChild(BaseTTS):
+        def txt_to_audio(self, msg: tuple[str, dict]) -> None:
+            nonlocal active_count
+            text, ev = msg
+            with active_lock:
+                active_count += 1
+                if active_count > 1:
+                    overlapped.set()
+            try:
+                if text == "first":
+                    first_entered.set()
+                    release_first.wait(timeout=2.0)
+                else:
+                    second_entered.set()
+                self.parent.put_audio_frame(np.zeros(320, dtype=np.float32), dict(ev))
+            finally:
+                with active_lock:
+                    active_count -= 1
+
+    cfg = Config()
+    cfg.tts.type = "edgetts"
+    cfg.conversation.locale = "zh-TW"
+    router = LocaleRoutingTTS(
+        cfg,
+        orig_parent,
+        engine_factory=lambda _t, c, p: _SlowLegacyChild(c, p),
+    )
+    router.state = State.RUNNING
+
+    from src.tts.router import _RouterGatedFrameSink
+
+    sink1 = _RouterGatedFrameSink(orig_parent)
+    sink2 = _RouterGatedFrameSink(orig_parent)
+    t1 = threading.Thread(
+        target=router._synthesize_to_sink,
+        args=(("first", {"locale": "zh-TW", "turn_id": "t1"}), sink1, Event()),
+    )
+    t2 = threading.Thread(
+        target=router._synthesize_to_sink,
+        args=(("second", {"locale": "zh-TW", "turn_id": "t2"}), sink2, Event()),
+    )
+    t1.start()
+    assert first_entered.wait(timeout=2.0)
+    t2.start()
+    # Second call must wait for per-signature lock instead of racing on child.parent
+    assert not second_entered.wait(timeout=0.1)
+    release_first.set()
+    t1.join(timeout=2.0)
+    t2.join(timeout=2.0)
+
+    assert not overlapped.is_set()
+    sink1.release()
+    sink2.release()
+    assert [ev["turn_id"] for _f, ev in orig_parent.frames] == ["t1", "t2"]
+    for engine in router._list_engines():
+        assert engine.parent is orig_parent
+
+
+

@@ -708,7 +708,27 @@ class BaseAvatar:
                     #'-f' , 'wav',                  
                     f'temp{self.config.sessionid}.aac']
         logger.info(f'[錄製] 啟動音訊錄製程式: {" ".join(acommand)}')
-        self._record_audio_pipe = subprocess.Popen(acommand, shell=False, stdin=subprocess.PIPE)
+        try:
+            self._record_audio_pipe = subprocess.Popen(acommand, shell=False, stdin=subprocess.PIPE)
+        except Exception:
+            video_pipe = self._record_video_pipe
+            self._record_video_pipe = None
+            if video_pipe is not None:
+                try:
+                    if video_pipe.stdin is not None:
+                        video_pipe.stdin.close()
+                except Exception:
+                    pass
+                try:
+                    video_pipe.terminate()
+                    video_pipe.wait(timeout=3)
+                except Exception:
+                    try:
+                        video_pipe.kill()
+                        video_pipe.wait(timeout=2)
+                    except Exception:
+                        pass
+            raise
         logger.info(f'[錄製] 音訊錄製程式 PID: {self._record_audio_pipe.pid}')
         logger.info(f'[錄製] ffmpeg 程式初始化完成')
     
@@ -748,7 +768,7 @@ class BaseAvatar:
             self.recording = False
 
             # 檢查是否已經初始化了管道
-            if self._record_video_pipe is None or self._record_audio_pipe is None:
+            if self._record_video_pipe is None and self._record_audio_pipe is None:
                 logger.warning(f'[錄製] ffmpeg 程式未初始化（可能尚未收到第一幀資料），無法停止錄製')
                 return
 
@@ -759,30 +779,38 @@ class BaseAvatar:
             self._record_audio_pipe = None
 
         logger.info(f'[錄製] 開始關閉錄製程式...')
-        
-        try:
-            video_pipe.stdin.close()
-            logger.info(f'[錄製] 影片管道已關閉，等待程式結束...')
-            video_pipe.wait()
-            logger.info(f'[錄製] 影片錄製程式已結束')
-        except Exception as e:
-            logger.error(f'[錄製] 關閉影片錄製程式失敗: {e}')
-        
-        try:
-            audio_pipe.stdin.close()
-            logger.info(f'[錄製] 音訊管道已關閉，等待程式結束...')
-            audio_pipe.wait()
-            logger.info(f'[錄製] 音訊錄製程式已結束')
-        except Exception as e:
-            logger.error(f'[錄製] 關閉音訊錄製程式失敗: {e}')
-        
+
+        for label, pipe in (("影片", video_pipe), ("音訊", audio_pipe)):
+            if pipe is None:
+                continue
+            try:
+                if pipe.stdin is not None:
+                    pipe.stdin.close()
+                logger.info(f'[錄製] {label}管道已關閉，等待程式結束...')
+                pipe.wait()
+                logger.info(f'[錄製] {label}錄製程式已結束')
+            except Exception as e:
+                logger.error(f'[錄製] 關閉{label}錄製程式失敗: {e}')
+
+        video_file = f'temp{self.config.sessionid}.mp4'
+        audio_file = f'temp{self.config.sessionid}.aac'
+
+        if video_pipe is None or audio_pipe is None:
+            logger.warning('[錄製] 僅部分錄製管道存在，已清理管道並略過合併')
+            self.current_record_file = None
+            try:
+                for temp_file in (video_file, audio_file):
+                    if os.path.exists(temp_file):
+                        os.remove(temp_file)
+            except Exception as e:
+                logger.warning(f'[錄製] 清理臨時檔案失敗: {e}')
+            return
+
         # 生成唯一檔名（帶時間戳）
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         records_dir = 'data/records'
         os.makedirs(records_dir, exist_ok=True)
         
-        video_file = f'temp{self.config.sessionid}.mp4'
-        audio_file = f'temp{self.config.sessionid}.aac'
         output_file = f'{records_dir}/record_{timestamp}_session{self.config.sessionid}.mp4'
         
         logger.info(f'[錄製] 檢查臨時檔案:')

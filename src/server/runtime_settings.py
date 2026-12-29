@@ -30,7 +30,7 @@ from src.server.settings.speech import (
     _google_credentials_hint, _module_installed, _parse_google_speaking_rate,
     _pick_preview_voice, _preview_tts, _require_no_sessions, _resolve_edge_voice_default,
     _resolve_google_tts_settings, _resolve_google_voice_default, _resolve_melotts_voice_default,
-    _validate_google_voice_choice, apply_stt_settings, apply_tts_settings, apply_vad_settings,
+    apply_stt_settings, apply_tts_settings, apply_vad_settings,
     list_vad_engines, speech_snapshot, vad_snapshot,
 )
 from src.server.settings.stage import (

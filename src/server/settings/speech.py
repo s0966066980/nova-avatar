@@ -49,7 +49,6 @@ from src.server.settings.tts_preview import (
     _resolve_google_voice_default,
     _resolve_magpietts_voice_default,
     _resolve_melotts_voice_default,
-    _validate_google_voice_choice,  # noqa: F401 — re-exported via runtime_settings
 )
 from src.server.settings.vad import (  # noqa: F401
     VAD_ENGINE_META,

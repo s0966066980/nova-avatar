@@ -16,17 +16,12 @@ MAX_TRACKED_TURN_IDS = 256
 
 
 def remember_turn_id(
-    bucket: dict[str, None] | set[str], turn_id: str, limit: int = MAX_TRACKED_TURN_IDS
+    bucket: dict[str, None], turn_id: str, limit: int = MAX_TRACKED_TURN_IDS
 ) -> None:
-    """Record a finalized/emitted turn ID while keeping memory bounded."""
-    if isinstance(bucket, dict):
-        bucket[turn_id] = None
-        while len(bucket) > limit:
-            bucket.pop(next(iter(bucket)))
-    else:
-        bucket.add(turn_id)
-        while len(bucket) > limit:
-            bucket.pop()
+    """Record a finalized/emitted turn ID in FIFO order while keeping memory bounded."""
+    bucket[turn_id] = None
+    while len(bucket) > limit:
+        bucket.pop(next(iter(bucket)))
 
 register_dep("acknowledge_session_board_item", acknowledge_session_board_item)
 register_dep("clear_session_history", clear_session_history)

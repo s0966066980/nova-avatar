@@ -30,7 +30,13 @@ from src.server.deferred_settings import (
     pending_payload,
     snapshot as pending_snapshot,
 )
-from src.server.import_jobs import VIDEO_EXTS, get_job, import_in_progress, start_import_job
+from src.server.import_jobs import (
+    VIDEO_EXTS,
+    _cleanup_upload_path,
+    get_job,
+    import_in_progress,
+    start_import_job,
+)
 from src.server.runtime_settings import (
     apply_video_settings,
     SettingsError,
@@ -90,19 +96,6 @@ MAX_IMPORT_VIDEO_BYTES = 2 * 1024**3
 
 def _active_session_count() -> int:
     return len(state.avatar_streams)
-
-
-def _cleanup_upload(video_path: Path | None) -> None:
-    if video_path is None:
-        return
-    try:
-        if video_path.exists():
-            video_path.unlink()
-        parent = video_path.parent
-        if parent.is_dir() and parent.parent == uploads_dir() and not any(parent.iterdir()):
-            parent.rmdir()
-    except OSError:
-        pass
 
 
 def _open_local_path_dialog(kind: str) -> str:
@@ -767,6 +760,9 @@ async def import_avatar(request):
                 suffix = Path(original_name).suffix.lower() or ".mp4"
                 if suffix not in VIDEO_EXTS:
                     return _json({"code": -1, "msg": "請上傳 mp4 / mov / webm / avi 影片"}, status=400)
+                if video_path is not None:
+                    await asyncio.to_thread(_cleanup_upload_path, video_path, root=uploads_dir())
+                    video_path = None
                 dest_dir = uploads_dir() / uuid4_name()
                 dest_dir.mkdir(parents=True, exist_ok=True)
                 video_path = dest_dir / f"source{suffix}"
@@ -812,7 +808,7 @@ async def import_avatar(request):
         return _json({"code": -1, "msg": str(exc)}, status=500)
     finally:
         if not job_started:
-            await asyncio.to_thread(_cleanup_upload, video_path)
+            await asyncio.to_thread(_cleanup_upload_path, video_path, root=uploads_dir())
 
 
 async def import_avatar_status(request):

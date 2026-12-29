@@ -120,7 +120,7 @@ def _validate_google_voice_choice(
         raise SettingsError(f"無法辨識的 Google Cloud TTS {spec.zh_label}聲線：{voice}")
 
 
-def _pick_preview_voice(
+def _pick_preview_voice_field(
     resolved: dict[str, str],
     previous: dict[str, str],
     *,
@@ -133,12 +133,21 @@ def _pick_preview_voice(
         if resolved[spec.voice_field] != previous[spec.voice_field]
     ]
     if len(changed) == 1:
-        return resolved[changed[0]]
+        return changed[0]
     if active_field in changed:
-        return resolved[active_field]
+        return active_field
     if changed:
-        return resolved[changed[0]]
-    return resolved[active_field]
+        return changed[0]
+    return active_field
+
+
+def _pick_preview_voice(
+    resolved: dict[str, str],
+    previous: dict[str, str],
+    *,
+    active_locale: str,
+) -> str:
+    return resolved[_pick_preview_voice_field(resolved, previous, active_locale=active_locale)]
 
 
 def _resolve_google_tts_settings(
@@ -192,8 +201,12 @@ def _resolve_google_tts_settings(
                 and ref_file.startswith(spec.google_prefix)
             ):
                 resolved[spec.voice_field] = ref_file
-        preview_ref_file = _pick_preview_voice(resolved, prev_voices, active_locale=locale)
-        preview_locale = locale_for_google_voice(preview_ref_file) or locale
+        preview_field = _pick_preview_voice_field(resolved, prev_voices, active_locale=locale)
+        preview_ref_file = resolved[preview_field]
+        preview_locale = next(
+            (spec.code for spec in LOCALE_SPECS if spec.voice_field == preview_field),
+            locale,
+        )
         if preview_locale not in neural_override_locales:
             _validate_google_voice_choice(preview_ref_file, locale=preview_locale, catalog=catalog)
         final_ref_file = resolved[active_spec.voice_field]
@@ -210,7 +223,8 @@ def _resolve_google_tts_settings(
 
     final_ref_file = prev_voices[active_spec.voice_field]
     target_locale = locale_for_google_voice(final_ref_file) or locale
-    _validate_google_voice_choice(final_ref_file, locale=target_locale, catalog=catalog)
+    if target_locale not in neural_override_locales:
+        _validate_google_voice_choice(final_ref_file, locale=target_locale, catalog=catalog)
     return final_ref_file, final_ref_file, prev_voices, speaking_rate
 
 

@@ -526,3 +526,85 @@ def test_genavatar_musetalk_releases_capture_and_skips_missing_frames_consistent
     assert "cap.release()" in source
     assert "kept_frames" in source
     assert "kept_coords" in source
+
+
+def test_init_recording_pipes_cleans_up_video_pipe_when_audio_spawn_fails():
+    avatar = BaseAvatar.__new__(BaseAvatar)
+    avatar.config = SimpleNamespace(sessionid=99)
+    avatar.recording = True
+    avatar._record_video_pipe = None
+    avatar._record_audio_pipe = None
+    avatar._record_lock = threading.Lock()
+    avatar.width = 64
+    avatar.height = 48
+
+    video_pipe = MagicMock()
+    video_pipe.pid = 201
+    video_pipe.stdin = MagicMock()
+
+    with patch("src.avatars.base.subprocess.Popen", side_effect=[video_pipe, OSError("no ffmpeg")]):
+        with pytest.raises(OSError, match="no ffmpeg"):
+            avatar._init_recording_pipes()
+
+    assert avatar._record_video_pipe is None
+    assert avatar._record_audio_pipe is None
+    video_pipe.stdin.close.assert_called_once()
+    video_pipe.terminate.assert_called_once()
+    video_pipe.wait.assert_called_once()
+
+
+def test_stop_recording_cleans_up_partial_single_pipe(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    avatar = BaseAvatar.__new__(BaseAvatar)
+    avatar.config = SimpleNamespace(sessionid=100)
+    avatar.recording = True
+    avatar._record_lock = threading.Lock()
+    video_pipe = MagicMock()
+    video_pipe.stdin = MagicMock()
+    avatar._record_video_pipe = video_pipe
+    avatar._record_audio_pipe = None
+
+    with patch("src.avatars.base.subprocess.run") as sub_run:
+        avatar.stop_recording()
+
+    assert avatar.recording is False
+    assert avatar._record_video_pipe is None
+    assert avatar._record_audio_pipe is None
+    video_pipe.stdin.close.assert_called_once()
+    video_pipe.wait.assert_called_once()
+    sub_run.assert_not_called()
+
+
+def test_melo_worker_cancel_active_is_thread_safe_and_non_blocking():
+    client = _MeloWorkerClient()
+    started = threading.Event()
+    release_read = threading.Event()
+    cancelled: list[str] = []
+
+    class _BlockingStdout:
+        def readline(self):
+            started.set()
+            release_read.wait(timeout=2.0)
+            return json.dumps({"ok": True, "type": "done"}).encode() + b"\n"
+
+        def close(self):
+            pass
+
+    fake_proc = MagicMock()
+    fake_proc.poll.return_value = None
+    fake_proc.stdin = io.BytesIO()
+    fake_proc.stdout = _BlockingStdout()
+    client._proc = fake_proc
+    client.cancel = lambda req_id: cancelled.append(req_id)
+
+    t = threading.Thread(
+        target=lambda: list(client.stream_synthesize("hi", "ZH", 1.0))
+    )
+    t.start()
+    assert started.wait(timeout=2.0)
+    client.cancel_active()
+    assert len(cancelled) == 1 and cancelled[0].startswith("melo-")
+    release_read.set()
+    t.join(timeout=2.0)
+    assert client._active_req_id is None
+

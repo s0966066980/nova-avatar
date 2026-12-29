@@ -1350,7 +1350,7 @@ import {
     }, 1000);
   }
 
-  async function connectOnce({takeover=false}={}){
+  async function connectOnce({takeover=false, initialMicStream=null}={}){
     teardown();
     const attempt = stageGeneration;
     const checkCurrent = () => { if(attempt !== stageGeneration) throw new DOMException('連線已取消','AbortError'); };
@@ -1409,8 +1409,18 @@ import {
     };
 
     // 麥克風拿不到也要能看數字人，退成純觀看
+    let attachedInitialMic = false;
     try{
-      if(composerState.enabled){
+      if(initialMicStream){
+        const track = initialMicStream.getAudioTracks()[0];
+        if(!track) throw new Error('Audio track unavailable');
+        micStream = initialMicStream;
+        attachedInitialMic = true;
+        pc.addTrack(track, micStream);
+        track.enabled = false;
+        autoPaused = false;
+        if(typeof hideNotice === 'function') hideNotice();
+      }else if(composerState.enabled){
         // Reserve an outgoing audio sender; permission can be requested later
         // without replacing the peer connection or losing this conversation.
         pc.addTransceiver('audio', {direction:'sendrecv'});
@@ -1422,7 +1432,9 @@ import {
       micStream.getAudioTracks()[0].enabled = false;
       }
     }catch(err){
+      if(initialMicStream && !attachedInitialMic) initialMicStream.getTracks().forEach(t=>t.stop());
       if(attempt !== stageGeneration) return;
+      micStream?.getTracks().forEach(t=>t.stop());
       micStream = null;
       pc.addTransceiver('audio', {direction:'recvonly'});
       showSaid(microphoneFailureMessage(err, {watchFallback:true}));
@@ -1527,9 +1539,12 @@ import {
       if(peer !== pc){stream.getTracks().forEach(track=>track.stop());return;}
       const transceiver=peer.getTransceivers().find(item=>item.receiver.track.kind === 'audio');
       if(transceiver && (transceiver.direction === 'recvonly' || transceiver.currentDirection === 'recvonly')){
-        stream.getTracks().forEach(track=>track.stop());
         microphoneRequest=null;
-        await connect();
+        if(connectingPromise){
+          stream.getTracks().forEach(track=>track.stop());
+          return;
+        }
+        await connect({initialMicStream: stream});
         return;
       }
       const sender=transceiver?.sender;

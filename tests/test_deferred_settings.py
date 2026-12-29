@@ -427,4 +427,5 @@ def test_apply_pending_drops_4xx_entry_and_continues_to_valid_entry(deferred_env
 
     assert applied == [{"v": 2}]
     assert ds.snapshot()["items"] == []
+    assert ds.snapshot()["error"] == ""
     assert json.loads(deferred_env.pending_path.read_text(encoding="utf-8")) == {}

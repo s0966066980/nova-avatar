@@ -48,12 +48,15 @@ _JOBS: Dict[str, ImportJob] = {}
 _WORKER_LOCK = threading.Lock()
 
 
-def _cleanup_upload_path(video_path: Path) -> None:
+def _cleanup_upload_path(video_path: Optional[Path], *, root: Optional[Path] = None) -> None:
+    if video_path is None:
+        return
     try:
         if video_path.exists():
             video_path.unlink()
         parent = video_path.parent
-        if parent.is_dir() and parent.parent == uploads_dir() and not any(parent.iterdir()):
+        expected_root = root if root is not None else uploads_dir()
+        if parent.is_dir() and parent.parent == expected_root and not any(parent.iterdir()):
             parent.rmdir()
     except OSError:
         pass

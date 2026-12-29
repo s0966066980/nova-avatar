@@ -196,6 +196,25 @@ class CorsAndLoopbackHardeningTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await client.close()
 
+    def test_allowed_cors_origins_uses_configured_listenport_without_hardcoded_8010(self):
+        from src.server.server import _allowed_cors_origins
+
+        prev_config = state.config
+        try:
+            state.config = SimpleNamespace(app=SimpleNamespace(listenport=9090))
+            origins = set(_allowed_cors_origins().keys())
+            self.assertIn("http://localhost:9090", origins)
+            self.assertIn("http://127.0.0.1:9090", origins)
+            self.assertNotIn("http://localhost:8010", origins)
+            self.assertNotIn("http://127.0.0.1:8010", origins)
+
+            state.config = None
+            default_origins = set(_allowed_cors_origins().keys())
+            self.assertIn("http://localhost:8010", default_origins)
+            self.assertIn("http://127.0.0.1:8010", default_origins)
+        finally:
+            state.config = prev_config
+
     def test_is_loopback_request_fails_closed_and_checks_all_xff_hops(self):
         from src.server.request_origin import is_loopback_request
 

@@ -171,6 +171,8 @@ async def apply_pending():
                 pending.save(
                     {key: value for key, value in pending.values.items() if key != label}
                 )
+                if not pending.values:
+                    last_error = ""
             except Exception:
                 last_error = f"{label}尚未套用，請檢查設定後重試"
                 logger.exception("Deferred resource update failed")
