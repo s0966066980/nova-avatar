@@ -291,6 +291,12 @@ def create_app():
     app.router.add_post("/api/speech/path-picker", routes.pick_speech_path)
     app.router.add_get("/api/stage", routes.get_stage_settings)
     app.router.add_post("/api/stage", routes.set_stage_settings)
+    from src.server.routes.settings import (
+        preview_stage_recommended_prompts,
+        preview_stage_welcome,
+    )
+    app.router.add_post("/api/stage/welcome/preview", preview_stage_welcome)
+    app.router.add_post("/api/stage/recommended-prompts/preview", preview_stage_recommended_prompts)
     app.router.add_get("/api/backgrounds", routes.get_backgrounds)
     app.router.add_post("/api/backgrounds", routes.upload_background)
     app.router.add_post("/api/background", routes.select_background)
