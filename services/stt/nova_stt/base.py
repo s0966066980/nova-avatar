@@ -21,8 +21,9 @@ from abc import ABC, abstractmethod
 
 from nova_core.utils.logging import logger
 
-# Languages "auto" recognition chooses between. Visitors switch language within
-# one conversation, so speech turns detect rather than follow the locale (Q24).
+# Languages "auto" recognition always chooses between, beside the conversation's
+# own. Visitors switch language within one conversation, so speech turns detect
+# rather than follow the locale (Q24).
 SPEECH_LANGUAGES = ("zh", "en")
 
 
@@ -64,7 +65,8 @@ class BaseASR(ABC):
         """
         pass
     
-    def transcribe(self, audio_bytes: bytes, *, language: str | None = None) -> Dict[str, Any]:
+    def transcribe(self, audio_bytes: bytes, *, language: str | None = None,
+                   conversation_language: str = "zh") -> Dict[str, Any]:
         """
         識別音訊位元組資料（統一入口）
         
@@ -77,7 +79,8 @@ class BaseASR(ABC):
         # 延遲載入模型，避免啟動時耗時/佔用視訊記憶體
         self.ensure_ready()
         
-        options = {"language": language} if getattr(self, "supports_language_options", False) else {}
+        options = ({"language": language, "conversation_language": conversation_language}
+                   if getattr(self, "supports_language_options", False) else {})
         result = self._transcribe_bytes(audio_bytes, **options)
         logger.info(
             "[ASR] transcription completed language=%s",

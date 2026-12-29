@@ -223,6 +223,8 @@ class GreetingConfig:
     mode: str = "scripts"
     scripts: List[str] = field(default_factory=list)
     scripts_en: List[str] = field(default_factory=list)
+    scripts_ja: List[str] = field(default_factory=list)
+    scripts_ko: List[str] = field(default_factory=list)
     prompt: str = ""
     min_chars: int = 20
     max_chars: int = 60
@@ -271,6 +273,8 @@ class ConversationConfig:
     history_max_messages: int = 20
     voice_zh_tw: str = "zh-TW-HsiaoChenNeural"
     voice_en_us: str = "en-US-JennyNeural"
+    voice_ja_jp: str = "ja-JP-NanamiNeural"
+    voice_ko_kr: str = "ko-KR-SunHiNeural"
 
 
 @dataclass

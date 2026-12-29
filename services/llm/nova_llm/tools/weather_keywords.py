@@ -20,34 +20,35 @@ from typing import Mapping, Optional
 @dataclass(frozen=True)
 class Place:
     county: str
-    names: tuple[str, ...]  # Chinese, English, pinyin and common aliases
+    names: tuple[str, ...]  # Chinese, Korean, Japanese, English, pinyin and common aliases. Korean 장화
+    # (boots), 이란 (Iran) and 자이 are other words too, so those keep their suffix.
 
 
 # A name listed under two counties (新竹, Chiayi) is ambiguous and never
 # chosen on its own. 台 is normalised to 臺 before matching.
 PLACES = (
-    Place("臺北市", ("臺北市", "臺北", "taipei city", "taipei", "taibei")),
-    Place("新北市", ("新北市", "新北", "臺北縣", "new taipei city", "new taipei", "taipei county", "xinbei")),
-    Place("基隆市", ("基隆市", "基隆", "keelung", "jilong")),
-    Place("桃園市", ("桃園市", "桃園", "桃園縣", "taoyuan")),
-    Place("新竹市", ("新竹市", "新竹", "hsinchu city", "hsinchu", "xinzhu city", "xinzhu")),
-    Place("新竹縣", ("新竹縣", "新竹", "hsinchu county", "hsinchu", "xinzhu county", "xinzhu")),
-    Place("苗栗縣", ("苗栗縣", "苗栗", "miaoli")),
-    Place("臺中市", ("臺中市", "臺中", "臺中縣", "taichung", "taizhong")),
-    Place("彰化縣", ("彰化縣", "彰化", "changhua", "zhanghua")),
-    Place("南投縣", ("南投縣", "南投", "nantou")),
-    Place("雲林縣", ("雲林縣", "雲林", "yunlin")),
-    Place("嘉義市", ("嘉義市", "嘉義", "chiayi city", "chiayi", "jiayi city", "jiayi")),
-    Place("嘉義縣", ("嘉義縣", "嘉義", "chiayi county", "chiayi", "jiayi county", "jiayi")),
-    Place("臺南市", ("臺南市", "臺南", "臺南縣", "tainan")),
-    Place("高雄市", ("高雄市", "高雄", "高雄縣", "kaohsiung", "gaoxiong")),
-    Place("屏東縣", ("屏東縣", "屏東", "pingtung", "pingdong")),
-    Place("宜蘭縣", ("宜蘭縣", "宜蘭", "yilan", "ilan")),
-    Place("花蓮縣", ("花蓮縣", "花蓮", "hualien", "hualian")),
-    Place("臺東縣", ("臺東縣", "臺東", "taitung", "taidong")),
-    Place("澎湖縣", ("澎湖縣", "澎湖", "penghu", "pescadores")),
-    Place("金門縣", ("金門縣", "金門", "kinmen", "jinmen", "quemoy")),
-    Place("連江縣", ("連江縣", "連江", "馬祖", "lienchiang", "lianjiang", "matsu", "mazu")),
+    Place("臺北市", ("臺北市", "타이베이", "タイペイ", "臺北", "taipei city", "taipei", "taibei")),
+    Place("新北市", ("新北市", "신베이", "新北", "臺北縣", "new taipei city", "new taipei", "taipei county", "xinbei")),
+    Place("基隆市", ("基隆市", "지룽", "基隆", "keelung", "jilong")),
+    Place("桃園市", ("桃園市", "타오위안", "桃園", "桃園縣", "taoyuan")),
+    Place("新竹市", ("新竹市", "신주", "新竹", "hsinchu city", "hsinchu", "xinzhu city", "xinzhu")),
+    Place("新竹縣", ("新竹縣", "신주", "新竹", "hsinchu county", "hsinchu", "xinzhu county", "xinzhu")),
+    Place("苗栗縣", ("苗栗縣", "먀오리", "苗栗", "miaoli")),
+    Place("臺中市", ("臺中市", "타이중", "タイチュン", "臺中", "臺中縣", "taichung", "taizhong")),
+    Place("彰化縣", ("彰化縣", "장화현", "彰化", "changhua", "zhanghua")),
+    Place("南投縣", ("南投縣", "난터우", "南投", "nantou")),
+    Place("雲林縣", ("雲林縣", "윈린", "雲林", "yunlin")),
+    Place("嘉義市", ("嘉義市", "자이시", "嘉義", "chiayi city", "chiayi", "jiayi city", "jiayi")),
+    Place("嘉義縣", ("嘉義縣", "자이현", "嘉義", "chiayi county", "chiayi", "jiayi county", "jiayi")),
+    Place("臺南市", ("臺南市", "타이난", "タイナン", "臺南", "臺南縣", "tainan")),
+    Place("高雄市", ("高雄市", "가오슝", "カオシュン", "高雄", "高雄縣", "kaohsiung", "gaoxiong")),
+    Place("屏東縣", ("屏東縣", "핑둥", "屏東", "pingtung", "pingdong")),
+    Place("宜蘭縣", ("宜蘭縣", "이란현", "宜蘭", "yilan", "ilan")),
+    Place("花蓮縣", ("花蓮縣", "화롄", "ファーリエン", "花蓮", "hualien", "hualian")),
+    Place("臺東縣", ("臺東縣", "타이둥", "臺東", "taitung", "taidong")),
+    Place("澎湖縣", ("澎湖縣", "펑후", "澎湖", "penghu", "pescadores")),
+    Place("金門縣", ("金門縣", "진먼", "金門", "kinmen", "jinmen", "quemoy")),
+    Place("連江縣", ("連江縣", "마쭈", "連江", "馬祖", "lienchiang", "lianjiang", "matsu", "mazu")),
 )
 
 # Weather words. Bare "hot", "cold" or "degree" also name hot springs and
@@ -56,6 +57,8 @@ WEATHER_TERMS = (
     "天氣", "氣溫", "溫度", "氣象", "預報", "下雨", "降雨", "雨量", "有雨", "雷雨", "大雨", "豪雨",
     "陣雨", "雨天", "下雪", "颱風", "晴天", "陰天", "多雲", "濕度", "紫外線", "寒流", "鋒面", "帶傘",
     "冷不冷", "熱不熱", "幾度",
+    "天気", "気温", "気象", "予報", "雨が", "雨は", "降水", "臺風", "湿度", "傘", "晴れ", "曇り",
+    "날씨", "기온", "온도", "예보", "비가", "비 와", "비 오", "강수", "태풍", "습도", "우산", "맑", "흐리",
     "weather", "forecast", "forecasts", "rain", "rains", "raining", "rainy", "rainfall",
     "temperature", "temperatures", "humid", "humidity", "typhoon", "typhoons", "sunny", "cloudy",
     "snow", "snowing", "storm", "storms", "stormy", "thunderstorm", "thunderstorms", "drizzle",
@@ -67,24 +70,28 @@ DATE_PHRASES = {
     "今天": 0, "今日": 0, "今晚": 0, "明天": 1, "明日": 1, "後天": 2, "大後天": 3,
     "today": 0, "tonight": 0, "tomorrow": 1, "day after tomorrow": 2,
     "週末": "weekend", "這週末": "weekend", "本週末": "weekend", "周末": "weekend",
+    "오늘": 0, "내일": 1, "모레": 2, "내일모레": 2, "今週末": "weekend", "주말": "weekend", "이번 주말": "weekend",
     "this weekend": "weekend", "weekend": "weekend",
 }
-CURRENT_PHRASES = ("現在", "目前", "此刻", "此時", "right now", "now", "currently", "at the moment")
+CURRENT_PHRASES = ("現在", "目前", "此刻", "此時", "今の", "今は", "いま", "지금", "현재", "right now", "now", "currently", "at the moment")
 
 # Left to the model: dates the table above does not resolve, districts it
 # cannot validate, and a second topic that needs a clarification.
 _UNRESOLVED_DATE = re.compile(
     r"[0-9０-９]|下週|下周|下禮拜|下星期|星期|禮拜|[週周][一二三四五六日天]|這週|本週|未來|幾天|七天|一週"
+    r"|来週|今週|曜日|昨日|数日|次の|다음 주|이번 주|요일|어제|그저께|며칠|일주일|글피"
     r"|昨天|前天|[一二三四五六七八九十]+[月號日]"
     r"|\b(?:next|week|weeks|days|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday"
     r"|january|february|march|april|june|july|august|september|october|november|december)\b")
 # Checked before the date table takes its phrase out of these: 下週末 is not
 # this weekend, and 明後天 is more than one day.
 _SHIFTED_DATE = re.compile(
-    r"[上下]個?[週周]末|大大後天|明後|今明|[上下]個?月|[這本]個?月|月[初中底]|[今明去前後]年|年[初底]"
+    r"[来先]週末|再来|[来先今]月|[来去]年|(?:다음|지난)\s*(?:주말|달|해)|이번\s*달|내년|작년"
+    r"|[上下]個?[週周]末|大大後天|明後|今明|[上下]個?月|[這本]個?月|月[初中底]|[今明去前後]年|年[初底]"
     r"|\b(?:last|month|months|year|years)\b")
-_DISTRICT = re.compile(r"[一-鿿][區鄉鎮市]|\b(?:district|township|village)\b")
+_DISTRICT = re.compile(r"[一-鿿][區鄉鎮市区町村]|[가-힣]구(?![가-힣])|\b(?:district|township|village)\b")
 SECOND_TOPIC = ("順便", "另外", "以及", "還有", "介紹", "服務",
+                "ついで", "それと", "紹介", "サービス", "그리고", "또한", "소개", "서비스",
                 "also", "by the way", "as well as", "service", "services")
 _SENTENCE_END = re.compile(r"[。？！?!；;]+")
 

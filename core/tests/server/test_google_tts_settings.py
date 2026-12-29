@@ -66,6 +66,8 @@ def test_profile_store_accepts_googletts_bilingual_voices_and_speaking_rate(
             "type": "googletts",
             "ref_file": "cmn-TW-Wavenet-B",
             "voice_en_us": "en-US-Neural2-C",
+            "voice_ja_jp": "ja-JP-Neural2-B",
+            "voice_ko_kr": "ko-KR-Neural2-A",
             "speaking_rate": 1.35,
         }
     )
@@ -138,8 +140,8 @@ def test_speech_snapshot_includes_googletts_metadata_and_voices() -> None:
     assert snap["google_tts_credentials"] == MISSING_CREDS
     assert snap["google_credentials_ready"] is False
     assert "config/google_tts.env" in snap["google_credentials_hint"]
-    assert any(v["id"] == "cmn-TW-Standard-A" and v["tier"] == "standard" for v in snap["google_voices"])
-    assert any(v["id"] == "en-US-Standard-C" for v in snap["google_english_voices"])
+    assert any(v["id"] == "cmn-TW-Standard-A" and v["tier"] == "standard" for v in snap["google_voices"]["zh-TW"])
+    assert any(v["id"] == "en-US-Standard-C" for v in snap["google_voices"]["en-US"])
 
 
 def test_a_role_with_googletts_rejects_missing_credentials() -> None:
@@ -250,8 +252,10 @@ def test_preview_profile_voice_googletts_enforces_credentials_and_rate() -> None
 
 
 @pytest.mark.parametrize(("voice", "text"), [
-    ("zh-TW-HsiaoChenNeural", speech_settings.PROFILE_PREVIEW_TEXT),
-    ("en-US-JennyNeural", speech_settings.PROFILE_PREVIEW_TEXT_EN),
+    ("zh-TW-HsiaoChenNeural", speech_settings.PROFILE_PREVIEW_TEXTS["zh-TW"]),
+    ("en-US-JennyNeural", speech_settings.PROFILE_PREVIEW_TEXTS["en-US"]),
+    ("ja-JP-NanamiNeural", speech_settings.PROFILE_PREVIEW_TEXTS["ja-JP"]),
+    ("ko-KR-SunHiNeural", speech_settings.PROFILE_PREVIEW_TEXTS["ko-KR"]),
 ])
 def test_preview_profile_voice_speaks_the_language_of_an_edge_voice(monkeypatch, voice, text) -> None:
     spoken: list[tuple[str, str]] = []
@@ -493,6 +497,8 @@ def test_role_coordinator_reapply_googletts_validates_and_syncs_without_preview(
             "type": "googletts",
             "ref_file": "cmn-TW-Standard-A",
             "voice_en_us": "en-US-Standard-C",
+            "voice_ja_jp": "ja-JP-Neural2-B",
+            "voice_ko_kr": "ko-KR-Neural2-A",
             "speaking_rate": 1.0,
         }
     )

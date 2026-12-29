@@ -519,7 +519,7 @@ class ApplyAvatarGuardTests(unittest.TestCase):
 
 class SpeechSettingsTests(unittest.TestCase):
     def test_snapshot_lists_all_edge_tts_zh_tw_voices(self):
-        voices = speech_snapshot(Config(), tts=in_process_tts())["tts"]["edge_voices"]
+        voices = speech_snapshot(Config(), tts=in_process_tts())["tts"]["edge_voices"]["zh-TW"]
         self.assertEqual(
             {voice["id"] for voice in voices},
             {
@@ -536,7 +536,7 @@ class SpeechSettingsTests(unittest.TestCase):
     def test_snapshot_exposes_the_conversation_english_voice_catalog(self):
         from nova_core.server.conversations import VOICES
 
-        voices = speech_snapshot(Config(), tts=in_process_tts())["tts"]["edge_english_voices"]
+        voices = speech_snapshot(Config(), tts=in_process_tts())["tts"]["edge_voices"]["en-US"]
         self.assertEqual(voices, VOICES["en-US"])
 
     def test_stt_engines_describe_their_models(self):

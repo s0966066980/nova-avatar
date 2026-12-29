@@ -121,6 +121,22 @@
               "title": "Language",
               "type": "string"
             }
+          },
+          {
+            "name": "conversation_language",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "zh",
+              "enum": [
+                "zh",
+                "en",
+                "ja",
+                "ko"
+              ],
+              "title": "Conversation Language",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -322,6 +338,17 @@
               "auto"
             ],
             "title": "Language",
+            "type": "string"
+          },
+          "conversation_language": {
+            "default": "zh",
+            "enum": [
+              "zh",
+              "en",
+              "ja",
+              "ko"
+            ],
+            "title": "Conversation Language",
             "type": "string"
           }
         },

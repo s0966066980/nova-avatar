@@ -12,6 +12,7 @@ import asyncio
 import re
 
 from openai import AsyncOpenAI
+from nova_contracts.locales import answer_language_hint
 from nova_llm import cloud
 
 from nova_llm.text_normalizer import normalize_assistant_identity, normalize_output_text
@@ -22,7 +23,7 @@ class GreetingGenerationError(ValueError):
     """No usable greeting this cycle; the message is safe to show the administrator."""
 
 
-def greeting_messages(config, prompt: str, min_chars: int, max_chars: int) -> list[dict]:
+def greeting_messages(config, prompt: str, min_chars: int, max_chars: int, *, retry: str = "") -> list[dict]:
     """The assistant's identity and the administrator's prompt, with no conversation history."""
     identity = config.llm.assistant_profile
     system = "\n".join(filter(None, [
@@ -34,7 +35,8 @@ def greeting_messages(config, prompt: str, min_chars: int, max_chars: int) -> li
         f"文字必須為 {min_chars}～{max_chars} 個可見字元，包含標點、不計空白。",
     ]))
     return [{"role": "system", "content": system},
-            {"role": "user", "content": prompt}]
+            {"role": "user", "content": "\n".join(filter(None, [
+                prompt, retry, answer_language_hint(identity.output_locale)]))}]
 
 
 async def _generate(config, messages, *, max_chars: int) -> str:
@@ -83,8 +85,9 @@ async def generate_greeting(config, prompt: str, *, min_chars: int, max_chars: i
             if plain and min_chars <= visible_length(text) <= max_chars:
                 return text
             if attempt == 0:
-                messages = greeting_messages(config, prompt, min_chars, max_chars)
-                messages[-1]["content"] += "\n上次產生的格式或字數不合格，請重新產生一段純文字並嚴格遵守字數範圍。"
+                messages = greeting_messages(
+                    config, prompt, min_chars, max_chars,
+                    retry="上次產生的格式或字數不合格，請重新產生一段純文字並嚴格遵守字數範圍。")
         raise GreetingGenerationError("AI 招呼格式或字數不合格，已略過本次")
 
     try:

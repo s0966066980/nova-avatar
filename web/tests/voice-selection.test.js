@@ -21,7 +21,7 @@ test('引擎目錄宣告聲音來源；未知引擎或沒有目錄時視為 Edge
 
 function runtimeStub() {
   const calls = []
-  const speech = reactive({ tts: { engines: engines.map(item => ({ ...item, label: item.id })), edge_voices: [] } })
+  const speech = reactive({ tts: { engines: engines.map(item => ({ ...item, label: item.id })), edge_voices: {}, google_voices: {} } })
   return { calls, stub: { speech } }
 }
 
@@ -51,7 +51,7 @@ function previewStub() {
 
 test('設定檔編輯器試聽：以目前未儲存的 Edge 聲線合成，完成後自動播放，換聲線後舊樣本失效', async t => {
   const { calls, stub, pending } = previewStub()
-  stub.speech.tts.edge_voices = [
+  stub.speech.tts.edge_voices['zh-TW'] = [
     { id: 'zh-TW-HsiaoChenNeural', name: 'HsiaoChen' },
     { id: 'zh-TW-YunJheNeural', name: 'YunJhe' }
   ]
@@ -87,7 +87,7 @@ test('設定檔編輯器試聽：以目前未儲存的 Edge 聲線合成，完�
 
 test('設定檔編輯器試聽：失敗時顯示伺服器原因', async t => {
   const { calls, stub, pending } = previewStub()
-  stub.speech.tts.edge_voices = [
+  stub.speech.tts.edge_voices['zh-TW'] = [
     { id: 'zh-TW-HsiaoChenNeural', name: 'HsiaoChen' },
     { id: 'zh-TW-YunJheNeural', name: 'YunJhe' }
   ]
@@ -116,7 +116,7 @@ test('設定檔編輯器試聽：失敗時顯示伺服器原因', async t => {
 
 test('設定檔編輯器：英文聲音從 Edge 清單選擇，保留既有的清單外聲線', async t => {
   const { stub } = runtimeStub()
-  stub.speech.tts.edge_english_voices = [
+  stub.speech.tts.edge_voices['en-US'] = [
     { id: 'en-US-JennyNeural', label: 'Jenny（美式女聲）' },
     { id: 'en-US-AriaNeural', label: 'Aria（美式女聲）' },
     { id: 'en-US-GuyNeural', label: 'Guy（美式男聲）' }
@@ -149,6 +149,8 @@ test('切到 Google Cloud TTS 會帶入預設雙語 Google 聲線與 speaking_ra
     type: 'googletts',
     ref_file: 'cmn-TW-Wavenet-A',
     voice_en_us: 'en-US-Neural2-F',
+    voice_ja_jp: 'ja-JP-Standard-A',
+    voice_ko_kr: 'ko-KR-Standard-A',
     speaking_rate: 1.0
   })
   assert.equal(ttsVoiceProblem(tts, catalog), '')
@@ -159,6 +161,8 @@ test('切到 Google Cloud TTS 會帶入預設雙語 Google 聲線與 speaking_ra
   assert.equal(tts.type, 'edgetts')
   assert.equal(tts.ref_file, 'zh-TW-HsiaoChenNeural')
   assert.equal(tts.voice_en_us, 'en-US-JennyNeural')
+  assert.equal(tts.voice_ja_jp, 'ja-JP-NanamiNeural')
+  assert.equal(tts.voice_ko_kr, 'ko-KR-SunHiNeural')
 
   const emptyEn = { type: 'googletts', ref_file: 'cmn-TW-Standard-A', voice_en_us: '' }
   switchTtsEngine(emptyEn, 'edgetts', catalog)
@@ -172,11 +176,11 @@ test('切到 Google Cloud TTS 會帶入預設雙語 Google 聲線與 speaking_ra
 test('設定檔編輯器：Google Cloud TTS 顯示雙語聲線（含階級）、語速控制、憑證提示與重新載入聲線', async t => {
   const { stub } = runtimeStub()
   stub.speech.tts.engines.push({ id: 'googletts', label: 'Google Cloud TTS (Paid API)', voice_source: 'google_voice' })
-  stub.speech.tts.google_voices = [
+  stub.speech.tts.google_voices['zh-TW'] = [
     { id: 'cmn-TW-Wavenet-A', name: 'cmn-TW-Wavenet-A', gender: 'female', tier: 'wavenet' },
     { id: 'cmn-TW-Standard-A', name: 'cmn-TW-Standard-A', gender: 'female', tier: 'standard' }
   ]
-  stub.speech.tts.google_english_voices = [
+  stub.speech.tts.google_voices['en-US'] = [
     { id: 'en-US-Neural2-F', name: 'en-US-Neural2-F', gender: 'female', tier: 'neural2' },
     { id: 'en-US-Standard-C', name: 'en-US-Standard-C', gender: 'female', tier: 'standard' }
   ]

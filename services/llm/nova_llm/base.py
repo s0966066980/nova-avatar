@@ -27,6 +27,7 @@ from nova_contracts.llm import (
 from nova_llm.prompts import compose_system_prompt
 from nova_llm.identity_policy import IdentityPolicy
 from nova_llm.reply_contract import simple_answer_needs_board
+from nova_contracts.locales import foreign_language, localized
 from nova_llm.reply_events import review_context, visible_text_normalizer
 from nova_llm.request_context import board_follow_up
 from nova_llm.response_protocol import (
@@ -234,16 +235,17 @@ class BaseLLM(ABC):
                 'conflicting model observations and verify calculations before reporting totals; '
                 'unreadable details and inference from facts. Never claim to have read other pages.'
             )
+        language = foreign_language(output_locale)
         composed_system_prompt += (
             "\n\n[Session language: wording only]\n"
-            "The visitor selected English (US). Reply exclusively in English in all spoken text "
-            "and board titles/items, even when the visitor speaks Chinese. This session language "
+            f"The visitor selected {language}. Reply exclusively in {language} in all spoken text "
+            f"and board titles/items, even when the visitor speaks Chinese. This session language "
             "changes only conflicting language preferences in earlier instructions and history. "
             "The configured role, restrictions, capabilities and editable reply rules remain binding "
             "in every language, including self-introductions and board content. Never copy the Chinese wording of format "
             "examples. Keep protocol markers unchanged. Preserve necessary quoted source text."
-            if output_locale == 'en-US' else
-            "\n\n本輪互動語系：臺灣繁體中文。無論使用者使用中文或英文，口語回覆與看板"
+            if language else
+            "\n\n本輪互動語系：臺灣繁體中文。無論使用者使用何種語言，口語回覆與看板"
             "標題、項目均使用繁體中文；保持回覆協定標記不變，必要的引文保留原文。"
         )
 
@@ -260,7 +262,7 @@ class BaseLLM(ABC):
             if not incremental_started:
                 pending.append(BoardStart(
                     turn_id=turn_id,
-                    title="Answer details" if output_locale == 'en-US' else "看板回覆"))
+                    title=localized(output_locale, "看板回覆", "Answer details", "回答の詳細", "답변 내용")))
                 incremental_started = True
             title, content = identity_policy.board_item(
                 normalize_visible_text(item.title), normalize_visible_text(item.content)

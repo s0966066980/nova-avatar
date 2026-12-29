@@ -6,6 +6,8 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { kioskReconnectDelayMs, KIOSK_UNAVAILABLE_TITLE } from '../src/stage/stageKiosk.js'
 import { stageText } from '../src/stage/stageLocale.js'
+import { KIOSK_UNAVAILABLE_TEXT } from '../src/stage/stageKiosk.js'
+import { STAGE_TURN_ERROR_MESSAGE } from '../src/stage/stageErrorMessage.js'
 import {
   STAGE_CONNECT_TIMEOUT_MS,
   STAGE_OFFER_TIMEOUT_MS,
@@ -167,6 +169,17 @@ test('逾時提示有英文介面文字', () => {
   for (const text of ['點一下開啟聲音', '連線逾時', '連線時間過長，正在自動重新連線。']) {
     assert.notEqual(stageText(text, 'en-US'), text)
   }
+})
+
+test('舞台文字與錯誤代碼有四種語言，並可由任一語言切換到另一種', () => {
+  const locales = ['zh-TW', 'en-US', 'ja-JP', 'ko-KR']
+  for (const text of ['舞台語系', '按住說話', STAGE_TURN_ERROR_MESSAGE, KIOSK_UNAVAILABLE_TEXT, 'context_capacity', 'tts_error:offline']) {
+    const shown = locales.map(locale => stageText(text, locale))
+    assert.equal(new Set(shown).size, 4, text)
+    if (text.startsWith('tts_error')) continue
+    for (const from of shown) assert.deepEqual(locales.map(locale => stageText(from, locale)), shown)
+  }
+  assert.equal(stageText('伺服器的其他訊息', 'ja-JP'), '伺服器的其他訊息')
 })
 
 test('npm run lint 涵蓋 stage.html 的 inline 舞台腳本', () => {

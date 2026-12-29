@@ -5,7 +5,7 @@
 
 // Console UI language. The Traditional Chinese source text is the key, so
 // zh-TW needs no dictionary and a missing translation shows the source text.
-import { computed, shallowRef } from 'vue'
+import { computed, shallowReactive, shallowRef } from 'vue'
 import { LEGACY_STORAGE_KEYS, STORAGE_KEYS, readMigratedStorage } from '../storageKeys.js'
 
 export const DEFAULT_LOCALE = 'zh-TW'
@@ -90,6 +90,23 @@ export async function setLocale(locale) {
 }
 
 export const loadLocale = () => setLocale(readMigratedStorage(localStorage, STORAGE_KEYS.language, LEGACY_STORAGE_KEYS.language))
+
+const visitorMessages = shallowReactive({})
+const visitorLoads = new Set()
+
+// Text of a component the console and the visitor stage share: the stage passes its
+// conversation locale, the console none. English shows until the dictionary arrives.
+export function visitorText(locale, zh, en) {
+  if (!locale) return t(zh)
+  if (locale === 'en-US') return en
+  if (!loaders[locale]) return zh
+  if (!visitorLoads.has(locale)) {
+    visitorLoads.add(locale)
+    loaders[locale]().then(module => { visitorMessages[locale] = module.default },
+      error => { visitorLoads.delete(locale); console.error('Failed to load the stage language:', error) })
+  }
+  return visitorMessages[locale]?.[zh] || en
+}
 
 const locale = computed(() => current.value.locale)
 

@@ -138,7 +138,7 @@ def test_current_request_has_image_but_retained_history_does_not(store):
     list(engine.chat_stream(question, 'Role and restrictions', history_transaction=transaction))
     content = engine._client.chat.completions.create.call_args.kwargs['messages'][-1]['content']
     assert any(part['type'] == 'image_url' for part in content)
-    assert content[-1]['text'].endswith('[Session language: English. Answer in English.]')
+    assert content[-1]['text'].endswith('[Session language: English. Answer in English, including every board title and item.]')
     engine.commit_history_turn(transaction, assistant_text='A number', terminal_reason='completed')
     history = engine.conversation_history
     assert 'test.png' in history[0]['content']

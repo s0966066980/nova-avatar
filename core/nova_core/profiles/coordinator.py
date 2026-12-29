@@ -14,6 +14,7 @@ from uuid import uuid4
 
 from nova_contracts.common import ServiceError
 from nova_contracts.llm import LocalModelsQuery, SessionProfile, SessionRef, WeatherQuery
+from nova_contracts.locales import localized
 from nova_llm.adapter import CloudModelError, test_cloud_model
 from nova_llm.config_section import is_cloud, local_server_identity, local_server_settings, resolve_endpoint
 from nova_core.profiles.media import TransitionMedia
@@ -50,11 +51,14 @@ def roster(library) -> dict:
 def announcement(library, target_id, locale) -> str:
     """The sentence the current role says before handing over: the target's own."""
     entry = roster(library)[target_id]
-    if locale != "en-US":
-        return entry["announcement"]
-    fallback = (MAIN_ANNOUNCEMENTS["announcement_en"] if target_id == main_profile_id(library)
-                else MEMBER_ANNOUNCEMENT_EN)
-    return entry["announcement_en"] or fallback
+    if target_id == main_profile_id(library):
+        english, japanese, korean = (MAIN_ANNOUNCEMENTS["announcement_en"],
+                                     "続きはメインのアバターがご案内します。", "이어서 메인 아바타가 안내해 드리겠습니다.")
+    else:
+        english, japanese, korean = (MEMBER_ANNOUNCEMENT_EN,
+                                     "このご質問は専門のアバターがお答えします。", "이 질문은 전문 아바타가 답변해 드리겠습니다.")
+    # Administrators write the Chinese and English sentences; the others are fixed.
+    return localized(locale, entry["announcement"], entry["announcement_en"] or english, japanese, korean)
 
 
 async def _bind_avatar(avatar, config, data):
@@ -220,8 +224,11 @@ class ConversationRoles:
             voice.apply_console_answer_model(target_config)
             if not await asyncio.to_thread(vision_ready, target_config):
                 voice._emit('attachment_status', state='error', error='handoff_vision_unavailable')
-                return {'fixed': ('This role cannot read the attachments. Please deselect them or ask an administrator to select a compatible model.'
-                    if voice._conversation['locale'] == 'en-US' else '接手角色目前無法讀取附件，請取消勾選附件，或由管理者套用相容模型後重試。')}
+                return {'fixed': localized(
+                    voice._conversation['locale'], '接手角色目前無法讀取附件，請取消勾選附件，或由管理者套用相容模型後重試。',
+                    'This role cannot read the attachments. Please deselect them or ask an administrator to select a compatible model.',
+                    'この担当は添付ファイルを読み取れません。添付の選択を外すか、管理者に対応モデルの適用をご依頼ください。',
+                    '이 담당자는 첨부 파일을 읽을 수 없습니다. 첨부 선택을 해제하거나 관리자에게 호환 모델 적용을 요청해 주세요.')}
             if not voice._is_current(turn_id, generation):
                 return {'cancelled': True}
         weather_task = None
@@ -458,13 +465,9 @@ def _adopt_main_voice(config, library) -> None:
     config.tts = TTSConfig(**deepcopy(main["tts"]))
     conv = getattr(config, "conversation", None)
     if conv is not None:
-        if config.tts.type == "googletts":
-            conv.voice_zh_tw, conv.voice_en_us = tts_section.resolve_google_bilingual_voices(
-                zh_tw=(config.tts.ref_file,), en_us=(config.tts.voice_en_us,))
-        elif config.tts.type == "edgetts":
-            defaults = TTSConfig()
-            conv.voice_zh_tw = config.tts.ref_file or defaults.ref_file
-            conv.voice_en_us = config.tts.voice_en_us or defaults.voice_en_us
+        if config.tts.type in {"googletts", "edgetts"}:
+            for key, voice in tts_section.conversation_voices(config.tts).items():
+                setattr(conv, key, voice)
 
 
 def adopt_saved_main_voice(config, path) -> bool:

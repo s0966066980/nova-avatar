@@ -95,13 +95,13 @@ const responses = {
         { id: 'edgetts', label: 'Edge TTS（僅開發用）', description: '線上服務，僅供開發測試。', voice_source: 'edge_voice' },
         { id: 'googletts', label: 'Google Cloud TTS (Paid API)', description: '雲端商用 API，用量由 Google Cloud 帳單計費。', voice_source: 'google_voice' }
       ],
-      google_voices: [
-        { id: 'cmn-TW-Wavenet-A', name: 'cmn-TW-Wavenet-A', gender: 'female', tier: 'wavenet' },
-        { id: 'cmn-TW-Standard-A', name: 'cmn-TW-Standard-A', gender: 'female', tier: 'standard' }
-      ],
-      google_english_voices: [
-        { id: 'en-US-Neural2-F', name: 'en-US-Neural2-F', gender: 'female', tier: 'neural2' }
-      ],
+      google_voices: {
+        'zh-TW': [
+          { id: 'cmn-TW-Wavenet-A', name: 'cmn-TW-Wavenet-A', gender: 'female', tier: 'wavenet' },
+          { id: 'cmn-TW-Standard-A', name: 'cmn-TW-Standard-A', gender: 'female', tier: 'standard' }
+        ],
+        'en-US': [{ id: 'en-US-Neural2-F', name: 'en-US-Neural2-F', gender: 'female', tier: 'neural2' }]
+      },
       google_tts_credentials: { ready: true, source: 'file', reason: 'ok' },
       notice: ''
     }

@@ -17,16 +17,15 @@ import requests
 
 from nova_contracts.tts import strip_visual_markup
 from nova_core.utils.logging import logger
+from nova_contracts.locales import LOCALES
 from nova_tts import google_auth
 from nova_tts.base import State
 from nova_tts.engines.prefetching import PrefetchingTTS
-from nova_tts.voice_catalog import DEFAULT_GOOGLE_VOICE, classify_google_voice_tier
+from nova_tts.voice_catalog import DEFAULT_GOOGLE_VOICES, classify_google_voice_tier
 
 ENDPOINT = "https://texttospeech.googleapis.com/v1/text:synthesize"
 GOOGLE_TTS_VOICES_URL = "https://texttospeech.googleapis.com/v1/voices"
 
-DEFAULT_VOICE_ZH_TW = DEFAULT_GOOGLE_VOICE
-DEFAULT_VOICE_EN_US = "en-US-Standard-C"
 MIN_SPEAKING_RATE = 0.25
 MAX_SPEAKING_RATE = 4.0
 REQUEST_TIMEOUT = (5.0, 20.0)
@@ -54,6 +53,32 @@ STATIC_GOOGLE_VOICES: dict[str, tuple[dict[str, str], ...]] = {
         {"name": "en-US-Standard-C", "language_code": "en-US", "gender": "female"},
         {"name": "en-US-Standard-D", "language_code": "en-US", "gender": "male"},
         {"name": "en-US-Standard-F", "language_code": "en-US", "gender": "female"},
+    ),
+    "ja-JP": (
+        {"name": "ja-JP-Neural2-B", "language_code": "ja-JP", "gender": "female"},
+        {"name": "ja-JP-Neural2-C", "language_code": "ja-JP", "gender": "male"},
+        {"name": "ja-JP-Neural2-D", "language_code": "ja-JP", "gender": "male"},
+        {"name": "ja-JP-Wavenet-A", "language_code": "ja-JP", "gender": "female"},
+        {"name": "ja-JP-Wavenet-B", "language_code": "ja-JP", "gender": "female"},
+        {"name": "ja-JP-Wavenet-C", "language_code": "ja-JP", "gender": "male"},
+        {"name": "ja-JP-Wavenet-D", "language_code": "ja-JP", "gender": "male"},
+        {"name": "ja-JP-Standard-A", "language_code": "ja-JP", "gender": "female"},
+        {"name": "ja-JP-Standard-B", "language_code": "ja-JP", "gender": "female"},
+        {"name": "ja-JP-Standard-C", "language_code": "ja-JP", "gender": "male"},
+        {"name": "ja-JP-Standard-D", "language_code": "ja-JP", "gender": "male"},
+    ),
+    "ko-KR": (
+        {"name": "ko-KR-Neural2-A", "language_code": "ko-KR", "gender": "female"},
+        {"name": "ko-KR-Neural2-B", "language_code": "ko-KR", "gender": "female"},
+        {"name": "ko-KR-Neural2-C", "language_code": "ko-KR", "gender": "male"},
+        {"name": "ko-KR-Wavenet-A", "language_code": "ko-KR", "gender": "female"},
+        {"name": "ko-KR-Wavenet-B", "language_code": "ko-KR", "gender": "female"},
+        {"name": "ko-KR-Wavenet-C", "language_code": "ko-KR", "gender": "male"},
+        {"name": "ko-KR-Wavenet-D", "language_code": "ko-KR", "gender": "male"},
+        {"name": "ko-KR-Standard-A", "language_code": "ko-KR", "gender": "female"},
+        {"name": "ko-KR-Standard-B", "language_code": "ko-KR", "gender": "female"},
+        {"name": "ko-KR-Standard-C", "language_code": "ko-KR", "gender": "male"},
+        {"name": "ko-KR-Standard-D", "language_code": "ko-KR", "gender": "male"},
     ),
 }
 
@@ -121,9 +146,9 @@ def _format_voice_label(name: str, *, gender: str, tier: str) -> str:
 def _parse_remote_voices(payload: Any) -> dict[str, list[dict[str, str]]]:
     raw_list = payload.get("voices") if isinstance(payload, dict) else None
     if not isinstance(raw_list, list):
-        return {"zh-TW": [], "en-US": []}
+        return {locale: [] for locale in LOCALES}
 
-    grouped: dict[str, dict[str, dict[str, str]]] = {"zh-TW": {}, "en-US": {}}
+    grouped: dict[str, dict[str, dict[str, str]]] = {locale: {} for locale in LOCALES}
     for item in raw_list:
         if not isinstance(item, dict):
             continue
@@ -137,18 +162,15 @@ def _parse_remote_voices(payload: Any) -> dict[str, list[dict[str, str]]]:
         ]
         gender = _normalize_gender(item.get("ssmlGender"))
 
-        if "cmn-TW" in lang_codes or name.startswith("cmn-TW-"):
-            grouped["zh-TW"][name] = {
-                "name": name,
-                "language_code": "cmn-TW",
-                "gender": gender,
-            }
-        elif "en-US" in lang_codes or name.startswith("en-US-"):
-            grouped["en-US"][name] = {
-                "name": name,
-                "language_code": "en-US",
-                "gender": gender,
-            }
+        for locale in LOCALES:
+            language_code = "cmn-TW" if locale == "zh-TW" else locale
+            if language_code in lang_codes or name.startswith(f"{language_code}-"):
+                grouped[locale][name] = {
+                    "name": name,
+                    "language_code": language_code,
+                    "gender": gender,
+                }
+                break
 
     return {
         locale: [entries[key] for key in sorted(entries)]
@@ -201,8 +223,8 @@ def _fetch_remote_voices(timeout_seconds: float = 10.0) -> dict[str, list[dict[s
 
 
 def _describe_voices(raw_voices: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
-    described: dict[str, list[dict[str, Any]]] = {"zh-TW": [], "en-US": []}
-    for locale in ("zh-TW", "en-US"):
+    described: dict[str, list[dict[str, Any]]] = {locale: [] for locale in LOCALES}
+    for locale in LOCALES:
         for entry in raw_voices.get(locale, ()):
             name = str(entry["name"])
             gender = _normalize_gender(entry.get("gender"))
@@ -227,7 +249,7 @@ def list_google_voices(
     ttl_seconds: float = VOICE_CACHE_TTL_SECONDS,
     timeout_seconds: float = 10.0,
 ) -> dict[str, Any]:
-    """Return bilingual Google Cloud TTS voices with their model tier."""
+    """Return the Google Cloud TTS voices of each conversation language with their model tier."""
     cred_state = google_auth.credentials_status()
     raw_voices: dict[str, Any] | None = None
     source = "fallback"
@@ -246,7 +268,7 @@ def list_google_voices(
         if raw_voices is None:
             try:
                 fetched = _fetch_remote_voices(timeout_seconds=timeout_seconds)
-                if fetched.get("zh-TW") or fetched.get("en-US"):
+                if any(fetched.values()):
                     with _VOICE_CACHE_LOCK:
                         _VOICE_CACHE["voices"] = fetched
                         _VOICE_CACHE["expires_at"] = time.monotonic() + max(0.0, float(ttl_seconds))
@@ -266,8 +288,7 @@ def list_google_voices(
 
     voices = _describe_voices(raw_voices)
     return {
-        "zh-TW": voices["zh-TW"],
-        "en-US": voices["en-US"],
+        **voices,
         "source": source,
         "cached": cached,
     }
@@ -345,12 +366,12 @@ class GoogleCloudTTS(PrefetchingTTS):
         if is_usable_google_voice(ref_file):
             return ref_file, language_code_from_voice(ref_file)
 
-        conv_key = "voice_en_us" if locale == "en-US" else "voice_zh_tw"
-        conv_voice = str(getattr(conv_cfg, conv_key, "") or "").strip()
+        item = LOCALES.get(locale, LOCALES["zh-TW"])
+        conv_voice = str(getattr(conv_cfg, item.voice_key, "") or "").strip()
         if is_usable_google_voice(conv_voice):
             return conv_voice, language_code_from_voice(conv_voice)
 
-        fallback = DEFAULT_VOICE_EN_US if locale == "en-US" else DEFAULT_VOICE_ZH_TW
+        fallback = DEFAULT_GOOGLE_VOICES[item.code]
         return fallback, language_code_from_voice(fallback)
 
     def _post(self, url: str, *, headers: dict[str, str], json: dict[str, Any]):

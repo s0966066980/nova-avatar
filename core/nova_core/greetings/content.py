@@ -13,6 +13,7 @@ import math
 import random
 
 from nova_contracts.common import ServiceError
+from nova_contracts.locales import localized
 from nova_contracts.llm import GreetingRequest, LlmService
 from nova_llm.config_section import llm_settings
 from nova_core.utils.graphemes import visible_length
@@ -20,12 +21,16 @@ from nova_core.utils.graphemes import visible_length
 __all__ = ["GreetingError", "prepare_greeting", "validate_content", "validate_interval", "visible_length"]
 
 
+# Pre-written greetings of the languages other than Chinese.
+FOREIGN_SCRIPTS = {"scripts_en": "英文", "scripts_ja": "日文", "scripts_ko": "韓文"}
+
+
 class GreetingError(ValueError):
     pass
 
 
 def validate_content(value: dict | None, *, required: bool = False) -> dict:
-    defaults = dict(mode="scripts", scripts=[], scripts_en=[], prompt="", min_chars=20, max_chars=60)
+    defaults = dict(mode="scripts", scripts=[], scripts_en=[], scripts_ja=[], scripts_ko=[], prompt="", min_chars=20, max_chars=60)
     if value is None:
         value = {}
     if not isinstance(value, dict) or set(value) - set(defaults):
@@ -39,10 +44,11 @@ def validate_content(value: dict | None, *, required: bool = False) -> dict:
     if result["min_chars"] > result["max_chars"]:
         raise GreetingError("最少字數不可大於最多字數")
     scripts = result["scripts"]
-    english = result["scripts_en"]
-    if not isinstance(english, list) or len(english) > 100 or any(not isinstance(s, str) or len(s) > 12000 for s in english):
-        raise GreetingError("英文預寫文案最多 100 篇，每篇 12000 字元")
-    result["scripts_en"] = [s.strip() for s in english]
+    for key, label in FOREIGN_SCRIPTS.items():
+        foreign = result[key]
+        if not isinstance(foreign, list) or len(foreign) > 100 or any(not isinstance(s, str) or len(s) > 12000 for s in foreign):
+            raise GreetingError(f"{label}預寫文案最多 100 篇，每篇 12000 字元")
+        result[key] = [s.strip() for s in foreign]
     if not isinstance(scripts, list) or len(scripts) > 100:
         raise GreetingError("預寫文案最多 100 篇")
     if any(not isinstance(s, str) or len(s) > 12000 for s in scripts):
@@ -52,7 +58,7 @@ def validate_content(value: dict | None, *, required: bool = False) -> dict:
         raise GreetingError("招呼 Prompt 最多 12000 字元")
     result["prompt"] = result["prompt"].strip()
     if required:
-        if result["mode"] == "scripts" and not any(result["scripts"] + result["scripts_en"]):
+        if result["mode"] == "scripts" and not any(result["scripts"] + sum((result[key] for key in FOREIGN_SCRIPTS), [])):
             raise GreetingError("請先為主數位人填寫至少一篇招呼文案並儲存套用")
         if result["mode"] == "ai" and not result["prompt"]:
             raise GreetingError("請先為主數位人填寫招呼 Prompt 並儲存套用")
@@ -69,7 +75,7 @@ async def prepare_greeting(config, *, llm: LlmService, previous: str = "", timeo
     settings = validate_content(asdict(config.greeting), required=True)
     if settings["mode"] == "scripts":
         locale = getattr(getattr(config, 'conversation', None), 'locale', config.llm.assistant_profile.output_locale)
-        scripts = settings['scripts_en'] if locale == 'en-US' else settings['scripts']
+        scripts = settings[localized(locale, 'scripts', 'scripts_en', 'scripts_ja', 'scripts_ko')]
         choices = list(dict.fromkeys(s for s in scripts if s))
         if not choices:
             raise GreetingError('目前語系尚無預寫招呼文案，已略過本次')

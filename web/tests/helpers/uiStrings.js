@@ -28,7 +28,7 @@ function collect(code, found, file) {
 }
 
 function collectTemplate(node, found, file) {
-  if (node.type === 2 && HAN.test(node.content)) found.raw.push(`${file}: ${node.content.trim()}`)
+  if (node.type === 2 && HAN.test(node.content) && !UNTRANSLATED.has(node.content.trim())) found.raw.push(`${file}: ${node.content.trim()}`)
   if (node.type === 5) collect(node.content.loc.source, found, file)
   for (const prop of node.props || []) {
     if (prop.type === 6 && HAN.test(prop.value?.content || '')) found.raw.push(`${file}: ${prop.name}="${prop.value.content}"`)

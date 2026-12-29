@@ -11,6 +11,7 @@ from typing import Generator, Optional
 
 from openai import OpenAI, OpenAIError
 
+from nova_contracts.locales import answer_language_hint
 from nova_llm.base import (
     BaseLLM,
     DEFAULT_RESPONSE_MAX_CHARS,
@@ -145,12 +146,14 @@ class OpenAILLM(BaseLLM):
             extra_body = dict(self.extra_body)
             temperature = 0.6
             llm_cfg = getattr(self.config, "llm", None)
+            locale = getattr(getattr(llm_cfg, "assistant_profile", None), "output_locale", "zh-TW")
             if getattr(llm_cfg, "provider", "") == "llamacpp":
                 extra_body.update(thinking_request_fields())
                 board_cfg = getattr(llm_cfg, "board", None)
                 grammar = auto_reply_grammar(
                     system_prompt, max_items=getattr(board_cfg, "max_items", 8),
                     board_only=getattr(message, "board_only", False),
+                    locale=locale,
                 )
                 if grammar:
                     # The protocol is system-owned; stale custom grammars must
@@ -174,12 +177,12 @@ class OpenAILLM(BaseLLM):
                 messages[-1] = {**messages[-1], 'content': (
                     [*content, {'type': 'text', 'text': instructions}]
                     if isinstance(content, list) else str(content) + '\n\n' + instructions)}
-            profile = getattr(llm_cfg, 'assistant_profile', None)
-            if getattr(profile, 'output_locale', 'zh-TW') == 'en-US':
+            hint = answer_language_hint(locale)
+            if hint:
                 # Reinforce the session policy beside the current question. This
                 # is a request-only copy; never rewrite retained user messages.
                 content = messages[-1]['content']
-                hint = '\n\n[Session language: English. Answer in English.]'
+                hint = '\n\n' + hint
                 messages[-1] = {**messages[-1], 'content': (
                     [*content, {'type': 'text', 'text': hint}] if isinstance(content, list) else content + hint)}
             

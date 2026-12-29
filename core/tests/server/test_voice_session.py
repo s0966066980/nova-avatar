@@ -154,12 +154,12 @@ class VoiceTurnSessionTests(unittest.IsolatedAsyncioTestCase):
         await session.close()
 
 
-    async def test_speech_turn_detects_chinese_or_english_in_any_conversation(self):
+    async def test_speech_turn_detects_chinese_english_or_the_conversation_language(self):
         segment = SimpleNamespace(
             audio=np.ones(1600, dtype=np.int16),
             sample_rate=16000,
         )
-        for locale in ("zh-TW", "en-US"):
+        for locale, language in (("zh-TW", "zh"), ("en-US", "en"), ("ja-JP", "ja"), ("ko-KR", "ko")):
             with self.subTest(locale=locale):
                 session, _, _ = make_session(segment)
                 session._conversation["locale"] = locale
@@ -172,7 +172,7 @@ class VoiceTurnSessionTests(unittest.IsolatedAsyncioTestCase):
                 # recognizer to the conversation locale garbles the other (Q24).
                 self.assertEqual(
                     session._stt.transcribe.call_args.args[1],
-                    TranscriptionOptions(language="auto"))
+                    TranscriptionOptions(language="auto", conversation_language=language))
                 await session.close()
 
     async def test_turn_exposes_first_audio_metric(self):

@@ -25,11 +25,17 @@ TTS_ENGINES = frozenset({"edgetts", "googletts"})
 TEST_TTS_ENGINES = frozenset({"fake"})
 # Every engine nova_tts.factory builds.
 CONFIGURABLE_TTS_ENGINES = TTS_ENGINES | TEST_TTS_ENGINES
-# Engines that speak en-US as well as zh-TW.
-ENGLISH_TTS_ENGINES = frozenset({"edgetts", "googletts"}) | TEST_TTS_ENGINES
+# Engines that speak every conversation language, not only zh-TW.
+MULTILINGUAL_TTS_ENGINES = frozenset({"edgetts", "googletts"}) | TEST_TTS_ENGINES
 DEFAULT_EDGE_VOICE = "zh-TW-HsiaoChenNeural"
 DEFAULT_GOOGLE_VOICE = "cmn-TW-Wavenet-A"
-DEFAULT_GOOGLE_EN_US_VOICE = "en-US-Standard-C"
+# The Google Cloud voice of each conversation language a profile starts with.
+DEFAULT_GOOGLE_VOICES = {
+    "zh-TW": DEFAULT_GOOGLE_VOICE,
+    "en-US": "en-US-Standard-C",
+    "ja-JP": "ja-JP-Standard-A",
+    "ko-KR": "ko-KR-Standard-A",
+}
 # The Edge voices every list of choices is built from (the console, the conversation
 # settings); the first one is the default.
 EDGE_TTS_ZH_TW_VOICES = (
@@ -42,20 +48,21 @@ EDGE_TTS_EN_US_VOICES = (
     {"id": "en-US-AriaNeural", "label": "Aria（美式女聲）"},
     {"id": "en-US-GuyNeural", "label": "Guy（美式男聲）"},
 )
-GOOGLE_TTS_ZH_TW_VOICES = (
-    {"id": "cmn-TW-Wavenet-A", "name": "cmn-TW-Wavenet-A", "gender": "female", "label": "台灣華語 WaveNet A（女聲）"},
-    {"id": "cmn-TW-Wavenet-B", "name": "cmn-TW-Wavenet-B", "gender": "male", "label": "台灣華語 WaveNet B（男聲）"},
-    {"id": "cmn-TW-Wavenet-C", "name": "cmn-TW-Wavenet-C", "gender": "male", "label": "台灣華語 WaveNet C（男聲）"},
-    {"id": "cmn-TW-Standard-A", "name": "cmn-TW-Standard-A", "gender": "female", "label": "台灣華語 Standard A（女聲）"},
-    {"id": "cmn-TW-Standard-B", "name": "cmn-TW-Standard-B", "gender": "male", "label": "台灣華語 Standard B（男聲）"},
-    {"id": "cmn-TW-Standard-C", "name": "cmn-TW-Standard-C", "gender": "male", "label": "台灣華語 Standard C（男聲）"},
+EDGE_TTS_JA_JP_VOICES = (
+    {"id": "ja-JP-NanamiNeural", "label": "Nanami（日語女聲）"},
+    {"id": "ja-JP-KeitaNeural", "label": "Keita（日語男聲）"},
 )
-GOOGLE_TTS_EN_US_VOICES = (
-    {"id": "en-US-Neural2-F", "label": "Neural2 F（美式女聲）"},
-    {"id": "en-US-Neural2-D", "label": "Neural2 D（美式男聲）"},
-    {"id": "en-US-Wavenet-F", "label": "WaveNet F（美式女聲）"},
-    {"id": "en-US-Wavenet-D", "label": "WaveNet D（美式男聲）"},
+EDGE_TTS_KO_KR_VOICES = (
+    {"id": "ko-KR-SunHiNeural", "label": "SunHi（韓語女聲）"},
+    {"id": "ko-KR-InJoonNeural", "label": "InJoon（韓語男聲）"},
+    {"id": "ko-KR-HyunsuMultilingualNeural", "label": "Hyunsu（韓語男聲）"},
 )
+EDGE_TTS_VOICES = {
+    "zh-TW": EDGE_TTS_ZH_TW_VOICES,
+    "en-US": EDGE_TTS_EN_US_VOICES,
+    "ja-JP": EDGE_TTS_JA_JP_VOICES,
+    "ko-KR": EDGE_TTS_KO_KR_VOICES,
+}
 # Settings of TTS engines removed over time; dropped from saved settings on load.
 REMOVED_TTS_FIELDS = ("mode", "language", "speaker", "instruct", "device",
                       "ref_text", "tts_server", "model")

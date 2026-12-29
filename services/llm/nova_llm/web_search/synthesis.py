@@ -166,6 +166,13 @@ def direct_quote(selection, locale):
     quote = selection['items'][0]['quote']
     if locale == 'en-US' and re.search(r'[\u3400-\u9fff]', quote):
         return None
+    # A verbatim quote is only spoken when it is in the conversation language.
+    if locale == 'ja-JP' and not re.search(r'[\u3040-\u30ff]', quote):
+        return None
+    if locale == 'ko-KR' and not re.search(r'[\uac00-\ud7a3]', quote):
+        return None
+    if locale == 'zh-TW' and re.search(r'[\u3040-\u30ff\uac00-\ud7a3]', quote):
+        return None
     if locale != 'en-US' and len(re.findall(r'[A-Za-z]+', quote)) > 4:
         return None
     return quote

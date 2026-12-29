@@ -7,8 +7,10 @@ from __future__ import annotations
 import base64
 from io import BytesIO
 import math
+from dataclasses import replace
 from typing import Any, Dict
 from nova_contracts.common import ServiceError
+from nova_contracts.locales import LOCALES
 from nova_contracts.stt import SttEngineSettings, SttService
 from nova_contracts.tts import (
     FragmentEnvelope,
@@ -155,19 +157,6 @@ STT_DEVICES = stt_section.DEVICES
 # The TTS engines are described by the TTS layer (nova_tts.config_section.ENGINE_META).
 TTS_ENGINE_META = tts_section.ENGINE_META
 
-
-EDGE_TTS_ZH_TW_VOICES = tuple(
-    {"id": voice["id"], "name": voice["name"], "gender": voice["gender"]}
-    for voice in tts_section.EDGE_CHINESE_VOICES
-)
-
-
-EDGE_TTS_ZH_TW_VOICE_IDS = frozenset(
-    voice["id"] for voice in EDGE_TTS_ZH_TW_VOICES
-)
-EDGE_TTS_EN_US_VOICE_IDS = frozenset(
-    voice["id"] for voice in tts_section.EDGE_ENGLISH_VOICES
-)
 MIN_SPEAKING_RATE = 0.25
 MAX_SPEAKING_RATE = 4.0
 
@@ -250,10 +239,9 @@ def speech_snapshot(config, *, tts: TtsService) -> Dict[str, Any]:
         # is the main role's, so there is no global voice to report.
         "tts": {
             "engines": _catalog(TTS_ENGINE_META),
-            "edge_voices": [dict(voice) for voice in EDGE_TTS_ZH_TW_VOICES],
-            "edge_english_voices": [dict(voice) for voice in tts_section.EDGE_ENGLISH_VOICES],
-            "google_voices": list(google_voices["zh-TW"]),
-            "google_english_voices": list(google_voices["en-US"]),
+            "edge_voices": {locale: [dict(voice) for voice in voices]
+                            for locale, voices in tts_section.EDGE_VOICES.items()},
+            "google_voices": {locale: list(google_voices[locale]) for locale in LOCALES},
             "google_voices_source": google_voices["source"],
             "google_tts_credentials": cred_status,
             "google_credentials_ready": bool(cred_status.get("ready", False)),
@@ -392,8 +380,8 @@ def _validate_google_voice_choice(
     locale: str,
     catalog: Dict[str, Any],
 ) -> None:
-    prefix = tts_section.GOOGLE_LOCALE_VOICE_PREFIXES.get(locale, "cmn-TW-")
-    locale_label = "美式英語" if locale == "en-US" else "台灣華語"
+    prefix = tts_section.GOOGLE_LOCALE_VOICE_PREFIXES[locale]
+    locale_label = LOCALES[locale].label
     if not tts_section.is_google_voice_for_locale(voice, locale):
         raise SettingsError(f"請選擇可用的 Google Cloud TTS {locale_label}聲線（{prefix}*）")
     known_ids = {item["id"] for item in catalog.get(locale, ())}
@@ -423,25 +411,23 @@ def validate_role_tts_settings(config, params: Dict[str, Any], *, retained_edge:
             f"{meta['label']} 依賴未安裝",
             extra={"missing_package": meta["module"]},
         )
+    saved = tts_section.conversation_voices(replace(config.tts, type=engine))
+    voices = {code: sources["ref_file"] if code == "zh-TW" else params.get(item.tts_field, saved[item.voice_key])
+              for code, item in LOCALES.items()}
     if _voice_source(engine) == tts_section.VOICE_SOURCE_GOOGLE:
         _require_google_credentials()
         _parse_google_speaking_rate(params.get("speaking_rate", config.tts.speaking_rate))
         catalog = tts_section.list_google_voices(refresh=False)
-        for voice, locale in (
-            (sources["ref_file"], "zh-TW"),
-            (params.get("voice_en_us", config.tts.voice_en_us), "en-US"),
-        ):
+        for locale, voice in voices.items():
             _validate_google_voice_choice(voice, locale=locale, catalog=catalog)
     elif _voice_source(engine) == tts_section.VOICE_SOURCE_EDGE:
         retained = retained_edge or {}
-        for key, voice, locale, label, known_ids in (
-            ("ref_file", sources["ref_file"], "zh-TW", "台灣華語", EDGE_TTS_ZH_TW_VOICE_IDS),
-            ("voice_en_us", params.get("voice_en_us", config.tts.voice_en_us), "en-US", "美式英語", EDGE_TTS_EN_US_VOICE_IDS),
-        ):
-            if not voice or voice in known_ids:
+        for locale, voice in voices.items():
+            item = LOCALES[locale]
+            if not voice or voice in {known["id"] for known in tts_section.EDGE_VOICES[locale]}:
                 continue
-            if voice != retained.get(key) or not tts_section.is_edge_voice_for_locale(voice, locale):
-                raise SettingsError(f"請選擇可用的 Edge TTS {label}聲線")
+            if voice != retained.get(item.tts_field) or not tts_section.is_edge_voice_for_locale(voice, locale):
+                raise SettingsError(f"請選擇可用的 Edge TTS {item.label}聲線")
 
 
 def _preview_tts(
@@ -482,8 +468,12 @@ PREVIEW_SECONDS = 5.0
 WORD_PREVIEW_SECONDS = 20.0
 
 
-PROFILE_PREVIEW_TEXT = "您好，歡迎光臨，很高興為您服務。"
-PROFILE_PREVIEW_TEXT_EN = "Hello, welcome! I am glad to assist you."
+PROFILE_PREVIEW_TEXTS = {
+    "zh-TW": "您好，歡迎光臨，很高興為您服務。",
+    "en-US": "Hello, welcome! I am glad to assist you.",
+    "ja-JP": "こんにちは、ようこそ。ご案内いたします。",
+    "ko-KR": "안녕하세요, 환영합니다. 무엇을 도와드릴까요?",
+}
 WORD_PREVIEW_TEXT = "我想說的是{0}這個詞。"
 
 
@@ -505,30 +495,27 @@ def preview_profile_voice(config, params: Dict[str, Any], *, tts: TtsService, wo
     if not _engine_available(meta):
         raise SettingsError(f"{meta['label']} 依賴未安裝", extra={"missing_package": meta["module"]})
     speaking_rate: float | None = None
-    preview_text = PROFILE_PREVIEW_TEXT
+    locale = None
     if _voice_source(engine) == tts_section.VOICE_SOURCE_EDGE:
         if not ref_file:
             raise SettingsError("請先填寫 Edge TTS 聲線")
-        if tts_section.is_edge_voice_for_locale(ref_file, "en-US"):
-            preview_text = PROFILE_PREVIEW_TEXT_EN
+        locale = tts_section.edge_voice_locale(ref_file)
     elif _voice_source(engine) == tts_section.VOICE_SOURCE_GOOGLE:
         _require_google_credentials()
         speaking_rate = _parse_google_speaking_rate(params.get("speaking_rate", 1.0))
         if not ref_file:
             raise SettingsError("請選擇 Google Cloud TTS 聲線")
-        locale = "en-US" if tts_section.is_google_en_us_voice(ref_file) else "zh-TW"
+        locale = tts_section.google_voice_locale(ref_file) or "zh-TW"
         catalog = tts_section.list_google_voices(refresh=False)
         _validate_google_voice_choice(
             ref_file, locale=locale, catalog=catalog
         )
-        if locale == "en-US":
-            preview_text = PROFILE_PREVIEW_TEXT_EN
     return _preview_tts(
         config,
         engine=engine,
         ref_file=ref_file,
         tts=tts,
-        text=preview_text if word is None else WORD_PREVIEW_TEXT.format(word.strip()),
+        text=PROFILE_PREVIEW_TEXTS[locale or "zh-TW"] if word is None else WORD_PREVIEW_TEXT.format(word.strip()),
         speaking_rate=speaking_rate,
         as_written=word is not None,
     )

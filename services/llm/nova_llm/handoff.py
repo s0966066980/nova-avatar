@@ -17,6 +17,7 @@ import re
 from threading import Lock
 
 from openai import OpenAI
+from nova_contracts.locales import foreign_language
 from nova_llm import cloud
 
 from nova_llm.llamacpp_protocol import thinking_request_fields
@@ -222,8 +223,9 @@ def route(config, question: str, members: list[RoleCandidate], context: HandoffC
             return result
     prompt = _prompt(members, current_id, now.date().isoformat(), confirmed, holder)
     locale = getattr(getattr(config, 'conversation', None), 'locale', 'zh-TW')
-    if locale == 'en-US':
-        prompt += '\nReturn clarification in English.'
+    language = foreign_language(locale)
+    if language:
+        prompt += f'\nReturn clarification in {language}.'
         if holder is not None:
             prompt += ' Use canonical Chinese county/town names only in location fields.'
     if explain:

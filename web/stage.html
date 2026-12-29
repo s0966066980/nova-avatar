@@ -427,11 +427,11 @@ See LICENSE and NOTICE.
 
     <div id="conversationComposer"></div>
     <div id="stageWebSources"></div>
-    <div id="stageLanguage" class="stage-language" hidden><select id="stageLocale" aria-label="舞台語系"><option value="zh-TW">繁體中文</option><option value="en-US">English</option></select><span id="languageStatus" class="stage-language-status" role="status" aria-live="polite"></span></div>
+    <div id="stageLanguage" class="stage-language" hidden><select id="stageLocale" aria-label="舞台語系"><option value="zh-TW" lang="zh-TW">繁體中文</option><option value="en-US" lang="en-US">English</option><option value="ja-JP" lang="ja-JP">日本語</option><option value="ko-KR" lang="ko-KR">한국어</option></select><span id="languageStatus" class="stage-language-status" role="status" aria-live="polite"></span></div>
     <div class="veil" id="veil">
       <h1 id="veilTitle">數字人舞台</h1>
       <p id="veilText">點擊進入，瀏覽器會詢問麥克風權限。</p>
-      <div id="entryLanguages" class="entry-languages"><button class="btn" type="button" data-locale="zh-TW">繁體中文</button><button class="btn" type="button" data-locale="en-US">English</button></div>
+      <div id="entryLanguages" class="entry-languages"><button class="btn" type="button" data-locale="zh-TW" lang="zh-TW">繁體中文</button><button class="btn" type="button" data-locale="en-US" lang="en-US">English</button><button class="btn" type="button" data-locale="ja-JP" lang="ja-JP">日本語</button><button class="btn" type="button" data-locale="ko-KR" lang="ko-KR">한국어</button></div>
       <button class="btn" id="veilBtn" hidden>進入</button>
       <button class="btn ghost" id="veilAlt" hidden>開啟控制台</button>
     </div>
@@ -444,7 +444,7 @@ import ConversationComposer from '/src/components/ConversationComposer.vue';
 import WebSearchSources from '/src/components/WebSearchSources.vue';
 import { webSearchState, receiveWebSearch } from '/src/webSearchState.js';
 import { composerSettings } from '/src/conversationAttachments.js';
-import { stageText, stageItemCount } from '/src/stage/stageLocale.js';
+import { stageLocaleOf, stageText, stageItemCount } from '/src/stage/stageLocale.js';
 import { canRoleInput, canRoleReturn } from '/src/roles/roleState.js';
 import {
   DEFAULT_STAGE_CAPTION_MAX_CHARS,
@@ -503,13 +503,13 @@ import {
   const languageSelect=$('stageLocale'), languageStatus=$('languageStatus'), entryLanguages=$('entryLanguages');
   const t = text => stageText(text, stageLocale);
   function applyLocale(locale){
-    stageLocale = locale === 'en-US' ? 'en-US' : 'zh-TW';
+    stageLocale = stageLocaleOf(locale);
     webLocale.value = stageLocale;
     composerState.locale=stageLocale;
     languageSelect.value = stageLocale;
     document.documentElement?.setAttribute('lang', stageLocale);
     document.title = `${t('數字人舞台')} · Nova Avatar`;
-    languageSelect.setAttribute('aria-label', stageLocale === 'en-US' ? 'Stage language' : '舞台語系');
+    languageSelect.setAttribute('aria-label', t('舞台語系'));
     mic.setAttribute('aria-label', t('收音'));
     board.setAttribute('aria-label', t('回答看板'));
     hideBoardBtn.setAttribute('aria-label', t('關閉看板'));
@@ -1111,7 +1111,7 @@ import {
       await sender.replaceTrack(stream.getAudioTracks()[0]);
       micStream=stream; autoPaused=false;
       setCapture(autoMode); setMode(); refreshAffordance();
-    }catch{showSaid(stageLocale === 'en-US' ? 'Microphone unavailable. Text and attachments are still available.' : '無法啟用麥克風，仍可使用文字與附件。');}
+    }catch{showSaid(t('無法啟用麥克風，仍可使用文字與附件。'));}
     finally{microphoneRequest=null;}
   }
   mic.addEventListener('pointerdown', (e) => {

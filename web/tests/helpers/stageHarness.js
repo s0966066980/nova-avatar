@@ -4,7 +4,7 @@
 import { webSearchState, receiveWebSearch } from '../../src/webSearchState.js'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
-import { stageText, stageItemCount } from '../../src/stage/stageLocale.js'
+import { stageLocaleOf, stageText, stageItemCount } from '../../src/stage/stageLocale.js'
 import { composerSettings } from '../../src/conversationAttachments.js'
 import { stageErrorMessage } from '../../src/stage/stageErrorMessage.js'
 import { canRoleInput, canRoleReturn } from '../../src/roles/roleState.js'
@@ -94,7 +94,7 @@ export function stageHarness({
   } })
   const stream = { getAudioTracks: () => [track], getTracks: () => [track] }
   const context = {
-    stageText, stageItemCount, composerSettings, webSearchState, receiveWebSearch,
+    stageLocaleOf, stageText, stageItemCount, composerSettings, webSearchState, receiveWebSearch,
     WebSearchSources: {},
     createSurround: () => showSurround,
     reactive: value => value, createApp: () => ({ mount() {} }), h: () => null,
