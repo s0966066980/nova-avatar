@@ -137,7 +137,7 @@ See LICENSE and NOTICE.
               <button class="chip-item board-chip" @click="quickSend('請整理 Nova Avatar 三大核心技術優勢並輸出看板')">
                 <i class="bi bi-layout-text-sidebar" aria-hidden="true"></i> {{ t('核心技術優勢 (BOARD)') }}
               </button>
-              <button class="chip-item board-chip" @click="quickSend('請列出系統安裝部署四步驟')">
+              <button class="chip-item board-chip" @click="quickSend('請用看板列出系統安裝部署四步驟')">
                 <i class="bi bi-layout-text-sidebar" aria-hidden="true"></i> {{ t('部署步驟 (BOARD)') }}
               </button>
               <button class="chip-item" @click="quickSend('你好！請簡短自我介紹')">

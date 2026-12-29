@@ -150,6 +150,7 @@ class OpenAILLM(BaseLLM):
                 board_cfg = getattr(llm_cfg, "board", None)
                 grammar = auto_reply_grammar(
                     system_prompt, max_items=getattr(board_cfg, "max_items", 8),
+                    board_only=getattr(message, "board_only", False),
                 )
                 if grammar:
                     # The protocol is system-owned; stale custom grammars must

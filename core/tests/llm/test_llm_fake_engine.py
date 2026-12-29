@@ -35,7 +35,10 @@ from nova_llm.adapter import InProcessLlmService
 from nova_llm.config_section import llm_session, reply_rules
 from nova_llm.engines import ENGINES, FakeLLM, OpenAILLM
 from nova_llm.engines.fake import answer_chunks
+from nova_llm.prompts import compose_system_prompt
+from nova_llm.reply_contract import auto_reply_grammar, simple_answer_needs_board
 from nova_llm.request_context import RequestQuestion, with_activation_rule
+from nova_llm.router import ReplyMode
 
 pytestmark = pytest.mark.llm
 
@@ -261,5 +264,100 @@ def test_the_activation_rule_precedes_web_instructions_and_keeps_the_web_flag():
 
     asked = with_activation_rule(question, "規則")
 
-    assert asked.request_instructions == "[看板啟用規則]\n規則\n\n網頁資料"
+    rule, web = asked.request_instructions.split("\n\n")
+    assert "看板啟用規則" in rule and "\n規則\n" in rule and web == "網頁資料"
+    assert rule.endswith("\n問題")  # otherwise small talk is answered by reciting the Rule
     assert asked.web_evidence is True
+
+
+PROMISE = "安裝通常有幾個步驟。我會用看板詳細說明。"
+BOARD_REPLY = ('[[MODE:BOARD]]\n[[SPEECH]]\n不可播出的第二次口語。\n[[BOARD_JSON]]\n'
+               '{"title":"安裝","items":[{"title":"準備","content":"確認環境。"},'
+               '{"title":"安裝","content":"執行安裝。"}]}\n[[END]]')
+
+
+def _follow_up_service(spoken, second=BOARD_REPLY):
+    asked = []
+
+    def chunks(message):
+        asked.append(message)
+        if not getattr(message, "board_only", False):
+            yield from answer_chunks(spoken)
+        elif isinstance(second, Exception):
+            raise second
+        else:
+            yield second
+
+    return InProcessLlmService(create_engine=lambda **options: FakeLLM(chunks=chunks, **options)), asked
+
+
+def test_a_simple_answer_that_announces_a_board_gets_one_after_its_speech():
+    service, asked = _follow_up_service(PROMISE)
+
+    events = list(service.reply(_request(**FULL)))
+
+    kinds = [type(event) for event in events]
+    assert "".join(event.text for event in events if isinstance(event, SpokenDelta)).strip() == PROMISE
+    assert kinds.index(SpeechEnd) < kinds.index(BoardStart)
+    assert [item.title for item in next(e for e in events if isinstance(e, Board)).items] == ["準備", "安裝"]
+    assert [event.mode for event in events if isinstance(event, ReplyModeChosen)] == ["simple", "board"]
+    sequences = [event.llm_sequence for event in events if isinstance(event, ModelChunk)]
+    assert sequences == sorted(set(sequences))  # the core's chunk guard can still fence the turn
+    assert events[-1].spoken == PROMISE
+    assert len(asked) == 2 and str(asked[1]) == "嗨" and PROMISE in asked[1].request_instructions
+
+
+def test_an_answer_the_model_wrote_in_simplified_chinese_is_recognised_too():
+    service, asked = _follow_up_service("系统安装主要包含以下四个步骤。")
+
+    events = list(service.reply(_request(**FULL)))
+
+    assert len(asked) == 2 and any(isinstance(event, Board) for event in events)
+
+
+def test_a_failed_board_follow_up_keeps_the_spoken_answer():
+    service, _ = _follow_up_service(PROMISE, RuntimeError("down"))
+
+    events = list(service.reply(_request(**FULL)))
+
+    assert events[-1].spoken == PROMISE
+    assert not any(isinstance(event, Board) for event in events)
+
+
+@pytest.mark.parametrize("fields, spoken", [
+    (FULL, "目前沒有這項資料。"),
+    ({**FULL, "report_board": False}, PROMISE),
+    ({**FULL, "reply_mode": "simple"}, PROMISE),
+])
+def test_no_board_follow_up_when_none_is_missing_or_wanted(fields, spoken):
+    service, asked = _follow_up_service(spoken)
+
+    list(service.reply(_request(**fields)))
+
+    assert len(asked) == 1
+
+
+@pytest.mark.parametrize("question, spoken, needed", [
+    ("怎麼安裝", "具體步驟請看看板。", True),
+    ("怎麼安裝", "我把步驟整理在看板裡。", True),
+    ("怎麼安裝", "系統安裝部署的步驟我整理如下。", True),
+    ("怎麼安裝", "系統安裝部署主要包含以下幾個步驟。", True),
+    ("怎麼安裝", "系統安裝部署的步驟我整理給您。", True),
+    ("怎麼安裝", "先準備環境，接著安裝軟體，最後測試運作。", True),
+    ("怎麼安裝", "首先是準備環境，接著是安裝軟體，然後再測試。", True),
+    ("how to install", "The steps are on the board.", True),
+    ("不要用看板，怎麼安裝", "先準備環境，接著安裝軟體，最後測試運作。", False),
+    ("怎麼安裝", "這題不需要用看板。", False),
+    ("怎麼安裝", "請告訴我您想安裝哪一種系統。", False),
+    ("看板是什麼", "看板是顯示重點的區域。", False),
+    ("怎麼安裝", "", False),
+])
+def test_only_the_answers_own_words_call_for_a_board(question, spoken, needed):
+    assert simple_answer_needs_board(question, spoken) is needed
+
+
+def test_the_follow_up_grammar_allows_only_a_board():
+    prompt = compose_system_prompt("角色", reply_mode=ReplyMode.AUTO)
+
+    assert auto_reply_grammar(prompt, max_items=4, board_only=True).startswith("root ::= board\n")
+    assert auto_reply_grammar(prompt, max_items=4).startswith("root ::= (simple | board)\n")

@@ -29,6 +29,31 @@ def guard_board_summary(text: str, *, locale: str = "zh-TW") -> str:
         return "具體內容已整理在看板，請參考各項說明與必要的注意事項。"
     return text
 
+
+_NO_BOARD_REQUEST = re.compile(
+    r"(?:不要|不用|不必|不需要|無需|別)[^，。！？,.!?]{0,6}看板|\b(?:no|without|don't|do not)\b[^,.!?]{0,20}\bboard\b",
+    re.IGNORECASE)
+_BOARD_DENIED = re.compile(
+    r"(?:不|沒|無法|無需)[^，。！？]{0,6}看板|\b(?:no|not|without)\b[^.!?]{0,20}\bboard\b", re.IGNORECASE)
+_BOARD_PROMISE = re.compile(
+    r"(?:用|在|到|於|成|看|照|閱|考|查看)(?:下方|以下|這個|這份)?(?:的)?看板"
+    r"|(?:如下|整理(?:給[您你]看?|一下)|以下(?:是)?(?:這)?(?:幾|[一二三四五六七八九十兩\d]+)個[^，。！？]{0,8})[。！]?$"
+    r"|\b(?:on|see|check|using|to) the board\b", re.IGNORECASE)
+_RECITED_STEPS = re.compile(r"首先.*(?:其次|接著|然後)", re.DOTALL)
+
+
+def simple_answer_needs_board(question: str, spoken: str) -> bool:
+    """Whether a finished SIMPLE answer points at a missing board or recites a list.
+
+    The model names its mode before it writes the answer, so it can choose SIMPLE
+    and then announce a board. Only its own words are judged, never the topic.
+    """
+    if not spoken.strip() or _NO_BOARD_REQUEST.search(question) or _BOARD_DENIED.search(spoken):
+        return False
+    return bool(_BOARD_PROMISE.search(spoken.strip()) or _RECITED_STEPS.search(spoken)
+                or guard_board_summary(spoken) != spoken)
+
+
 # The first playable fragment waits for a complete sentence (ADR 0007), so a
 # short opening sentence is what lets speech start early (issue 08). Board
 # speech is exempt (user decision 2026-10-30): it follows the saved speech
@@ -97,7 +122,7 @@ SIMPLE 的完整格式（結束後不可再輸出看板）：
 """ + AUTO_BOARD_SCHEMA_PROMPT
 
 
-def auto_reply_grammar(system_prompt: str, *, max_items: int) -> str | None:
+def auto_reply_grammar(system_prompt: str, *, max_items: int, board_only: bool = False) -> str | None:
     """Constrain AUTO syntax for llama.cpp.
 
     Providers without GBNF support still receive the identical system prompt.
@@ -106,7 +131,7 @@ def auto_reply_grammar(system_prompt: str, *, max_items: int) -> str | None:
     if AUTO_MODE_PROMPT not in system_prompt:
         return None
     count = max(1, min(12, int(max_items))) - 1
-    return 'root ::= (simple | board)\n' + r'''simple ::= "[[MODE:SIMPLE]]\n[[SPEECH]]\n" speech "\n[[END]]"
+    return f'root ::= {"board" if board_only else "(simple | board)"}\n' + r'''simple ::= "[[MODE:SIMPLE]]\n[[SPEECH]]\n" speech "\n[[END]]"
 board ::= "[[MODE:BOARD]]\n[[SPEECH]]\n" board-speech "\n[[BOARD_JSON]]\n" board-json "\n[[END]]"
 speech ::= [^\n\r\[\]{}<>`#*|]+
 board-speech ::= [^\n\r\[\]{}<>`#*|:：、。！？.!?]+ [。！？.!?]

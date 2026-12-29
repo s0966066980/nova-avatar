@@ -26,7 +26,9 @@ from nova_contracts.llm import (
 )
 from nova_llm.prompts import compose_system_prompt
 from nova_llm.identity_policy import IdentityPolicy
+from nova_llm.reply_contract import simple_answer_needs_board
 from nova_llm.reply_events import review_context, visible_text_normalizer
+from nova_llm.request_context import board_follow_up
 from nova_llm.response_protocol import (
     BoardItem,
     BoardPayload,
@@ -269,14 +271,17 @@ class BaseLLM(ABC):
             logger.info("Reply mode chosen turn=%s mode=%s", turn_id, ReplyMode(mode).value)
             pending.append(ReplyModeChosen(mode=ReplyMode(mode).value))
 
-        parser = ResponseProtocolParser(
-            mode=norm_mode,
-            max_items=max_items,
-            on_mode=queue_mode if report_mode else None,
-            on_board_item=queue_board_item if incremental_board else None,
-            guard_board_speech=True,
-            output_locale=output_locale,
-        )
+        def new_parser() -> ResponseProtocolParser:
+            return ResponseProtocolParser(
+                mode=norm_mode,
+                max_items=max_items,
+                on_mode=queue_mode if report_mode else None,
+                on_board_item=queue_board_item if incremental_board else None,
+                guard_board_speech=True,
+                output_locale=output_locale,
+            )
+
+        parser = new_parser()
         web_max_chars = None
         if getattr(message, 'web_evidence', False):
             web_max_chars = resp_chars or DEFAULT_RESPONSE_MAX_CHARS
@@ -370,6 +375,32 @@ class BaseLLM(ABC):
                     unplayed_speech += text
         if stream_speech:
             yield SpeechEnd()
+        if (norm_mode == ReplyMode.AUTO and parser.mode == ReplyMode.SIMPLE and report_board
+                and not identity_policy.refuse_request
+                and simple_answer_needs_board(str(message), normalize_visible_text(parser.speech_text))):
+            # The speech is already complete and playing; only the board is missing.
+            logger.info("Board follow-up started turn=%s", turn_id)
+            follow_up = new_parser()
+            chunks = None
+            try:
+                # Without the pending transaction: this question is not a second visitor turn.
+                chunks = self.chat_stream(board_follow_up(message, parser.speech_text),
+                                          system_prompt=composed_system_prompt)
+                for sequence, chunk in enumerate(chunks, start=sequence + 1):
+                    yield ModelChunk(llm_sequence=sequence)
+                    follow_up.feed(chunk)
+                    yield from pending
+                    pending.clear()
+                _, board_payload = follow_up.flush()
+                yield from pending
+                pending.clear()
+            except Exception as exc:
+                # The spoken answer stands on its own.
+                logger.warning("Board follow-up failed turn=%s: %s", turn_id, type(exc).__name__)
+            finally:
+                close = getattr(chunks, 'close', None)
+                if callable(close):
+                    close()
         if isinstance(board_payload, BoardPayload) and report_board:
             board = normalize_board(board_payload)
             yield Board(
