@@ -49,6 +49,7 @@ def test_validation_trims_rules_and_refuses_unusable_ones():
     assert validate_pronunciations([{"source": " 主播 ", "spoken": "主擘"}]) == [{"source": "主播", "spoken": "主擘"}]
     for bad, message in [
         (None, "格式"), ([{"source": "主播"}], "格式"), ([{"source": "主播", "spoken": 1}], "格式"),
+        ([{"source": "a\ud800", "spoken": "b"}], "格式"), ([{"source": "a", "spoken": "b\udfff"}], "格式"),
         ([{"source": " ", "spoken": "主擘"}], "可唸"), ([{"source": "主播", "spoken": "**"}], "可唸"),
         ([{"source": "主播", "spoken": "主播"}], "相同"),
         ([{"source": "AI", "spoken": "欸"}, {"source": "ai", "spoken": "愛"}], "重複"),

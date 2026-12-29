@@ -32,7 +32,7 @@ def test_rules_are_saved_applied_at_once_and_loaded_at_the_next_start(tmp_path, 
             put = lambda body: client.put("/api/speech/pronunciations", headers=same_origin(client), json=body)
             saved = await put({"pronunciations": RULES})
             assert (saved.status, (await saved.json())["data"]) == (200, {"pronunciations": RULES})
-            for body in ({}, [], {"pronunciations": [{"source": "主播", "spoken": "主播"}]}):
+            for body in ({}, [], {"pronunciations": [{"source": "a\ud800", "spoken": "b"}]}, {"pronunciations": [{"source": "主播", "spoken": "主播"}]}):
                 assert (await put(body)).status == 400
 
     asyncio.run(run())

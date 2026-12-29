@@ -320,11 +320,13 @@ def apply_pronunciations(config, params: Any, *, tts: TtsService) -> Dict[str, A
     previous = config.pronunciations
     config.pronunciations = rules
     try:
+        # Built first: rules the TTS layer refuses must never reach the saved file.
+        settings = tts_section.engine_settings(config)
         shared.persist_runtime_overrides(config)
     except Exception:
         config.pronunciations = previous
         raise
-    tts.apply_engine(tts_section.engine_settings(config))
+    tts.apply_engine(settings)
     return {"pronunciations": pronunciations_snapshot(config)}
 
 

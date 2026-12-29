@@ -248,6 +248,11 @@ def validate_pronunciations(rules: Any) -> list[dict[str, str]]:
         if not isinstance(rule, dict) or not all(isinstance(rule.get(key), str) for key in ("source", "spoken")):
             raise ValueError("發音替換格式不正確")
         source, spoken = rule["source"].strip(), rule["spoken"].strip()
+        try:
+            (source + spoken).encode("utf-8")
+        except UnicodeEncodeError:
+            # A lone surrogate survives YAML but not the contract, so it would stop the next start.
+            raise ValueError("發音替換格式不正確") from None
         # A replacement with nothing to say would leave its fragment without audio.
         if not all(any(char.isalnum() for char in value) for value in (source, spoken)):
             raise ValueError("發音替換的原文與替代寫法都要填寫可唸的文字")
