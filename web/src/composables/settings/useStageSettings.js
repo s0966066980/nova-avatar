@@ -114,9 +114,9 @@ const stageDirty = computed(() => (
     selectedBoardStyle.value !== (runtime.stage.board_style || 'glass') ||
     Number(selectedBoardWidth.value) !== Number(runtime.stage.board_width || 252) ||
     Number(selectedBoardHeight.value) !== Number(runtime.stage.board_height || 300) ||
-    Number(selectedBoardTransparency.value) !== Number(runtime.stage.board_transparency || 28) ||
-    Number(selectedBoardX.value) !== Number(runtime.stage.board_x || 100) ||
-    Number(selectedBoardY.value) !== Number(runtime.stage.board_y || 0) ||
+    Number(selectedBoardTransparency.value) !== Number(runtime.stage.board_transparency ?? 28) ||
+    Number(selectedBoardX.value) !== Number(runtime.stage.board_x ?? 100) ||
+    Number(selectedBoardY.value) !== Number(runtime.stage.board_y ?? 0) ||
     selectedBoardPreset.value !== (runtime.stage.board_preset || 'tr') ||
     Boolean(selectedBoardPreview.value) !== Boolean(runtime.stage.board_preview) ||
     Number(selectedBoardOpenX.value) !== Number(runtime.stage.board_open_x ?? 50) ||

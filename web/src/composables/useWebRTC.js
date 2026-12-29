@@ -68,7 +68,8 @@ export function useWebRTC(options = {}) {
     reconnectTimer = setTimeout(async () => {
       reconnectTimer = null
       if (!shouldReconnect) return
-      if (!(await avatarIsReady())) { scheduleReconnect(); return }
+      if (!(await avatarIsReady())) { if (shouldReconnect) scheduleReconnect(); return }
+      if (!shouldReconnect) return
       try {
         await startPlay(lastStunServer, captureRequested)
       } catch (error) {
@@ -314,6 +315,7 @@ export function useWebRTC(options = {}) {
     microphoneStream?.getTracks().forEach((track) => track.stop())
     microphoneStream = null
     sessionIdValue = 0
+    boardDisplayReceipts.clear()
     onSessionId?.(0)
     const video = document.getElementById('video')
     if (video) {
@@ -330,6 +332,11 @@ export function useWebRTC(options = {}) {
     disposeConnection(true)
   }
 
+  function cleanup() {
+    stopPlay()
+    globalThis.removeEventListener?.('pagehide', stopPlay)
+  }
+
   // Vue unmount does not run when an entire browser tab is closed/refreshed.
   globalThis.addEventListener?.('pagehide', stopPlay)
 
@@ -337,6 +344,7 @@ export function useWebRTC(options = {}) {
     clientId,
     startPlay,
     stopPlay,
+    cleanup,
     resumePlayback,
     setCaptureEnabled,
     getCaptureRequested: () => captureRequested,

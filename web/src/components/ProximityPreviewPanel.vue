@@ -56,6 +56,7 @@ const triggerDistanceM = ref(0.5)
 const previewUrl = ref('')
 const imageMissing = ref(false)
 let pollTimer = null
+let polling = false
 
 const badgeClass = computed(() => {
   if (!enabled.value) return 'idle'
@@ -87,6 +88,8 @@ const emptyReason = computed(() => {
 })
 
 async function pollProximity() {
+  if (polling) return
+  polling = true
   try {
     const res = await fetch('/api/proximity')
     const json = await res.json()
@@ -107,6 +110,8 @@ async function pollProximity() {
     }
   } catch {
     // keep polling quietly while panel is open
+  } finally {
+    polling = false
   }
 }
 
