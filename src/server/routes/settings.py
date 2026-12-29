@@ -85,8 +85,39 @@ def _json(payload: dict, status: int = 200) -> web.Response:
     )
 
 
+MAX_IMPORT_VIDEO_BYTES = 2 * 1024**3
+
+
 def _active_session_count() -> int:
-    return sum(1 for stream in state.avatar_streams.values() if stream is not None)
+    return len(state.avatar_streams)
+
+
+def _cleanup_upload(video_path: Path | None) -> None:
+    if video_path is None:
+        return
+    try:
+        if video_path.exists():
+            video_path.unlink()
+        parent = video_path.parent
+        if parent.is_dir() and parent.parent == uploads_dir() and not any(parent.iterdir()):
+            parent.rmdir()
+    except OSError:
+        pass
+
+
+def _open_local_path_dialog(kind: str) -> str:
+    import tkinter as tk
+    from tkinter import filedialog
+
+    root = tk.Tk()
+    root.withdraw()
+    root.attributes("-topmost", True)
+    try:
+        return filedialog.askdirectory() if kind == "directory" else filedialog.askopenfilename(
+            filetypes=[("Audio files", "*.wav *.mp3 *.flac *.m4a *.ogg"), ("All files", "*")]
+        )
+    finally:
+        root.destroy()
 
 
 async def get_settings(request):
@@ -273,9 +304,8 @@ async def upload_background(request):
                 size += len(chunk)
                 if size > MAX_BACKGROUND_BYTES:
                     return _json({"code": -1, "msg": "背景檔案不可超過 100 MB"}, status=413)
-                handle.write(chunk)
-        loop = asyncio.get_running_loop()
-        result = await loop.run_in_executor(None, add_background, temporary, original_name)
+                await asyncio.to_thread(handle.write, chunk)
+        result = await asyncio.to_thread(add_background, temporary, original_name)
         return _json({"code": 0, "msg": "ok", "data": result})
     except SceneError as exc:
         return _json({"code": -1, "msg": str(exc)}, status=400)
@@ -443,15 +473,7 @@ async def pick_speech_path(request):
         )
     try:
         kind = (await request.json()).get("kind", "file")
-        import tkinter as tk
-        from tkinter import filedialog
-        root = tk.Tk()
-        root.withdraw()
-        root.attributes("-topmost", True)
-        path = filedialog.askdirectory() if kind == "directory" else filedialog.askopenfilename(
-            filetypes=[("Audio files", "*.wav *.mp3 *.flac *.m4a *.ogg"), ("All files", "*")]
-        )
-        root.destroy()
+        path = await asyncio.to_thread(_open_local_path_dialog, kind)
         return _json({"code": 0, "msg": "ok", "data": {"path": path}})
     except Exception as exc:
         return _json({"code": -1, "msg": f"無法開啟本機檔案選擇器：{exc}"}, status=500)
@@ -463,7 +485,8 @@ async def set_avatar(request):
         return _json({"code": -1, "msg": "服務尚未就緒"}, status=503)
     try:
         params = await request.json()
-        result = apply_avatar(
+        result = await asyncio.to_thread(
+            apply_avatar,
             state.config,
             params.get("type", ""),
             params.get("avatar_id", ""),
@@ -702,6 +725,8 @@ async def delete_archived_avatar_permanently(request):
 async def import_avatar(request):
     if not state.config:
         return _json({"code": -1, "msg": "服務尚未就緒"}, status=503)
+    video_path = None
+    job_started = False
     try:
         reader = await request.multipart()
         engine = ""
@@ -710,7 +735,6 @@ async def import_avatar(request):
         green_screen = False
         face_detector = S3FD
         quality = None
-        video_path = None
         original_name = "upload.mp4"
 
         while True:
@@ -746,12 +770,19 @@ async def import_avatar(request):
                 dest_dir = uploads_dir() / uuid4_name()
                 dest_dir.mkdir(parents=True, exist_ok=True)
                 video_path = dest_dir / f"source{suffix}"
+                size = 0
                 with video_path.open("wb") as handle:
                     while True:
-                        chunk = await part.read_chunk()
+                        chunk = await part.read_chunk(1024 * 1024)
                         if not chunk:
                             break
-                        handle.write(chunk)
+                        size += len(chunk)
+                        if size > MAX_IMPORT_VIDEO_BYTES:
+                            return _json(
+                                {"code": -1, "msg": "匯入影片超過大小限制（最大 2 GB）"},
+                                status=413,
+                            )
+                        await asyncio.to_thread(handle.write, chunk)
 
         if video_path is None or not video_path.is_file() or video_path.stat().st_size == 0:
             return _json({"code": -1, "msg": "請選擇要匯入的影片"}, status=400)
@@ -772,12 +803,16 @@ async def import_avatar(request):
             green_screen=green_screen,
             face_detector=face_detector,
         )
+        job_started = True
         return _json({"code": 0, "msg": "ok", "data": job.to_dict()})
     except SettingsError as exc:
         return _json({"code": -1, "msg": exc.message, **exc.extra}, status=exc.status)
     except Exception as exc:
         logger.exception("匯入數字人失敗")
         return _json({"code": -1, "msg": str(exc)}, status=500)
+    finally:
+        if not job_started:
+            await asyncio.to_thread(_cleanup_upload, video_path)
 
 
 async def import_avatar_status(request):

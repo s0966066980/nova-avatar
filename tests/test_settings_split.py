@@ -79,3 +79,100 @@ def test_facade_patch_propagates_to_stage_persist() -> None:
     with patch("src.server.runtime_settings.persist_runtime_overrides") as persist_mock:
         runtime_settings.apply_stage_settings(cfg, {"welcome_text": "歡迎使用 Nova Avatar"})
     persist_mock.assert_called_once_with(cfg)
+
+
+def test_stage_settings_atomic_on_validation_and_persist_failure(monkeypatch) -> None:
+    import pytest
+    from src.config.schema import Config
+    from src.server.runtime_settings import SettingsError
+    from src.server.settings import stage as stage_settings
+
+    cfg = Config()
+    cfg.stage.caption_max_chars = 120
+    cfg.stage.board_style = "glass"
+
+    with pytest.raises(SettingsError):
+        stage_settings.apply_stage_settings(
+            cfg,
+            {"caption_max_chars": 200, "board_style": "invalid-style"},
+        )
+    assert cfg.stage.caption_max_chars == 120
+
+    monkeypatch.setattr(
+        stage_settings,
+        "persist_overrides",
+        lambda _c: (_ for _ in ()).throw(OSError("disk full")),
+    )
+    with pytest.raises(OSError, match="disk full"):
+        stage_settings.apply_stage_settings(cfg, {"caption_max_chars": 200})
+    assert cfg.stage.caption_max_chars == 120
+
+
+def test_active_session_count_and_import_avatar_cleanup(tmp_path, monkeypatch) -> None:
+    import asyncio
+    from io import BytesIO
+    from aiohttp import FormData, web
+    from aiohttp.test_utils import TestClient, TestServer
+    from src.config.schema import Config
+    from src.server import import_jobs
+    from src.server.routes import settings as settings_routes
+    from src.server.runtime_settings import SettingsError
+    from src.server.state import state
+
+    monkeypatch.setattr(state, "avatar_streams", {1: None, 2: object()}, raising=False)
+    assert settings_routes._active_session_count() == 2
+
+    assert not hasattr(import_jobs, "_LOCK")
+    video = tmp_path / "source.mp4"
+    video.write_bytes(b"data")
+    assert import_jobs._WORKER_LOCK.acquire(blocking=False)
+    try:
+        try:
+            import_jobs.start_import_job(
+                engine="musetalk",
+                video_path=video,
+                original_name="source.mp4",
+                avatar_id="test_avatar",
+            )
+            raise AssertionError("expected SettingsError")
+        except SettingsError as exc:
+            assert exc.status == 409
+    finally:
+        import_jobs._WORKER_LOCK.release()
+
+    cfg = Config()
+    monkeypatch.setattr(state, "config", cfg, raising=False)
+    monkeypatch.setattr(state, "avatar_streams", {}, raising=False)
+    monkeypatch.setattr(settings_routes, "uploads_dir", lambda: tmp_path / "uploads")
+    monkeypatch.setattr(settings_routes, "MAX_IMPORT_VIDEO_BYTES", 10)
+
+    async def run():
+        app = web.Application()
+        app.router.add_post("/api/avatars/import", settings_routes.import_avatar)
+        async with TestClient(TestServer(app)) as client:
+            form = FormData()
+            form.add_field("type", "musetalk")
+            form.add_field("video", BytesIO(b"x" * 20), filename="big.mp4", content_type="video/mp4")
+            resp = await client.post("/api/avatars/import", data=form)
+            assert resp.status == 413
+
+        leftovers = list((tmp_path / "uploads").rglob("*")) if (tmp_path / "uploads").exists() else []
+        assert leftovers == []
+
+        monkeypatch.setattr(settings_routes, "MAX_IMPORT_VIDEO_BYTES", 1024)
+        monkeypatch.setattr(
+            settings_routes,
+            "start_import_job",
+            lambda **_k: (_ for _ in ()).throw(SettingsError("busy", status=409)),
+        )
+        async with TestClient(TestServer(app)) as client:
+            form = FormData()
+            form.add_field("type", "musetalk")
+            form.add_field("video", BytesIO(b"okdata"), filename="ok.mp4", content_type="video/mp4")
+            resp = await client.post("/api/avatars/import", data=form)
+            assert resp.status == 409
+
+        leftovers = list((tmp_path / "uploads").rglob("*")) if (tmp_path / "uploads").exists() else []
+        assert leftovers == []
+
+    asyncio.run(run())

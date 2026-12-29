@@ -298,18 +298,34 @@ def fail_playback_turn(
     cancel_extra = {"error_code": error_code} if error_code else {}
     session._emit("turn_cancelled", turn_id=turn_id, reason=reason, **cancel_extra)
     session._emit("state", state="error", error=(error_code or reason), turn_id=turn_id)
+    try:
+        current_task = asyncio.current_task()
+    except RuntimeError:
+        current_task = None
+    for attr in ("_turn_task", "_tail_task"):
+        task = getattr(session, attr, None)
+        if task is not None and task is not current_task and not task.done():
+            task.cancel()
+        if attr == "_turn_task" or hasattr(session, attr):
+            setattr(session, attr, None)
     session._turn_id = None
-    session._turn_task = None
     session._refresh_gate()
 
 
 async def finish_tail_guard(session) -> None:
     """Commit completed turn, wait for tail guard, and reopen microphone gate."""
-    session._emit("state", state="tail_guard", turn_id=session._turn_id)
-    session._commit_history("completed")
-    session._emit_turn_metrics("completed")
+    turn_id = session._turn_id
+    generation = session._generation
+    session._emit("state", state="tail_guard", turn_id=turn_id)
+    session._commit_history("completed", turn_id=turn_id)
+    session._emit_turn_metrics("completed", turn_id=turn_id)
     if session._counts_toward_circuit():
         session._circuit_breaker.record_turn_success()
     await asyncio.sleep(0.3)
-    session._turn_id = None
-    session._refresh_gate()
+    if (
+        session._generation == generation
+        and session._turn_id == turn_id
+        and not session._closed
+    ):
+        session._turn_id = None
+        session._refresh_gate()

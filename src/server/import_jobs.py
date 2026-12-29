@@ -44,9 +44,19 @@ class ImportJob:
         }
 
 
-_LOCK = threading.Lock()
 _JOBS: Dict[str, ImportJob] = {}
 _WORKER_LOCK = threading.Lock()
+
+
+def _cleanup_upload_path(video_path: Path) -> None:
+    try:
+        if video_path.exists():
+            video_path.unlink()
+        parent = video_path.parent
+        if parent.is_dir() and parent.parent == uploads_dir() and not any(parent.iterdir()):
+            parent.rmdir()
+    except OSError:
+        pass
 
 
 def import_in_progress() -> bool:
@@ -83,14 +93,15 @@ def start_import_job(
             status=409,
             extra={"need_disconnect": True},
         )
-    if _WORKER_LOCK.locked():
-        raise SettingsError("已有角色正在製作，請稍後再試", status=409)
 
     chosen_id = (avatar_id or "").strip()
     if not chosen_id:
         chosen_id = suggest_avatar_id(engine, original_name)
     if not is_safe_avatar_id(chosen_id):
         raise SettingsError("角色名稱只能使用字母、數字、下劃線和短橫線")
+
+    if not _WORKER_LOCK.acquire(blocking=False):
+        raise SettingsError("已有角色正在製作，請稍後再試", status=409)
 
     job = ImportJob(id=uuid.uuid4().hex[:12], engine=engine, avatar_id=chosen_id)
     _JOBS[job.id] = job
@@ -100,7 +111,13 @@ def start_import_job(
         daemon=True,
         name=f"avatar-import-{job.id}",
     )
-    thread.start()
+    try:
+        thread.start()
+    except Exception:
+        _JOBS.pop(job.id, None)
+        _WORKER_LOCK.release()
+        _cleanup_upload_path(video_path)
+        raise
     return job
 
 
@@ -112,12 +129,6 @@ def _run_job(
     green_screen: bool = False,
     face_detector: str = S3FD,
 ) -> None:
-    if not _WORKER_LOCK.acquire(blocking=False):
-        job.status = "failed"
-        job.error = "已有角色正在製作，請稍後再試"
-        job.message = job.error
-        return
-
     def progress(percent: int, message: str) -> None:
         job.progress = max(0, min(100, int(percent)))
         job.message = message
@@ -151,11 +162,4 @@ def _run_job(
         logger.exception("製作角色失敗")
     finally:
         _WORKER_LOCK.release()
-        try:
-            if video_path.exists():
-                video_path.unlink()
-            parent = video_path.parent
-            if parent.is_dir() and parent.parent == uploads_dir() and not any(parent.iterdir()):
-                parent.rmdir()
-        except OSError:
-            pass
+        _cleanup_upload_path(video_path)

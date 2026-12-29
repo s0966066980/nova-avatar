@@ -974,5 +974,214 @@ class VoiceSessionPrepareTests(unittest.IsolatedAsyncioTestCase):
                     warm_mock.assert_not_awaited()
 
 
+class VoiceSessionAuditFixTests(unittest.IsolatedAsyncioTestCase):
+    def _make_session(self, *, test_result_sink=None, presenter="console"):
+        from copy import deepcopy
+        from src.config.schema import Config
+
+        cfg = Config()
+        cfg.vad.enabled = False
+        avatar = SimpleNamespace(
+            config=deepcopy(cfg),
+            flush_talk=Mock(),
+            put_msg_txt=Mock(),
+        )
+        events = []
+        session = VoiceTurnSession(
+            sessionid=42,
+            config=cfg,
+            avatar=avatar,
+            presenter=presenter,
+            test_result_sink=test_result_sink,
+        )
+        session.attach_event_sink(lambda raw: events.append(json.loads(raw)))
+        return session, events
+
+    async def test_overlapping_interrupt_does_not_clobber_new_turn_and_cancels_tasks(self):
+        session, _events = self._make_session()
+        tail_task = asyncio.create_task(asyncio.sleep(10))
+        finalize_task = asyncio.create_task(asyncio.sleep(10))
+        session._turn_id = "turn-1"
+        session._start_turn_context("turn-1")
+        session._tail_task = tail_task
+        session._finalize_task = finalize_task
+
+        first = asyncio.create_task(session.interrupt())
+        await asyncio.sleep(0.05)
+        self.assertTrue(tail_task.cancelled() or tail_task.done())
+        self.assertTrue(finalize_task.cancelled() or finalize_task.done())
+        self.assertIsNone(session._tail_task)
+        self.assertIsNone(session._finalize_task)
+
+        session._generation += 1
+        session._turn_id = "turn-2"
+        session._start_turn_context("turn-2")
+        session._close_gate()
+
+        await first
+        self.assertEqual(session._turn_id, "turn-2")
+        self.assertFalse(session._gate_open)
+        await session.close()
+
+    async def test_start_read_aloud_turn_resets_turn_id_on_put_msg_txt_error(self):
+        session, _events = self._make_session()
+        session.avatar.put_msg_txt.side_effect = RuntimeError("tts boom")
+
+        with self.assertRaisesRegex(RuntimeError, "tts boom"):
+            await session.start_read_aloud_turn("你好", interrupt=False)
+
+        self.assertIsNone(session._turn_id)
+        await session.close()
+
+    async def test_tracked_turn_id_sets_are_bounded_and_cleared_on_reset(self):
+        session, _events = self._make_session()
+        for idx in range(300):
+            tid = f"turn-{idx}"
+            session._start_turn_context(tid)
+            session._commit_history("completed", turn_id=tid)
+            session._emit_turn_metrics("completed", turn_id=tid)
+
+        self.assertLessEqual(len(session._history_finalized_turns), 256)
+        self.assertLessEqual(len(session._metrics_emitted_turns), 256)
+        self.assertIn("turn-299", session._history_finalized_turns)
+        self.assertIn("turn-299", session._metrics_emitted_turns)
+        self.assertNotIn("turn-0", session._history_finalized_turns)
+        self.assertNotIn("turn-0", session._metrics_emitted_turns)
+
+        session.reset_conversation()
+        self.assertEqual(len(session._history_finalized_turns), 0)
+        self.assertEqual(len(session._metrics_emitted_turns), 0)
+        await session.close()
+
+    async def test_apply_conversation_control_no_duplicate_error_and_returns_bool(self):
+        from copy import deepcopy
+        from src.config.schema import Config
+
+        cfg = Config()
+        cfg.asr.type = "whisper"
+        cfg.tts.type = "edgetts"
+        cfg.vad.enabled = False
+        avatar = SimpleNamespace(config=deepcopy(cfg), flush_talk=Mock(), put_msg_txt=Mock())
+        events = []
+        session = VoiceTurnSession(sessionid=43, config=cfg, avatar=avatar)
+        session.attach_event_sink(lambda raw: events.append(json.loads(raw)))
+
+        with patch("src.server.conversations.warm_voice", new=AsyncMock(side_effect=RuntimeError("boom"))):
+            ok = await session._apply_conversation_control({"locale": "en-US"})
+        self.assertFalse(ok)
+        self.assertEqual(len([e for e in events if e.get("type") == "conversation_settings_error"]), 1)
+
+        events.clear()
+        ok_invalid = await session._apply_conversation_control({"bogus": 123})
+        self.assertFalse(ok_invalid)
+        self.assertEqual(len([e for e in events if e.get("type") == "conversation_settings_error"]), 1)
+
+        with patch("src.server.conversations.warm_voice", new=AsyncMock(return_value=None)):
+            ok_good = await session._apply_conversation_control({"locale": "en-US"})
+        self.assertTrue(ok_good)
+        await session.close()
+
+    async def test_fail_playback_turn_cancels_turn_and_tail_tasks(self):
+        from src.server.voice import playback as voice_playback
+
+        session, _events = self._make_session()
+        session._turn_id = "turn-fail"
+        session._start_turn_context("turn-fail")
+        turn_task = asyncio.create_task(asyncio.sleep(10))
+        tail_task = asyncio.create_task(asyncio.sleep(10))
+        session._turn_task = turn_task
+        session._tail_task = tail_task
+
+        voice_playback.fail_playback_turn(session)
+        await asyncio.sleep(0)
+
+        self.assertTrue(turn_task.cancelled())
+        self.assertTrue(tail_task.cancelled())
+        self.assertIsNone(session._turn_task)
+        self.assertIsNone(session._tail_task)
+        self.assertIsNone(session._turn_id)
+        await session.close()
+
+    async def test_finish_tail_guard_does_not_clear_newer_turn(self):
+        from src.server.voice import playback as voice_playback
+
+        session, _events = self._make_session()
+        session._turn_id = "turn-old"
+        session._start_turn_context("turn-old")
+
+        guard = asyncio.create_task(voice_playback.finish_tail_guard(session))
+        await asyncio.sleep(0.05)
+
+        session._generation += 1
+        session._turn_id = "turn-new"
+        session._start_turn_context("turn-new")
+
+        await guard
+        self.assertEqual(session._turn_id, "turn-new")
+        await session.close()
+
+    async def test_handle_control_ignores_non_dict_json(self):
+        session, events = self._make_session()
+        events.clear()
+        for raw in ("[]", '"hello"', "123", "null"):
+            session.handle_control(raw)
+        self.assertEqual(events, [])
+        await session.close()
+
+    async def test_call_soon_threadsafe_callbacks_recheck_captured_generation(self):
+        from src.server.voice import events as voice_events
+
+        session, events = self._make_session()
+        session._event_loop = asyncio.get_running_loop()
+        session._turn_id = "turn-1"
+        session._start_turn_context("turn-1")
+        gen = session._generation
+
+        voice_events.on_llm_chunk(
+            session, "hi", {"turn_id": "turn-1", "generation": gen, "llm_sequence": 0}
+        )
+        voice_events.on_board_event(
+            session, {"turn_id": "turn-1", "kind": "begin", "title": "T"}
+        )
+        voice_events.on_mode_event(session, "turn-1", "board")
+
+        session._generation += 1
+        session._turn_id = "turn-2"
+        session._start_turn_context("turn-2")
+        events.clear()
+
+        await asyncio.sleep(0)
+        self.assertEqual(events, [])
+        await session.close()
+
+    async def test_context_capacity_error_fails_context_and_emits_metrics(self):
+        from src.llm.context_usage import ContextCapacityError
+        from src.server.voice import turn_runner as voice_turn_runner
+
+        sink_results = []
+        session, events = self._make_session(test_result_sink=sink_results.append)
+        session._turn_id = "turn-ctx"
+        session._start_turn_context("turn-ctx")
+        turn_context = session._turn_context
+        gen = session._generation
+
+        voice_turn_runner.handle_turn_error(
+            session, ContextCapacityError("context_capacity"), "turn-ctx", gen
+        )
+
+        self.assertTrue(turn_context.terminal)
+        self.assertEqual(turn_context.terminal_reason, "context_capacity")
+        self.assertEqual(len(sink_results), 1)
+        self.assertEqual(sink_results[0]["terminal_reason"], "context_capacity")
+        self.assertTrue(
+            any(
+                e["type"] == "turn_metrics" and e["terminal_reason"] == "context_capacity"
+                for e in events
+            )
+        )
+        self.assertIsNone(session._turn_id)
+        await session.close()
+
+
 if __name__ == "__main__":
     unittest.main()

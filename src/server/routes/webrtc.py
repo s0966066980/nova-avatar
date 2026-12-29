@@ -96,6 +96,8 @@ async def offer(request):
         if client_role == "stage":
             if takeover:
                 await _evict_stage_sessions()
+                if state.switching or state.settings_applying:
+                    return web.json_response({"code": -1, "msg": "正在製作或切換數位人，請稍候"}, status=409)
             if state.count_sessions(client_role) >= max_sessions:
                 return web.json_response(
                     {"code": "stage_occupied", "msg": "目前已有其他裝置正在使用舞台"},
@@ -141,6 +143,8 @@ async def offer(request):
                         asyncio.get_running_loop().create_task(apply_pending())
                     except RuntimeError:
                         pass
+
+    state.session_cleanups[sessionid] = cleanup
 
     try:
         # A cancelled HTTP request must still wait for avatar construction to

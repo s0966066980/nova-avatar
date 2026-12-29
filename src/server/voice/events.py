@@ -5,13 +5,28 @@
 from __future__ import annotations
 
 import asyncio
-from functools import partial
 import json
 from typing import Optional
 
 from src.llm.service import acknowledge_session_board_item, clear_session_history
 from src.server.voice import register_dep, resolve_dep
 from src.utils.logging import logger
+
+MAX_TRACKED_TURN_IDS = 256
+
+
+def remember_turn_id(
+    bucket: dict[str, None] | set[str], turn_id: str, limit: int = MAX_TRACKED_TURN_IDS
+) -> None:
+    """Record a finalized/emitted turn ID while keeping memory bounded."""
+    if isinstance(bucket, dict):
+        bucket[turn_id] = None
+        while len(bucket) > limit:
+            bucket.pop(next(iter(bucket)))
+    else:
+        bucket.add(turn_id)
+        while len(bucket) > limit:
+            bucket.pop()
 
 register_dep("acknowledge_session_board_item", acknowledge_session_board_item)
 register_dep("clear_session_history", clear_session_history)
@@ -22,6 +37,8 @@ def handle_control(session, raw_message: str) -> None:
     try:
         message = json.loads(raw_message)
     except (TypeError, json.JSONDecodeError):
+        return
+    if not isinstance(message, dict):
         return
     kind = message.get("type")
     if kind == "conversation_settings":
@@ -63,9 +80,12 @@ async def _handle_proximity_locale_select(session, raw_locale: object) -> None:
 
     locale = normalize_locale(raw_locale)
     try:
-        await session._apply_conversation_control({"locale": locale}, skip_melo_warm=True)
+        applied = await session._apply_conversation_control({"locale": locale}, skip_melo_warm=True)
     except Exception as exc:
         logger.warning("[Proximity] Locale switch failed (locale=%s): %s", locale, exc)
+        return
+    if not applied:
+        logger.warning("[Proximity] Locale switch failed (locale=%s)", locale)
         return
     greeting = resolve_proximity_greeting(session.config, locale)
     if not greeting:
@@ -140,7 +160,7 @@ def emit_turn_metrics(
     snapshot = session._metrics.snapshot()
     if snapshot.get("turn_id") != target_turn:
         return
-    session._metrics_emitted_turns.add(target_turn)
+    remember_turn_id(session._metrics_emitted_turns, target_turn)
     metric_payload = {
         "turn_id": target_turn,
         "terminal_reason": terminal_reason,
@@ -164,23 +184,28 @@ def on_llm_chunk(session, text: str, eventpoint: dict) -> None:
     if not text or session._closed:
         return
     turn_id = str(eventpoint.get("turn_id") or session._turn_id or "")
-    generation = eventpoint.get("generation")
-    if not turn_id or generation is None or not session._is_current(turn_id, int(generation)):
+    raw_generation = eventpoint.get("generation")
+    if not turn_id or raw_generation is None:
+        return
+    generation = int(raw_generation)
+    if not session._is_current(turn_id, generation):
         return
     session._silent_output_frames = 0
     sequence = int(eventpoint.get("llm_sequence", 0))
     loop = session._event_loop
     if loop is None or loop.is_closed():
         return
-    loop.call_soon_threadsafe(
-        partial(
-            session._emit,
-            "assistant_response_delta",
-            turn_id=turn_id,
-            sequence=sequence,
-            text_delta=text,
-        )
-    )
+
+    def _emit_if_current() -> None:
+        if session._is_current(turn_id, generation):
+            session._emit(
+                "assistant_response_delta",
+                turn_id=turn_id,
+                sequence=sequence,
+                text_delta=text,
+            )
+
+    loop.call_soon_threadsafe(_emit_if_current)
 
 
 def on_board_event(session, payload: dict) -> None:
@@ -188,30 +213,41 @@ def on_board_event(session, payload: dict) -> None:
     if not isinstance(payload, dict):
         return
     payload_turn = payload.get("turn_id") or session._turn_id
-    if not payload_turn or not session._is_current(str(payload_turn), session._generation):
+    if not payload_turn:
+        return
+    turn_id = str(payload_turn)
+    generation = session._generation
+    if not session._is_current(turn_id, generation):
         return
     loop = session._event_loop
     if loop is not None and not loop.is_closed():
-        loop.call_soon_threadsafe(dispatch_board_event, session, payload)
+        def _dispatch_if_current() -> None:
+            if session._is_current(turn_id, generation):
+                dispatch_board_event(session, payload)
+
+        loop.call_soon_threadsafe(_dispatch_if_current)
     else:
         dispatch_board_event(session, payload)
 
 
 def on_mode_event(session, turn_id: str, mode) -> None:
     """Forward parser-confirmed mode from the worker thread safely."""
-    if not session._is_current(str(turn_id), session._generation):
+    target_turn = str(turn_id)
+    generation = session._generation
+    if not session._is_current(target_turn, generation):
         return
     value = getattr(mode, "value", str(mode))
     loop = session._event_loop
     if loop is not None and not loop.is_closed():
-        loop.call_soon_threadsafe(
-            partial(
-                session._emit,
-                "assistant_response_mode",
-                turn_id=turn_id,
-                mode=value,
-            )
-        )
+        def _emit_if_current() -> None:
+            if session._is_current(target_turn, generation):
+                session._emit(
+                    "assistant_response_mode",
+                    turn_id=turn_id,
+                    mode=value,
+                )
+
+        loop.call_soon_threadsafe(_emit_if_current)
     else:
         session._emit("assistant_response_mode", turn_id=turn_id, mode=value)
 
@@ -350,6 +386,8 @@ def reset_conversation(session) -> None:
     session._weather_confirmed.clear()
     session._composer_editing = False
     session._board_display_receipts.clear()
+    session._history_finalized_turns.clear()
+    session._metrics_emitted_turns.clear()
     session._conversation_dirty = False
     session._emit("board_clear")
     session._emit("conversation_reset")

@@ -334,3 +334,84 @@ def test_googletts_list_conversations_and_session_switch_enforces_credentials(mo
         await session.close()
 
     asyncio.run(run())
+
+
+def test_apply_tts_settings_googletts_with_magpietts_override_and_rollback(monkeypatch) -> None:
+    from src.server.settings import speech as speech_settings
+
+    cfg = Config()
+    cfg.tts.type = "googletts"
+    cfg.tts.ref_file = "cmn-TW-Wavenet-A"
+    cfg.conversation.locale = "zh-TW"
+    cfg.conversation.voice_zh_tw = "cmn-TW-Wavenet-A"
+    cfg.conversation.voice_en_us = "Aria"
+
+    monkeypatch.setattr(speech_settings, "_engine_available", lambda _m: True)
+    monkeypatch.setattr(google_auth, "credentials_status", lambda: _READY_CREDS)
+    monkeypatch.setattr(
+        "src.tts.engines.google.list_google_voices",
+        lambda refresh=False: {
+            "zh-TW": [{"id": "cmn-TW-Wavenet-A", "label": "TW"}],
+            "en-US": [{"id": "en-US-Neural2-C", "label": "US"}],
+            "ja-JP": [{"id": "ja-JP-Neural2-B", "label": "JP"}],
+            "ko-KR": [{"id": "ko-KR-Neural2-A", "label": "KR"}],
+            "source": "api",
+            "cached": True,
+        },
+    )
+    monkeypatch.setattr(speech_settings, "_preview_tts", lambda *a, **k: "data:audio/wav;base64,AA==")
+    monkeypatch.setattr(speech_settings, "persist_overrides", lambda _c: None)
+
+    result = speech_settings.apply_tts_settings(
+        cfg,
+        {
+            "type": "googletts",
+            "locale_overrides": {"en-US": {"type": "magpietts", "ref_file": "Aria"}},
+            "voice_zh_tw": "cmn-TW-Wavenet-A",
+            "voice_en_us": "Aria",
+        },
+        session_count=0,
+    )
+    assert result["type"] == "googletts"
+    assert result["locale_overrides"] == {"en-US": {"type": "magpietts", "ref_file": "Aria"}}
+    assert result["voice_en_us"] == "Aria"
+
+    prev_type = cfg.tts.type
+    prev_voice = cfg.conversation.voice_zh_tw
+    monkeypatch.setattr(
+        speech_settings,
+        "persist_overrides",
+        lambda _c: (_ for _ in ()).throw(OSError("disk full")),
+    )
+    with pytest.raises(OSError, match="disk full"):
+        speech_settings.apply_tts_settings(
+            cfg,
+            {
+                "type": "edgetts",
+                "locale_overrides": {},
+                "voice_zh_tw": "zh-TW-HsiaoChenNeural",
+            },
+            session_count=0,
+        )
+    assert cfg.tts.type == prev_type
+    assert cfg.conversation.voice_zh_tw == prev_voice
+
+
+def test_list_conversations_offloads_voices_for_tts(monkeypatch) -> None:
+    import threading
+    from src.server.state import state
+
+    cfg = Config()
+    monkeypatch.setattr(state, "config", cfg, raising=False)
+    monkeypatch.setattr(state, "voice_sessions", {}, raising=False)
+    main_thread = threading.get_ident()
+    seen_threads = []
+
+    def fake_voices(*_a, **_k):
+        seen_threads.append(threading.get_ident())
+        return {loc: [] for loc in ("zh-TW", "en-US", "ja-JP", "ko-KR")}
+
+    monkeypatch.setattr(conversations, "voices_for_tts", fake_voices)
+    resp = asyncio.run(conversations.list_conversations(SimpleNamespace()))
+    assert resp.status == 200
+    assert seen_threads and seen_threads[0] != main_thread

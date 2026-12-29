@@ -304,3 +304,48 @@ def test_field_aliases_classification_fallback(store):
                                           Config(), Mock(), lambda: True)
     assert 'Page ok' in question.parts[0]['text']
 
+
+def test_upload_preserves_http_conflict_when_cleanup_raises_attachment_error(monkeypatch):
+    import asyncio
+    from aiohttp import FormData, web
+    from aiohttp.test_utils import TestClient, TestServer
+    from src.server.routes import attachments as attachment_routes
+    from src.server.state import state
+
+    async def run():
+        cfg = Config()
+        cfg.stage.composer_enabled = True
+        store = AttachmentStore()
+        session = SimpleNamespace(
+            _closed=False,
+            _presenter='stage',
+            _attachment_busy=0,
+            attachments=store,
+            note_interaction=Mock(),
+        )
+        monkeypatch.setattr(state, 'config', cfg, raising=False)
+        monkeypatch.setattr(state, 'voice_sessions', {1: session}, raising=False)
+        monkeypatch.setattr(attachment_routes, 'vision_ready', lambda _c: True)
+        monkeypatch.setattr(attachment_routes, 'authorize_session_request', lambda *_a, **_k: True)
+
+        original_add_batch = store.add_batch
+
+        def add_and_disable(values, generation):
+            added = original_add_batch(values, generation)
+            cfg.stage.composer_enabled = False
+            # Simulate concurrent clear so cleanup remove() raises AttachmentError.
+            store.clear()
+            return added
+
+        monkeypatch.setattr(store, 'add_batch', add_and_disable)
+
+        app = web.Application()
+        attachment_routes.register(app)
+        async with TestClient(TestServer(app)) as client:
+            form = FormData()
+            form.add_field('file', BytesIO(image_bytes()), filename='dot.png', content_type='image/png')
+            resp = await client.post('/api/conversations/1/attachments', data=form)
+            assert resp.status == 409
+
+    asyncio.run(run())
+

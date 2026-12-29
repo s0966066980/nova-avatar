@@ -30,7 +30,6 @@ from src.config.locale import (
     locale_for_google_voice,
     locale_for_melotts_voice,
     normalize_locale,
-    resolve_effective_tts_for_locale,
     supported_locales_payload,
     validate_tts_locale_overrides,
 )
@@ -50,7 +49,7 @@ from src.server.settings.tts_preview import (
     _resolve_google_voice_default,
     _resolve_magpietts_voice_default,
     _resolve_melotts_voice_default,
-    _validate_google_voice_choice,
+    _validate_google_voice_choice,  # noqa: F401 — re-exported via runtime_settings
 )
 from src.server.settings.vad import (  # noqa: F401
     VAD_ENGINE_META,
@@ -541,10 +540,15 @@ def apply_tts_settings(config, params: Dict[str, Any], *, session_count: int) ->
             if detected_locale is not None:
                 voices_by_field[LOCALE_REGISTRY[detected_locale].voice_field] = ref_file
     elif engine == "googletts":
+        neural_locales = {
+            spec.code for spec in LOCALE_SPECS if _override_type(spec.code) == "magpietts"
+        }
         ref_file, preview_ref_file, voices_by_field, speaking_rate = _resolve_google_tts_settings(
             config,
             params,
             ref_file=ref_file,
+            neural_override_locales=neural_locales,
+            validate_neural_voice=_validate_magpietts_voice_choice,
         )
     elif engine == "melotts":
         speaking_rate = _parse_google_speaking_rate(
@@ -667,6 +671,13 @@ def apply_tts_settings(config, params: Dict[str, Any], *, session_count: int) ->
         getattr(config.tts, "type", ""),
         getattr(config.tts, "locale_overrides", {}),
     )
+    prev_tts_state = deepcopy(vars(config.tts))
+    prev_conv_state = deepcopy(vars(config.conversation)) if hasattr(config, "conversation") else None
+    prev_output_locale = (
+        config.llm.assistant_profile.output_locale
+        if hasattr(config, "llm") and hasattr(config.llm, "assistant_profile")
+        else None
+    )
     config.tts.type = engine
     config.tts.variant = variant
     config.tts.locale_overrides = deepcopy(validated_overrides)
@@ -695,7 +706,17 @@ def apply_tts_settings(config, params: Dict[str, Any], *, session_count: int) ->
             if detected_locale is not None:
                 config.conversation.locale = detected_locale
                 config.llm.assistant_profile.output_locale = detected_locale
-    persist_overrides(config)
+    try:
+        persist_overrides(config)
+    except Exception:
+        for key, value in prev_tts_state.items():
+            setattr(config.tts, key, value)
+        if prev_conv_state is not None:
+            for key, value in prev_conv_state.items():
+                setattr(config.conversation, key, value)
+        if prev_output_locale is not None and hasattr(config, "llm") and hasattr(config.llm, "assistant_profile"):
+            config.llm.assistant_profile.output_locale = prev_output_locale
+        raise
     active_after = _active_neural_tts_engines(engine, validated_overrides)
     _unload_deactivated_neural_engines(active_before, active_after)
     result = speech_snapshot(config)["tts"]

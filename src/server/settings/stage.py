@@ -165,34 +165,41 @@ def apply_stage_settings(config, params: Dict[str, Any]) -> Dict[str, Any]:
     if stage is None:
         raise SettingsError("當前配置不支援舞台設定，請更新 config.yaml", status=400)
     payload = params or {}
+    staged: Dict[str, Any] = {}
     try:
-        composer_values = validate_composer(payload, stage)
+        staged.update(validate_composer(payload, stage))
         if "caption_max_chars" in payload:
-            stage.caption_max_chars = validate_stage_caption_max_chars(payload["caption_max_chars"])
+            staged["caption_max_chars"] = validate_stage_caption_max_chars(payload["caption_max_chars"])
         for key, label, _default, lo, hi in _STAGE_INT_FIELDS:
             if key in payload:
-                setattr(stage, key, _validate_int_range(payload[key], field=label, minimum=lo, maximum=hi))
+                staged[key] = _validate_int_range(payload[key], field=label, minimum=lo, maximum=hi)
         if "board_style" in payload:
-            stage.board_style = validate_board_style(payload["board_style"])
+            staged["board_style"] = validate_board_style(payload["board_style"])
         if "board_preset" in payload:
-            stage.board_preset = validate_board_preset(payload["board_preset"])
+            staged["board_preset"] = validate_board_preset(payload["board_preset"])
         if "board_preview" in payload:
-            stage.board_preview = bool(payload["board_preview"])
+            staged["board_preview"] = bool(payload["board_preview"])
         if "mic_preset" in payload:
-            stage.mic_preset = validate_board_preset(payload["mic_preset"])
+            staged["mic_preset"] = validate_board_preset(payload["mic_preset"])
         if "welcome_text" in payload:
-            stage.welcome_text = validate_stage_welcome_text(payload["welcome_text"])
+            staged["welcome_text"] = validate_stage_welcome_text(payload["welcome_text"])
         if "welcome_speak" in payload:
             if not isinstance(payload["welcome_speak"], bool):
                 raise ValueError("進場歡迎語音開關須為布林值")
-            stage.welcome_speak = payload["welcome_speak"]
+            staged["welcome_speak"] = payload["welcome_speak"]
         if "recommended_prompts" in payload:
-            stage.recommended_prompts = validate_stage_recommended_prompts(payload["recommended_prompts"])
+            staged["recommended_prompts"] = validate_stage_recommended_prompts(payload["recommended_prompts"])
     except ValueError as exc:
         raise SettingsError(str(exc)) from exc
-    for key, value in composer_values.items():
+    previous = {key: getattr(stage, key) for key in staged}
+    for key, value in staged.items():
         setattr(stage, key, value)
-    persist_overrides(config)
+    try:
+        persist_overrides(config)
+    except Exception:
+        for key, value in previous.items():
+            setattr(stage, key, value)
+        raise
     return stage_snapshot(config)
 
 

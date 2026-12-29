@@ -146,23 +146,35 @@ async def apply_pending():
     pending = _store()
     state.settings_applying = True
     try:
+        last_error = ""
         for label, payload in list(pending.values.items()):
             handler = _handlers.get(label)
             if handler is None:
-                pending.error = "待套用設定版本不相容，請重新儲存"
+                last_error = "待套用設定版本不相容，請重新儲存"
                 break
             try:
                 response = await handler(_SavedRequest(payload))
-                if response.status >= 400:
-                    pending.error = f"{label}尚未套用，請檢查設定後重試"
+                if 400 <= response.status < 500:
+                    logger.warning(
+                        "Discarding invalid deferred setting %s (HTTP %d)",
+                        label,
+                        response.status,
+                    )
+                    pending.save(
+                        {key: value for key, value in pending.values.items() if key != label}
+                    )
+                    last_error = f"{label}設定無效，已略過；請重新檢查並儲存"
+                    continue
+                if response.status >= 500:
+                    last_error = f"{label}尚未套用，請檢查設定後重試"
                     break
                 pending.save(
                     {key: value for key, value in pending.values.items() if key != label}
                 )
-                pending.error = ""
             except Exception:
-                pending.error = f"{label}尚未套用，請檢查設定後重試"
+                last_error = f"{label}尚未套用，請檢查設定後重試"
                 logger.exception("Deferred resource update failed")
                 break
+        pending.error = last_error
     finally:
         state.settings_applying = False

@@ -54,7 +54,10 @@ async def upload(request):
             get_session(request, writing=True)
         except web.HTTPException:
             for item in added:
-                session.attachments.remove(item['id'])
+                try:
+                    session.attachments.remove(item['id'])
+                except AttachmentError:
+                    pass
             raise
         return web.json_response({'code': 0, 'data': added})
     except (AttachmentError, ValueError) as exc:

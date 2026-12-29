@@ -15,7 +15,6 @@ from src.config.locale import (
     DEFAULT_MAGPIETTS_VOICE,
     EDGE_TTS_VOICES_BY_LOCALE,
     FOUR_LOCALE_MAIN_TTS_ENGINES,
-    LOCALE_REGISTRY,
     LOCALE_SPECS,
     MAGPIETTS_VOICES_BY_LOCALE,
     MELOTTS_VOICES_BY_LOCALE,
@@ -292,16 +291,18 @@ async def list_conversations(request):
         from src.llm.context_usage import deployed_capacity
 
         capacity = await asyncio.to_thread(deployed_capacity, state.config.llm.base_url)
+    voices = await asyncio.to_thread(
+        voices_for_tts,
+        getattr(getattr(state.config, "tts", None), "type", "edgetts"),
+        config=state.config,
+    )
     return web.json_response(
         {
             "code": 0,
             "data": {
                 "model_context": {"model": state.config.llm.model, "capacity": capacity},
                 "defaults": defaults(state.config),
-                "voices": voices_for_tts(
-                    getattr(getattr(state.config, "tts", None), "type", "edgetts"),
-                    config=state.config,
-                ),
+                "voices": voices,
                 "sessions": [snapshot(session) for session in list(state.voice_sessions.values())],
             },
         }
