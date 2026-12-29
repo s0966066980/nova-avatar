@@ -27,9 +27,10 @@ Nova Avatar 是即時對話數位人系統。瀏覽器透過 WebRTC 雙向傳輸
 nova-avatar/
 ├── src/              後端核心（server、vad、asr、llm、tts、avatars、scene、knowledge、vision、weather、config、utils）
 │   ├── avatars/      數位人抽象層與精簡後的 MuseTalk 推論模組（已移除訓練腳本、SyncNet 與內嵌 Whisper 副本）
+│   ├── llm/          回答模型串流客戶端與無歷史迎賓生成引擎（greeting_generator.py）
 │   ├── server/       FastAPI 應用、路由、設定模組（settings/）、語音會話（voice/）與活躍輪次串流（reply_streaming/）
 │   └── tts/          TTS 引擎與路由（router.py 語系覆寫路由、engines/{_neural_common,magpie,melo,edge,google}.py）
-├── web/              控制台（/）與數位人舞台（/stage.html）前端（Vue 3 + Vite；已移除閒置元件與舊原型頁）
+├── web/              控制台（/）與數位人舞台（/stage.html）前端（Vue 3 + Vite；含 src/console-glass.css 毛玻璃主題與 src/consoleTheme.js 深淺色切換）
 ├── config/           預設設定、Phase A 商用基線與本機金鑰範本（實際 .env 與 overrides 不入 Git）
 ├── scripts/          依生命週期分組的腳本（dev/、ops/、workers/）
 │   ├── ops/          維運與基準腳本（download_musetalk_weights.sh、build_musetalk_tensorrt.py、setup-magpie-tts.sh、setup-melotts.sh、check-integration.py 等）
@@ -74,7 +75,8 @@ nova-avatar/
 - **延遲套用資源設定（Deferred Settings）**：連線期間變更 `MuseTalk 權重`、數位人角色、對話模型、收音設定或語音辨識時，會先寫入 `config/pending_settings.json`（HTTP `202`）並於所有 WebRTC 連線斷開或服務啟動時自動套用。
 - **語系語音覆寫**：後端 `LocaleRoutingTTS` 支援在設定檔以四語系主引擎混搭覆寫特定舞台語系（`config.tts.locale_overrides`），執行期失敗不靜默降級。
 - **跨裝置單一活躍舞台**：`max_session: 1` 避免多路並發爭搶 Orin 統一記憶體，支援跨裝置提示與一鍵接管（[ADR-0020](docs/adr/0020-single-active-stage-takeover-and-session-guard.md)）。
-- **四語舞台與兩階段閒置重置**：支援 `zh-TW`／`en-US`／`ja-JP`／`ko-KR` 舞台語系獨立切換、舞台歡迎詞與 0–4 題推薦提問；回答結束閒置達設定秒數（預設 10 秒）清除畫面保留記憶，閒置達 120 秒執行場次完整清空。
+- **四語舞台與兩階段閒置重置**：支援 `zh-TW`／`en-US`／`ja-JP`／`ko-KR` 舞台語系獨立切換、**獨立雙模式（固定預寫 `scripts`／AI 自動生成 `ai`）舞台歡迎詞與 0–4 題推薦提問**（[ADR-0028](docs/adr/0028-ai-generated-stage-welcome-and-recommended-prompts.md)：單次無歷史生成、15 秒預算／最多 2 次嘗試、推薦提問可選用知識庫標題與 ≤1,500 字元前導摘要且不啟動嵌入服務，控制台支援無副作用預覽）；回答結束閒置達設定秒數（預設 10 秒）清除畫面保留記憶，閒置達 120 秒執行場次完整清空。
+- **毛玻璃控制台介面**：控制台導入 `console-glass.css` 與 `consoleTheme.js` 支援跟隨系統／淺色／深色主題切換，迎賓設定頁採用雙堆疊卡片、右側 9:16 即時舞台預覽與浮動膠囊儲存列（Variant A 佈局）。
 
 ### 2. 本機知識庫與嵌入模型工作台
 
@@ -195,6 +197,7 @@ Nova Avatar 自行撰寫的程式碼採 [Apache-2.0](LICENSE) 授權。MuseTalk 
 
 ## 最近更新紀錄
 
+- **2026-12-29**：新增舞台歡迎詞與訪客推薦提問獨立雙模式（`scripts` 固定預寫／`ai` AI 自動生成 Prompt）生成引擎（`src/llm/greeting_generator.py`，[ADR-0028](docs/adr/0028-ai-generated-stage-welcome-and-recommended-prompts.md)）：採單次無歷史呼叫（15 秒預算、最多 2 次嘗試）、背景非同步準備與優雅退回，推薦提問可 opt-in 讀取 ≤1,500 字元本機知識庫中繼資料與摘要且不啟動嵌入服務；同步導入毛玻璃控制台主題系統（`web/src/console-glass.css`、`web/src/consoleTheme.js`）與迎賓設定 Variant A 佈局（含 9:16 即時預覽與無副作用 AI 預覽）。
 - **2026-12-29**：完成全倉程式碼稽核與清理：修復安全性、CORS／loopback 驗證、場景／天氣／LLM／知識庫、WebRTC／VAD／TTS／MuseTalk 資源洩漏與競態、語音會話與設定驗證及前端綁定與生命週期問題；移除後端閒置模組與過時路由、未使用的 `logger`／`websockets` 依賴、前端舊原型與多餘元件及未使用的 i18n 鍵值，並清理未使用的 MuseTalk 內嵌檔案（`whisper/whisper/`、`training_utils.py`、`syncnet.py`、`audio_processor.py`）與訓練輔助函式，保留全部授權與來源標註。
 - **2026-12-28**：修復大頭／動漫角色綠幕合成造成語音卡頓問題：`scene_compose_hint()` 改回傳快取的 `face_box ∩ mask_box` 內實際 `mask > 0` 緊緻外框、`myutil.get_image_blending()` 修正原地覆寫待機影格並限縮 ROI 混合、`_apply_changed_roi()` 複用快取 matte 不再重跑 `distanceTransform`，並於 `process_frames()` 加入音訊優先跳幀護欄（`1080×1920` 動漫角色 `process_frames` CPU 由 `41.50 ms` 降至 `10.76 ms`）。
 - **2026-12-28**：為 `anime-ta2-all-last` 建置專屬 FP16 TensorRT UNet 引擎（`1102.3 MB`，`batch=8` `6.79 ms/幀` / `1.86×` 加速），徹底移除閒置的 DWPose（`models/musetalk/dwpose/`、`src/avatars/musetalk/utils/dwpose/`、下載項與文件殘留），並新增 [完整安裝與 TensorRT 建置指南](docs/setup-and-tensorrt-guide.md)。
