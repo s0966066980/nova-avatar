@@ -218,8 +218,12 @@ async function responsePayload(response) {
   return { msg: await response.text() }
 }
 
-async function loadHistory() {
-  loading.value = true
+let historyInFlight = false
+
+async function loadHistory({ silent = false } = {}) {
+  if (historyInFlight) return
+  historyInFlight = true
+  if (!silent) loading.value = true
   try {
     const response = await fetch('/api/voice-tests?limit=50')
     const data = await responsePayload(response)
@@ -229,7 +233,8 @@ async function loadHistory() {
   } catch (error) {
     errorMessage.value = `讀取測試紀錄失敗：${error.message}`
   } finally {
-    loading.value = false
+    historyInFlight = false
+    if (!silent) loading.value = false
   }
 }
 
@@ -268,14 +273,14 @@ async function runTest() {
 async function handleVoiceEvent(event) {
   if (event.type !== 'turn_metrics' || event.turn_id !== runningTurnId.value) return
   const completedTurnId = runningTurnId.value
-  await loadHistory()
+  await loadHistory({ silent: true })
   finishRun(completedTurnId)
 }
 
 async function refreshRunningResult() {
   const turnId = runningTurnId.value
   if (!turnId) return
-  await loadHistory()
+  await loadHistory({ silent: true })
   const record = results.value.find(item => item.turn_id === turnId)
   if (record && record.status !== 'running') finishRun(turnId)
 }

@@ -64,7 +64,8 @@ const files = ref([]), selected = ref([]), bytes = ref(0), ready = ref(false), s
 const status = ref(''), error = ref(''), active = ref(false), placement = ref({})
 const lastSources = ref([])
 let acceptedSources = []
-const inputId = `composer-${crypto.randomUUID()}`
+const safeUuid = () => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`
+const inputId = `composer-${safeUuid()}`
 let request = null, requestId = null, ownedTurnId = null, conversationBusy = false
 let epoch = 0, operation = 0, retry = null, timer = null, poll = null, observer = null, lastTouch = 0
 let selectionRevision = 0, preserveSelection = false, selectionWrites = Promise.resolve()
@@ -287,7 +288,7 @@ function add(values) {
     if (!ready.value) throw new Error('vision_unavailable')
     const all = [...draft.value.map(item => item.file), ...values]
     validateDraft(all, oldReferenceCount())
-    for (const file of values) draft.value.push({ file, key: crypto.randomUUID(), preview: file.type.startsWith('image/') ? URL.createObjectURL(file) : '' })
+    for (const file of values) draft.value.push({ file, key: safeUuid(), preview: file.type.startsWith('image/') ? URL.createObjectURL(file) : '' })
     touch()
   } catch (exc) { fail(exc.message) }
 }
@@ -346,7 +347,7 @@ async function send() {
   operation++
   const generation = epoch, identity = props.sessionId
   error.value = ''; sending.value = true; active.value = false; ownedTurnId = null
-  request = new AbortController(); requestId = crypto.randomUUID(); deadline(); edit(true)
+  request = new AbortController(); requestId = safeUuid(); deadline(); edit(true)
   try {
     await selectionWrites.catch(() => {})
     if (generation !== epoch || identity !== props.sessionId) return

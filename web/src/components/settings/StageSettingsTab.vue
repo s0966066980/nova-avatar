@@ -453,15 +453,15 @@ const stageBoardStyles = [
 ]
 
 const boardPresets = [
-  { id: 'tl', labelKey: 'settings.stage.presetTopLeft' },
-  { id: 'tc', labelKey: 'settings.stage.presetTopCenter' },
-  { id: 'tr', labelKey: 'settings.stage.presetTopRight' },
-  { id: 'ml', labelKey: 'settings.stage.presetMidLeft' },
-  { id: 'mc', labelKey: 'settings.stage.presetMidCenter' },
-  { id: 'mr', labelKey: 'settings.stage.presetMidRight' },
-  { id: 'bl', labelKey: 'settings.stage.presetBottomLeft' },
-  { id: 'bc', labelKey: 'settings.stage.presetBottomCenter' },
-  { id: 'br', labelKey: 'settings.stage.presetBottomRight' }
+  { id: 'tl', labelKey: 'settings.stage.posTl' },
+  { id: 'tc', labelKey: 'settings.stage.posTc' },
+  { id: 'tr', labelKey: 'settings.stage.posTr' },
+  { id: 'ml', labelKey: 'settings.stage.posMl' },
+  { id: 'mc', labelKey: 'settings.stage.posMc' },
+  { id: 'mr', labelKey: 'settings.stage.posMr' },
+  { id: 'bl', labelKey: 'settings.stage.posBl' },
+  { id: 'bc', labelKey: 'settings.stage.posBc' },
+  { id: 'br', labelKey: 'settings.stage.posBr' }
 ]
 
 const composerFields = [
