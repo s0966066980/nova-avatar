@@ -134,8 +134,6 @@ class SemanticFragmenter:
         if first_fragment_min_units is not None and first_fragment_min_units < 1:
             raise ValueError("first fragment threshold must be positive")
         self._weak_min_chars = weak_min_chars
-        self._soft_limit_chars = soft_limit_chars
-        self._hard_limit_chars = hard_limit_chars
         self._strong_min_chars = strong_min_chars
         self._buffer = ""
         self._semantic_wait_seconds = float(semantic_wait_seconds)
@@ -143,10 +141,6 @@ class SemanticFragmenter:
         self._buffer_started_at: float | None = None
         self._first_fragment_min_units = first_fragment_min_units
         self._emitted = False
-
-    @property
-    def buffered_text(self) -> str:
-        return self._buffer
 
     def feed(self, token: str) -> list[str]:
         if token:
@@ -254,21 +248,6 @@ class SemanticFragmenter:
             return boundary
         return None
 
-    def _length_boundary(self) -> int | None:
-        content_chars = 0
-        hard_boundary = None
-        for start, end in _grapheme_spans(self._buffer):
-            content_chars += any(
-                character.isalnum() for character in self._buffer[start:end]
-            )
-            if content_chars < self._hard_limit_chars:
-                continue
-            if hard_boundary is None:
-                hard_boundary = end
-            if self._is_safe_boundary(end):
-                return end
-        return hard_boundary
-
     def _is_protected_punctuation(self, index: int) -> bool:
         if self._buffer[index] not in STRONG_PUNCTUATION | WEAK_PUNCTUATION:
             return False
@@ -306,15 +285,6 @@ class SemanticFragmenter:
         if index == 0 or index + 1 >= len(self._buffer):
             return False
         return self._buffer[index - 1].isdigit() and self._buffer[index + 1].isdigit()
-
-    def _is_safe_boundary(self, boundary: int) -> bool:
-        if boundary <= 0 or boundary > len(self._buffer):
-            return False
-        left = self._buffer[boundary - 1]
-        if boundary >= len(self._buffer):
-            return left.isspace()
-        right = self._buffer[boundary]
-        return left.isspace() or right.isspace()
 
 
 class SemanticWaitTimer:

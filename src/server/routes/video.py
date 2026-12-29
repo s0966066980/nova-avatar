@@ -13,31 +13,6 @@ from src.server.session_guard import guard_session_request
 from src.server.state import state
 
 
-async def set_audiotype(request):
-    """設定音訊型別"""
-    try:
-        params = await request.json()
-        sessionid = params.get('sessionid', 0)
-        if (forbidden := guard_session_request(request, sessionid, payload=params)) is not None:
-            return forbidden
-        state.avatar_streams[sessionid].set_custom_state(params['audiotype'], params['reinit'])
-
-        return web.Response(
-            content_type="application/json",
-            text=json.dumps(
-                {"code": 0, "msg": "ok"}
-            ),
-        )
-    except Exception as e:
-        logger.exception('exception:')
-        return web.Response(
-            content_type="application/json",
-            text=json.dumps(
-                {"code": -1, "msg": str(e)}
-            ),
-        )
-
-
 async def record(request):
     """處理錄製請求"""
     try:

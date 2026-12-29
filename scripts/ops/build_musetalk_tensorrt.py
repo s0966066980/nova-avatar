@@ -830,7 +830,8 @@ def benchmark_all(
     avatar_id: str = "musetalk_avatar",
     *,
     fp16_engine: Path = DEFAULT_FP16_ENGINE,
-    int8_engine: Path = DEFAULT_INT8_ENGINE,
+    unet_config: Path = DEFAULT_UNET_CONFIG,
+    unet_weights: Path = DEFAULT_UNET_WEIGHTS,
     taesd_dir: Path = DEFAULT_TAESD_DIR,
     taesd_fp16_engine: Path = DEFAULT_TAESD_FP16_ENGINE,
     taesd_int8_engine: Path = DEFAULT_TAESD_INT8_ENGINE,
@@ -841,7 +842,7 @@ def benchmark_all(
     sample_lat, sample_aud = eval_batches[0]
     t_zero = torch.tensor([0], device=device)
 
-    pt_unet, _ = _load_pytorch_unet(device)
+    pt_unet, _ = _load_pytorch_unet(device, unet_config=unet_config, unet_weights=unet_weights)
     sd_vae = VAE(model_path=str(DEFAULT_VAE_DIR), use_float16=True)
     tiny_vae = TinyVAEDecoder(sd_vae, str(taesd_dir))
 
@@ -1122,7 +1123,12 @@ def main() -> None:
         )
 
     if args.benchmark:
-        benchmark_all(args.avatar, fp16_engine=unet_fp16_engine, int8_engine=unet_int8_engine)
+        benchmark_all(
+            args.avatar,
+            fp16_engine=unet_fp16_engine,
+            unet_config=unet_config,
+            unet_weights=unet_weights,
+        )
 
 
 if __name__ == "__main__":

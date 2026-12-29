@@ -249,6 +249,9 @@ def check_llm_smoke(cfg) -> str:
 
 def check_edgetts_smoke(cfg, text: str, output: Path | None) -> None:
     import edge_tts
+    from src.tts.edge_connection import configure_edge_endpoint
+
+    configure_edge_endpoint()
 
     async def run() -> bytes:
         voices = {voice["ShortName"] for voice in await edge_tts.list_voices()}

@@ -10,7 +10,6 @@ from typing import Any, Dict
 
 from src.avatars.catalog import (
     ENGINE_META,
-    apply_engine_paths,
     avatars_root,
     find_preview_image,
     is_safe_avatar_id,
@@ -229,7 +228,6 @@ def _reload_avatar(
 
     previous = f"{config.model.type}/{config.model.avatar_id}"
     pending = deepcopy(config)
-    apply_engine_paths(pending, engine, avatar_id)
     pending.model.type = engine
     pending.model.avatar_id = avatar_id
     type_changed = (
@@ -256,7 +254,6 @@ def _reload_avatar(
 
         scene_service.select(getattr(pending.stage, "background_id", ""))
         scene_changed = True
-        apply_engine_paths(config, engine, avatar_id)
         config.model.type = engine
         config.model.avatar_id = avatar_id
         if weights_id is not None:

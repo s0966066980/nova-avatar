@@ -8,13 +8,6 @@ from typing import Optional, List, Dict, Any
 
 
 @dataclass
-class WebConfig:
-    """前端 Web 配置"""
-    port: int = 3000
-    host: str = "0.0.0.0"
-
-
-@dataclass
 class AppConfig:
     """應用配置"""
     listenport: int = 8010
@@ -26,7 +19,7 @@ class AppConfig:
     ssl_cert: Optional[str] = None  # SSL 證書檔案路徑（.pem 或 .crt）
     ssl_key: Optional[str] = None   # SSL 私鑰檔案路徑（.key）
 
-    # 前端配置（可選，支援巢狀字典或 WebConfig 物件）
+    # 前端配置（可選）
     web: Optional[Dict[str, Any]] = field(default_factory=lambda: {"port": 3000, "host": "0.0.0.0"})
 
 
@@ -104,7 +97,6 @@ class TTSConfig:
     device: str = "auto"  # auto | cpu | cuda
     num_threads: int = 4
     length_scale: float = 1.0
-    noise_scale: float = 0.667
     speaking_rate: float = 1.0
     edge_persistent_worker: bool = True
     edge_prefetch: bool = True
@@ -143,17 +135,6 @@ class VADConfig:
     min_silence_ms: int = 500  # 連續靜音多久判定說完（端點）
     speech_pad_ms: int = 150  # 片段前後各留多少音訊，避免吃字
     max_speech_ms: int = 15000  # 單段上限，超過強制切斷；0 = 不限制
-
-
-@dataclass
-class ResponseRouterConfig:
-    """回覆路由配置"""
-    enabled: bool = True
-    rule_first: bool = True
-    llm_fallback: bool = True
-    board_threshold: float = 3.0
-    simple_threshold: float = 0.0
-    classifier_max_tokens: int = 4
 
 
 @dataclass
@@ -203,7 +184,6 @@ class LLMConfig:
     # 透傳給 OpenAI 相容介面的額外請求體引數
     # 例如 Ollama 關閉思考鏈：{"reasoning_effort": "none"}
     extra_body: Dict[str, Any] = field(default_factory=dict)
-    response_router: ResponseRouterConfig = field(default_factory=ResponseRouterConfig)
     board: BoardConfig = field(default_factory=BoardConfig)
     reply_rules: ReplyRulesConfig = field(default_factory=ReplyRulesConfig)
     assistant_profile: AssistantProfileConfig = field(default_factory=AssistantProfileConfig)

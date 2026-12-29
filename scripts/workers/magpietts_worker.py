@@ -260,8 +260,6 @@ class _MagpieNativePool:
         lib.nemo_speech_tts_create.restype = ctypes.c_int
         lib.nemo_speech_tts_destroy.argtypes = [ctypes.c_void_p]
         lib.nemo_speech_tts_destroy.restype = None
-        lib.nemo_speech_tts_sample_rate.argtypes = [ctypes.c_void_p]
-        lib.nemo_speech_tts_sample_rate.restype = ctypes.c_int32
         lib.nemo_speech_tts_synthesize_text.argtypes = [
             ctypes.c_void_p,
             ctypes.POINTER(_SynthOptions),

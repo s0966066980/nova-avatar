@@ -103,21 +103,6 @@ def _read_env_file_credential(env_path: Path) -> str:
     return ""
 
 
-def read_service_account_project_id(*, project_root: Path | None = None) -> str | None:
-    """Return the optional ``project_id`` from the configured Service Account JSON."""
-    try:
-        resolved_path, _ = resolve_credentials_path(project_root=project_root)
-        if resolved_path is None or not resolved_path.is_file():
-            return None
-        payload = json.loads(resolved_path.read_text(encoding="utf-8"))
-    except (GoogleAuthError, OSError, ValueError, TypeError):
-        return None
-    if not isinstance(payload, dict):
-        return None
-    project_id = str(payload.get("project_id") or "").strip()
-    return project_id or None
-
-
 def _resolve_non_symlink_path(raw_path: str, project_root: Path) -> Path:
     candidate = Path(raw_path)
     if candidate.is_absolute():

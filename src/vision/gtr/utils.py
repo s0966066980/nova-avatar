@@ -363,7 +363,6 @@ def bbox2distance(points, bbox, reg_max, reg_scale, up, eps=0.1):
     if reg_max is not None:
         four_lens = four_lens.clamp(min=0, max=reg_max - eps)
     return four_lens.reshape(-1).detach(), weight_right.detach(), weight_left.detach()
-    return four_lens.reshape(-1).detach(), weight_right.detach(), weight_left.detach()
 
 
 def get_activation(act: str, inpace: bool = True):

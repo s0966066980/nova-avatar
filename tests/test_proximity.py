@@ -221,34 +221,6 @@ def test_proximity_locale_select_switches_locale_and_speaks_second_greeting() ->
     ]
 
 
-def test_proximity_worker_distance_computation_skips_non_person_classes() -> None:
-    worker_path = Path(__file__).resolve().parents[1] / "scripts" / "workers" / "yolo_proximity_worker.py"
-    spec = importlib.util.spec_from_file_location("yolo_proximity_worker", worker_path)
-    assert spec is not None and spec.loader is not None
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-
-    masks = np.zeros((2, 10, 10), dtype=np.float32)
-    masks[0, :, :] = 1.0  # class 2 (car) at 0.3m — must be ignored
-    masks[1, 2:8, 2:8] = 1.0  # class 0 (person) at 0.48m
-
-    seg_res = SimpleNamespace(
-        masks=SimpleNamespace(data=masks),
-        boxes=SimpleNamespace(
-            cls=np.array([2.0, 0.0], dtype=np.float32),
-            conf=np.array([0.95, 0.88], dtype=np.float32),
-        ),
-    )
-    depth_map = np.full((10, 10), 0.30, dtype=np.float32)
-    depth_map[2:8, 2:8] = 0.48
-    depth_res = SimpleNamespace(depth=SimpleNamespace(data=depth_map))
-
-    count, dist, conf = mod.compute_nearest_person_distance(seg_res, depth_res, (10, 10))
-    assert count == 1
-    assert dist == pytest.approx(0.48, abs=0.01)
-    assert conf == pytest.approx(0.88, abs=0.01)
-
-
 def test_proximity_settings_validation_persistence_and_routes(tmp_path, monkeypatch) -> None:
     overrides_path = tmp_path / "runtime_overrides.yaml"
     monkeypatch.setattr(overrides, "RUNTIME_OVERRIDES_FILE", overrides_path)

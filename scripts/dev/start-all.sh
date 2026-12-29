@@ -35,6 +35,9 @@ if [ "$PROD_MODE" -eq 1 ]; then
 fi
 BACKEND_PID=""
 
+# shellcheck source=lib/server-config.sh
+. "$PROJECT_ROOT/scripts/dev/lib/server-config.sh"
+
 echo -e "${BLUE}========================================${NC}"
 echo -e "${BLUE}🚀 Nova Avatar - 全棧服務啟動${NC}"
 echo -e "${BLUE}========================================${NC}"
@@ -45,14 +48,6 @@ show_usage() {
     echo -e "${YELLOW}  $0${NC}"
     echo -e "${YELLOW}  $0 config/config.yaml${NC}"
     echo ""
-}
-
-read_protocol() {
-    if grep -Eq '^[[:space:]]*ssl:[[:space:]]*true([[:space:]]|$)' "$1"; then
-        echo https
-    else
-        echo http
-    fi
 }
 
 cleanup() {
@@ -110,7 +105,7 @@ cd "$PROJECT_ROOT"
 clear_port() {
     local port=$1
     local pid
-    pid=$(lsof -ti:"$port" 2>/dev/null || true)
+    pid=$(lsof -ti:"$port" -sTCP:LISTEN 2>/dev/null || true)
     if [ -n "$pid" ]; then
         echo -e "${YELLOW}⚠ 清理埠 $port (PID $pid)${NC}"
         kill $pid 2>/dev/null || true
@@ -121,11 +116,12 @@ clear_port() {
     fi
 }
 
-clear_port 8010
+BACKEND_PORT=$(read_backend_port "$CONFIG_FILE")
+clear_port "$BACKEND_PORT"
 clear_port 3000
 
 PROTOCOL=$(read_protocol "$CONFIG_FILE")
-BACKEND_URL="${PROTOCOL}://localhost:8010"
+BACKEND_URL="${PROTOCOL}://localhost:${BACKEND_PORT}"
 FRONTEND_URL="${PROTOCOL}://localhost:3000"
 NETWORK_IP=$(hostname -I 2>/dev/null | awk '{print $1}')
 if [ -z "$NETWORK_IP" ]; then

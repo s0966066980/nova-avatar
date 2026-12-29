@@ -4,8 +4,6 @@
 
 """伺服器工具函式"""
 import random
-import aiohttp
-from src.utils.logging import logger
 
 
 def randN(N: int) -> int:
@@ -13,13 +11,3 @@ def randN(N: int) -> int:
     min_val = pow(10, N - 1)
     max_val = pow(10, N)
     return random.randint(min_val, max_val - 1)
-
-
-async def post(url: str, data: str):
-    """HTTP POST 請求"""
-    try:
-        async with aiohttp.ClientSession() as session:
-            async with session.post(url, data=data) as response:
-                return await response.text()
-    except aiohttp.ClientError as e:
-        logger.info(f'Error: {e}')

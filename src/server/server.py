@@ -209,12 +209,8 @@ def create_app():
     from src.server.routes.webrtc import release_session
     app.router.add_post("/api/sessions/release", release_session)
     app.router.add_post("/human", routes.human)
-    app.router.add_post("/humanaudio", routes.humanaudio)
-    app.router.add_post("/asr", routes.asr)
-    app.router.add_post("/set_audiotype", routes.set_audiotype)
     app.router.add_post("/record", routes.record)
     app.router.add_post("/interrupt_talk", routes.interrupt_talk)
-    app.router.add_post("/is_speaking", routes.is_speaking)
     app.router.add_post("/clear_history", routes.clear_history)
     app.router.add_get("/health", routes.health_check)
     app.router.add_get("/download/{filename}", routes.download_record)

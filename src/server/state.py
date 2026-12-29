@@ -65,10 +65,6 @@ class ServerState:
             for sessionid in self.avatar_streams
             if self.session_roles.get(sessionid, "console") == role
         )
-    
-    def get_session(self, sessionid: int) -> BaseAvatar:
-        """獲取會話"""
-        return self.avatar_streams.get(sessionid)
 
     def session_owner_id(self, sessionid: int) -> str:
         """Return the registered client_id for a session, or empty string if unregistered."""

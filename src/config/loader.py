@@ -13,7 +13,7 @@ from .schema import (
     Config, AppConfig, ModelConfig, TTSConfig, ASRConfig, VADConfig, LLMConfig,
     AudioConfig, VideoConfig, CustomVideoConfig,
     MuseTalkQualityConfig, ReplyStreamingConfig, StageConfig,
-    ResponseRouterConfig, BoardConfig, ReplyRulesConfig, AssistantProfileConfig,
+    BoardConfig, ReplyRulesConfig, AssistantProfileConfig,
     ConversationConfig, WeatherConfig, ProximityConfig,
 )
 from ..utils.logging import logger
@@ -101,6 +101,8 @@ def dict_to_config(config_dict: Dict) -> Config:
     )
     
     tts_dict = dict(config_dict.get('tts', {}) or {})
+    # noise_scale belonged to a removed TTS engine; saved settings may still carry it.
+    tts_dict.pop('noise_scale', None)
     if tts_dict.get('variant') is None:
         tts_dict['variant'] = ""
     else:
@@ -129,12 +131,8 @@ def dict_to_config(config_dict: Dict) -> Config:
     asr_config = ASRConfig(**asr_dict)
     vad_config = VADConfig(**config_dict.get('vad', {}))
     llm_dict = dict(config_dict.get('llm', {}) or {})
-    router_val = llm_dict.get('response_router')
-    if isinstance(router_val, dict):
-        allowed_router = {item.name for item in fields(ResponseRouterConfig)}
-        llm_dict['response_router'] = ResponseRouterConfig(
-            **{k: v for k, v in router_val.items() if k in allowed_router}
-        )
+    # response_router was removed; checked-in and saved configs may still carry it.
+    llm_dict.pop('response_router', None)
     board_val = llm_dict.get('board')
     if isinstance(board_val, dict):
         allowed_board = {item.name for item in fields(BoardConfig)}
