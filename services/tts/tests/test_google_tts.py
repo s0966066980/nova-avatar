@@ -396,16 +396,14 @@ def test_config_section_exposes_speaking_rate_and_google_helpers() -> None:
     assert config_section.clamp_google_speaking_rate(0.1) == pytest.approx(0.25)
     assert config_section.is_usable_google_voice("cmn-TW-Wavenet-A") is True
     assert config_section.is_usable_google_voice("zh-TW-HsiaoChenNeural") is False
-    assert config_section.is_google_zh_tw_voice("cmn-TW-Wavenet-A") is True
-    assert config_section.is_google_zh_tw_voice("en-US-Neural2-F") is False
-    assert config_section.is_google_zh_tw_voice("zh-TW-HsiaoChenNeural") is False
-    assert config_section.is_google_en_us_voice("en-US-Neural2-F") is True
-    assert config_section.is_google_en_us_voice("en-US-JennyNeural") is False
-    assert config_section.is_google_en_us_voice("cmn-TW-Standard-A") is False
-    assert config_section.resolve_google_bilingual_voices(
-        zh_tw=("zh-TW-HsiaoChenNeural", "cmn-TW-Wavenet-B"),
-        en_us=("en-US-JennyNeural", ""),
-    ) == ("cmn-TW-Wavenet-B", config_section.DEFAULT_GOOGLE_EN_US_VOICE)
+    for voice, locale in (("cmn-TW-Wavenet-A", "zh-TW"), ("en-US-Neural2-F", "en-US"), ("ja-JP-Standard-A", "ja-JP"),
+                          ("ko-KR-Chirp3-HD-Aoede", "ko-KR"), ("zh-TW-HsiaoChenNeural", None), ("en-US-JennyNeural", None)):
+        assert config_section.google_voice_locale(voice) == locale
+    # A profile saved before Japanese and Korean existed, or naming another engine's voice.
+    saved = config_section.TTSConfig(type="googletts", ref_file="cmn-TW-Wavenet-B", voice_en_us="en-US-JennyNeural")
+    assert config_section.conversation_voices(saved) == {
+        "voice_zh_tw": "cmn-TW-Wavenet-B", "voice_en_us": "en-US-Standard-C",
+        "voice_ja_jp": "ja-JP-Standard-A", "voice_ko_kr": "ko-KR-Standard-A"}
 
     assert config_section.google_voice_tier("cmn-TW-Standard-A") == "standard"
 

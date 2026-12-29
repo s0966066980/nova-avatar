@@ -10,6 +10,7 @@ from dataclasses import asdict
 
 from aiohttp import web
 
+from nova_contracts.locales import LOCALES
 from nova_contracts.tts import TtsError, TtsService, VoicePreparation
 
 from nova_core.config.schema import ConversationConfig
@@ -20,8 +21,8 @@ from nova_tts import config_section as tts_section
 
 
 VOICES = {
-    'zh-TW': [{'id': voice['id'], 'label': voice['label']} for voice in tts_section.EDGE_CHINESE_VOICES],
-    'en-US': [dict(voice) for voice in tts_section.EDGE_ENGLISH_VOICES],
+    locale: [{'id': voice['id'], 'label': voice['label']} for voice in voices]
+    for locale, voices in tts_section.EDGE_VOICES.items()
 }
 
 
@@ -29,10 +30,7 @@ def voices_for_tts(tts_type: str | None = None, *, refresh: bool = False) -> dic
     engine = str(tts_type or 'edgetts').strip().lower()
     if engine == 'googletts':
         catalog = tts_section.list_google_voices(refresh=refresh)
-        return {
-            'zh-TW': list(catalog['zh-TW']),
-            'en-US': list(catalog['en-US']),
-        }
+        return {locale: list(catalog.get(locale, ())) for locale in LOCALES}
     return {locale: [dict(voice) for voice in items] for locale, items in VOICES.items()}
 
 
@@ -40,20 +38,18 @@ def defaults(config) -> dict:
     base = asdict(getattr(config, 'conversation', ConversationConfig()))
     tts_cfg = getattr(config, 'tts', None)
     if str(getattr(tts_cfg, 'type', '') or '').strip().lower() == 'googletts':
-        ref_file = str(getattr(tts_cfg, 'ref_file', '') or '').strip()
-        cfg_en = str(getattr(tts_cfg, 'voice_en_us', '') or '').strip()
-        base['voice_zh_tw'], base['voice_en_us'] = tts_section.resolve_google_bilingual_voices(
-            zh_tw=(base.get('voice_zh_tw', ''), ref_file),
-            en_us=(base.get('voice_en_us', ''), cfg_en, ref_file),
-        )
+        for code, item in LOCALES.items():
+            base[item.voice_key] = tts_section.resolve_google_voice_for_locale(
+                base.get(item.voice_key, ''), getattr(tts_cfg, item.tts_field, ''),
+                getattr(tts_cfg, 'ref_file', ''), locale=code)
     return base
 
 
 def validate(values: dict, current: dict, engine: str = 'edgetts') -> dict:
     """Check a conversation setting change for the TTS `engine` that speaks it.
 
-    Edge TTS and Google Cloud TTS let the conversation choose both ``zh-TW`` and
-    ``en-US`` voices; any other engine's ``zh-TW`` voice is the role's own voice
+    Edge TTS and Google Cloud TTS let the conversation choose the voice of every
+    language; any other engine's ``zh-TW`` voice is the role's own voice
     ID, which the engine validates.
     """
     if not isinstance(values, dict) or set(values) - set(current):
@@ -64,12 +60,15 @@ def validate(values: dict, current: dict, engine: str = 'edgetts') -> dict:
     limit = candidate['history_max_messages']
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 2000:
         raise ValueError('歷史訊息上限須為 1–2000 的整數')
+    # Only what changes or is spoken next: another language's stale voice must not block it.
+    checked = {locale: item for locale, item in LOCALES.items()
+               if locale == candidate['locale'] or item.voice_key in values}
     normalized_engine = str(engine or 'edgetts').strip().lower()
     voice_source = tts_section.ENGINE_META.get(normalized_engine, {}).get('voice_source')
     if voice_source == tts_section.VOICE_SOURCE_GOOGLE:
         catalog = tts_section.list_google_voices(refresh=False)
-        for locale, key in [('zh-TW', 'voice_zh_tw'), ('en-US', 'voice_en_us')]:
-            voice = str(candidate.get(key) or '').strip()
+        for locale, item in checked.items():
+            voice = str(candidate.get(item.voice_key) or '').strip()
             known_ids = {voice_item['id'] for voice_item in catalog.get(locale, ())}
             valid_fallback = (
                 catalog.get('source') != 'api'
@@ -78,10 +77,10 @@ def validate(values: dict, current: dict, engine: str = 'edgetts') -> dict:
             if voice not in known_ids and not valid_fallback:
                 raise ValueError('聲音與語系不符，請從聲音清單選擇')
         return candidate
-    chosen = [('en-US', 'voice_en_us')]
-    if voice_source == tts_section.VOICE_SOURCE_EDGE:
-        chosen.insert(0, ('zh-TW', 'voice_zh_tw'))
-    for locale, key in chosen:
+    for locale, item in checked.items():
+        if locale == 'zh-TW' and voice_source != tts_section.VOICE_SOURCE_EDGE:
+            continue
+        key = item.voice_key
         voice = candidate[key]
         retained_edge = (voice_source == tts_section.VOICE_SOURCE_EDGE and voice == current[key]
                          and tts_section.is_edge_voice_for_locale(voice, locale))
@@ -91,9 +90,8 @@ def validate(values: dict, current: dict, engine: str = 'edgetts') -> dict:
 
 
 def check_language_support(config, locale: str) -> None:
-    # faster-whisper accepts Chinese and English.
-    if locale == 'en-US' and getattr(config.tts, 'type', '') not in tts_section.ENGLISH_ENGINES:
-        raise ValueError('english_requires_edge_tts')
+    if locale != 'zh-TW' and getattr(config.tts, 'type', '') not in tts_section.MULTILINGUAL_ENGINES:
+        raise ValueError('language_requires_multilingual_tts')
 
 
 def configure_avatar(avatar, values: dict) -> None:
@@ -108,9 +106,11 @@ def configure_avatar(avatar, values: dict) -> None:
     config.llm.assistant_profile = profile
     tts_type = getattr(getattr(config, 'tts', None), 'type', '')
     if tts_type in {'edgetts', 'googletts'}:
-        config.tts.ref_file = values['voice_en_us' if values['locale'] == 'en-US' else 'voice_zh_tw']
+        config.tts.ref_file = values[LOCALES[values['locale']].voice_key]
         if tts_type == 'googletts':
-            config.tts.voice_en_us = values['voice_en_us']
+            for code, item in LOCALES.items():
+                if code != 'zh-TW':
+                    setattr(config.tts, item.tts_field, values[item.voice_key])
     if getattr(avatar, 'tts', None) is not None:
         avatar.tts.set_voice(tts_section.voice(config.tts))
 
@@ -118,7 +118,7 @@ def configure_avatar(avatar, values: dict) -> None:
 async def warm_voice(config, values: dict, tts: TtsService | None = None) -> None:
     """Warm or check the voice the conversation switches to."""
     tts_type = getattr(config.tts, 'type', '')
-    target_voice = values['voice_en_us' if values['locale'] == 'en-US' else 'voice_zh_tw']
+    target_voice = values[LOCALES[values['locale']].voice_key]
     if tts_type == 'edgetts' and tts is not None:
         voice = tts_section.voice(config.tts).model_copy(update={
             'voice': target_voice,

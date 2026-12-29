@@ -19,6 +19,8 @@ import pypdfium2 as pdfium
 import requests
 import unicodedata
 
+from nova_contracts.locales import localized
+
 MAX_FILE_BYTES = 20_000_000
 MAX_SESSION_BYTES = 200_000_000
 MAX_FILES = 20
@@ -291,8 +293,11 @@ class AttachmentStore:
         count = sum(len(pages) for _, pages in resolved)
         sources = ', '.join(f'{item.name}' + (f' [pages {",".join(map(str, pages))}]' if item.kind == 'pdf' else '')
                             for item, pages in resolved)
-        question = text or ('Summarize the documents and describe important image details.'
-                            if config.conversation.locale == 'en-US' else '請摘要文件重點並說明圖片中的重要資訊。')
+        question = text or localized(
+            config.conversation.locale, '請摘要文件重點並說明圖片中的重要資訊。',
+            'Summarize the documents and describe important image details.',
+            '文書の要点をまとめ、画像の重要な情報を説明してください。',
+            '문서의 핵심을 요약하고 이미지의 중요한 정보를 설명해 주세요.')
         label = f'{question}\n[Attachments: {sources}]'
         summaries = []
         original_text = []

@@ -19,7 +19,7 @@ def _pattern(source: str) -> str:
 
 def spoken_text(text: str, rules: Sequence[PronunciationRule], voice: TtsVoice) -> str:
     """``text`` as the voice should read it: longest rule first, each part replaced once."""
-    if voice.voice.startswith("en-"):
+    if voice.voice.startswith(("en-", "ja-", "ko-")):
         return text
     found: list[tuple[int, int, str]] = []
     for rule in sorted(rules, key=lambda item: len(item.source), reverse=True):

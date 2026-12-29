@@ -148,6 +148,17 @@ class WhisperASRTranscribeTests(unittest.TestCase):
         self.assertEqual(result["language"], "en")
         self.assertAlmostEqual(result["language_probability"], 0.3)
 
+    def test_auto_also_detects_the_conversation_language(self):
+        self.model.transcribe.side_effect = lambda audio, **_kw: (
+            iter([SimpleNamespace(start=0.0, end=0.5, text="こんにちは", avg_logprob=-0.1)]),
+            SimpleNamespace(language="ja", language_probability=0.9, all_language_probs=[("ja", 0.9), ("zh", 0.1)]))
+
+        result = _ready_engine(self.model).transcribe(
+            _wav_bytes(np.ones(1600, dtype=np.int16), 16000), language="auto", conversation_language="ja")
+
+        self.assertEqual((result["language"], result["text"]), ("ja", "こんにちは"))
+        self.model.transcribe.assert_called_once()
+
     def test_restricted_retry_rereads_in_memory_containers(self):
         payload = _wav_bytes(np.ones(4800, dtype=np.int16), 48000)
         reads = []

@@ -21,14 +21,16 @@
           <div class="script-footer"><small>{{ t('{0} 字', visibleLength(text)) }}<span v-if="outOfRange(text)"> {{ t('· 超出建議範圍，仍可播放') }}</span></small><button type="button" @click="settings.scripts.splice(index, 1)" :aria-label="t('刪除文案 {0}', index + 1)">{{ t('刪除') }}</button></div>
         </div>
         <button type="button" :disabled="settings.scripts.length >= 100" @click="settings.scripts.push('')">{{ t('新增文案') }}</button>
-        <h4>{{ t('英文預寫招呼') }}</h4>
-        <p>{{ t('英文舞台只使用以下文案；沒有英文文案時略過招呼，不自動翻譯。') }}</p>
-        <div v-for="(text, index) in settings.scripts_en || []" :key="`en-${index}`" class="script-entry">
-          <label :for="`greeting-script-en-${index}`">{{ t('英文文案 {0}', index + 1) }}</label>
-          <textarea :id="`greeting-script-en-${index}`" v-model="settings.scripts_en[index]" rows="3" maxlength="12000"></textarea>
-          <button type="button" @click="settings.scripts_en.splice(index, 1)">{{ t('刪除英文文案') }}</button>
-        </div>
-        <button type="button" @click="settings.scripts_en ||= []; settings.scripts_en.push('')">{{ t('新增英文文案') }}</button>
+        <template v-for="language in FOREIGN_SCRIPTS" :key="language.field">
+          <h4>{{ t(language.title) }}</h4>
+          <p>{{ t(language.hint) }}</p>
+          <div v-for="(text, index) in settings[language.field] || []" :key="index" class="script-entry">
+            <label :for="`greeting-${language.field}-${index}`">{{ t(language.item, index + 1) }}</label>
+            <textarea :id="`greeting-${language.field}-${index}`" v-model="settings[language.field][index]" rows="3" maxlength="12000"></textarea>
+            <button type="button" @click="settings[language.field].splice(index, 1)">{{ t(language.remove) }}</button>
+          </div>
+          <button type="button" @click="settings[language.field] ||= []; settings[language.field].push('')">{{ t(language.add) }}</button>
+        </template>
       </template>
       <div v-else>
         <label for="greeting-prompt">{{ t('AI 招呼 Prompt') }}<textarea id="greeting-prompt" v-model="settings.prompt" rows="5" maxlength="12000" aria-describedby="greeting-prompt-hint" :placeholder="t('例如：用親切自然的繁體中文，介紹你能提供的服務，再邀請訪客提問。')"></textarea></label>
@@ -49,7 +51,7 @@
 <script setup>
 import { t } from '../composables/useI18n.js'
 import { computed, ref, watch } from 'vue'
-import { greetingError, visibleLength } from '../greeting.js'
+import { FOREIGN_SCRIPTS, greetingError, visibleLength } from '../greeting.js'
 import { useRoles } from '../composables/useRoles.js'
 const props = defineProps({ profile: { type: Object, required: true }, disabled: Boolean })
 const settings = computed(() => props.profile.greeting)

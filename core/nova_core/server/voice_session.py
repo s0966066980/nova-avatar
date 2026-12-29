@@ -24,6 +24,7 @@ import numpy as np
 import soundfile as sf
 from av.audio.resampler import AudioResampler
 
+from nova_contracts.locales import LOCALES, VOICE_KEYS
 from nova_contracts.stt import SttPrepareRequest, SttService, Transcription, TranscriptionOptions
 from nova_contracts.tts import TtsService
 from nova_core.greetings.controller import IdleGreetingController
@@ -318,18 +319,7 @@ class VoiceTurnSession:
         identity = self._voice_identity()
         voices = self._voice_overrides.get(identity)
         if voices is None:
-            tts_cfg = getattr(self.config, "tts", None)
-            raw_zh = getattr(tts_cfg, "ref_file", "")
-            raw_en = getattr(tts_cfg, "voice_en_us", "")
-            if identity[1] == 'googletts':
-                voice_zh, voice_en = tts_section.resolve_google_bilingual_voices(
-                    zh_tw=(raw_zh,), en_us=(raw_en,),
-                )
-            else:
-                fallback = tts_section.TTSConfig()
-                voice_zh = raw_zh or fallback.ref_file
-                voice_en = raw_en or fallback.voice_en_us
-            voices = {'voice_zh_tw': voice_zh, 'voice_en_us': voice_en}
+            voices = tts_section.conversation_voices(getattr(self.config, "tts", None))
         self._conversation.update(voices)
         configure_avatar(self.avatar, self._conversation)
         self.config = self.avatar.config
@@ -356,7 +346,7 @@ class VoiceTurnSession:
         loop = asyncio.get_running_loop()
         try:
             await loop.run_in_executor(None, self._prepare_sync)
-            if self._conversation['locale'] == 'en-US':
+            if self._conversation['locale'] != 'zh-TW':
                 from nova_core.server.conversations import warm_voice
                 await warm_voice(self.config, self._conversation, self._tts_service)
         except Exception as exc:
@@ -523,14 +513,14 @@ class VoiceTurnSession:
             candidate = await asyncio.to_thread(validate, values, self._conversation, identity[1])
             if self._voice_identity() != identity:
                 raise RuntimeError('角色已切換，請重新檢查聲音設定')
-            voice_change = any(candidate[key] != self._conversation[key] for key in ("voice_zh_tw", "voice_en_us"))
+            voice_change = any(candidate[key] != self._conversation[key] for key in VOICE_KEYS)
             language_change = any(candidate[key] != self._conversation[key]
-                                  for key in ('locale', 'voice_zh_tw', 'voice_en_us'))
+                                  for key in ('locale', *VOICE_KEYS))
             if language_change:
                 tts_type = getattr(self.config.tts, 'type', '')
                 if (tts_type not in {'edgetts', 'googletts'}
                         and any(candidate[key] != self._conversation[key]
-                                for key in ('voice_zh_tw', 'voice_en_us'))):
+                                for key in VOICE_KEYS)):
                     raise ValueError('voice_controls_require_edge_tts')
                 check_language_support(self.config, candidate['locale'])
                 capture, paused = self._capture_requested, self._manual_pause
@@ -543,7 +533,7 @@ class VoiceTurnSession:
                         raise RuntimeError('對話已結束')
                     await warm_voice(self.config, candidate, self._tts_service)
                     if tts_type == 'googletts':
-                        for locale_key, voice_key in (('zh-TW', 'voice_zh_tw'), ('en-US', 'voice_en_us')):
+                        for locale_key, voice_key in ((code, item.voice_key) for code, item in LOCALES.items()):
                             if locale_key != candidate['locale'] and candidate[voice_key] != self._conversation[voice_key]:
                                 await warm_voice(self.config, {**candidate, 'locale': locale_key}, self._tts_service)
                     if self._closed:
@@ -573,7 +563,7 @@ class VoiceTurnSession:
                 self._llm.set_history_limit(HistoryLimit(session_id=self.sessionid, limit=limit))
             self._conversation = candidate
             if voice_change:
-                self._voice_overrides[identity] = {key: candidate[key] for key in ('voice_zh_tw', 'voice_en_us')}
+                self._voice_overrides[identity] = {key: candidate[key] for key in VOICE_KEYS}
             configure_avatar(self.avatar, candidate)
             self._emit('conversation_settings', **self._conversation)
 
@@ -852,10 +842,11 @@ class VoiceTurnSession:
             wav = BytesIO()
             sf.write(wav, audio, sample_rate, format="WAV", subtype="PCM_16")
             self.mark_stage_start("asr")
-            # Detect Chinese or English per turn rather than follow the
-            # conversation locale: visitors switch language mid-conversation (Q24).
+            # Detect per turn rather than follow the conversation locale:
+            # visitors switch language mid-conversation (Q24).
             result = await loop.run_in_executor(
-                None, self._stt.transcribe, wav.getvalue(), TranscriptionOptions(language="auto"))
+                None, self._stt.transcribe, wav.getvalue(), TranscriptionOptions(
+                    language="auto", conversation_language=LOCALES[self._conversation["locale"]].speech))
             self.mark_stage_end("asr")
             if not self._is_current(turn_id, generation):
                 return

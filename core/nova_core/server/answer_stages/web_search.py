@@ -11,6 +11,7 @@ from dataclasses import replace
 from typing import Optional
 
 from nova_contracts.llm import WebSearchPlanRequest, WebSearchRequest, WebSearchResult, WebSummaryRequest
+from nova_contracts.locales import localized
 from nova_core.server.answer_stages.context import AnswerInputs, Speak, StageContext
 from nova_core.server.web_evidence import public_result
 from nova_core.utils.logging import logger
@@ -193,24 +194,35 @@ def fixed_reply(ctx: StageContext, inputs: AnswerInputs) -> Optional[str]:
     not be trusted to avoid inventing facts in those cases, so these localized replies
     are authoritative.
     """
-    english = ctx.locale == 'en-US'
     if inputs.path == 'venue_blocked':
         if _lookup_failed(inputs.rag_result):
-            return ('I cannot look this up right now. Please try again shortly or ask the on-site staff.'
-                    if english else '目前暫時無法查詢這項資料，請稍後再試或洽詢現場人員。')
-        return ('I do not have this information on hand. Please ask the on-site staff.'
-                if english else '目前沒有這項資料，建議洽詢現場人員。')
+            return localized(
+                ctx.locale, '目前暫時無法查詢這項資料，請稍後再試或洽詢現場人員。',
+                'I cannot look this up right now. Please try again shortly or ask the on-site staff.',
+                '現在この情報を確認できません。しばらくしてからお試しいただくか、会場スタッフにお尋ねください。',
+                '지금은 이 정보를 확인할 수 없습니다. 잠시 후 다시 시도하시거나 현장 직원에게 문의해 주세요.')
+        return localized(
+            ctx.locale, '目前沒有這項資料，建議洽詢現場人員。',
+            'I do not have this information on hand. Please ask the on-site staff.',
+            'この情報は手元にありません。会場スタッフにお尋ねください。',
+            '이 정보는 가지고 있지 않습니다. 현장 직원에게 문의해 주세요.')
     if inputs.path == 'web_failed_fallback_rag':
         return None
     if inputs.web_selection is not None and not inputs.web_selection.get('items'):
-        return ('I found web sources, but could not organize enough reliable evidence to answer this question.'
-                if english else '已找到網頁來源，但目前未能整理出足以可靠回答這個問題的資料。')
+        return localized(
+            ctx.locale, '已找到網頁來源，但目前未能整理出足以可靠回答這個問題的資料。',
+            'I found web sources, but could not organize enough reliable evidence to answer this question.',
+            'ウェブ上の情報は見つかりましたが、確実にお答えできるだけの内容をまとめられませんでした。',
+            '웹 자료를 찾았지만 이 질문에 확실히 답할 만한 내용을 정리하지 못했습니다.')
     if inputs.web_quote is not None:
         return inputs.web_quote
     if inputs.web_result is not None and not inputs.web_result.get('sources'):
-        return ('I could not retrieve usable web sources, so the latest information '
-                'has not been verified. Please try again later.'
-                if english else '目前未能取得可用的網路資料，最新資訊尚未查證，請稍後再試。')
+        return localized(
+            ctx.locale, '目前未能取得可用的網路資料，最新資訊尚未查證，請稍後再試。',
+            'I could not retrieve usable web sources, so the latest information '
+            'has not been verified. Please try again later.',
+            '利用できるウェブ情報を取得できず、最新情報を確認できていません。しばらくしてからお試しください。',
+            '사용할 수 있는 웹 자료를 가져오지 못해 최신 정보를 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.')
     return None
 
 

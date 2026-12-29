@@ -29,7 +29,8 @@ class FakeASR(BaseASR):
     def _transcribe_bytes(self, audio_bytes: bytes, **options) -> Dict[str, Any]:
         return self._transcribe(audio_bytes, **options)
 
-    def _transcribe(self, audio: Any, *, language: str | None = None) -> Dict[str, Any]:
+    def _transcribe(self, audio: Any, *, language: str | None = None,
+                    conversation_language: str = "zh") -> Dict[str, Any]:
         requested = self.language if language is None else language
         # "auto" detects; the fake always hears Chinese.
         detected = "zh" if requested == "auto" else requested

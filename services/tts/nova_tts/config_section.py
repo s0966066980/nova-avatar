@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from nova_contracts.locales import DEFAULT_LOCALE, LOCALES
 from nova_contracts.tts import PronunciationRule, TtsEngineSettings, TtsVoice
 from nova_tts import google_auth, voice_catalog
 from nova_tts.engines import google as google_engine
@@ -33,6 +34,8 @@ class TTSConfig:
     type: str = "edgetts"  # edgetts | googletts
     # Edge 聲線名稱或 Google Cloud 聲線名稱
     ref_file: str = "zh-TW-HsiaoChenNeural"
+    voice_ja_jp: str = "ja-JP-NanamiNeural"
+    voice_ko_kr: str = "ko-KR-SunHiNeural"
     speaking_rate: float = 1.0
     edge_persistent_worker: bool = True
     edge_prefetch: bool = True
@@ -62,7 +65,7 @@ ENGINE_META = {
         "label": "Google Cloud TTS (Paid API)",
         "module": "requests",
         "description": (
-            "雲端商用 API：Google Cloud Text-to-Speech，支援台灣華語與美式英語，"
+            "雲端商用 API：Google Cloud Text-to-Speech，支援台灣華語、美式英語、日語與韓語，"
             "建議於伺服器端設定 Service Account JSON（NOVA_GOOGLE_TTS_CREDENTIALS 或 config/google_tts.env），"
             "亦相容 API 金鑰。用量由 Google Cloud 帳單計費"
         ),
@@ -74,14 +77,12 @@ ENGINE_META = {
 
 # Every engine a configuration may name; the console lists only voice_catalog.TTS_ENGINES.
 ENGINES = voice_catalog.CONFIGURABLE_TTS_ENGINES
-# Engines that speak en-US as well as zh-TW.
-ENGLISH_ENGINES = voice_catalog.ENGLISH_TTS_ENGINES
-# The Edge voices a conversation may switch to, for zh-TW and for en-US.
-EDGE_CHINESE_VOICES = voice_catalog.EDGE_TTS_ZH_TW_VOICES
-EDGE_ENGLISH_VOICES = voice_catalog.EDGE_TTS_EN_US_VOICES
-# The Google Cloud TTS voices a profile starts with.
-DEFAULT_GOOGLE_VOICE = voice_catalog.DEFAULT_GOOGLE_VOICE
-DEFAULT_GOOGLE_EN_US_VOICE = voice_catalog.DEFAULT_GOOGLE_EN_US_VOICE
+# Engines that speak every conversation language, not only zh-TW.
+MULTILINGUAL_ENGINES = voice_catalog.MULTILINGUAL_TTS_ENGINES
+# The Edge voices a conversation may switch to, by conversation language.
+EDGE_VOICES = voice_catalog.EDGE_TTS_VOICES
+# The Google Cloud TTS voices a profile starts with, by conversation language.
+DEFAULT_GOOGLE_VOICES = voice_catalog.DEFAULT_GOOGLE_VOICES
 
 
 def migrate_config(section: dict[str, Any]) -> dict[str, Any]:
@@ -144,10 +145,8 @@ def clamp_google_speaking_rate(value: object) -> float:
 GOOGLE_LOCALE_VOICE_PREFIXES: dict[str, str] = {
     "zh-TW": "cmn-TW-",
     "en-US": "en-US-",
-}
-GOOGLE_LOCALE_DEFAULT_VOICES: dict[str, str] = {
-    "zh-TW": DEFAULT_GOOGLE_VOICE,
-    "en-US": DEFAULT_GOOGLE_EN_US_VOICE,
+    "ja-JP": "ja-JP-",
+    "ko-KR": "ko-KR-",
 }
 
 
@@ -165,43 +164,35 @@ def is_google_voice_for_locale(voice_name: object, locale: str) -> bool:
     return is_usable_google_voice(name) and name.startswith(prefix)
 
 
-def is_google_zh_tw_voice(voice_name: object) -> bool:
-    """Return whether voice_name is a usable Google Cloud TTS zh-TW voice ID."""
-    return is_google_voice_for_locale(voice_name, "zh-TW")
+def google_voice_locale(voice_name: object) -> str | None:
+    """The conversation language a Google Cloud TTS voice speaks, or ``None``."""
+    return next((locale for locale in LOCALES if is_google_voice_for_locale(voice_name, locale)), None)
 
 
-def is_google_en_us_voice(voice_name: object) -> bool:
-    """Return whether voice_name is a usable Google Cloud TTS en-US voice ID."""
-    return is_google_voice_for_locale(voice_name, "en-US")
+def edge_voice_locale(voice_name: object) -> str | None:
+    """The conversation language an Edge voice speaks, or ``None``."""
+    return next((locale for locale in LOCALES if is_edge_voice_for_locale(voice_name, locale)), None)
 
 
-def resolve_google_voice_for_locale(
-    *candidates: object,
-    locale: str,
-    default: str | None = None,
-) -> str:
+def resolve_google_voice_for_locale(*candidates: object, locale: str) -> str:
     """Return the first usable Google Cloud TTS voice in candidates matching locale."""
     for candidate in candidates:
         name = str(candidate or "").strip()
         if is_google_voice_for_locale(name, locale):
             return name
-    if default is not None:
-        return default
-    return GOOGLE_LOCALE_DEFAULT_VOICES.get(locale, DEFAULT_GOOGLE_VOICE)
+    return DEFAULT_GOOGLE_VOICES.get(locale, DEFAULT_GOOGLE_VOICES[DEFAULT_LOCALE])
 
 
-def resolve_google_bilingual_voices(
-    *,
-    zh_tw: tuple[object, ...] = (),
-    en_us: tuple[object, ...] = (),
-    default_zh_tw: str | None = None,
-    default_en_us: str | None = None,
-) -> tuple[str, str]:
-    """Resolve (voice_zh_tw, voice_en_us) from ordered candidates with locale defaults."""
-    return (
-        resolve_google_voice_for_locale(*zh_tw, locale="zh-TW", default=default_zh_tw),
-        resolve_google_voice_for_locale(*en_us, locale="en-US", default=default_en_us),
-    )
+def conversation_voices(tts: Any) -> dict[str, str]:
+    """The voice of each conversation language a ``tts`` section names, by conversation setting."""
+    fallback = TTSConfig()
+    google = str(getattr(tts, "type", "") or "") == "googletts"
+    voices = {}
+    for code, item in LOCALES.items():
+        saved = getattr(tts, item.tts_field, "")
+        voices[item.voice_key] = (resolve_google_voice_for_locale(saved, locale=code) if google
+                                  else saved or getattr(fallback, item.tts_field))
+    return voices
 
 
 def google_credentials_status(*, project_root: Path | None = None) -> dict[str, Any]:
@@ -210,7 +201,7 @@ def google_credentials_status(*, project_root: Path | None = None) -> dict[str, 
 
 
 def list_google_voices(refresh: bool = False) -> dict[str, Any]:
-    """Return bilingual Google Cloud TTS voices with their model tier."""
+    """Return the Google Cloud TTS voices of each conversation language with their model tier."""
     return google_engine.list_google_voices(refresh=refresh)
 
 

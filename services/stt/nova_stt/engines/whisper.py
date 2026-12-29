@@ -102,21 +102,23 @@ class WhisperASR(BaseASR):
         audio: str | BinaryIO | np.ndarray,
         *,
         language: str | None = None,
+        conversation_language: str = "zh",
     ) -> Dict[str, Any]:
         """Recognize a path, file-like object or 16 kHz mono float32 waveform.
 
-        ``"auto"`` detects Chinese or English only (``SPEECH_LANGUAGES``).
+        ``"auto"`` detects Chinese, English or ``conversation_language`` only.
         """
         selected_language = self.language if language is None else language
         detect = selected_language == "auto"
+        candidates = (*SPEECH_LANGUAGES, conversation_language)
         segments, info = self._model_transcribe(audio, None if detect else selected_language)
         probability = getattr(info, "language_probability", None)
         detected = getattr(info, "language", None) if detect else selected_language
-        if detect and detected not in SPEECH_LANGUAGES:
+        if detect and detected not in candidates:
             # faster-whisper decodes lazily, so the segments in the wrong
             # language are never generated; only the features are recomputed.
             scores = dict(getattr(info, "all_language_probs", None) or ())
-            detected = max(SPEECH_LANGUAGES, key=lambda code: scores.get(code, 0.0))
+            detected = max(candidates, key=lambda code: scores.get(code, 0.0))
             probability = scores.get(detected)
             if hasattr(audio, "seek"):
                 audio.seek(0)

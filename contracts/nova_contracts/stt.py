@@ -20,8 +20,10 @@ from nova_contracts.http import (
     health_operation,
 )
 
-# Speech turns detect Chinese or English per turn; a request may fix one.
+# Speech turns detect the language per turn; a request may fix one.
 SttLanguage = Literal["zh", "en", "auto"]
+# The languages a conversation is held in (nova_contracts.locales).
+ConversationLanguage = Literal["zh", "en", "ja", "ko"]
 SttDevice = Literal["auto", "cpu", "cuda"]
 
 
@@ -46,6 +48,9 @@ class TranscriptionOptions(ContractModel):
     """Per-request options; the recognizer itself is shared and unchanged."""
 
     language: SttLanguage
+    # ``auto`` chooses between Chinese, English and this one: with every language
+    # as a candidate, short utterances are misheard more often.
+    conversation_language: ConversationLanguage = "zh"
 
 
 class TranscriptionSegment(ContractModel):
@@ -113,6 +118,7 @@ __all__ = [
     "HTTP_API",
     "SttDevice",
     "SttEngineSettings",
+    "ConversationLanguage",
     "SttLanguage",
     "SttPrepareRequest",
     "SttService",

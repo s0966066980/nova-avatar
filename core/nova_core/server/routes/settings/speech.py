@@ -19,6 +19,7 @@ from nova_core.server.deferred_settings import defer_when_connected
 from nova_core.server.state import state
 from nova_core.utils.logging import logger
 from nova_core.server.routes.settings.shared import _json, _active_session_count
+from nova_contracts.locales import LOCALES
 from nova_tts import config_section as tts_section
 
 
@@ -135,8 +136,7 @@ async def refresh_google_tts_voices(request):
                 "msg": "ok",
                 "data": {
                     "voices": {
-                        "zh-TW": voices["zh-TW"],
-                        "en-US": voices["en-US"],
+                        **{locale: voices[locale] for locale in LOCALES},
                         "source": voices["source"],
                         "cached": voices["cached"],
                     },

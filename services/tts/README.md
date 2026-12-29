@@ -54,7 +54,7 @@ services/tts/
 
 | 引擎 | `tts.type` | 備註 |
 |---|---|---|
-| Edge TTS | `edgetts` | **Development only**；雲端服務，預設，可選 zh-TW 與 en-US 聲音 |
+| Edge TTS | `edgetts` | **Development only**；雲端服務，預設，可選 zh-TW、en-US、ja-JP 與 ko-KR 聲音 |
 | Google Cloud TTS | `googletts` | 雲端商用 API；建議於 `config/google_tts.env` 或 `NOVA_GOOGLE_TTS_CREDENTIALS` 設定 Service Account JSON（亦相容 `NOVA_GOOGLE_TTS_API_KEY`）；用量由 Google Cloud 帳單計費 |
 | fake | `fake` | 只供測試與演練，輸出靜音 PCM，不出現在控制台 |
 
@@ -63,7 +63,7 @@ services/tts/
 1. 在 `engines/` 新增引擎類別，並在 `engines/__init__.py` 與 `factory.py` 的 `_ENGINE_MAP` 登記。
 2. 在 `config_section.py` 的 `ENGINE_META` 加一筆：`label`（要帶使用限制標示）、`module`（必須已安裝的套件）、`description`、`setup`，以及 `voice_source`，說明它的聲音從哪裡選：`VOICE_SOURCE_EDGE`（Edge 聲線名稱）或 `VOICE_SOURCE_GOOGLE`（Google Cloud 聲線）。
 3. 引擎自己的設定欄位加在同一檔的 `TTSConfig`（或另開一個設定段落）。
-4. 控制台依後端回報的 `voice_source` 顯示聲音選擇器與儲存前檢查，不需要改前端；語系文字與授權標示（`THIRD_PARTY_NOTICES.md`）仍需自己補。
+4. 引擎若能說每一種對話語系（`nova_contracts/locales.py`），把它列入 `voice_catalog.py` 的 `MULTILINGUAL_TTS_ENGINES`；否則舞台只能用繁體中文。控制台依後端回報的 `voice_source` 顯示聲音選擇器與儲存前檢查，不需要改前端；語系文字與授權標示（`THIRD_PARTY_NOTICES.md`）仍需自己補。
 
 聲音來源是這兩種以外的新種類時，才需要同時擴充前端的 `web/src/voiceSelection.js`。
 
@@ -83,7 +83,7 @@ services/tts/
 - **伺服器端憑證隔離**：優先讀取 Service Account JSON（`NOVA_GOOGLE_TTS_CREDENTIALS`、`GOOGLE_APPLICATION_CREDENTIALS` 或 `config/google_tts.env`，拒絕任何符號連結，以 RS256 JWT 換取並快取 OAuth2 Bearer token）；向下相容 `NOVA_GOOGLE_TTS_API_KEY` / `GOOGLE_TTS_API_KEY` 與選用 ADC。憑證永不傳給瀏覽器或寫入 `runtime_overrides.yaml`。
 - **設定方式**：執行 `uv run python services/tts/scripts/configure-google-tts.py`（可選擇 Service Account JSON 路徑或 API 金鑰），原子寫入 `config/google_tts.env`（`chmod 600`）。
 - **計費**：專案不追蹤用量，也不設上限。請在 Google Cloud Console 設定預算、配額與帳單警示。
-- **動態聲線清單與語速**：憑證就緒時請求 Google `/v1/voices`（300 秒快取，離線或未設定時回退靜態 `zh-TW`/`en-US` 清單），並於每個設定檔支援 `speaking_rate`（`0.25`–`4.0`）。
+- **動態聲線清單與語速**：憑證就緒時請求 Google `/v1/voices`（300 秒快取，離線或未設定時回退靜態的四語清單），並於每個設定檔支援 `speaking_rate`（`0.25`–`4.0`）。
 
 ## 依賴
 

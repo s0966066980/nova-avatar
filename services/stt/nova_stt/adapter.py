@@ -67,7 +67,8 @@ class InProcessSttService:
             engine.prewarm()
 
     def transcribe(self, audio: bytes, options: TranscriptionOptions) -> Transcription:
-        result = self._loaded_engine().transcribe(audio, language=options.language)
+        result = self._loaded_engine().transcribe(
+            audio, language=options.language, conversation_language=options.conversation_language)
         return Transcription.model_validate(result)
 
     def _loaded_engine(self) -> BaseASR:

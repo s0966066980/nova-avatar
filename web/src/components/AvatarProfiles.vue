@@ -130,7 +130,7 @@ function addProfile() {
     assistant_profile: { assistant_name: '', system_prompt: '', restriction_prompt: '', output_locale: 'zh-TW', enforce_output_locale: true, forbidden_self_names: [] },
     rag: { enabled: false, dataset_ids: [], document_scope: 'all', document_ids: [] },
     reply_rules: { ...reply_rules, ...pickRules(defaults.value) },
-    greeting: { mode: 'scripts', scripts: [], scripts_en: [], prompt: '', min_chars: 20, max_chars: 60 }
+    greeting: { mode: 'scripts', scripts: [], scripts_en: [], scripts_ja: [], scripts_ko: [], prompt: '', min_chars: 20, max_chars: 60 }
   })
   editorRef.value?.openSection('identity')
 }

@@ -50,7 +50,7 @@ nova-avatar/
 | --- | --- | --- | --- |
 | 數位人渲染 | MuseTalk（支援選用 TensorRT） | — | 綠幕去背與背景合成在伺服器端完成 |
 | 端點偵測（VAD） | Silero VAD（服務端串流） | — | 支援免按對話、按住說話與插話打斷 |
-| 語音辨識（STT） | faster-whisper `small` | 其他 Whisper 大小 | 中英文自動偵測 |
+| 語音辨識（STT） | faster-whisper `small` | 其他 Whisper 大小 | 每輪在中文、英文與對話語系（可為日文、韓文）之間自動偵測 |
 | 回答模型（LLM） | llama.cpp（`models/llm/` GGUF，預設 Gemma 4 E2B） | Ollama、Claude、OpenAI GPT、Gemini、NVIDIA NIM、自訂 OpenAI 相容端點 | 核心受控啟停 `Owned llama-server` |
 | 知識庫檢索（RAG） | 內嵌 Haystack + Qdrant 本機磁碟儲存 | CPU `Owned llama-server --embedding`（預設 `bge-m3`） | 控制台內建工作台管理文件與模型權重 |
 | 語音合成（TTS） | Edge TTS（**僅供開發**） | Google Cloud TTS（付費 API，需伺服器端憑證） | 憑證設定見 [services/tts/README.md](services/tts/README.md) |
@@ -82,7 +82,7 @@ nova-avatar/
 
 ### 3. 角色組合、對話附件與網頁搜尋
 
-- **角色組合與交接**：由 1 位主數位人與最多 5 位專門數位人組成。每位角色可在設定檔選擇回答模型與聲音，包含語音合成引擎和中英文聲線。所有組合成員都使用 MuseTalk 與綠幕素材。非綠幕素材可作為單一角色使用。交接說明由目前角色播放，目的角色以自己的模型和聲音繼續回答。支援任意角色直接交接、轉場特效／影片及中央氣象署（CWA）天氣工具。
+- **角色組合與交接**：由 1 位主數位人與最多 5 位專門數位人組成。每位角色可在設定檔選擇回答模型與聲音，包含語音合成引擎和中、英、日、韓聲線。所有組合成員都使用 MuseTalk 與綠幕素材。非綠幕素材可作為單一角色使用。交接說明由目前角色播放，目的角色以自己的模型和聲音繼續回答。支援任意角色直接交接、轉場特效／影片及中央氣象署（CWA）天氣工具。
 - **對話附件**：支援 PDF、JPG、PNG、WebP 問答（本機 PDFium 擷取、Tesseract OCR 與相容 `mmproj` 視覺模型分析），附件僅屬於單場對話，不寫入永久知識庫。
 - **網頁搜尋（選用）**：可按角色開啟並限制允許網域；商用請設定 Brave Search API 金鑰（`uv run python services/llm/scripts/configure-brave.py`）。
 
@@ -179,7 +179,7 @@ bash scripts/start-all.sh
 
 先開啟健康檢查，確認 `ready` 和 `model_ready` 都是 `true`。再到控制台連線並送出文字，確認能聽見回覆及看見嘴型與字幕。最後開啟舞台，允許麥克風權限，測試語音對話。
 
-管理者可在控制台清空目前對話紀錄，並在數位人設定檔調整聲線。對話語系可於舞台切換。詳見[控制台與舞台操作](web/README.md#控制台與舞台操作)。
+管理者可在控制台清空目前對話紀錄，並在數位人設定檔調整聲線。對話語系（繁體中文、英文、日文、韓文）可於舞台切換。詳見[控制台與舞台操作](web/README.md#控制台與舞台操作)。
 
 ### 人物素材與 MuseTalk 權重
 

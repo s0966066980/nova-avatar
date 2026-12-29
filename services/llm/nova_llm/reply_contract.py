@@ -5,8 +5,10 @@
 
 import re
 
+from nova_contracts.locales import DEFAULT_LOCALE, localized
 
-def guard_board_summary(text: str, *, locale: str = "zh-TW") -> str:
+
+def guard_board_summary(text: str, *, locale: str = DEFAULT_LOCALE) -> str:
     """Reject spoken enumeration without classifying the user's question.
 
     This only runs after the model has chosen BOARD. One complete sentence is
@@ -15,7 +17,9 @@ def guard_board_summary(text: str, *, locale: str = "zh-TW") -> str:
     """
     sequence = re.search(
         r"(?:首先|先).*(?:其次|接著|然後|再).*(?:最後|最終)"
-        r"|\bfirst\b.*\b(?:then|second)\b.*\b(?:finally|last)\b",
+        r"|\bfirst\b.*\b(?:then|second)\b.*\b(?:finally|last)\b"
+        r"|(?:まず|最初に).*(?:次に|続いて|その後).*(?:最後に|最終的に)"
+        r"|(?:먼저|우선).*(?:다음|그런 다음|이어서).*(?:마지막|끝으로)",
         text, re.IGNORECASE,
     )
     ordinal_count = len(re.findall(r"第[一二三四五六七八九十\d]+(?:個|項|點|步)", text))
@@ -24,22 +28,27 @@ def guard_board_summary(text: str, *, locale: str = "zh-TW") -> str:
         r"|\b(?:steps|stages|items)\s+(?:are|include)\b", text, re.IGNORECASE,
     )
     if sequence or named_list or ordinal_count >= 2:
-        if locale == "en-US":
-            return "The details are organized on the board; please refer to the displayed items."
-        return "具體內容已整理在看板，請參考各項說明與必要的注意事項。"
+        return localized(
+            locale, "具體內容已整理在看板，請參考各項說明與必要的注意事項。",
+            "The details are organized on the board; please refer to the displayed items.",
+            "詳しい内容はボードにまとめましたので、各項目をご覧ください。",
+            "자세한 내용은 보드에 정리했으니 각 항목을 참고해 주세요.")
     return text
 
 
 _NO_BOARD_REQUEST = re.compile(
-    r"(?:不要|不用|不必|不需要|無需|別)[^，。！？,.!?]{0,6}看板|\b(?:no|without|don't|do not)\b[^,.!?]{0,20}\bboard\b",
+    r"(?:不要|不用|不必|不需要|無需|別)[^，。！？,.!?]{0,6}看板|\b(?:no|without|don't|do not)\b[^,.!?]{0,20}\bboard\b"
+    r"|(?:ボード|看板)(?:は|を)?(?:不要|なし|使わ|いらない)|보드\s*(?:없이|말고|필요\s*없)",
     re.IGNORECASE)
 _BOARD_DENIED = re.compile(
-    r"(?:不|沒|無法|無需)[^，。！？]{0,6}看板|\b(?:no|not|without)\b[^.!?]{0,20}\bboard\b", re.IGNORECASE)
+    r"(?:不|沒|無法|無需)[^，。！？]{0,6}看板|\b(?:no|not|without)\b[^.!?]{0,20}\bboard\b"
+    r"|(?:ボード|看板)[^。！？]{0,8}(?:ない|ません|なし)|보드[^.!?]{0,8}(?:없|않|못)", re.IGNORECASE)
 _BOARD_PROMISE = re.compile(
     r"(?:用|在|到|於|成|看|照|閱|考|查看)(?:下方|以下|這個|這份)?(?:的)?看板"
     r"|(?:如下|整理(?:給[您你]看?|一下)|以下(?:是)?(?:這)?(?:幾|[一二三四五六七八九十兩\d]+)個[^，。！？]{0,8})[。！]?$"
-    r"|\b(?:on|see|check|using|to) the board\b", re.IGNORECASE)
-_RECITED_STEPS = re.compile(r"首先.*(?:其次|接著|然後)", re.DOTALL)
+    r"|\b(?:on|see|check|using|to) the board\b"
+    r"|(?:ボード|看板)(?:に|を|で)|보드(?:에|를|에서)", re.IGNORECASE)
+_RECITED_STEPS = re.compile(r"首先.*(?:其次|接著|然後)|まず.*(?:次に|続いて)|먼저.*(?:다음|이어서)", re.DOTALL)
 
 
 def simple_answer_needs_board(question: str, spoken: str) -> bool:
@@ -73,7 +82,9 @@ Do not chain the first sentence into a long one with commas; put further detail 
 
 def first_sentence_prompt(locale: str) -> str:
     """The first-sentence rule in the unit the session's language is counted in."""
-    return FIRST_SENTENCE_PROMPT_EN if locale == "en-US" else FIRST_SENTENCE_PROMPT
+    # Japanese sentences run longer than Chinese ones; Korean counts words, like English.
+    return localized(locale, FIRST_SENTENCE_PROMPT, FIRST_SENTENCE_PROMPT_EN,
+                     FIRST_SENTENCE_PROMPT.replace(f"{FIRST_SENTENCE_MAX_CHARS} 字", "25 字"), FIRST_SENTENCE_PROMPT_EN)
 
 AUTO_BOARD_SCHEMA_PROMPT = """For BOARD, BOARD_JSON has this required schema in words:
 the top level has title (string) and items (array).
@@ -122,18 +133,43 @@ SIMPLE 的完整格式（結束後不可再輸出看板）：
 """ + AUTO_BOARD_SCHEMA_PROMPT
 
 
-def auto_reply_grammar(system_prompt: str, *, max_items: int, board_only: bool = False) -> str | None:
+# What the grammar below lets speech, board speech and board strings contain.
+_TEXT_CLASSES = (r"[^\n\r\[\]{}<>`#*|]", r"[^\n\r\[\]{}<>`#*|:：、。！？.!?]", r'[^"\\\x00-\x1f\[\]{}]')
+_HAN = r"\u3400-\u9fff"
+_KANA = r"\u3041-\u3096\u30a1-\u30fa\u30fc"
+# Accented Latin, Cyrillic, Arabic, Indic, Thai and so on, without × and ÷.
+_OTHER_SCRIPTS = r"\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u10ff\u1200-\u1fff\ua000-\uabff"
+# Common characters and punctuation of Chinese that modern Japanese does not use.
+_CHINESE_ONLY = (
+    "，；“”您你們嗎呢吧啊這哪沒麼啟將會對從實應點圖檔顯裝說為與讓兩來發號當處單傳轉變關讀寫國學體數據權證"
+    "这们吗么启对从实应图档显说还为让两发处单传转变关读权证创备动务统环级码请运过进时间开门问题现场业产电构"
+)
+_COMMAND = r'[^"\\\x00-\x1f\[\]{}\x7f-\U0010ffff]+'  # an item may be only a command or an address
+_JAPANESE_HAN_RUN = 10  # Han characters without kana in between; longer is Chinese
+
+
+def _japanese(name: str) -> str:
+    return f"gap-{name} ([{_KANA}] gap-{name})+"
+
+
+def auto_reply_grammar(system_prompt: str, *, max_items: int, board_only: bool = False,
+                       locale: str = DEFAULT_LOCALE) -> str | None:
     """Constrain AUTO syntax for llama.cpp.
 
     Providers without GBNF support still receive the identical system prompt.
     Grammar constrains structure, while the model follows Rules for meaning.
     Board strings exclude brackets: a forgotten closing quote would otherwise turn
     the rest of the envelope into item text up to the token limit.
+    After Chinese reference material a small model otherwise answers a Korean or
+    Japanese visitor in Chinese or a third language, whatever the prompt says:
+    Korean text is limited to Hangul and Latin letters, and Japanese sentences
+    must keep using kana. Speech opens in that script too: opened with a product
+    name, it goes on to copy the reference text and gets stuck.
     """
     if AUTO_MODE_PROMPT not in system_prompt:
         return None
     count = max(1, min(12, int(max_items))) - 1
-    return f'root ::= {"board" if board_only else "(simple | board)"}\n' + r'''simple ::= "[[MODE:SIMPLE]]\n[[SPEECH]]\n" speech "\n[[END]]"
+    grammar = f'root ::= {"board" if board_only else "(simple | board)"}\n' + r'''simple ::= "[[MODE:SIMPLE]]\n[[SPEECH]]\n" speech "\n[[END]]"
 board ::= "[[MODE:BOARD]]\n[[SPEECH]]\n" board-speech "\n[[BOARD_JSON]]\n" board-json "\n[[END]]"
 speech ::= [^\n\r\[\]{}<>`#*|]+
 board-speech ::= [^\n\r\[\]{}<>`#*|:：、。！？.!?]+ [。！？.!?]
@@ -143,3 +179,26 @@ json-string ::= "\"" json-char+ "\""
 json-char ::= [^"\\\x00-\x1f\[\]{}] | "\\" (["\\/bfnrt] | "u" [0-9a-fA-F]{4})
 ws ::= [ \t\n]{0,2}
 '''.replace('COUNT', str(count))
+    if locale == "ko-KR":
+        for allowed in _TEXT_CLASSES:
+            grammar = grammar.replace(allowed, f"{allowed[:-1]}{_OTHER_SCRIPTS}{_KANA}{_HAN}，；“”]")
+        for rule in ("\nspeech ::= ", "\nboard-speech ::= "):
+            grammar = grammar.replace(rule, rule + r"[\uac00-\ud7a3] ")
+        # A full stop ends a sentence only after Hangul, not inside "2.5D".
+        grammar = grammar.replace("]+ [。！？.!?]", r"]* [\uac00-\ud7a3] [.!?]")
+    elif locale == "ja-JP":
+        speech, board_speech, json_char = _TEXT_CLASSES
+        grammar = grammar.replace(f"speech ::= {speech}+", "speech ::= " + _japanese("s"), 1)
+        grammar = grammar.replace(f"{board_speech}+ [。！？.!?]", _japanese("b") + " [。！？!?]")
+        grammar = grammar.replace('ws json-string ws "}"', f'ws "\\"" ({_COMMAND} | {_japanese("j")}) "\\"" ws "}}"')
+        grammar = grammar.replace(json_char, f"{json_char[:-1]}{_OTHER_SCRIPTS}{_CHINESE_ONLY}\\uac00-\\ud7a3]")
+        grammar += f"han ::= [^\\x00-\\u33ff\\ua000-\\U0010ffff{_CHINESE_ONLY}]\n"
+        for name, allowed in zip("sbj", _TEXT_CLASSES):
+            other = f"{allowed[:-1]}{_OTHER_SCRIPTS}，；“”\\uac00-\\ud7a3{_KANA}{_HAN}]*"
+            grammar += f"gap-{name} ::= {other} (han {other}){{0,{_JAPANESE_HAN_RUN}}}\n"
+        for rule in ("\nspeech ::= ", "\nboard-speech ::= "):
+            grammar = grammar.replace(rule, rule + f"([{_KANA}] | han) ")
+        # Titles may open with a name only when Japanese follows at once ("HBMとDDR").
+        grammar = grammar.replace(r'json-string ::= "\"" json-char+',
+                                  rf'json-string ::= "\"" ([A-Za-z0-9 ./+-]* [{_KANA}] | han) json-char*')
+    return grammar

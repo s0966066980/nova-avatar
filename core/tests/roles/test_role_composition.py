@@ -281,7 +281,8 @@ def test_specialist_can_enable_its_own_model_and_speech_engine(store, main_endpo
     profiles[0]["llm"]["endpoint"] = main_endpoint
     specialist = next(profile for profile in profiles if profile["id"] == "s1")
     specialist["llm"].update(endpoint=endpoint, model=model or profiles[0]["llm"]["model"])
-    specialist["tts"].update(type="googletts", ref_file="cmn-TW-Standard-A", voice_en_us="en-US-Standard-C")
+    specialist["tts"].update(type="googletts", ref_file="cmn-TW-Standard-A", voice_en_us="en-US-Standard-C",
+                             voice_ja_jp="ja-JP-Standard-A", voice_ko_kr="ko-KR-Standard-A")
     store.save_profiles(profiles, expected_revision=library["profiles_revision"])
     library = _add(store, "s1", enabled=True)
     library, _ = store.update_composition(expected_revision=library["composition"]["revision"], enabled=True)

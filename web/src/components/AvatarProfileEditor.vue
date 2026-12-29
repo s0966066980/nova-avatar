@@ -28,7 +28,7 @@
       <small id="llm-system-prompt-count">{{ profile.assistant_profile.system_prompt.length }} / 12000</small>
       <label>{{ t('限制 Prompt') }}<textarea v-model="profile.assistant_profile.restriction_prompt" rows="4" maxlength="12000"></textarea></label>
       <div class="profile-grid">
-        <label>{{ t('輸出語系') }}<select v-model="profile.assistant_profile.output_locale"><option value="zh-TW">{{ t('繁體中文（臺灣）') }}</option><option value="zh-CN">{{ t('簡體中文') }}</option><option value="en-US">English (US)</option><option value="en">English</option><option value="auto">{{ t('自動') }}</option></select></label>
+        <label>{{ t('輸出語系') }}<select v-model="profile.assistant_profile.output_locale"><option value="zh-TW">{{ t('繁體中文（臺灣）') }}</option><option value="zh-CN">{{ t('簡體中文') }}</option><option value="en-US">English (US)</option><option value="ja-JP">日本語</option><option value="ko-KR">한국어</option><option value="en">English</option><option value="auto">{{ t('自動') }}</option></select></label>
         <label>{{ t('禁止自稱名稱（逗號分隔）') }}<input :value="profile.assistant_profile.forbidden_self_names.join(', ')" @input="profile.assistant_profile.forbidden_self_names = $event.target.value.split(/[,，]/).map(x => x.trim()).filter(Boolean)"></label>
       </div>
       <label class="profile-check"><input type="checkbox" v-model="profile.assistant_profile.enforce_output_locale">{{ t('限制輸出語系') }}</label>
@@ -114,35 +114,28 @@
       </template>
       <p v-if="voiceProblem" id="profile-voice-problem" class="profile-alert" role="alert">{{ voiceProblem }}</p>
       <div class="profile-preview">
-        <button type="button" :disabled="previewDisabled('zh')" @click="previewVoice('zh')"><i class="bi bi-play-circle" aria-hidden="true"></i> {{ t('試聽中文聲音') }}</button>
-        <span v-if="preview.lang === 'zh' && preview.busy" role="status">{{ t('合成試聽句中…') }}</span>
+        <button type="button" :disabled="previewDisabled('ref_file')" @click="previewVoice('ref_file')"><i class="bi bi-play-circle" aria-hidden="true"></i> {{ t('試聽中文聲音') }}</button>
+        <span v-if="preview.field === 'ref_file' && preview.busy" role="status">{{ t('合成試聽句中…') }}</span>
       </div>
-      <p v-if="preview.lang === 'zh' && preview.error" class="profile-alert" role="alert">{{ preview.error }}</p>
-      <audio v-if="preview.lang === 'zh' && preview.audio" :src="preview.audio" controls autoplay></audio>
-      <div v-if="usesGoogleVoice" class="profile-grid">
-        <label>{{ t('英文聲音') }}
-          <select v-model="profile.tts.voice_en_us">
-            <option value="" disabled>{{ t('請選擇英文聲音') }}</option>
-            <option v-for="voice in googleEnglishVoiceOptions" :key="voice.id" :value="voice.id">{{ formatGoogleVoiceOptionLabel(voice) }}</option>
+      <p v-if="preview.field === 'ref_file' && preview.error" class="profile-alert" role="alert">{{ preview.error }}</p>
+      <audio v-if="preview.field === 'ref_file' && preview.audio" :src="preview.audio" controls autoplay></audio>
+      <label v-if="usesGoogleVoice" for="profile-tts-speaking-rate">{{ t('語速倍率（0.25–4.0）') }}
+        <input id="profile-tts-speaking-rate" type="number" min="0.25" max="4.0" step="0.05" :value="profile.tts.speaking_rate ?? 1.0" @input="updateSpeakingRate($event.target.value)">
+      </label>
+      <template v-for="item in FOREIGN_VOICES" :key="item.locale">
+        <label>{{ t(item.label) }}
+          <select v-model="profile.tts[item.field]">
+            <option value="" disabled>{{ t(item.choose) }}</option>
+            <option v-for="voice in foreignVoiceOptions(item)" :key="voice.id" :value="voice.id">{{ usesGoogleVoice ? formatGoogleVoiceOptionLabel(voice) : t(voice.label || voice.name) }}</option>
           </select>
         </label>
-        <label for="profile-tts-speaking-rate">{{ t('語速倍率（0.25–4.0）') }}
-          <input id="profile-tts-speaking-rate" type="number" min="0.25" max="4.0" step="0.05" :value="profile.tts.speaking_rate ?? 1.0" @input="updateSpeakingRate($event.target.value)">
-        </label>
-      </div>
-      <label v-else-if="usesEdgeVoice">{{ t('英文聲音') }}
-        <select v-model="profile.tts.voice_en_us">
-          <option value="" disabled>{{ t('請選擇英文聲音') }}</option>
-          <option v-for="voice in speech.tts.edge_english_voices" :key="voice.id" :value="voice.id">{{ t(voice.label) }}</option>
-          <option v-if="unlistedEnglishVoice" :value="unlistedEnglishVoice">{{ unlistedEnglishVoice }}</option>
-        </select>
-      </label>
-      <div class="profile-preview">
-        <button type="button" :disabled="previewDisabled('en')" @click="previewVoice('en')"><i class="bi bi-play-circle" aria-hidden="true"></i> {{ t('試聽英文聲音') }}</button>
-        <span v-if="preview.lang === 'en' && preview.busy" role="status">{{ t('合成試聽句中…') }}</span>
-      </div>
-      <p v-if="preview.lang === 'en' && preview.error" class="profile-alert" role="alert">{{ preview.error }}</p>
-      <audio v-if="preview.lang === 'en' && preview.audio" :src="preview.audio" controls autoplay></audio>
+        <div class="profile-preview">
+          <button type="button" :disabled="previewDisabled(item.field)" @click="previewVoice(item.field)"><i class="bi bi-play-circle" aria-hidden="true"></i> {{ t(item.preview) }}</button>
+          <span v-if="preview.field === item.field && preview.busy" role="status">{{ t('合成試聽句中…') }}</span>
+        </div>
+        <p v-if="preview.field === item.field && preview.error" class="profile-alert" role="alert">{{ preview.error }}</p>
+        <audio v-if="preview.field === item.field && preview.audio" :src="preview.audio" controls autoplay></audio>
+      </template>
     </section>
   </div>
 </template>
@@ -152,7 +145,7 @@ import { t } from '../composables/useI18n.js'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import KnowledgeSettings from './KnowledgeSettings.vue'
 import CloudModelSettings from './CloudModelSettings.vue'
-import { EDGE_VOICES, GOOGLE_ENGLISH_VOICES, GOOGLE_VOICES, VOICE_SOURCE, switchTtsEngine, ttsVoiceProblem, voiceSourceOf } from '../voiceSelection.js'
+import { EDGE_VOICES, FOREIGN_VOICES, GOOGLE_VOICES, VOICE_SOURCE, switchTtsEngine, ttsVoiceProblem, voiceSourceOf } from '../voiceSelection.js'
 import { formatGoogleVoiceOptionLabel, GOOGLE_CREDENTIALS_HINT } from '../googleVoices.js'
 import { useRuntimeSettings } from '../composables/useRuntimeSettings'
 import { STORAGE_KEYS, LEGACY_STORAGE_KEYS, readMigratedStorage } from '../storageKeys.js'
@@ -195,11 +188,11 @@ function withCurrentVoice(listed, current) {
     : listed
 }
 const edgeVoiceOptions = computed(() => withCurrentVoice(
-  speech.tts.edge_voices?.length ? speech.tts.edge_voices : EDGE_VOICES, profile.value.tts.ref_file))
+  speech.tts.edge_voices['zh-TW'] || EDGE_VOICES, profile.value.tts.ref_file))
 const googleVoiceOptions = computed(() => withCurrentVoice(
-  speech.tts.google_voices?.length ? speech.tts.google_voices : GOOGLE_VOICES, profile.value.tts.ref_file))
-const googleEnglishVoiceOptions = computed(() => withCurrentVoice(
-  speech.tts.google_english_voices?.length ? speech.tts.google_english_voices : GOOGLE_ENGLISH_VOICES, profile.value.tts.voice_en_us))
+  speech.tts.google_voices['zh-TW'] || GOOGLE_VOICES, profile.value.tts.ref_file))
+const foreignVoiceOptions = ({ locale, field }) => withCurrentVoice(
+  (usesGoogleVoice.value ? speech.tts.google_voices : speech.tts.edge_voices)[locale] || [], profile.value.tts[field])
 const googleVoicesError = ref('')
 async function reloadGoogleVoices() {
   googleVoicesError.value = ''
@@ -210,29 +203,24 @@ function updateSpeakingRate(raw) {
   const value = Number(raw)
   profile.value.tts.speaking_rate = Number.isFinite(value) ? value : 1.0
 }
-const unlistedEnglishVoice = computed(() => {
-  const current = profile.value.tts.voice_en_us
-  return current && !speech.tts.edge_english_voices?.some(voice => voice.id === current) ? current : ''
-})
 // What the engine's voice is chosen from comes from the server's engine catalog.
 const voiceSource = computed(() => voiceSourceOf(speech.tts.engines, profile.value.tts.type))
 const usesEdgeVoice = computed(() => voiceSource.value === VOICE_SOURCE.EDGE)
 const usesGoogleVoice = computed(() => voiceSource.value === VOICE_SOURCE.GOOGLE)
-// Preview the unsaved Chinese ('zh') or English ('en') voice, one at a time.
-const idle = { lang: '', busy: false, audio: '', error: '' }
+// Preview one unsaved voice at a time, named by its ``tts`` field.
+const idle = { field: '', busy: false, audio: '', error: '' }
 const preview = ref(idle)
-const voiceOf = lang => lang === 'en' ? profile.value.tts.voice_en_us : profile.value.tts.ref_file
-const previewDisabled = lang => Boolean(preview.value.busy || !voiceOf(lang) || voiceProblem.value)
+const previewDisabled = field => Boolean(preview.value.busy || !profile.value.tts[field] || voiceProblem.value)
 let previewRequest = 0
-const voiceKey = computed(() => ['type', 'ref_file', 'voice_en_us', 'speaking_rate'].map(key => profile.value.tts[key] ?? '').join('\n'))
+const voiceKey = computed(() => ['type', 'ref_file', ...FOREIGN_VOICES.map(item => item.field), 'speaking_rate'].map(key => profile.value.tts[key] ?? '').join('\n'))
 // A sample of another voice is stale; a late answer for it is dropped.
 watch(voiceKey, () => { previewRequest++; preview.value = idle })
-async function previewVoice(lang) {
+async function previewVoice(field) {
   const request = ++previewRequest
-  const done = result => { if (request === previewRequest) preview.value = { ...idle, lang, ...result } }
+  const done = result => { if (request === previewRequest) preview.value = { ...idle, field, ...result } }
   done({ busy: true })
   try {
-    done({ audio: await previewProfileVoice({ ...profile.value.tts, ref_file: voiceOf(lang) }) })
+    done({ audio: await previewProfileVoice({ ...profile.value.tts, ref_file: profile.value.tts[field] }) })
   } catch (error) {
     done({ error: error.message || String(error) })
   }

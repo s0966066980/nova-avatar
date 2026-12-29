@@ -164,7 +164,7 @@ def test_a_saved_configuration_may_name_the_fake_engine():
     assert config_section.voice(SimpleNamespace(
         type="fake", ref_file="", edge_persistent_worker=True,
         edge_prefetch=True, edge_connection_reuse=True)).engine == "fake"
-    assert "fake" in config_section.ENGLISH_ENGINES
+    assert "fake" in config_section.MULTILINGUAL_ENGINES
 
 
 def test_no_console_list_offers_the_fake_engine(tts):

@@ -14,6 +14,11 @@ _SELF_IDENTITY = re.compile(
     r"(?P<prefix>(?:我(?:是|叫)|我的名字是|\bI am|\bI'm|\bI’m|\bMy name is)\s*)"
     r"(?P<name>[^，。！？.!?\n]{1,80})", re.IGNORECASE,
 )
+# These languages put the verb after the name.
+_SELF_IDENTITY_NAME_FIRST = re.compile(
+    r"(?P<prefix>(?:私|わたし)(?:は|の名前は)|(?:저는|제 이름은)\s*)"
+    r"(?P<name>[^、。，,！？.!?\n]{1,80}?)(?=です|と申し|といい|입니다|이에요|예요|이라고|라고)",
+)
 _IDENTITY_QUESTION = re.compile(
     r"你是誰|你叫什麼|你的(?:名字|名稱|身份)|自我介紹|介紹你自己"
     r"|introduce\s+yourself|who\s+are\s+you|what(?:'s|\s+is)\s+your\s+name", re.IGNORECASE,
@@ -65,4 +70,4 @@ def normalize_assistant_identity(
             return f"{match.group('prefix')}{assistant_name}"
         return match.group(0)
 
-    return _SELF_IDENTITY.sub(replace, text)
+    return _SELF_IDENTITY_NAME_FIRST.sub(replace, _SELF_IDENTITY.sub(replace, text))

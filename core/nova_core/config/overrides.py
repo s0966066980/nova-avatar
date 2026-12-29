@@ -31,12 +31,13 @@ def persist_runtime_overrides(config) -> None:
     from nova_render import config_section as avatar_section
     from nova_llm import config_section as llm_section
     from nova_core.config.schema import ConversationConfig
+    from nova_contracts.locales import VOICE_KEYS
     conversation = getattr(config, 'conversation', ConversationConfig())
 
     payload = {
         "conversation": {
             key: getattr(conversation, key)
-            for key in ("locale", "history_max_messages", "voice_zh_tw", "voice_en_us")
+            for key in ("locale", "history_max_messages", *VOICE_KEYS)
         },
         "llm": {
             "model": config.llm.model,

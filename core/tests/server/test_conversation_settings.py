@@ -369,7 +369,7 @@ def test_request_language_hint_never_enters_retained_user_history():
     transaction = engine.begin_history_turn('請問通關詞？', turn_id='en')
     list(engine.chat_stream('請問通關詞？', 'system', history_transaction=transaction))
     sent = client.chat.completions.create.call_args.kwargs['messages'][-1]['content']
-    assert sent.endswith('[Session language: English. Answer in English.]')
+    assert sent.endswith('[Session language: English. Answer in English, including every board title and item.]')
     engine.commit_history_turn(transaction, assistant_text='NOVA42.', terminal_reason='completed')
     assert engine.conversation_history[0]['content'] == '請問通關詞？'
 

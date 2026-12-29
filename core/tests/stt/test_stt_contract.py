@@ -80,7 +80,7 @@ class Recognizer:
     def prewarm(self):
         self.calls.append("warm")
 
-    def transcribe(self, audio, *, language=None):
+    def transcribe(self, audio, *, language=None, conversation_language="zh"):
         self.calls.append(("transcribe", audio, language))
         return {"text": f" {self.settings.model_size} heard ", "language": "zh",
                 "language_probability": 0.9, "segments": [], "confidence": 0.5}

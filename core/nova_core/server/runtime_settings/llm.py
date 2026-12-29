@@ -25,6 +25,7 @@ from nova_llm.config_section import (
     validate_rules,
 )
 from nova_contracts.common import ServiceError
+from nova_contracts.locales import LOCALES
 from nova_contracts.llm import LlmEngineSettings, LlmService, LocalModelsQuery, LocalServerQuery
 from nova_core.utils.logging import logger
 from nova_core.server.runtime_settings import shared
@@ -66,8 +67,8 @@ def validate_assistant_profile(values: Any) -> Dict[str, Any]:
         raise SettingsError("System Prompt 不可為空")
     if len(name) > 200 or len(prompt) > 8000 or len(restrictions) > 8000:
         raise SettingsError("助手名稱、System Prompt 或限制 Prompt 超過長度限制")
-    if locale not in {"zh-TW", "en-US"}:
-        raise SettingsError("輸出語系目前只支援 zh-TW 或 en-US")
+    if locale not in LOCALES:
+        raise SettingsError("輸出語系只支援 zh-TW、en-US、ja-JP 或 ko-KR")
     if not isinstance(enabled, bool):
         raise SettingsError("強制語系正規化必須是布林值")
     if not isinstance(forbidden, list) or not all(isinstance(item, str) for item in forbidden):

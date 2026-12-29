@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable, Optional
 
+from nova_contracts.locales import localized
 from nova_llm.router import ReplyMode
 
 logger = logging.getLogger(__name__)
@@ -375,8 +376,11 @@ class ResponseProtocolParser:
         # Empty/reasoning-only completions are a failed spoken reply too.
         # Give the user feedback without treating recovery as a real answer.
         if not self._speech_accumulator and self._structured_payload_suppressed:
-            recovery = ("Sorry, the reply could not be formatted. Please try again."
-                        if self._output_locale == 'en-US' else FORMAT_RECOVERY_MESSAGE)
+            recovery = localized(
+                self._output_locale, FORMAT_RECOVERY_MESSAGE,
+                "Sorry, the reply could not be formatted. Please try again.",
+                "申し訳ありません。回答の形式に問題がありました。もう一度お話しください。",
+                "죄송합니다. 답변 형식에 문제가 있었습니다. 다시 말씀해 주세요.")
             self._speech_accumulator = recovery
             if self.on_speech:
                 self.on_speech(recovery)

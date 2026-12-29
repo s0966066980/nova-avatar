@@ -18,6 +18,7 @@ import yaml
 from nova_core.utils.files import atomic_write_text
 from nova_core.config.schema import AssistantProfileConfig, GreetingConfig, ReplyRulesConfig, VenueIdentityConfig
 from nova_core.greetings.content import validate_content
+from nova_contracts.locales import LOCALES
 from nova_tts.config_section import TTSConfig
 from nova_llm.config_section import (EndpointError, active_endpoint_name, apply_endpoint,
                                     configured_endpoints, endpoint_for_url, rules_from_config,
@@ -133,7 +134,7 @@ def validate_profile(value: dict, endpoints=None, *, require_endpoint=False) -> 
     identity = {**asdict(AssistantProfileConfig()), **identity}
     for key in ("assistant_name", "system_prompt", "restriction_prompt", "output_locale"):
         identity[key] = _text(identity[key], key, 12000)
-    if identity["output_locale"] not in {"zh-TW", "zh-CN", "en", "en-US", "auto"}:
+    if identity["output_locale"] not in {*LOCALES, "zh-CN", "en", "auto"}:
         raise ProfileError("輸出語系不正確")
     if not isinstance(identity["enforce_output_locale"], bool):
         raise ProfileError("語系限制必須是布林值")
@@ -189,16 +190,17 @@ def validate_profile(value: dict, endpoints=None, *, require_endpoint=False) -> 
     try:
         tts["ref_file"] = tts_section.check_voice(tts["type"], tts["ref_file"])
         if tts["type"] == "googletts":
-            if "voice_en_us" not in raw_tts:
-                tts["voice_en_us"] = tts_section.DEFAULT_GOOGLE_EN_US_VOICE
-            tts["voice_en_us"] = tts_section.check_voice("googletts", tts["voice_en_us"])
+            for code, item in LOCALES.items():
+                if item.tts_field not in raw_tts and code != "zh-TW":
+                    tts[item.tts_field] = tts_section.DEFAULT_GOOGLE_VOICES[code]
+                tts[item.tts_field] = tts_section.check_voice("googletts", tts[item.tts_field])
     except ValueError as exc:
         raise ProfileError(f"聲音設定：{exc}") from None
     if tts["type"] == "googletts":
-        if not tts_section.is_google_zh_tw_voice(tts["ref_file"]):
-            raise ProfileError("聲音設定：請選擇可用的 Google Cloud TTS 台灣華語聲線（cmn-TW-*）")
-        if not tts_section.is_google_en_us_voice(tts["voice_en_us"]):
-            raise ProfileError("聲音設定：請選擇可用的 Google Cloud TTS 美式英語聲線（en-US-*）")
+        for code, item in LOCALES.items():
+            if not tts_section.is_google_voice_for_locale(tts[item.tts_field], code):
+                raise ProfileError(f"聲音設定：請選擇可用的 Google Cloud TTS {item.label}聲線"
+                                   f"（{tts_section.GOOGLE_LOCALE_VOICE_PREFIXES[code]}*）")
     try:
         rag = validate_selection(value.get("rag"))
     except ValueError as exc:
@@ -367,10 +369,11 @@ class ProfileStore:
             defaults_path = defaults_path or Path(__file__).resolve().parents[3] / "config/avatar_profiles.defaults.yaml"
             defaults = yaml.safe_load(defaults_path.read_text("utf-8"))
             seed_tts = asdict(config.tts)
-            if seed_tts.get("type") == "googletts" and not tts_section.is_google_en_us_voice(
-                seed_tts.get("voice_en_us", "")
-            ):
-                seed_tts["voice_en_us"] = tts_section.DEFAULT_GOOGLE_EN_US_VOICE
+            if seed_tts.get("type") == "googletts":
+                for code, item in LOCALES.items():
+                    if code != "zh-TW":
+                        seed_tts[item.tts_field] = tts_section.resolve_google_voice_for_locale(
+                            seed_tts[item.tts_field], locale=code)
             main = dict(id="main", name=config.llm.assistant_profile.assistant_name or config.model.avatar_id,
                         engine=config.model.type, avatar_id=config.model.avatar_id,
                         assistant_profile=asdict(config.llm.assistant_profile),

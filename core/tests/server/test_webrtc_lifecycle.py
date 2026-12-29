@@ -452,13 +452,13 @@ def test_unsupported_locale_is_refused_with_400_and_releases_capacity(rtc, monke
         return value
     monkeypatch.setattr(webrtc, 'VoiceTurnSession', voice)
     # Every engine offered today speaks English; pretend the fake engine does not.
-    monkeypatch.setattr('nova_tts.config_section.ENGLISH_ENGINES', frozenset({'edgetts'}))
+    monkeypatch.setattr('nova_tts.config_section.MULTILINGUAL_ENGINES', frozenset({'edgetts'}))
     async def run():
         request = rtc.request()
         request.json.return_value = {**request.json.return_value, 'locale': 'en-US'}
         response = await webrtc.offer(request)
         assert response.status == 400
-        assert json.loads(response.text)['msg'] == 'english_requires_edge_tts'
+        assert json.loads(response.text)['msg'] == 'language_requires_multilingual_tts'
         assert not state.voice_sessions and not state.avatar_streams
         rtc.voices[0].close.assert_awaited_once()
     asyncio.run(run())

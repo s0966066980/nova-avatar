@@ -36,10 +36,9 @@ export const speech = reactive({
   // main role's, so there is no global voice here.
   tts: {
     engines: [],
-    edge_voices: [],
-    edge_english_voices: [],
-    google_voices: [],
-    google_english_voices: [],
+    // By conversation language.
+    edge_voices: {},
+    google_voices: {},
     google_voices_source: 'fallback',
     google_tts_credentials: null,
     pronunciations: [],
@@ -165,14 +164,9 @@ export async function refreshGoogleTtsVoices() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' }
     }))
-    const zhList = data?.voices?.['zh-TW'] ?? data?.zh_tw
-    const enList = data?.voices?.['en-US'] ?? data?.en_us
-    const source = data?.voices?.source ?? data?.source
-    if (Array.isArray(zhList)) {
-      speech.tts.google_voices = zhList
-    }
-    if (Array.isArray(enList)) {
-      speech.tts.google_english_voices = enList
+    const { source, ...voices } = data?.voices || {}
+    for (const [locale, list] of Object.entries(voices)) {
+      if (Array.isArray(list)) speech.tts.google_voices = { ...speech.tts.google_voices, [locale]: list }
     }
     if (source) speech.tts.google_voices_source = source
     if (data?.credentials) speech.tts.google_tts_credentials = data.credentials
