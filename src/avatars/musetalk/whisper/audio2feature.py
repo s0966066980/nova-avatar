@@ -3,16 +3,10 @@
 # Whisper copyright (c) 2022 OpenAI; MIT License.
 # Modified by HongXian0903 for integration with Nova Avatar, 2026.
 
-import os
-from .whisper import load_model
-import soundfile as sf
 import numpy as np
-import time
-import sys
 from transformers import AutoFeatureExtractor
 from transformers import WhisperModel
 import torch
-sys.path.append("..")
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 weight_dtype = torch.float16 if torch.cuda.is_available() else torch.float32
@@ -21,7 +15,6 @@ class Audio2Feature():
                  whisper_model_type="tiny",
                  model_path="./models/whisper"):
         # self.whisper_model_type = whisper_model_type
-        # self.model = load_model(model_path) #
         self.feature_extractor = AutoFeatureExtractor.from_pretrained(model_path)
         self.whisper = WhisperModel.from_pretrained(model_path)
         self.whisper = self.whisper.to(device=device, dtype=weight_dtype).eval()
@@ -59,41 +52,6 @@ class Audio2Feature():
         selected_feature = np.concatenate(selected_feature, axis=0)
         selected_feature = selected_feature.reshape(-1, 384)# 50*384
         return selected_feature,selected_idx
-
-    def get_sliced_feature_sparse(self,feature_array, vid_idx, audio_feat_length= [2,2],fps = 25):
-        """
-        Get sliced features based on a given index
-        :param feature_array: 
-        :param start_idx: the start index of the feature
-        :param audio_feat_length:
-        :return: 
-        """
-        length = len(feature_array)
-        selected_feature = []
-        selected_idx = []
-
-        for dt in range(-audio_feat_length[0],audio_feat_length[1]+1):
-            left_idx = int((vid_idx+dt)*50/fps)
-            if left_idx<1 or left_idx>length-1:
-                print('test-----,left_idx=',left_idx)
-                left_idx = max(0, left_idx)
-                left_idx = min(length-1, left_idx)
-
-                x = feature_array[left_idx]
-                x = x[np.newaxis,:,:]
-                x = np.repeat(x, 2, axis=0)
-                selected_feature.append(x)
-                selected_idx.append(left_idx)
-                selected_idx.append(left_idx)
-            else:
-                x = feature_array[left_idx-1:left_idx+1]
-                selected_feature.append(x)
-                selected_idx.append(left_idx-1)
-                selected_idx.append(left_idx)
-        selected_feature = np.concatenate(selected_feature, axis=0)
-        selected_feature = selected_feature.reshape(-1, 384)# 50*384
-        return selected_feature,selected_idx
-    
 
     def feature2chunks(self,feature_array,fps,batch_size,audio_feat_length = [2,2],start=0):
         whisper_chunks = []

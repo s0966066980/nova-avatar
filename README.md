@@ -26,8 +26,10 @@ Nova Avatar 是即時對話數位人系統。瀏覽器透過 WebRTC 雙向傳輸
 ```text
 nova-avatar/
 ├── src/              後端核心（server、vad、asr、llm、tts、avatars、scene、knowledge、vision、weather、config、utils）
+│   ├── avatars/      數位人抽象層與精簡後的 MuseTalk 推論模組（已移除訓練腳本、SyncNet 與內嵌 Whisper 副本）
+│   ├── server/       FastAPI 應用、路由、設定模組（settings/）、語音會話（voice/）與活躍輪次串流（reply_streaming/）
 │   └── tts/          TTS 引擎與路由（router.py 語系覆寫路由、engines/{_neural_common,magpie,melo,edge,google}.py）
-├── web/              控制台（/）與數位人舞台（/stage.html）前端（Vue 3 + Vite）
+├── web/              控制台（/）與數位人舞台（/stage.html）前端（Vue 3 + Vite；已移除閒置元件與舊原型頁）
 ├── config/           預設設定、Phase A 商用基線與本機金鑰範本（實際 .env 與 overrides 不入 Git）
 ├── scripts/          依生命週期分組的腳本（dev/、ops/、workers/）
 │   ├── ops/          維運與基準腳本（download_musetalk_weights.sh、build_musetalk_tensorrt.py、setup-magpie-tts.sh、setup-melotts.sh、check-integration.py 等）
@@ -193,6 +195,7 @@ Nova Avatar 自行撰寫的程式碼採 [Apache-2.0](LICENSE) 授權。MuseTalk 
 
 ## 最近更新紀錄
 
+- **2026-12-29**：完成全倉程式碼稽核與清理：修復安全性、CORS／loopback 驗證、場景／天氣／LLM／知識庫、WebRTC／VAD／TTS／MuseTalk 資源洩漏與競態、語音會話與設定驗證及前端綁定與生命週期問題；移除後端閒置模組與過時路由、未使用的 `logger`／`websockets` 依賴、前端舊原型與多餘元件及未使用的 i18n 鍵值，並清理未使用的 MuseTalk 內嵌檔案（`whisper/whisper/`、`training_utils.py`、`syncnet.py`、`audio_processor.py`）與訓練輔助函式，保留全部授權與來源標註。
 - **2026-12-28**：修復大頭／動漫角色綠幕合成造成語音卡頓問題：`scene_compose_hint()` 改回傳快取的 `face_box ∩ mask_box` 內實際 `mask > 0` 緊緻外框、`myutil.get_image_blending()` 修正原地覆寫待機影格並限縮 ROI 混合、`_apply_changed_roi()` 複用快取 matte 不再重跑 `distanceTransform`，並於 `process_frames()` 加入音訊優先跳幀護欄（`1080×1920` 動漫角色 `process_frames` CPU 由 `41.50 ms` 降至 `10.76 ms`）。
 - **2026-12-28**：為 `anime-ta2-all-last` 建置專屬 FP16 TensorRT UNet 引擎（`1102.3 MB`，`batch=8` `6.79 ms/幀` / `1.86×` 加速），徹底移除閒置的 DWPose（`models/musetalk/dwpose/`、`src/avatars/musetalk/utils/dwpose/`、下載項與文件殘留），並新增 [完整安裝與 TensorRT 建置指南](docs/setup-and-tensorrt-guide.md)。
 - **2026-12-28**：自 `fork/main` 定點移植可切換 **MuseTalk 權重**（含上傳、回收桶與每組權重專屬 `.local/jetson/weights/<id>/musetalk-unet-fp16.engine` 快取，保留 TRT TAESD 回退鏈）、選用 **動漫臉偵測器**（`--anime-face` 固定 revision／SHA-256 隔離，授權待確認）與五類資源端點 **延遲套用**（`config/pending_settings.json`）；同步完整移除預錄呈現（`ADR-0016` 退休、新增 [ADR-0027](docs/adr/0027-musetalk-weights-trt-cache-and-anime-face-detector.md)）並將商業審查基線切換為即時 MuseTalk 官方原始權重。
