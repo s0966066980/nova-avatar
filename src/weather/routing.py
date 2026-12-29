@@ -120,6 +120,7 @@ def route_question(
     history: list,
     confirmed: Mapping,
     *,
+    locale_override: Optional[str] = None,
     clients=None,
     client_factory=OpenAI,
 ) -> dict:
@@ -151,7 +152,7 @@ def route_question(
         "site_location": library["weather"],
         "confirmed_context": dict(confirmed or {}),
     }, ensure_ascii=False)
-    locale = getattr(getattr(config, "conversation", None), "locale", "zh-TW")
+    locale = locale_override or getattr(getattr(config, "conversation", None), "locale", "zh-TW")
     if locale == "en-US":
         prompt += "\nReturn clarification in English. Use canonical Chinese county/town names only in location fields."
     extra = dict(config.llm.extra_body or {})
@@ -212,11 +213,13 @@ def route_question(
     if not result["county"] and len(explicit) == 1:
         result["county"] = next(iter(explicit))
     if result["county"] and result["county"] not in COUNTIES:
-        result.update(route="clarify", clarification="請問您想查詢臺灣哪個縣市及鄉鎮？")
-    allowed = explicit or {confirmed.get("county"), library["weather"].get("county")}
-    if len(explicit) > 1 or result["county"] and result["county"] not in allowed:
         result.update(route="clarify", county="", town="",
-                      clarification="請問您想查詢哪個縣市及鄉鎮的天氣？")
+                      clarification="請問您想查詢臺灣哪個縣市及鄉鎮？")
+    else:
+        allowed = explicit or {confirmed.get("county"), library["weather"].get("county")}
+        if len(explicit) > 1 or result["county"] and result["county"] not in allowed:
+            result.update(route="clarify", county="", town="",
+                          clarification="請問您想查詢哪個縣市及鄉鎮的天氣？")
     town = result["town"]
     permitted = (
         (town and town.replace("台", "臺") in spoken)
@@ -331,6 +334,7 @@ def resolve_weather_plan(
         text,
         history,
         confirmed_dict,
+        locale_override=locale,
         clients=clients or routing_clients,
         client_factory=client_factory,
     )

@@ -246,3 +246,87 @@ def test_two_stage_gate_fast_pass_skips_llm_for_non_weather_and_clear_weather():
     assert plan_followup["county"] == "高雄市"
     assert plan_followup["town"] == "前鎮區"
     assert plan_followup["start_date"] == "2026-10-31"
+
+
+@pytest.mark.parametrize("text", [
+    "hotel in taipei",
+    "food in tainan",
+    "what is the date today",
+])
+def test_fast_weather_route_rejects_non_weather_english_queries_with_confirmed_county(text):
+    confirmed = {"county": "臺北市", "town": "", "kind": "forecast", "start_date": "2026-10-30", "end_date": "2026-10-30"}
+    assert fast_weather_route(text, FRIDAY, confirmed=confirmed) is None
+
+
+@pytest.mark.parametrize("text,expected_county", [
+    ("what about tainan", "臺南市"),
+    ("what about Tainan?", "臺南市"),
+    ("那臺中呢？", "臺中市"),
+])
+def test_fast_weather_route_accepts_real_followups_with_confirmed_county(text, expected_county):
+    confirmed = {"county": "臺北市", "town": "", "kind": "forecast", "start_date": "2026-10-30", "end_date": "2026-10-30"}
+    plan = fast_weather_route(text, FRIDAY, confirmed=confirmed)
+    assert plan is not None
+    assert plan["route"] == "specialist"
+    assert plan["county"] == expected_county
+
+
+def test_resolve_weather_plan_forwards_locale_override_to_stage3():
+    config = Config()
+    config.conversation.locale = "zh-TW"
+    config.llm.provider = "llamacpp"
+    config.llm.base_url = "http://127.0.0.1:18080/v1"
+    captured_prompts = []
+
+    def create(**kwargs):
+        captured_prompts.append(kwargs["messages"][0]["content"])
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps({
+            "route": "clarify",
+            "clarification": "Which city or county in Taiwan would you like?",
+            "county": "",
+            "town": "",
+            "kind": "",
+            "start_date": "",
+            "end_date": "",
+            "context": "",
+        })))])
+
+    class Client:
+        def __init__(self, **_):
+            self.chat = SimpleNamespace(completions=SimpleNamespace(create=create))
+
+        def close(self):
+            pass
+
+    from src.weather.routing import RoutingClients
+
+    plan = resolve_weather_plan(
+        config,
+        "Will it rain in Taipei next Monday?",
+        [],
+        {},
+        locale_override="en-US",
+        clients=RoutingClients(Client),
+    )
+    assert plan["route"] == "clarify"
+    assert "Return clarification in English" in captured_prompts[0]
+
+
+def test_route_question_preserves_non_taiwan_county_clarification():
+    routed, _ = _route(
+        "Will it rain in Tokyo next Monday?",
+        {
+            "route": "specialist",
+            "clarification": "",
+            "county": "東京都",
+            "town": "",
+            "kind": "forecast",
+            "start_date": "2026-11-02",
+            "end_date": "2026-11-02",
+            "context": "",
+        },
+    )
+    assert routed["route"] == "clarify"
+    assert routed["county"] == ""
+    assert routed["town"] == ""
+    assert routed["clarification"] == "請問您想查詢臺灣哪個縣市及鄉鎮？"

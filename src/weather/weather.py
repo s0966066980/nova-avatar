@@ -11,12 +11,12 @@ from datetime import date, datetime, time as daytime, timedelta
 import json
 import math
 import os
-from pathlib import Path
 import time
 from zoneinfo import ZoneInfo
 
 import aiohttp
 
+from src.config.env_file import EnvFileError, read_env_values
 from src.utils.paths import get_secrets_dir
 
 TAIPEI = ZoneInfo("Asia/Taipei")
@@ -34,20 +34,14 @@ ANSWER_CONTEXT = "本輪未取得即時氣象資料，不可提供實際即時�
 
 
 def cwa_key():
-    value = os.getenv("NOVA_CWA_API_KEY", "") or os.getenv("CWA_API_KEY", "")
+    value = os.getenv("NOVA_CWA_API_KEY", "").strip() or os.getenv("CWA_API_KEY", "").strip()
     if value:
-        return value.strip()
-    path = get_secrets_dir() / "cwa.env"
-    if path.is_symlink():
-        return ""
+        return value
     try:
-        for line in path.read_text("utf-8").splitlines():
-            name, _, content = line.partition("=")
-            if name.strip() in {"NOVA_CWA_API_KEY", "CWA_API_KEY"}:
-                return content.strip().strip("\"'")
-    except OSError:
-        pass
-    return ""
+        values = read_env_values(get_secrets_dir() / "cwa.env", label="CWA")
+    except EnvFileError:
+        return ""
+    return values.get("NOVA_CWA_API_KEY", "") or values.get("CWA_API_KEY", "")
 
 
 def _get(obj, *names, default=None):
@@ -282,32 +276,41 @@ class CwaWeather:
         async with self._lock:
             cached = self._cache.get(query)
             ttl = 300 if query.kind == "current" else 600
+            stale_fallback = None
             if cached and self.clock() - cached[0] < ttl:
                 result = json.loads(json.dumps(cached[1]))
                 result["cached"] = True
                 # A cache entry can outlive its underlying observation validity.
                 observed = _instant(result.get("observed_at"))
                 issued = _instant(result.get("issued_at"))
-                if observed and now - observed > timedelta(minutes=30) or issued and now - issued > timedelta(hours=8):
+                if (observed and now - observed > timedelta(minutes=30)) or (
+                    issued and now - issued > timedelta(hours=8)
+                ):
                     result["status"] = "stale"
-                return result
+                    stale_fallback = result
+                    self._cache.pop(query, None)
+                else:
+                    return result
             if not self.configured and self.transport is None:
-                return _result(query, "missing_key", now)
+                return stale_fallback or _result(query, "missing_key", now)
             try:
                 result = await asyncio.wait_for(self._query(query, now), timeout=3.0)
             except asyncio.CancelledError:
                 raise
             except asyncio.TimeoutError:
-                return _result(query, "timeout", now)
+                return stale_fallback or _result(query, "timeout", now)
             except WeatherUnavailable as exc:
-                return _result(query, exc.status, now)
+                return stale_fallback or _result(query, exc.status, now)
             except Exception:
-                return _result(query, "unavailable", now)
+                return stale_fallback or _result(query, "unavailable", now)
             if result["status"] == "available":
                 self._cache[query] = (self.clock(), result)
                 self._cache.move_to_end(query)
                 while len(self._cache) > 128:
                     self._cache.popitem(last=False)
+                return result
+            if stale_fallback is not None:
+                return stale_fallback
             return result
 
     async def _query(self, query, now):
@@ -428,8 +431,14 @@ def weather_reply(result):
         if probabilities:
             periods = []
             for p in probabilities:
-                start, end = _instant(p['start']), _instant(p['end'])
-                periods.append(f"{start:%H:%M}–{end:%m/%d %H:%M} {p['value']:g}%")
+                start, end = _instant(p['start']), _instant(p.get('end'))
+                if start and end:
+                    window = f"{start:%H:%M}–{end:%m/%d %H:%M}"
+                elif start:
+                    window = f"{start:%H:%M}"
+                else:
+                    window = "時段未提供"
+                periods.append(f"{window} {p['value']:g}%")
             parts.append('時段降雨機率：' + '；'.join(periods))
         else:
             parts.append('此日期降雨機率未提供')

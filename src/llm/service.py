@@ -6,9 +6,8 @@
 
 from __future__ import annotations
 
-import os
 from copy import deepcopy
-from typing import TYPE_CHECKING, Callable, Optional
+from typing import Callable, Optional
 
 from src.avatars.base import BaseAvatar
 from src.llm.engines import OpenAILLM
@@ -19,6 +18,17 @@ from src.llm.router import ReplyMode
 from src.utils.logging import logger
 
 _session_llm_instances = {}
+
+
+def _close_client(llm) -> None:
+    client = getattr(llm, "_client", None)
+    llm._client = None
+    close = getattr(client, "close", None)
+    if callable(close):
+        try:
+            close()
+        except Exception:
+            logger.debug("Failed to close replaced LLM client", exc_info=True)
 
 
 def _session_instance(avatar_stream, config, api_key=None, base_url=None, model=None):
@@ -106,7 +116,7 @@ def llm_response(
         llm.config = config
         llm.system_prompt = load_system_prompt(config)
         if llm.base_url != base_url or (resolved_key and llm.api_key != resolved_key):
-            llm._client = None
+            _close_client(llm)
         llm.base_url = base_url
         llm.model = model
         if resolved_key:
@@ -225,8 +235,9 @@ def commit_session_history(
 
 def remove_session(sessionid: int):
     """刪除指定會話的 LLM 例項"""
-    if sessionid in _session_llm_instances:
-        del _session_llm_instances[sessionid]
+    llm = _session_llm_instances.pop(sessionid, None)
+    if llm is not None:
+        _close_client(llm)
         logger.info(f"Removed LLM instance for session {sessionid}")
 
 
@@ -245,11 +256,6 @@ def set_session_history_limit(sessionid: int, limit: int) -> None:
         llm._history.set_limit(limit)
 
 
-def switch_llm_model(model: str):
-    """更新已有會話的 LLM 模型名，保留對話歷史。"""
-    switch_llm_endpoint(model=model)
-
-
 def switch_llm_endpoint(
     model: str,
     base_url: str = None,
@@ -263,14 +269,17 @@ def switch_llm_endpoint(
     """更新已有會話的模型與介面，base_url 變化時重建客戶端。"""
     for sessionid, llm in _session_llm_instances.items():
         llm.model = model
+        reset_client = False
         if base_url:
             llm.base_url = base_url
-            llm._client = None
+            reset_client = True
         if extra_body is not None:
             llm.extra_body = dict(extra_body)
         if api_key:
             llm.api_key = api_key
-            llm._client = None
+            reset_client = True
+        if reset_client:
+            _close_client(llm)
         if max_tokens is not None:
             llm.max_tokens = int(max_tokens)
         if response_max_chars is not None:
@@ -294,6 +303,5 @@ __all__ = [
     "acknowledge_session_board_item",
     "commit_session_history",
     "remove_session",
-    "switch_llm_model",
     "switch_llm_endpoint",
 ]

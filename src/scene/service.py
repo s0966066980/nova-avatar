@@ -59,14 +59,15 @@ def _asset_paths(background_id: str) -> tuple[Path, Path, Path]:
     return asset, metadata, preview
 
 
-def _first_frame(path: Path) -> np.ndarray:
-    if path.suffix.lower() == ".gif":
+def _first_frame(path: Path, extension: str | None = None) -> np.ndarray:
+    ext = (extension if extension is not None else path.suffix).lower()
+    if ext == ".gif":
         try:
             with Image.open(path) as image:
                 frame = cv2.cvtColor(np.asarray(image.convert("RGB")), cv2.COLOR_RGB2BGR)
         except (OSError, UnidentifiedImageError, ValueError) as exc:
             raise SceneError("無法讀取 GIF 背景") from exc
-    elif path.suffix.lower() in IMAGE_EXTS:
+    elif ext in IMAGE_EXTS:
         frame = cv2.imread(str(path), cv2.IMREAD_COLOR)
     else:
         cap = cv2.VideoCapture(str(path))
@@ -92,7 +93,7 @@ def add_background(path: Path, original_name: str) -> dict[str, Any]:
         raise SceneError("背景檔案是空的")
     if path.stat().st_size > MAX_BACKGROUND_BYTES:
         raise SceneError("背景檔案不可超過 100 MB")
-    frame = _first_frame(path)
+    frame = _first_frame(path, extension=extension)
     background_id = uuid.uuid4().hex[:12]
     root = backgrounds_root()
     root.mkdir(parents=True, exist_ok=True)

@@ -13,7 +13,12 @@ from typing import TYPE_CHECKING, Callable, Generator, Optional
 from uuid import uuid4
 
 from src.config.locale import normalize_locale
-from src.llm.answer_board import AnswerBoardSplitter, with_board_instruction
+from src.llm.answer_board import (
+    AnswerBoardSplitter,
+    BOARD_START,
+    _hold_marker_prefix,
+    with_board_instruction,
+)
 from src.llm.prompts import compose_system_prompt
 from src.llm.identity_policy import IdentityPolicy
 from src.llm.response_protocol import (
@@ -401,7 +406,7 @@ class BaseLLM(ABC):
             on_mode(norm_mode)
         legacy_splitter = AnswerBoardSplitter()
         is_legacy_markup = False
-        output_locale = str(getattr(profile, "output_locale", "zh-TW") or "zh-TW")
+        legacy_prefix_buf = ""
         enforce_locale = bool(getattr(profile, "enforce_output_locale", True))
         assistant_name = str(getattr(profile, "assistant_name", "") or "")
         forbidden_names = list(getattr(profile, "forbidden_self_names", []) or [])
@@ -551,11 +556,17 @@ class BaseLLM(ABC):
                 
                 full_response += chunk
 
-                if "<<<BOARD" in chunk or is_legacy_markup:
-                    is_legacy_markup = True
+                if is_legacy_markup:
                     deltas = legacy_splitter.feed(chunk)
                 else:
-                    deltas = parser.feed(chunk)
+                    combined = legacy_prefix_buf + chunk
+                    legacy_prefix_buf = ""
+                    if BOARD_START in combined:
+                        is_legacy_markup = True
+                        deltas = legacy_splitter.feed(combined)
+                    else:
+                        safe, legacy_prefix_buf = _hold_marker_prefix(combined)
+                        deltas = parser.feed(safe) if safe else []
 
                 for spoken in deltas:
                     if not use_fragment_preview:
@@ -594,7 +605,10 @@ class BaseLLM(ABC):
                     leftover, board_payload = legacy_splitter.flush()
                     flush_deltas = [leftover] if leftover else []
                 else:
+                    pending_deltas = parser.feed(legacy_prefix_buf) if legacy_prefix_buf else []
+                    legacy_prefix_buf = ""
                     flush_deltas, board_payload = parser.flush()
+                    flush_deltas = pending_deltas + flush_deltas
 
                 for delta in flush_deltas:
                     if not delta:

@@ -1161,3 +1161,118 @@ def test_slow_supervisor_startup_does_not_block_knowledge_service_lock(
     finally:
         release.set()
         service.close()
+
+
+def test_embedding_model_switch_mid_upload_and_update_raises_409(
+    tmp_path: Path,
+    embedding_server: _MockEmbeddingServer,
+):
+    active_state = {"model_id": "bge-m3", "dim": 32}
+
+    class _SwitchingSupervisor:
+        def active_config(self) -> ActiveEmbeddingConfig:
+            return ActiveEmbeddingConfig(
+                model_id=active_state["model_id"],
+                dim=active_state["dim"],
+                pooling="cls",
+                context_size=2048,
+                url=embedding_server.base_url,
+                owned=False,
+                pid=None,
+                external=True,
+            )
+
+        def probe_ready(self) -> tuple[bool, str]:
+            return True, ""
+
+        def ensure_running(self) -> None:
+            pass
+
+        def close(self) -> None:
+            pass
+
+    service = KnowledgeService(
+        config=KnowledgeConfig(
+            embedding_url=embedding_server.base_url,
+            embedding_model="bge-m3",
+            embedding_dim=32,
+            storage_dir=tmp_path / "knowledge",
+            similarity_threshold=0.1,
+        ),
+        supervisor=_SwitchingSupervisor(),  # type: ignore[arg-type]
+    )
+    try:
+        ds = asyncio.run(service.create_dataset(CreateDatasetRequest(name="並發切換測試")))
+        existing = asyncio.run(
+            service.create_text_document(
+                CreateTextDocumentRequest(dataset_id=ds.id, name="orig.md", content="原始內容。")
+            )
+        )
+
+        orig_embed = service._embed_chunks
+
+        def switch_during_embed(**kwargs: Any):
+            docs = orig_embed(**kwargs)
+            active_state["model_id"] = "nomic-embed-text"
+            active_state["dim"] = 48
+            return docs
+
+        service._embed_chunks = switch_during_embed  # type: ignore[method-assign]
+
+        # 1. Mid-upload switch raises retryable 409 without storing new doc
+        with pytest.raises(KnowledgeError) as exc_upload:
+            asyncio.run(
+                service.create_text_document(
+                    CreateTextDocumentRequest(dataset_id=ds.id, name="new.md", content="新文件。")
+                )
+            )
+        assert exc_upload.value.status_code == 409
+        docs_after = asyncio.run(service.list_documents(DocumentsQuery(dataset_id=ds.id)))
+        assert [d.id for d in docs_after.documents] == [existing.id]
+
+        # Reset active model and test mid-update switch
+        active_state["model_id"] = "bge-m3"
+        active_state["dim"] = 32
+        with pytest.raises(KnowledgeError) as exc_update:
+            asyncio.run(
+                service.update_document(
+                    UpdateDocumentRequest(
+                        dataset_id=ds.id,
+                        document_id=existing.id,
+                        content="更新內容。",
+                    )
+                )
+            )
+        assert exc_update.value.status_code == 409
+    finally:
+        service.close()
+
+
+def test_update_document_file_and_rename_keeps_extension_consistent(
+    tmp_path: Path,
+    embedding_server: _MockEmbeddingServer,
+):
+    service = _make_service(tmp_path, embedding_server, threshold=0.1)
+    try:
+        ds = asyncio.run(service.create_dataset(CreateDatasetRequest(name="副檔名一致性")))
+        doc = asyncio.run(
+            service.create_text_document(
+                CreateTextDocumentRequest(dataset_id=ds.id, name="note.txt", content="舊內容。")
+            )
+        )
+        updated = asyncio.run(
+            service.update_document(
+                UpdateDocumentRequest(
+                    dataset_id=ds.id,
+                    document_id=doc.id,
+                    name="note.md",
+                    filename="upload.txt",
+                    content_b64=_b64("新版文字內容。".encode("utf-8")),
+                )
+            )
+        )
+        assert updated.name == "note.md"
+        assert (tmp_path / "knowledge" / "files" / ds.id / f"{doc.id}.md").is_file()
+        assert not (tmp_path / "knowledge" / "files" / ds.id / f"{doc.id}.txt").exists()
+    finally:
+        service.close()
