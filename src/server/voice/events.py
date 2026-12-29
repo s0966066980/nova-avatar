@@ -374,6 +374,152 @@ async def reset_after_idle(session, delay: float) -> None:
     session.reset_conversation()
 
 
+def cancel_stage_greeting(session) -> None:
+    """Cancel any in-flight AI stage greeting generation task."""
+    task = session._stage_greeting_task
+    session._stage_greeting_task = None
+    if task is not None and not task.done():
+        task.cancel()
+
+
+def schedule_stage_greeting(session) -> None:
+    """Prepare AI stage welcome text and/or recommended prompts in the background."""
+    if session._presenter != "stage" or session._closed:
+        return
+    stage = getattr(session.config, "stage", None)
+    if stage is None:
+        return
+    welcome_mode = str(getattr(stage, "welcome_mode", "scripts") or "scripts")
+    prompts_mode = str(getattr(stage, "recommended_prompts_mode", "scripts") or "scripts")
+    if welcome_mode != "ai" and prompts_mode != "ai":
+        return
+    cancel_stage_greeting(session)
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    epoch = session._conversation_epoch
+    locale = str(session._conversation.get("locale") or "")
+    snapshot = {
+        "welcome_mode": welcome_mode,
+        "welcome_text": str(getattr(stage, "welcome_text", "") or "").strip(),
+        "welcome_prompt": str(getattr(stage, "welcome_prompt", "") or ""),
+        "welcome_min_chars": int(getattr(stage, "welcome_min_chars", 20) or 20),
+        "welcome_max_chars": int(getattr(stage, "welcome_max_chars", 60) or 60),
+        "recommended_prompts_mode": prompts_mode,
+        "recommended_prompts": list(getattr(stage, "recommended_prompts", []) or []),
+        "recommended_prompts_prompt": str(getattr(stage, "recommended_prompts_prompt", "") or ""),
+        "recommended_prompts_count": int(getattr(stage, "recommended_prompts_count", 4) or 4),
+        "recommended_prompts_max_chars": int(
+            getattr(stage, "recommended_prompts_max_chars", 24) or 24
+        ),
+        "recommended_prompts_use_kb": bool(getattr(stage, "recommended_prompts_use_kb", True)),
+        "locale": locale,
+    }
+    session._stage_greeting_task = loop.create_task(
+        _prepare_stage_greeting(session, epoch, snapshot)
+    )
+
+
+async def _prepare_stage_greeting(session, epoch: int, snapshot: dict) -> None:
+    """Run history-free AI greeting/prompt generation and emit stage_greeting_ready."""
+    from src.config.overrides import normalize_recommended_prompts
+    from src.llm.greeting_generator import (
+        GreetingGenerationError,
+        generate_recommended_prompts,
+        generate_stage_welcome,
+    )
+
+    current_task = asyncio.current_task()
+    welcome_mode = snapshot["welcome_mode"]
+    prompts_mode = snapshot["recommended_prompts_mode"]
+    welcome_text = "" if welcome_mode == "ai" else snapshot["welcome_text"]
+    prompts: list[str] = (
+        []
+        if prompts_mode == "ai"
+        else normalize_recommended_prompts(snapshot["recommended_prompts"], max_items=4)
+    )
+    ai_welcome_ok = False
+    ai_prompts_ok = False
+    try:
+        if welcome_mode == "ai":
+            try:
+                res = await generate_stage_welcome(
+                    session.config,
+                    prompt=snapshot["welcome_prompt"],
+                    min_chars=snapshot["welcome_min_chars"],
+                    max_chars=snapshot["welcome_max_chars"],
+                    locale=snapshot["locale"] or None,
+                )
+                generated = str((res or {}).get("text") or "").strip()
+                if generated:
+                    welcome_text = generated
+                    ai_welcome_ok = True
+            except asyncio.CancelledError:
+                raise
+            except GreetingGenerationError as exc:
+                logger.warning(
+                    "Stage AI welcome generation degraded session=%s: %s",
+                    session.sessionid,
+                    exc,
+                )
+            except Exception as exc:
+                logger.warning(
+                    "Stage AI welcome generation failed session=%s: %s",
+                    session.sessionid,
+                    exc,
+                )
+
+        if prompts_mode == "ai":
+            try:
+                res = await generate_recommended_prompts(
+                    session.config,
+                    prompt=snapshot["recommended_prompts_prompt"],
+                    count=snapshot["recommended_prompts_count"],
+                    max_chars=snapshot["recommended_prompts_max_chars"],
+                    use_kb=snapshot["recommended_prompts_use_kb"],
+                    locale=snapshot["locale"] or None,
+                )
+                items = normalize_recommended_prompts(
+                    (res or {}).get("items", []),
+                    max_items=snapshot["recommended_prompts_count"],
+                )
+                if items:
+                    prompts = items
+                    ai_prompts_ok = True
+            except asyncio.CancelledError:
+                raise
+            except GreetingGenerationError as exc:
+                logger.warning(
+                    "Stage AI recommended prompts generation degraded session=%s: %s",
+                    session.sessionid,
+                    exc,
+                )
+            except Exception as exc:
+                logger.warning(
+                    "Stage AI recommended prompts generation failed session=%s: %s",
+                    session.sessionid,
+                    exc,
+                )
+
+        if session._closed or session._conversation_epoch != epoch:
+            return
+        if not ai_welcome_ok and not ai_prompts_ok:
+            return
+        if ai_prompts_ok:
+            session._stage_recommended_prompts = list(prompts)
+        session._emit(
+            "stage_greeting_ready",
+            welcome_text=welcome_text,
+            welcome_mode=welcome_mode,
+            recommended_prompts=list(prompts),
+            recommended_prompts_mode=prompts_mode,
+        )
+    finally:
+        if session._stage_greeting_task is current_task:
+            session._stage_greeting_task = None
+
+
 def reset_conversation(session) -> None:
     """Forget the previous visitor: history, shown board items and stage content."""
     resolve_dep("clear_session_history", clear_session_history)(session.sessionid)
@@ -384,6 +530,10 @@ def reset_conversation(session) -> None:
     session._history_finalized_turns.clear()
     session._metrics_emitted_turns.clear()
     session._conversation_dirty = False
+    session._conversation_epoch += 1
+    cancel_stage_greeting(session)
+    session._stage_recommended_prompts.clear()
     session._emit("board_clear")
     session._emit("conversation_reset")
+    schedule_stage_greeting(session)
     logger.info("Visitor conversation reset session=%s", session.sessionid)

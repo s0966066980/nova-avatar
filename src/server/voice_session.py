@@ -113,6 +113,9 @@ class VoiceTurnSession:
         self._metrics_emitted_turns: dict[str, None] = {}
         self._board_display_receipts: set[tuple[str, str, int, str]] = set()
         self._conversation_dirty = False
+        self._conversation_epoch = 0
+        self._stage_recommended_prompts: list[str] = []
+        self._stage_greeting_task: Optional[asyncio.Task] = None
         self._idle_reset_task: Optional[asyncio.Task] = None
         from src.server.attachments import AttachmentStore
 
@@ -202,6 +205,7 @@ class VoiceTurnSession:
             self._emit("state", state="degraded", error=self._prepare_error)
         else:
             self._refresh_gate()
+        self._schedule_stage_greeting()
 
     @property
     def event_sink_ready(self) -> bool:
@@ -559,6 +563,7 @@ class VoiceTurnSession:
 
     async def close(self) -> None:
         self._cancel_idle_reset()
+        self._cancel_stage_greeting()
         self._commit_history("disconnect")
         self._emit_turn_metrics("disconnect")
         self._closed = True
@@ -766,6 +771,12 @@ class VoiceTurnSession:
 
     def _cancel_idle_reset(self) -> None:
         events.cancel_idle_reset(self)
+
+    def _cancel_stage_greeting(self) -> None:
+        events.cancel_stage_greeting(self)
+
+    def _schedule_stage_greeting(self) -> None:
+        events.schedule_stage_greeting(self)
 
     def _schedule_idle_reset(self) -> None:
         events.schedule_idle_reset(self)
