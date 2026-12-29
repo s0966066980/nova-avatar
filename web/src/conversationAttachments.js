@@ -49,7 +49,15 @@ export function shouldSend(event) {
 
 export async function attachmentRequest(url, options = {}) {
   const response = await fetch(url, options)
-  const data = await response.json().catch(() => ({}))
-  if (!response.ok || data.code === -1) throw new Error(data.msg || `HTTP ${response.status}`)
+  let data = {}
+  let rawText = ''
+  if (typeof response.text === 'function') {
+    const raw = await response.text()
+    rawText = raw.trim()
+    try { data = raw ? JSON.parse(raw) : {} } catch (_) { data = {} }
+  } else {
+    data = await response.json().catch(() => ({}))
+  }
+  if (!response.ok || data.code === -1) throw new Error(data.msg || rawText || `HTTP ${response.status}`)
   return data.data ?? data
 }

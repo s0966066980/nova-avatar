@@ -1543,22 +1543,32 @@ async function submitReplaceDocument(doc) {
   }
 }
 
+let chunksRequestSeq = 0
+
 async function toggleDocumentChunks(doc) {
   if (expandedChunksDocId.value === doc.id) {
+    chunksRequestSeq += 1
     expandedChunksDocId.value = ''
+    loadingChunksDocId.value = ''
     return
   }
+  const requestId = ++chunksRequestSeq
+  const datasetId = selectedDatasetId.value
   expandedChunksDocId.value = doc.id
   loadingChunksDocId.value = doc.id
   clearErrorSummary()
   try {
-    const data = await readJson(await fetch(`/api/knowledge/datasets/${encodeURIComponent(selectedDatasetId.value)}/documents/${encodeURIComponent(doc.id)}/chunks`))
+    const data = await readJson(await fetch(`/api/knowledge/datasets/${encodeURIComponent(datasetId)}/documents/${encodeURIComponent(doc.id)}/chunks`))
+    if (requestId !== chunksRequestSeq || expandedChunksDocId.value !== doc.id) return
     chunksCache.value = { ...chunksCache.value, [doc.id]: data.chunks || [] }
   } catch (error) {
+    if (requestId !== chunksRequestSeq || expandedChunksDocId.value !== doc.id) return
     expandedChunksDocId.value = ''
     setErrorSummary('無法讀取文件片段', error.message)
   } finally {
-    loadingChunksDocId.value = ''
+    if (requestId === chunksRequestSeq) {
+      loadingChunksDocId.value = ''
+    }
   }
 }
 
