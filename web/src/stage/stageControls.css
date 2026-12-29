@@ -1,13 +1,13 @@
 /* Copyright (c) 2026 HongXian0903
    SPDX-License-Identifier: Apache-2.0
    The controls of the 9:16 stage: the microphone, the four pictures around it, the follow-up
-   questions above and one caption line below. One grid, one cell per control, so nothing can
+   questions above and two caption lines below. One grid, one cell per control, so nothing can
    overlap. The stage and the console preview share this file; --u is 1 % of a 9:16 stage's height. */
 .stage-controls{position:absolute;inset:0;z-index:3;container-type:size;pointer-events:none}
 .stage-controls-grid{
   --u:min(1cqh,1.7778cqw);
   /* On wide screens the avatar fades out over the outer 9 % of the stage; nothing is placed there. */
-  position:absolute;bottom:calc(var(--u)*2);left:50%;width:calc(var(--u)*45.85);transform:translateX(-50%);
+  position:absolute;bottom:max(var(--u)*2,env(safe-area-inset-bottom));left:50%;width:calc(var(--u)*45.85);transform:translateX(-50%);
   display:grid;
   grid-template:"offer offer offer" calc(var(--u)*19) "q1 mic q3" calc(var(--u)*11.8) "q2 mic q4" calc(var(--u)*11.8) "cap cap cap" calc(var(--u)*6.6)/calc(var(--u)*10.8) 1fr calc(var(--u)*10.8);
 }
@@ -71,11 +71,58 @@
 [data-composer=open] :is(.stage-mic,.stage-caption){visibility:hidden}
 
 .stage-caption{
-  grid-area:cap;align-self:center;overflow:hidden;text-align:center;white-space:nowrap;color:#fff;
+  grid-area:cap;align-self:start;overflow:hidden;text-align:center;white-space:pre;color:#fff;
   font-size:calc(var(--u)*2);font-weight:500;line-height:1.5;text-shadow:0 0 .4em #000,0 .1em .2em #000;visibility:hidden;
 }
+/* The visitor's own question wraps by itself; a very long one ends in an ellipsis. */
+.stage-caption.said{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;text-wrap:balance}
 :is([data-view=speaking],[data-greeting]) .stage-caption.reply,[data-view=thinking] .stage-caption.said{visibility:visible}
 
+/* The answer board: the same glass as the round buttons and the language menu, the same white as
+   the follow-up boxes. No heading and no frame inside it: numbers, titles and one line each. */
+.stage-board-layer{position:absolute;inset:0;z-index:4;container-type:size;pointer-events:none}
+.float-board{
+  --u:min(1cqh,1.7778cqw);
+  position:absolute;box-sizing:border-box;display:flex;flex-direction:column;pointer-events:auto;color:#fff;
+  padding:calc(var(--u)*1.7);border:1px solid rgb(255 255 255/.11);border-radius:calc(var(--u)*3);
+  background:rgb(24 27 38/var(--board-alpha,.78));backdrop-filter:blur(calc(var(--u)*1.4)) saturate(150%);
+  box-shadow:0 calc(var(--u)*1) calc(var(--u)*3) rgb(0 0 0/.35);animation:follow-up-in .3s cubic-bezier(.2,.8,.3,1) backwards;
+}
+.float-board[hidden]{display:none}
+.float-board h3{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.board-list{display:grid;gap:calc(var(--u)*1.5);min-height:0;margin:0 0 calc(var(--u)*-1.7);padding:0 0 calc(var(--u)*1.7);overflow-y:auto;scrollbar-width:none;list-style:none;
+  mask-image:linear-gradient(#000 calc(100% - var(--u)*1.7),transparent)}  /* a cut-off item fades: there is more to scroll to */
+.board-item{display:flex;gap:calc(var(--u)*1.4);align-items:flex-start}
+.board-item:last-child{animation:follow-up-in .3s cubic-bezier(.2,.8,.3,1) backwards}  /* the one that just arrived */
+.board-item>div{flex:1;min-width:0}
+.item-number{
+  flex:none;display:grid;place-items:center;width:calc(var(--u)*3.4);height:calc(var(--u)*3.4);border-radius:50%;
+  background:rgb(255 255 255/.95);color:#12151d;font-size:calc(var(--u)*1.9);font-weight:700;line-height:1;
+}
+.item-title,.item-body{margin:0;overflow-wrap:anywhere;text-wrap:pretty}
+.item-title{font-size:calc(var(--u)*2.2);font-weight:700;line-height:1.5}
+.item-body{font-size:calc(var(--u)*1.85);line-height:1.45;color:rgb(255 255 255/.86)}
+.item-body:empty{display:none}
+.float-board .board-close{
+  position:absolute;top:calc(var(--u)*1);right:calc(var(--u)*1);display:grid;place-items:center;width:max(44px,calc(var(--u)*4.4));height:max(44px,calc(var(--u)*4.4));
+  padding:0;border:0;border-radius:50%;background:rgb(255 255 255/.14);color:#fff;font-size:calc(var(--u)*2);line-height:1;cursor:pointer;
+  touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:transform .2s;
+}
+.board-close:active{transform:scale(.92)}
+.board-close:focus-visible{outline:calc(var(--u)*.4) solid #fff;outline-offset:2px}
+.board-item:first-child{padding-right:max(44px,calc(var(--u)*4.4))}
+/* 場記板: solid, amber numbers. 廣播字卡: every item is its own white card, like the follow-up boxes. */
+[data-board-style=slate] .float-board{background:rgb(13 16 23/max(.94,var(--board-alpha,.94)))}
+[data-board-style=slate] .item-number{background:#ffd166}
+[data-board-style=cue] .float-board{padding:0;border:0;background:none;backdrop-filter:none;box-shadow:none}
+[data-board-style=cue] .board-list{gap:calc(var(--u)*.9);margin-bottom:0;padding-bottom:calc(var(--u)*3.4)}
+[data-board-style=cue] .board-item{padding:calc(var(--u)*1.1) calc(var(--u)*1.6);border-radius:calc(var(--u)*2.7);background:rgb(255 255 255/.95);color:#12151d}
+[data-board-style=cue] .board-item:first-child{padding-right:calc(max(44px,var(--u)*4.4) + var(--u)*1.4)}
+[data-board-style=cue] .item-number{background:#12151d;color:#fff}
+[data-board-style=cue] .item-body{color:rgb(18 21 29/.8)}
+[data-board-style=cue] .board-close{background:rgb(18 21 29/.1);color:#12151d}
+
 @media (prefers-reduced-motion:reduce){
+  .float-board,.board-item{animation:none}
   .stage-mic,.stage-mic::after,.stage-mic *,.follow-up{animation:none!important}
 }

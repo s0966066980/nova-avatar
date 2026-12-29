@@ -165,6 +165,32 @@ test('自動重連後再次要求播放；被拒絕時同樣露出按鈕', async
   assert.equal(stage.element('soundVeil').hidden, false)
 })
 
+for (const [status, code] of [['角色轉場中', 409], ['舞台已在別處開啟', 429], ['伺服器錯誤', 500]]) {
+  test(`${status}（${code}）時自動重試，不必再點`, async () => {
+    const stage = stageHarness({ respond: url => url === '/offer' && { ok: false, status: code, json: async () => ({ msg: 'x' }) } })
+    await stage.element('veilBtn').onclick()
+    assert.equal(stage.element('veilBtn').hidden, false)
+    assert.equal(stage.pending(RETRY_MS).length, 1)
+  })
+}
+
+test('角色不支援訪客的語言時改回中文重試，不會一直連不上', async () => {
+  const stage = stageHarness({ respond: (url, options) => url === '/offer' && JSON.parse(options.body).locale !== 'zh-TW'
+    && { ok: false, status: 400, json: async () => ({ msg: 'language_requires_multilingual_tts' }) } })
+  stage.chooseLanguage('ja-JP')
+  await stage.element('veilBtn').onclick()
+  await stage.elapse(RETRY_MS)
+  assert.deepEqual(stage.offers.map(offer => offer.locale), ['ja-JP', 'zh-TW'])
+})
+
+test('舞台只載入自己的檔案，不顯示網頁來源，也沒有任何對外連結', () => {
+  const html = readFileSync(new URL('../stage.html', import.meta.url), 'utf8')
+  const policy = html.match(/Content-Security-Policy" content="([^"]+)"/)[1]
+  assert.match(policy, /default-src 'self'/)
+  assert.doesNotMatch(policy, /https?:|\*|script-src/)
+  assert.doesNotMatch(html, /<a\b|window\.open|WebSearch|webSources/)
+})
+
 test('逾時提示有英文介面文字', () => {
   for (const text of ['點一下開啟聲音', '連線逾時', '連線時間過長，正在自動重新連線。']) {
     assert.notEqual(stageText(text, 'en-US'), text)

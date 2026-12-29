@@ -19,7 +19,7 @@
       <p v-if="venueEmpty" class="profile-alert" role="status">{{ t('未設定場域身分，網頁搜尋可能搜到其他場域的資料。') }}</p>
       <div class="profile-grid">
         <label>{{ t('場域名稱') }}<input :value="venue.name" :disabled="disabled" maxlength="80" @input="updateVenue({ name: $event.target.value })"></label>
-        <label>{{ t('官方網域（每行一個，例如 example.com）') }}<textarea :value="venue.official_domains.join('\n')" :disabled="disabled" rows="3" :placeholder="t('例如 example.com')" @input="updateVenue({ official_domains: $event.target.value.split(/[\n,，]/).map(x => x.trim()).filter(Boolean) })"></textarea></label>
+        <label>{{ t('官方網站（每行一個網址或網域；開啟網頁搜尋後會先讀完整個網站，供回答使用）') }}<textarea :value="venue.official_domains.join('\n')" :disabled="disabled" rows="3" :placeholder="t('例如 example.com')" @input="updateVenue({ official_domains: $event.target.value.split(/[\n,，]/).map(x => x.trim()).filter(Boolean) })"></textarea></label>
       </div>
       <label>{{ t('場域簡述') }}<textarea :value="venue.description" :disabled="disabled" rows="3" maxlength="500" @input="updateVenue({ description: $event.target.value })"></textarea></label>
       <label for="llm-system-prompt">{{ t('身分 Prompt') }}</label>

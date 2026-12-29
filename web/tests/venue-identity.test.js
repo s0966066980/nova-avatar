@@ -33,7 +33,7 @@ test('填寫場域身分後提示消失，欄位寫回設定檔且不動網頁�
   const find = label => all(view.root, n => n.type === 'label' && textContent(n).startsWith(label))[0]
   all(find('場域名稱'), n => n.type === 'input')[0].props.onInput({ target: { value: '示範展館' } })
   all(find('場域簡述'), n => n.type === 'textarea')[0].props.onInput({ target: { value: '公開的展覽場館' } })
-  all(find('官方網域'), n => n.type === 'textarea')[0].props.onInput({ target: { value: 'example.com\nexample.org' } })
+  all(find('官方網站'), n => n.type === 'textarea')[0].props.onInput({ target: { value: 'example.com\nexample.org' } })
   await settle()
   assert.deepEqual(profile.venue_identity,
     { name: '示範展館', description: '公開的展覽場館', official_domains: ['example.com', 'example.org'] })

@@ -1,14 +1,13 @@
 // Copyright (c) 2026 HongXian0903
 // SPDX-License-Identifier: Apache-2.0
 
-import { webSearchState, receiveWebSearch } from '../../src/webSearchState.js'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import { stageLocaleOf, stageText } from '../../src/stage/stageLocale.js'
 import { composerSettings } from '../../src/conversationAttachments.js'
 import { stageErrorMessage, STAGE_TURN_ERROR_MESSAGE } from '../../src/stage/stageErrorMessage.js'
 import { canRoleInput, canRoleReturn } from '../../src/roles/roleState.js'
-import { createCaptionLine } from '../../src/stage/stageCaptionLine.js'
+import { createCaption } from '../../src/stage/stageCaptionLine.js'
 import { activeAskItems, askPictures, followUpBoxes } from '../../src/stage/stageAsk.js'
 import {
   isKioskMode,
@@ -73,8 +72,12 @@ export function stageHarness({
   const offers = []
   const microphoneRequests = []
   const timers = []
-  const track = { enabled: false, readyState: 'live', muted: false, stopped: false, stop() { this.stopped = true } }
+  const replaced = []
+  const windowEvents = new Map()
+  const deviceEvents = new Map()
+  const track = { enabled: false, readyState: 'live', muted: false, stopped: false, stop() { this.stopped = true }, addEventListener(type, handler) { this[`on${type}`] = handler } }
   let channel
+  let poll
   let peer
   class Peer {
     constructor() { this.connectionState = 'new'; this.closed = false; peer = this }
@@ -84,6 +87,7 @@ export function stageHarness({
     }
     addTrack() {}
     addTransceiver() {}
+    getTransceivers() { return [{ receiver: { track: { kind: 'audio' } }, sender: { async replaceTrack(value) { replaced.push(value) } } }] }
     async createOffer() { return { sdp: 'offer', type: 'offer' } }
     async setLocalDescription(value) { this.localDescription = value }
     async setRemoteDescription() {}
@@ -97,15 +101,14 @@ export function stageHarness({
   } })
   const stream = { getAudioTracks: () => [track], getTracks: () => [track] }
   const context = {
-    stageLocaleOf, stageText, composerSettings, webSearchState, receiveWebSearch,
-    WebSearchSources: {},
+    stageLocaleOf, stageText, composerSettings,
     createSurround: () => showSurround,
     reactive: value => value, createApp: () => ({ mount() {} }), h: () => null,
     queueMicrotask,
     requestAnimationFrame: fn => queueMicrotask(fn),
     document: { getElementById: element },
     window: { ResizeObserver: null, location: { search } },
-    navigator: { mediaDevices: { getUserMedia: async options => {
+    navigator: { mediaDevices: { addEventListener: (type, handler) => deviceEvents.set(type, handler), getUserMedia: async options => {
       microphoneRequests.push(options)
       if (getUserMedia) return getUserMedia(stream)
       if (microphoneDenied) throw new Error('Permission denied')
@@ -114,7 +117,7 @@ export function stageHarness({
     RTCPeerConnection: Peer,
     RTCSessionDescription: class { constructor(value) { Object.assign(this, value) } },
     MediaStream: class { getTracks() { return [] } addTrack() {} },
-    createCaptionLine: show => createCaptionLine(show, { setTimer: context.setTimeout, clearTimer: context.clearTimeout }),
+    createCaption: show => createCaption(show, { setTimer: context.setTimeout, clearTimer: context.clearTimeout }),
     activeAskItems, askPictures, followUpBoxes,
     stageErrorMessage,
     STAGE_TURN_ERROR_MESSAGE,
@@ -136,6 +139,8 @@ export function stageHarness({
     STAGE_CAPTION_RATIO: 0.9,
     STAGE_BOARD_PREVIEW_ITEMS: [],
     STAGE_BOARD_PREVIEW_TITLE: '',
+    boardItems: items => items.map(item => `<li>${item.title}${item.body}</li>`).join(''),
+    boardTop: () => 0,
     placeStageBoard: () => ({ width: 200, height: 200, left: 0, top: 0 }),
     fetch: async (url, options) => {
       fetchCalls.push(url)
@@ -144,8 +149,8 @@ export function stageHarness({
     },
     setTimeout: (fn, ms) => { timers.push({ fn, ms, cleared: false }); return timers.length },
     clearTimeout(id) { if (timers[id - 1]) timers[id - 1].cleared = true },
-    setInterval() {},
-    addEventListener() {},
+    setInterval(fn) { poll = fn },
+    addEventListener: (type, handler) => windowEvents.set(type, handler),
   }
   const body = script.replace(/^import[\s\S]*?from '[^']+';\s*/gm, '')
   vm.runInNewContext(body, context)
@@ -159,7 +164,11 @@ export function stageHarness({
     get peer() { return peer },
     get channel() { return channel },
     track,
+    replaced,
+    windowEvent: (type, event = {}) => windowEvents.get(type)?.(event),
+    deviceEvent: type => deviceEvents.get(type)?.(),
     element,
+    chooseLanguage: locale => element('languageMenu').onclick({ target: { closest: () => ({ dataset: { locale } }) } }),
     // Fire every pending timer scheduled with this delay, as if it elapsed.
     async elapse(ms) {
       for (const timer of timers.filter(item => item.ms === ms && !item.cleared)) {
@@ -168,6 +177,7 @@ export function stageHarness({
       }
       await flush()
     },
+    async poll() { poll(); await flush() },
     pending(ms) { return timers.filter(item => item.ms === ms && !item.cleared) },
     async connect() {
       await element('veilBtn').onclick()

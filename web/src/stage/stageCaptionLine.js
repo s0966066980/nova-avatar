@@ -1,9 +1,9 @@
 // Copyright (c) 2026 HongXian0903
 // SPDX-License-Identifier: Apache-2.0
 
-/** The stage's single caption line: what is being said right now, never a paragraph. */
+/** The stage's caption: the line being said right now and the one before it, never a paragraph. */
 
-// Columns are Latin-letter widths; the line holds about 21 Chinese characters.
+// Columns are Latin-letter widths; a line holds about 21 Chinese characters.
 export const CAPTION_COLUMNS = 42
 // Slightly faster than the voices speak: the next fragment replaces whatever is left.
 const MS_PER_COLUMN = { wide: 95, narrow: 60 }
@@ -36,14 +36,23 @@ export function captionLines(text, columns = CAPTION_COLUMNS) {
   return lines
 }
 
-/** Shows a playing fragment line by line; `clear` ends it. */
-export function createCaptionLine(show, { setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
-  let timer = null
-  function play(lines) {
-    clearTimer(timer)
-    const [line = '', ...rest] = lines
-    show(line)
-    timer = rest.length ? setTimer(() => play(rest), readingMs(line)) : null
+/** Calls `show` with one or two lines as a reply plays, one line at a time; `clear` ends it. */
+export function createCaption(show, { setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
+  let lines = [], current = 0, timer = null
+  function step() {
+    show(lines.slice(Math.max(0, current - 1), current + 1))
+    timer = current < lines.length - 1 ? setTimer(() => { current++; step() }, readingMs(lines[current])) : null
   }
-  return { play: text => play(captionLines(text)), clear: () => play([]) }
+  return {
+    play(text) {
+      const fresh = captionLines(text)
+      if (!fresh.length) return
+      clearTimer(timer)
+      // Whatever was still waiting gives way, except the line just before the new fragment.
+      const before = lines.slice(-1)
+      lines = [...before, ...fresh]; current = before.length
+      step()
+    },
+    clear() { clearTimer(timer); lines = []; show([]) }
+  }
 }

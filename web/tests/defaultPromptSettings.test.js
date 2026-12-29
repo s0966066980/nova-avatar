@@ -124,7 +124,7 @@ test('舞台直接編輯提供拖曳與滑桿兩種調整方式', () => {
 
 test('所見即所得預覽以獨立 stage.html 的舞台結構呈現', () => {
   assert.match(panel, /class="interactive-large-stage stage-direct-editor standalone-stage-preview"/)
-  assert.match(panel, /class="mini-board-rect stage-preview-float-board"/)
+  assert.match(panel, /class="stage-board-layer"[\s\S]*class="float-board"/)
   assert.match(panel, /stagePreviewSize/)
   assert.match(panel, /STAGE_CAPTION_RATIO/)
   assert.match(panel, /previewScale\(stageWidth, stageHeight\)/)

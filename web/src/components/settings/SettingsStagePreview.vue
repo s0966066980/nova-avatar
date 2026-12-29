@@ -33,21 +33,25 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
         >
         <div v-else class="mini-avatar-shape"></div>
         <!-- 即時同步的浮動看板 -->
-        <div
-          v-show="moment === 'speaking'"
-          class="mini-board-rect stage-preview-float-board"
-          id="miniBoardRect"
-          :class="`board-style-${selectedBoardStyle}`"
-          :style="stagePreviewBoardStyle"
-          role="button"
-          tabindex="0"
-          :aria-label="t('拖曳調整看板位置')"
-          @pointerdown.stop.prevent="startStageDirectEdit('board', $event)"
-        >
-          <div class="stage-preview-board-content">
-            <strong>{{ t('第一次展示，準備這四件事') }}</strong>
-            <span class="stage-preview-item"><b>01</b> {{ t('選擇看板位置，避免遮擋人物與字幕。') }}</span>
-            <span class="stage-preview-item"><b>02</b> {{ t('拖曳整張看板即可移動。') }}</span>
+        <div class="stage-board-layer">
+          <div
+            v-show="moment === 'speaking'"
+            ref="boardRef"
+            class="float-board"
+            id="miniBoardRect"
+            :style="stagePreviewBoardStyle"
+            role="button"
+            tabindex="0"
+            :aria-label="t('拖曳調整看板位置')"
+            @pointerdown.stop.prevent="startStageDirectEdit('board', $event)"
+          >
+            <ol class="board-list">
+              <li v-for="(item, index) in STAGE_BOARD_PREVIEW_ITEMS" :key="item.title" class="board-item">
+                <span class="item-number">{{ index + 1 }}</span>
+                <div><p class="item-title">{{ stageText(item.title, locale) }}</p><p class="item-body">{{ stageText(item.body, locale) }}</p></div>
+              </li>
+            </ol>
+            <span class="board-close"><i class="bi bi-x-lg" aria-hidden="true"></i></span>
           </div>
         </div>
         <button
@@ -70,7 +74,7 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
             <span class="stage-mic">
               <i class="bi bi-mic-fill mic-ready" aria-hidden="true"></i><i class="bi bi-stop-fill mic-stop" aria-hidden="true"></i>
             </span>
-            <span class="stage-caption reply">{{ t('回答時，這裡顯示一行字幕') }}</span>
+            <span class="stage-caption reply">{{ t('回答時，這裡顯示兩行字幕') }}</span>
           </div>
         </div>
       </div>
@@ -85,16 +89,19 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
 // The 9:16 live stage preview of the stage tab. The board and composer can be dragged on it; the new position goes into the shared runtime
 // settings and is saved when the pointer is released. Saving stays with the panel
 // (`applyStageSettings`), which keeps its own handle on the runtime settings.
-import { t } from '../../composables/useI18n.js'
+import { t, useI18n } from '../../composables/useI18n.js'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import ConversationComposer from '../ConversationComposer.vue'
 import { useRuntimeSettings } from '../../composables/useRuntimeSettings'
 import { composerGeometry } from '../../conversationAttachments.js'
+import { stageText } from '../../stage/stageLocale.js'
 import { avatarScenePreviewUrl } from '../../stage/scenePreview.js'
 import {
   boardReopenPresentation,
+  boardTop,
   placeStageBoard,
   previewScale,
+  STAGE_BOARD_PREVIEW_ITEMS,
   STAGE_CAPTION_RATIO
 } from '../../stage/stageBoardLayout.js'
 
@@ -120,6 +127,7 @@ const {
   selectedBoardOpenY
 } = useRuntimeSettings()
 
+const { locale } = useI18n()
 const stagePreviewRef = ref(null)
 const pictures = computed(() => askDraft.sets[askDraft.active]?.items || [])
 // The board, the pictures and the text box are never on the stage together: show the one being edited.
@@ -132,6 +140,8 @@ watch([selectedBoardStyle, selectedBoardWidth, selectedBoardHeight, selectedBoar
 watch(() => JSON.stringify([askDraft, selectedBoardOpenX.value, selectedBoardOpenY.value]), () => { moment.value = 'idle' })
 watch(() => JSON.stringify(composerDraft), () => { moment.value = composerDraft.composer_enabled ? 'typing' : 'idle' })
 const stagePreviewSize = ref({ width: 405, height: 720 })
+const boardRef = ref(null)
+const boardHeight = ref(0)
 let stagePreviewObserver = null
 const stageDirectEditTarget = ref('')
 const stagePreviewAvatar = computed(() => {
@@ -163,11 +173,11 @@ const stagePreviewBoardStyle = computed(() => {
     captionRatio: STAGE_CAPTION_RATIO
   })
   return {
-    top: `${box.top}px`,
+    top: `${boardTop(box, boardHeight.value, Number(selectedBoardY.value))}px`,
     left: `${box.left}px`,
     width: `${box.width}px`,
-    height: `${box.height}px`,
-    opacity: Math.max(0.2, 1 - Number(selectedBoardTransparency.value) / 100)
+    maxHeight: `${box.height}px`,
+    '--board-alpha': 1 - Number(selectedBoardTransparency.value) / 100
   }
 })
 
@@ -184,7 +194,11 @@ const measureStagePreview = () => {
 const observeStagePreview = () => {
   stagePreviewObserver?.disconnect()
   if (!window.ResizeObserver) return
-  stagePreviewObserver = new ResizeObserver(measureStagePreview)
+  stagePreviewObserver = new ResizeObserver(() => {
+    measureStagePreview()
+    boardHeight.value = boardRef.value?.offsetHeight || boardHeight.value
+  })
+  if (boardRef.value) stagePreviewObserver.observe(boardRef.value)
   if (stagePreviewRef.value) stagePreviewObserver.observe(stagePreviewRef.value)
   measureStagePreview()
 }
@@ -229,10 +243,11 @@ const moveStageDirectEdit = (event) => {
   })
   const stageX = ((event.clientX - rect.left) / rect.width) * stageWidth
   const stageY = ((event.clientY - rect.top) / rect.height) * stageHeight
-  const maxX = Math.max(1, stageWidth - box.inset * 2 - box.width)
-  const maxY = Math.max(1, stageHeight - box.captionH - box.inset - box.height)
-  selectedBoardX.value = clampPercent(((stageX - box.inset - box.width / 2) / maxX) * 100)
-  selectedBoardY.value = clampPercent(((stageY - box.inset - box.height / 2) / maxY) * 100)
+  const height = Math.min(boardHeight.value, box.height)
+  const maxX = Math.max(1, stageWidth - box.side * 2 - box.width)
+  const maxY = Math.max(1, stageHeight - box.captionH - box.ceiling - height)
+  selectedBoardX.value = clampPercent(((stageX - box.side - box.width / 2) / maxX) * 100)
+  selectedBoardY.value = clampPercent(((stageY - box.ceiling - height / 2) / maxY) * 100)
   selectedBoardPreset.value = 'custom'
 }
 

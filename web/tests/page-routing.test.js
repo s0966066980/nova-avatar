@@ -45,7 +45,7 @@ test('控制台提供看板樣式與點圖提問設定', () => {
 test('舞台讀取控制台套用的看板視窗樣式', () => {
   assert.match(stage, /class="float-board"/)
   assert.match(stage, /board_style/)
-  assert.match(stage, /data-board-style/)
+  assert.match(stage, /dataset\.boardStyle/)
   assert.match(stage, /board_begin/)
   assert.match(stage, /STAGE_BOARD_PREVIEW_ITEMS/)
   assert.match(stage, /placeStageBoard/)

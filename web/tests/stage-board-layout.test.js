@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  boardItems,
   boardReopenPresentation,
+  boardTop,
   placeStageBoard,
   previewScale,
   STAGE_LAYOUT_REF_WIDTH,
@@ -12,18 +14,19 @@ test('展開看板按鈕靠舞台邊緣時改用朝內圖示並避免溢出', ()
   assert.deepEqual(boardReopenPresentation(0, 20), {
     edge: 'left',
     icon: '›',
-    style: { left: '0%', top: '20%', transform: 'translate(0, -50%)' }
+    style: { left: '9.3%', top: '20%', transform: 'translate(0, -50%)' }
   })
   assert.deepEqual(boardReopenPresentation(100, 20), {
     edge: 'right',
     icon: '‹',
-    style: { left: '100%', top: '20%', transform: 'translate(-100%, -50%)' }
+    style: { left: '90.7%', top: '20%', transform: 'translate(-100%, -50%)' }
   })
   assert.equal(boardReopenPresentation(50, 20).icon, '▣')
   assert.equal(boardReopenPresentation(50, 90).style.top, '46%', '下半部保留給圖示與句子框')
+  assert.equal(boardReopenPresentation(100, 7).style.top, '13%', '不和右上角的語言按鈕重疊')
 })
 
-test('右上對齊時看板貼近影像右上，不蓋住麥克風', () => {
+test('右上對齊時看板在角落按鈕下方，左右對齊下方控制項，不蓋住麥克風', () => {
   const box = placeStageBoard({
     stageW: 405,
     stageH: 720,
@@ -33,9 +36,20 @@ test('右上對齊時看板貼近影像右上，不蓋住麥克風', () => {
     y: 0,
     scale: 1
   })
-  assert.ok(box.top < 20)
-  assert.ok(box.left + box.width > 405 - 20)
+  assert.ok(box.top > 720 * 0.08 && box.top < 720 * 0.11)
+  assert.ok(Math.abs(box.left + box.width - 405 * 0.907) < 0.5)
   assert.ok(box.top + box.height <= 720 - box.captionH + 0.5)
+})
+
+test('看板只跟內容一樣高：位置 0% 在上緣，100% 剛好在麥克風上方', () => {
+  const box = placeStageBoard({ stageW: 405, stageH: 720, targetW: 720, targetH: 290, x: 100, y: 13, scale: 1 })
+  assert.equal(boardTop(box, 120, 0), box.ceiling)
+  assert.ok(Math.abs(boardTop(box, 120, 100) + 120 - (720 - box.captionH)) < 0.5)
+  assert.equal(boardTop(box, 9999, 13), box.top)
+})
+
+test('看板內容一律轉義', () => {
+  assert.doesNotMatch(boardItems([{ title: '<img src=x>', body: '"&' }]), /<img|"&/)
 })
 
 test('控制台縮圖與參考舞台使用同一相對位置', () => {

@@ -28,6 +28,8 @@ const longest = ['威尼斯西餐廳早餐可以吃到什麼？', 'What is there
 /* global window, document, innerWidth, innerHeight, MediaStream */
 function fakeConnection() {
   window.sent = []
+  window.blocked = []
+  document.addEventListener('securitypolicyviolation', event => window.blocked.push(event.blockedURI + ' ' + event.violatedDirective))
   let seq = 0
   window.RTCPeerConnection = class {
     constructor() { window.peer = this; this.connectionState = 'new' }
@@ -55,7 +57,7 @@ function fakeConnection() {
 // Runs in the page: every visible control, and what is wrong with it.
 function inspect() {
   const stage = document.getElementById('stage').getBoundingClientRect()
-  const visible = [...document.querySelectorAll('.ask-picture,.follow-up,.stage-mic,.stage-caption,.corner,.composer-toggle,.board-reopen,.float-board,.conversation-composer')]
+  const visible = [...document.querySelectorAll('.ask-picture,.follow-up,.stage-mic,.stage-caption,.corner,.language-menu,.language-menu button,.composer-toggle,.board-reopen,.float-board,.board-close,.conversation-composer,.stage-composer button')]
     .filter(node => node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && !(node.matches('.stage-caption') && !node.textContent))
     .map(node => ({ name: node.id || node.className, box: node.getBoundingClientRect(), node }))
   const problems = []
@@ -63,7 +65,12 @@ function inspect() {
     if (box.left < Math.max(0, stage.left) - 1 || box.right > Math.min(innerWidth, stage.right) + 1 || box.top < -1 || box.bottom > innerHeight + 1) problems.push(`${name} leaves the stage`)
     if (node.scrollWidth > node.clientWidth + 1 && !node.matches('.float-board,.conversation-composer,.stage-mic')) problems.push(`${name} is cut off (${node.scrollWidth} in ${node.clientWidth})`)
     if (node.tagName === 'BUTTON' && Math.min(box.width, box.height) < 34) problems.push(`${name} is only ${Math.round(box.width)}×${Math.round(box.height)}`)
+    if (node.matches('.stage-caption.reply') && node.scrollHeight > node.clientHeight + 1) problems.push(`${name} loses a line`)
+    if (node.matches('.stage-composer button,.board-close') && node.innerText.trim()) problems.push(`${name} has text`)
     for (const other of visible.slice(index + 1)) {
+      if (node.contains(other.node)) continue
+      // The language list lies over whatever is there, and closes with the next tap.
+      if ([node, other.node].some(item => item.closest('.language-menu')) && !(node.closest('.language-menu') && other.node.closest('.language-menu')) && !(node.matches('.corner') || other.node.matches('.corner'))) continue
       const width = Math.min(box.right, other.box.right) - Math.max(box.left, other.box.left)
       const height = Math.min(box.bottom, other.box.bottom) - Math.max(box.top, other.box.top)
       if (width > 1 && height > 1) problems.push(`${name} overlaps ${other.name}`)
@@ -108,12 +115,21 @@ test('舞台在各種畫面比例與每個狀態下都不重疊、不出界、�
     await page.waitForFunction(() => document.getElementById('veil').hidden)
     await check('waiting', { pictures: 4, followUps: 0 })
 
+    await page.click('#stageLanguage')
+    await check('languages', { pictures: 4 })
+    assert.equal(await page.evaluate(() => document.querySelectorAll('.language-menu button[aria-pressed=true]').length), 1)
+    await page.keyboard.press('Escape')
+    assert.equal(await page.isVisible('#languageMenu'), false)
+    await page.click('#stageLanguage')
+    // One tap on a picture closes the list and asks.
     await page.click('.ask-picture:nth-child(2)')
+    assert.equal(await page.isVisible('#languageMenu'), false)
     assert.deepEqual(await page.evaluate(() => window.sent.at(-1)), { type: 'ask', text: '介紹一下泳池' })
     await check('thinking', { pictures: 0, followUps: 0, caption: false })
 
     await say({ type: 'speaking_start', turn_id: 'a' }, { type: 'assistant_fragment', turn_id: 'a', text: '我們有二十五公尺的高空無邊際泳池，池邊有水上酒吧。' },
       { type: 'follow_ups', turn_id: 'a', questions: longest })
+    await page.waitForFunction(() => document.getElementById('reply').textContent.includes('\n'))
     await check('speaking', { pictures: 0, followUps: 0, caption: true })
 
     await say({ type: 'assistant_board', turn_id: 'a', board: { title: '泳池設施', items: [{ title: '水上酒吧', body: '傍晚可以看夕陽' }, { title: '兒童池', body: '在主池旁邊' }] } })
@@ -142,6 +158,7 @@ test('舞台在各種畫面比例與每個狀態下都不重疊、不出界、�
     await page.waitForFunction(() => document.getElementById('veil').hidden)
     await check('no-microphone', { pictures: 4, followUps: 0 })
     assert.equal(await page.getAttribute('#stage', 'data-view'), 'nomic')
+    assert.deepEqual(await page.evaluate(() => window.blocked), [])
     assert.deepEqual(errors, [], `page errors at ${viewport.width}×${viewport.height}`)
     await page.close()
   }))

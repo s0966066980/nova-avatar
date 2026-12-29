@@ -90,14 +90,13 @@ test('kiosk 連線中斷時顯示簡短提示並自動重連', async () => {
   assert.equal(offers(), before + 1)
 })
 
-test('一般舞台連線中斷仍顯示原本的重新連線畫面且不自動重連', async () => {
+test('一般舞台連線中斷也自動重連，不必再點', async () => {
   const stage = stageHarness()
   await stage.connect()
-  const timersBefore = stage.timers.length
   stage.peerState('failed')
 
   assert.equal(stage.element('veilTitle').textContent, '連線中斷')
-  assert.equal(stage.timers.length, timersBefore)
+  assert.equal(stage.pending(kioskReconnectDelayMs(0)).length, 1)
 })
 
 test('對話重置事件清除舞台字幕、看板與使用者字句，但不斷線也不關收音', async () => {
@@ -177,4 +176,93 @@ test('招呼就緒回報要求有聲播放與麥克風，斷線立即撤銷', as
   assert.equal(ready().microphone, false)
   stage.peerState('disconnected')
   assert.equal(ready().audible, false)
+})
+
+const captures = stage => stage.sent.filter(message => message.type === 'capture').map(message => message.enabled)
+
+for (const permissionBeforeRelease of [true, false]) {
+  test(`點麥克風補上權限（${permissionBeforeRelease ? '放開前' : '放開後'}取得）後開始收音，之後再點不會關閉`, async () => {
+    let calls = 0, grant
+    const stage = stageHarness({ getUserMedia: stream => {
+      if (calls++ === 0) throw new Error('denied')
+      return new Promise(resolve => { grant = () => resolve(stream) })
+    } })
+    await stage.connect()
+    const mic = stage.element('mic')
+    assert.equal(stage.element('stage').dataset.view, 'nomic')
+    mic.dispatch('pointerdown')
+    if (permissionBeforeRelease) { grant(); await flush() }
+    mic.dispatch('pointerup')
+    if (!permissionBeforeRelease) { grant(); await flush() }
+    assert.equal(captures(stage).at(-1), true)
+    assert.equal(stage.element('stage').dataset.view, 'idle')
+    mic.dispatch('pointerdown'); mic.dispatch('pointerup')
+    assert.equal(captures(stage).at(-1), true)
+  })
+}
+
+test('沒有麥克風的訪客也能按停止鈕', async () => {
+  const stage = stageHarness({ microphoneDenied: true })
+  await stage.connect()
+  stage.event({ seq: 1, type: 'speaking_start', turn_id: 'a' })
+  stage.element('mic').dispatch('pointerdown')
+  assert.deepEqual(stage.sent.at(-1), { type: 'interrupt' })
+  assert.equal(stage.microphoneRequests.length, 1)
+})
+
+test('麥克風被拔掉時顯示出來，插回後自動恢復收音', async () => {
+  let plugged = true
+  const stage = stageHarness({ getUserMedia: stream => { if (!plugged) throw new Error('NotFoundError'); return stream } })
+  await stage.connect()
+  plugged = false
+  stage.track.onended()
+  await flush()
+  assert.equal(stage.element('stage').dataset.view, 'nomic')
+  plugged = true
+  stage.deviceEvent('devicechange')
+  await flush()
+  assert.equal(stage.replaced.length, 1)
+  assert.equal(stage.element('stage').dataset.view, 'idle')
+  assert.equal(captures(stage).at(-1), true)
+})
+
+// The stage reads the talk mode from the console every five seconds.
+const talkMode = (vad, extra) => stageHarness({ ...extra, respond: url => url === '/api/vad'
+  ? { ok: true, status: 200, json: async () => ({ data: { enabled: vad.enabled } }) } : null })
+
+test('數位人說話途中打開自動收音時，說完後仍會收音', async () => {
+  const vad = { enabled: false }
+  const stage = talkMode(vad)
+  await stage.connect()
+  assert.equal(captures(stage).at(-1), false)
+  stage.event({ seq: 1, type: 'speaking_start', turn_id: 'a' })
+  vad.enabled = true
+  await stage.poll()
+  assert.equal(captures(stage).at(-1), true)
+  assert.equal(stage.track.enabled, true)
+})
+
+for (const [name, leave] of [
+  ['角色轉場', stage => stage.event({ seq: 1, type: 'role_state', enabled: true, phase: 'transition' })],
+  ['視窗失去焦點', stage => stage.windowEvent('blur')]
+]) {
+  test(`按住說話時${name}，不會留下開著的麥克風`, async () => {
+    const stage = talkMode({ enabled: false })
+    await stage.connect()
+    stage.element('mic').dispatch('pointerdown')
+    assert.equal(stage.track.enabled, true)
+    leave(stage)
+    assert.equal(captures(stage).at(-1), false)
+    stage.event({ seq: 2, type: 'role_state', enabled: true, phase: 'ready' })
+    assert.equal(stage.track.enabled, false)
+  })
+}
+
+test('長按選單、拖曳與丟入檔案都不會離開舞台', () => {
+  const stage = stageHarness()
+  for (const type of ['contextmenu', 'dragstart', 'dragover', 'drop']) {
+    let prevented = false
+    stage.windowEvent(type, { preventDefault() { prevented = true } })
+    assert.equal(prevented, true, type)
+  }
 })
