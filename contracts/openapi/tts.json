@@ -329,12 +329,13 @@
       },
       "TtsVoice": {
         "additionalProperties": false,
-        "description": "The voice a role speaks with: its engine and what that engine needs.\n\n``voice`` is an Edge voice name or a Google Cloud voice name, one the core\nvalidated (AGENTS.md Coding Standards rule 1), never a path.",
+        "description": "The voice a role speaks with: its engine and what that engine needs.\n\n``voice`` is an Edge, Google Cloud or MagpieTTS voice name, one the core\nvalidated (AGENTS.md Coding Standards rule 1), never a path.",
         "properties": {
           "engine": {
             "enum": [
               "edgetts",
               "googletts",
+              "magpietts",
               "fake"
             ],
             "title": "Engine",
@@ -376,7 +377,7 @@
       },
       "VoicePreparation": {
         "additionalProperties": false,
-        "description": "Make a voice ready to speak: warm Edge's connection.",
+        "description": "Make a voice ready to speak: warm Edge's connection or load a local model.",
         "properties": {
           "voice": {
             "$ref": "#/components/schemas/TtsVoice"

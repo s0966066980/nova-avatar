@@ -90,9 +90,13 @@ const messages = {
   analysis_unreadable: ['未能取得可靠的頁面分析，請指定較小頁碼範圍或重試。', 'Unable to read the page reliably. Choose a smaller page range or retry.'],
   context_capacity: ['對話內容超過模型容量，請減少參考頁面、縮短問題或清空對話。', 'Context is full. Select fewer pages, shorten the question or clear the conversation.'],
   pipeline_error: ['分析或回覆失敗，已保留問題與附件，可修改後重試。', 'Analysis or reply failed. Your question and attachments are available for retry.'],
+  playback_failed: ['回覆語音暫時無法播放，請重試。', 'The reply could not be played. Please try again.'],
   google_credentials_not_ready: ['語音服務尚未就緒，已保留問題與附件，請聯絡管理員檢查語音設定。', 'Voice service is not ready yet. Your question and attachments are kept; please ask an administrator to check speech settings.']
 }
-function fail(value) { error.value = tr(...(messages[value] || [value, value])) }
+function fail(value) {
+  if (/^(tts|playback)_error/.test(value)) value = 'playback_failed'
+  error.value = tr(...(messages[value] || [value, value]))
+}
 let lastLayout = ''
 function layout() {
   if (!props.stage || !root.value?.parentElement) return

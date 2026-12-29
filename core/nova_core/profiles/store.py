@@ -194,6 +194,12 @@ def validate_profile(value: dict, endpoints=None, *, require_endpoint=False) -> 
                 if item.tts_field not in raw_tts and code != "zh-TW":
                     tts[item.tts_field] = tts_section.DEFAULT_GOOGLE_VOICES[code]
                 tts[item.tts_field] = tts_section.check_voice("googletts", tts[item.tts_field])
+        elif tts["type"] == "magpietts":
+            for code, item in LOCALES.items():
+                if item.tts_field not in raw_tts:
+                    tts[item.tts_field] = tts_section.MAGPIE_VOICES[code][0]["id"]
+                if not tts_section.is_magpie_voice_for_locale(tts[item.tts_field], code):
+                    raise ValueError(f"請選擇可用的 MagpieTTS {item.label}聲線")
     except ValueError as exc:
         raise ProfileError(f"聲音設定：{exc}") from None
     if tts["type"] == "googletts":

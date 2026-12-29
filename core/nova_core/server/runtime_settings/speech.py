@@ -161,11 +161,13 @@ MIN_SPEAKING_RATE = 0.25
 MAX_SPEAKING_RATE = 4.0
 
 
-def _engine_unavailable_reason(item: Dict[str, str]) -> str:
-    return "" if _module_installed(item["module"]) else f"缺少依賴：{item['module']}"
+def _engine_unavailable_reason(item: Dict[str, Any]) -> str:
+    if not _module_installed(item["module"]):
+        return f"缺少依賴：{item['module']}"
+    return item["unavailable"]() if "unavailable" in item else ""
 
 
-def _engine_available(item: Dict[str, str]) -> bool:
+def _engine_available(item: Dict[str, Any]) -> bool:
     return not _engine_unavailable_reason(item)
 
 
@@ -242,6 +244,8 @@ def speech_snapshot(config, *, tts: TtsService) -> Dict[str, Any]:
             "edge_voices": {locale: [dict(voice) for voice in voices]
                             for locale, voices in tts_section.EDGE_VOICES.items()},
             "google_voices": {locale: list(google_voices[locale]) for locale in LOCALES},
+            "magpie_voices": {locale: [dict(voice) for voice in voices]
+                              for locale, voices in tts_section.MAGPIE_VOICES.items()},
             "google_voices_source": google_voices["source"],
             "google_tts_credentials": cred_status,
             "google_credentials_ready": bool(cred_status.get("ready", False)),
@@ -321,7 +325,7 @@ def apply_pronunciations(config, params: Any, *, tts: TtsService) -> Dict[str, A
 def validate_tts_sources(config, params: Dict[str, Any]) -> Dict[str, str]:
     """Check the TTS field that names a voice.
 
-    ``ref_file`` must be a well-formed Edge or Google Cloud voice name. Runs
+    ``ref_file`` must be a well-formed voice name. Runs
     before a request is applied or saved for later.
     """
     if not isinstance(params, dict):
@@ -408,7 +412,7 @@ def validate_role_tts_settings(config, params: Dict[str, Any], *, retained_edge:
     meta = TTS_ENGINE_META[engine]
     if not _engine_available(meta):
         raise SettingsError(
-            f"{meta['label']} 依賴未安裝",
+            f"{meta['label']} 無法使用：{_engine_unavailable_reason(meta)}",
             extra={"missing_package": meta["module"]},
         )
     saved = tts_section.conversation_voices(replace(config.tts, type=engine))
@@ -428,6 +432,10 @@ def validate_role_tts_settings(config, params: Dict[str, Any], *, retained_edge:
                 continue
             if voice != retained.get(item.tts_field) or not tts_section.is_edge_voice_for_locale(voice, locale):
                 raise SettingsError(f"請選擇可用的 Edge TTS {item.label}聲線")
+    elif _voice_source(engine) == tts_section.VOICE_SOURCE_MAGPIE:
+        for locale, voice in voices.items():
+            if not tts_section.is_magpie_voice_for_locale(voice, locale):
+                raise SettingsError(f"請選擇可用的 MagpieTTS {LOCALES[locale].label}聲線")
 
 
 def _preview_tts(
@@ -493,7 +501,7 @@ def preview_profile_voice(config, params: Dict[str, Any], *, tts: TtsService, wo
     engine, ref_file = sources["type"], sources["ref_file"]
     meta = TTS_ENGINE_META[engine]
     if not _engine_available(meta):
-        raise SettingsError(f"{meta['label']} 依賴未安裝", extra={"missing_package": meta["module"]})
+        raise SettingsError(f"{meta['label']} 無法使用：{_engine_unavailable_reason(meta)}", extra={"missing_package": meta["module"]})
     speaking_rate: float | None = None
     locale = None
     if _voice_source(engine) == tts_section.VOICE_SOURCE_EDGE:
@@ -510,6 +518,10 @@ def preview_profile_voice(config, params: Dict[str, Any], *, tts: TtsService, wo
         _validate_google_voice_choice(
             ref_file, locale=locale, catalog=catalog
         )
+    elif _voice_source(engine) == tts_section.VOICE_SOURCE_MAGPIE:
+        locale = next((code for code in LOCALES if tts_section.is_magpie_voice_for_locale(ref_file, code)), None)
+        if locale is None:
+            raise SettingsError("請選擇 MagpieTTS 聲線")
     return _preview_tts(
         config,
         engine=engine,

@@ -15,6 +15,7 @@ from uuid import uuid4
 from nova_contracts.common import ServiceError
 from nova_contracts.llm import LocalModelsQuery, SessionProfile, SessionRef, WeatherQuery
 from nova_contracts.locales import localized
+from nova_contracts.tts import TtsError, VoicePreparation
 from nova_llm.adapter import CloudModelError, test_cloud_model
 from nova_llm.config_section import is_cloud, local_server_identity, local_server_settings, resolve_endpoint
 from nova_core.profiles.media import TransitionMedia
@@ -465,7 +466,7 @@ def _adopt_main_voice(config, library) -> None:
     config.tts = TTSConfig(**deepcopy(main["tts"]))
     conv = getattr(config, "conversation", None)
     if conv is not None:
-        if config.tts.type in {"googletts", "edgetts"}:
+        if config.tts.type in tts_section.VOICE_CHOICE_ENGINES:
             for key, voice in tts_section.conversation_voices(config.tts).items():
                 setattr(conv, key, voice)
 
@@ -704,7 +705,15 @@ class RoleCoordinator:
 
     async def apply(self, library=None, *, startup=False):
         with self._applying_settings():
-            return await self._apply(library, startup=startup)
+            try:
+                return await self._apply(library, startup=startup)
+            finally:
+                # Also after a refusal: it may have loaded a voice nobody ends up using.
+                await asyncio.to_thread(self._keep_voice_engines)
+
+    def _keep_voice_engines(self):
+        if (runtime := getattr(self.state, "tts_runtime", None)) is not None:
+            runtime.keep_engines({profile["tts"]["type"] for profile in enabled_profiles(self.library)})
 
     async def _retained_edge_voices(self, target, *, startup):
         if startup:
@@ -748,6 +757,13 @@ class RoleCoordinator:
                     validate_role_tts_settings, role_config, profile["tts"], retained_edge=retained.get(profile["id"]))
             except SettingsError as exc:
                 raise self._apply_error(profile, exc.message, exc.status, **exc.extra) from exc
+            if profile["tts"]["type"] == "magpietts" and not startup:
+                # Load it before publishing: a role that cannot speak must not go into service.
+                try:
+                    await asyncio.to_thread(self.state.tts.prepare_voice,
+                                            VoicePreparation(voice=tts_section.voice(role_config.tts)))
+                except TtsError as exc:
+                    raise self._apply_error(profile, exc.message, exc.status) from exc
 
         # Keep the saved library pending when publishing would replace a
         # resource still needed by a connected conversation.

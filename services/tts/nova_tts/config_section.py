@@ -22,7 +22,7 @@ from typing import Any
 
 from nova_contracts.locales import DEFAULT_LOCALE, LOCALES
 from nova_contracts.tts import PronunciationRule, TtsEngineSettings, TtsVoice
-from nova_tts import google_auth, voice_catalog
+from nova_tts import google_auth, magpie_runtime, voice_catalog
 from nova_tts.engines import google as google_engine
 from nova_tts.voice_catalog import REMOVED_TTS_FIELDS, migrate_tts_config
 
@@ -31,8 +31,8 @@ from nova_tts.voice_catalog import REMOVED_TTS_FIELDS, migrate_tts_config
 class TTSConfig:
     voice_en_us: str = "en-US-JennyNeural"
     """TTS 配置"""
-    type: str = "edgetts"  # edgetts | googletts
-    # Edge 聲線名稱或 Google Cloud 聲線名稱
+    type: str = "edgetts"  # edgetts | googletts | magpietts
+    # Edge、Google Cloud 或 MagpieTTS 聲線名稱
     ref_file: str = "zh-TW-HsiaoChenNeural"
     voice_ja_jp: str = "ja-JP-NanamiNeural"
     voice_ko_kr: str = "ko-KR-SunHiNeural"
@@ -43,13 +43,15 @@ class TTSConfig:
 
 
 # What each engine speaks with, which the console uses to show the right voice picker:
-# an Edge voice name or a Google Cloud voice name.
+# an Edge, Google Cloud or MagpieTTS voice name.
 # A new engine declares its kind here.
 VOICE_SOURCE_EDGE = "edge_voice"
 VOICE_SOURCE_GOOGLE = "google_voice"
+VOICE_SOURCE_MAGPIE = "magpie_voice"
 
 # The engines the console offers, with their label (which carries the usage restriction),
-# the Python module that must be installed, and what the engine needs.
+# the Python module that must be installed, and what the engine needs. ``unavailable``
+# says what else is missing on this machine; empty when nothing is.
 ENGINE_META = {
     "edgetts": {
         "label": "Edge TTS (Development only)",
@@ -72,6 +74,17 @@ ENGINE_META = {
         "setup": "執行 uv run python services/tts/scripts/configure-google-tts.py 設定 Service Account JSON 或 API 金鑰",
         "voice_source": VOICE_SOURCE_GOOGLE,
     },
+    "magpietts": {
+        "label": "NVIDIA MagpieTTS (NVIDIA Open Model License)",
+        "module": "numpy",
+        "description": (
+            "本機神經語音：NVIDIA MagpieTTS Multilingual 357M，在本機 GPU 合成，不需網路，"
+            "支援中文（普通話口音）、英語、日語與韓語；有數位人使用時約占用 1.7 GB 顯示記憶體"
+        ),
+        "setup": f"執行 {magpie_runtime.SETUP_COMMAND} 編譯引擎並下載權重",
+        "voice_source": VOICE_SOURCE_MAGPIE,
+        "unavailable": magpie_runtime.unavailable_reason,
+    },
 }
 
 
@@ -79,10 +92,14 @@ ENGINE_META = {
 ENGINES = voice_catalog.CONFIGURABLE_TTS_ENGINES
 # Engines that speak every conversation language, not only zh-TW.
 MULTILINGUAL_ENGINES = voice_catalog.MULTILINGUAL_TTS_ENGINES
+# Engines whose voice of each language a conversation may choose (all but the test ones).
+VOICE_CHOICE_ENGINES = voice_catalog.TTS_ENGINES
 # The Edge voices a conversation may switch to, by conversation language.
 EDGE_VOICES = voice_catalog.EDGE_TTS_VOICES
 # The Google Cloud TTS voices a profile starts with, by conversation language.
 DEFAULT_GOOGLE_VOICES = voice_catalog.DEFAULT_GOOGLE_VOICES
+# The MagpieTTS voices of each conversation language; the first one is the default.
+MAGPIE_VOICES = voice_catalog.MAGPIE_VOICES
 
 
 def migrate_config(section: dict[str, Any]) -> dict[str, Any]:
@@ -183,15 +200,25 @@ def resolve_google_voice_for_locale(*candidates: object, locale: str) -> str:
     return DEFAULT_GOOGLE_VOICES.get(locale, DEFAULT_GOOGLE_VOICES[DEFAULT_LOCALE])
 
 
+def is_magpie_voice_for_locale(voice_name: object, locale: str) -> bool:
+    """Return whether voice_name is a MagpieTTS voice of locale."""
+    return any(item["id"] == voice_name for item in MAGPIE_VOICES[locale])
+
+
 def conversation_voices(tts: Any) -> dict[str, str]:
     """The voice of each conversation language a ``tts`` section names, by conversation setting."""
     fallback = TTSConfig()
-    google = str(getattr(tts, "type", "") or "") == "googletts"
+    engine = str(getattr(tts, "type", "") or "")
     voices = {}
     for code, item in LOCALES.items():
         saved = getattr(tts, item.tts_field, "")
-        voices[item.voice_key] = (resolve_google_voice_for_locale(saved, locale=code) if google
-                                  else saved or getattr(fallback, item.tts_field))
+        if engine == "googletts":
+            voice_name = resolve_google_voice_for_locale(saved, locale=code)
+        elif engine == "magpietts":
+            voice_name = saved if is_magpie_voice_for_locale(saved, code) else MAGPIE_VOICES[code][0]["id"]
+        else:
+            voice_name = saved or getattr(fallback, item.tts_field)
+        voices[item.voice_key] = voice_name
     return voices
 
 

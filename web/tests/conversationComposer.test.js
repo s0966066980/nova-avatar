@@ -272,6 +272,13 @@ test('owned analysis errors restore the question for retry', async t => {
   assert.match(h.error.value, /capacity/)
 })
 
+test('a reply that could not be spoken is explained without its error code', async t => {
+  const h = composer(t, async call => call.url === '/human' ? { turn_id: 'owned' } : snapshot())
+  h.text.value = 'Question'; await h.send(); await settle()
+  h.receive({ type: 'state', state: 'error', turn_id: 'owned', error: 'tts_error_before_commit' })
+  assert.equal(h.error.value, 'The reply could not be played. Please try again.')
+})
+
 for (const fullResetSeconds of [60, 90]) {
 test(`disconnection preserves drafts until the configured ${fullResetSeconds}s deadline`, async t => {
   const h = composer(t, undefined, { stage: true, settings: { ...attachments.composerDefaults, idle_reset_seconds: fullResetSeconds } })

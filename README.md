@@ -33,7 +33,7 @@ nova-avatar/
 ├── services/
 │   ├── stt/          nova_stt：語音轉文字（faster-whisper）
 │   ├── llm/          nova_llm：回答模型、交接路由、天氣工具、Haystack+Qdrant 知識庫、網頁搜尋
-│   └── tts/          nova_tts：語音合成（Edge TTS、Google Cloud TTS）
+│   └── tts/          nova_tts：語音合成（Edge TTS、Google Cloud TTS、MagpieTTS）
 ├── avatar/           nova_render：MuseTalk 數位人渲染與綠幕演播場景合成
 ├── web/              控制台與數位人舞台前端（Vue 3 + Vite）
 ├── config/           執行設定檔範本與預設值（機密、執行期覆寫另存）
@@ -53,7 +53,7 @@ nova-avatar/
 | 語音辨識（STT） | faster-whisper `small` | 其他 Whisper 大小 | 每輪在中文、英文與對話語系（可為日文、韓文）之間自動偵測 |
 | 回答模型（LLM） | llama.cpp（`models/llm/` GGUF，預設 Gemma 4 E2B） | Ollama、Claude、OpenAI GPT、Gemini、NVIDIA NIM、自訂 OpenAI 相容端點 | 核心受控啟停 `Owned llama-server` |
 | 知識庫檢索（RAG） | 內嵌 Haystack + Qdrant 本機磁碟儲存 | CPU `Owned llama-server --embedding`（預設 `bge-m3`） | 控制台內建工作台管理文件與模型權重 |
-| 語音合成（TTS） | Edge TTS（**僅供開發**） | Google Cloud TTS（付費 API，需伺服器端憑證） | 憑證設定見 [services/tts/README.md](services/tts/README.md) |
+| 語音合成（TTS） | Edge TTS（**僅供開發**） | Google Cloud TTS（付費 API，需伺服器端憑證）、NVIDIA MagpieTTS（本機 GPU，需另外安裝） | 憑證設定與本機引擎安裝見 [services/tts/README.md](services/tts/README.md) |
 | 網頁搜尋（選用） | 關閉 | Brave Search API / DDGS | DDGS 僅限研究與非商用 |
 
 ## 運作流程

@@ -13,7 +13,7 @@ engine and voice through one speech channel (ADR 0033).
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from threading import Lock
 from types import SimpleNamespace
 from typing import Any, Optional
@@ -32,7 +32,7 @@ from nova_contracts.tts import (
     VoicePreparation,
     strip_visual_markup,
 )
-from nova_tts import google_auth
+from nova_tts import google_auth, magpie_runtime
 from nova_tts.base import BaseTTS
 from nova_tts.engines import edge
 from nova_tts.factory import create_tts_engine
@@ -225,6 +225,11 @@ class InProcessTtsService:
                     status=400,
                     extra={"reason": "google_credentials_not_ready", "credentials": cred_status},
                 )
+        elif voice.engine == "magpietts":
+            try:
+                magpie_runtime.runtime.ensure_ready()
+            except magpie_runtime.MagpieTtsError as exc:
+                raise TtsError(str(exc), status=503) from exc
         return voice
 
     def synthesize(self, request: SynthesisRequest) -> Iterator[bytes]:
@@ -255,9 +260,14 @@ class InProcessTtsService:
     def open_channel(self, voice: TtsVoice, sink: AudioSink) -> SpeechChannel:
         return _EngineChannel(voice, sink, lambda: self._settings, self._create_engine)
 
+    def keep_engines(self, engines: Collection[str]) -> None:
+        magpie_runtime.runtime.keep("magpietts" in engines)
+
     def close(self, *, force: bool = False) -> None:
+        # A forced exit closes the MagpieTTS child's stdin, which ends it.
         if force:
             return
+        magpie_runtime.runtime.keep(False)
         try:
             edge.shutdown_edge_tts()
         except Exception:
