@@ -9,6 +9,8 @@ commit or discard) on a machine with no model server.
 """
 from __future__ import annotations
 
+import re
+
 import pytest
 from pydantic import TypeAdapter
 
@@ -361,3 +363,12 @@ def test_the_follow_up_grammar_allows_only_a_board():
 
     assert auto_reply_grammar(prompt, max_items=4, board_only=True).startswith("root ::= board\n")
     assert auto_reply_grammar(prompt, max_items=4).startswith("root ::= (simple | board)\n")
+
+
+def test_board_strings_cannot_swallow_the_end_of_the_envelope():
+    grammar = auto_reply_grammar(compose_system_prompt("角色", reply_mode=ReplyMode.AUTO), max_items=4)
+
+    rule = next(line for line in grammar.splitlines() if line.startswith("json-char ::= "))
+    plain = re.compile(rule.removeprefix("json-char ::= ").split(" | ")[0])
+    assert all(plain.fullmatch(char) for char in "步 a1。/:")
+    assert not any(plain.fullmatch(char) for char in '[]{}"\\\n')
