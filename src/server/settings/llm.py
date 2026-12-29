@@ -100,6 +100,7 @@ def _cloud_llm_snapshot(config) -> Dict[str, Any]:
         preset_id=preset_id,
         base_url=base_url,
         config_api_key=str(getattr(llm, "api_key", "") or ""),
+        config_base_url=base_url,
     )
     return {
         "cloud_preset": preset_id,
@@ -274,11 +275,17 @@ def apply_llm_model(
     except ValueError as exc:
         raise SettingsError(str(exc)) from exc
     next_max_tokens = response_token_budget(next_response_max_chars)
-    next_semantic_wait = float(
+    raw_semantic_wait = (
         getattr(config.reply_streaming, "semantic_wait_seconds", 0.5)
         if semantic_wait_seconds is None
         else semantic_wait_seconds
     )
+    if isinstance(raw_semantic_wait, bool):
+        raise SettingsError("語意等待上限必須是數字")
+    try:
+        next_semantic_wait = float(raw_semantic_wait)
+    except (TypeError, ValueError) as exc:
+        raise SettingsError("語意等待上限必須是數字") from exc
     if not 0.5 <= next_semantic_wait <= 30.0:
         raise SettingsError("語意等待上限必須介於 0.5 至 30 秒")
 
@@ -307,11 +314,12 @@ def apply_llm_model(
         preset = get_cloud_preset(preset_id) if preset_id else None
         if preset_id and preset is None:
             raise SettingsError(f"不支援的雲端預設供應商：{cloud_preset}")
-        candidate_url = (base_url or "").strip()
-        if not candidate_url and preset is not None and preset.base_url:
+        if preset is not None and preset.id != "custom":
             candidate_url = preset.base_url
-        if not candidate_url and not preset_id:
-            candidate_url = str(getattr(config.llm, "base_url", "") or "").strip()
+        else:
+            candidate_url = (base_url or "").strip()
+            if not candidate_url and not preset_id:
+                candidate_url = str(getattr(config.llm, "base_url", "") or "").strip()
         try:
             resolved_base_url = validate_openai_base_url(candidate_url)
         except ValueError as exc:
@@ -322,6 +330,7 @@ def apply_llm_model(
             preset_id=resolved_preset_id,
             base_url=resolved_base_url,
             config_api_key=str(getattr(config.llm, "api_key", "") or ""),
+            config_base_url=str(getattr(config.llm, "base_url", "") or ""),
         )
         if key_status["error"]:
             raise SettingsError(key_status["error"])
@@ -376,6 +385,33 @@ def apply_llm_model(
         if not profile_requested:
             next_profile = assistant_profile_snapshot(config)
             next_system_prompt = next_profile["system_prompt"]
+        prev_llm = (
+            config.llm.provider,
+            config.llm.model,
+            config.llm.base_url,
+            config.llm.api_key,
+            config.llm.max_tokens,
+            config.llm.response_max_chars,
+            config.llm.board.max_items,
+            config.llm.assistant_profile,
+            dict(config.llm.extra_body) if isinstance(config.llm.extra_body, dict) else config.llm.extra_body,
+        )
+        prev_semantic_wait = config.reply_streaming.semantic_wait_seconds
+
+        def _rollback() -> None:
+            (
+                config.llm.provider,
+                config.llm.model,
+                config.llm.base_url,
+                config.llm.api_key,
+                config.llm.max_tokens,
+                config.llm.response_max_chars,
+                config.llm.board.max_items,
+                config.llm.assistant_profile,
+                config.llm.extra_body,
+            ) = prev_llm
+            config.reply_streaming.semantic_wait_seconds = prev_semantic_wait
+
         config.llm.provider = provider
         config.llm.model = model
         config.llm.base_url = resolved_base_url
@@ -390,17 +426,25 @@ def apply_llm_model(
         profile_changed = profile_requested and previous_profile != next_profile
         config.llm.extra_body = extra_body
         config.reply_streaming.semantic_wait_seconds = next_semantic_wait
-        resolve_dep("switch_llm_endpoint", switch_llm_endpoint)(
-            model=model,
-            base_url=resolved_base_url,
-            extra_body=extra_body,
-            api_key=runtime_api_key,
-            max_tokens=next_max_tokens,
-            response_max_chars=next_response_max_chars,
-            system_prompt=next_system_prompt,
-            reset_history=profile_changed,
-        )
-        persist_overrides(config)
+        try:
+            resolve_dep("switch_llm_endpoint", switch_llm_endpoint)(
+                model=model,
+                base_url=resolved_base_url,
+                extra_body=extra_body,
+                api_key=runtime_api_key,
+                max_tokens=next_max_tokens,
+                response_max_chars=next_response_max_chars,
+                system_prompt=next_system_prompt,
+                reset_history=profile_changed,
+            )
+        except Exception:
+            _rollback()
+            raise
+        try:
+            persist_overrides(config)
+        except Exception as exc:
+            _rollback()
+            raise SettingsError(f"儲存 LLM 設定失敗：{exc}", status=500) from exc
     logger.info(f"LLM 已切換: {previous} -> {provider}/{model} @ {resolved_base_url}")
     return {
         "model": model,

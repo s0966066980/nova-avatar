@@ -382,3 +382,73 @@ def test_chunked_gla_matches_recurrent_gla() -> None:
 
     assert float((ref - fast).abs().max()) < 1e-4
     assert float((ref - routed).abs().max()) < 1e-4
+
+
+def test_gtr_download_timeout_sha256_and_weights_only(tmp_path, monkeypatch) -> None:
+    import hashlib
+    import io
+    from unittest.mock import MagicMock
+    from src.vision.gtr import runtime
+
+    payload = b"fake-weights-content"
+    good_sha = hashlib.sha256(payload).hexdigest()
+    captured_calls: list[tuple[str, float | None]] = []
+
+    class _FakeResp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            self.close()
+
+    def _fake_urlopen(url, timeout=None):
+        captured_calls.append((url, timeout))
+        return _FakeResp(payload)
+
+    monkeypatch.setattr(runtime.urllib.request, "urlopen", _fake_urlopen)
+
+    # Matching sha256 downloads atomically with explicit timeout.
+    target = runtime.resolve_or_download_weight(
+        "LibreGTRs-seg.pt",
+        [tmp_path / "ok"],
+        expected_sha256=good_sha,
+    )
+    assert target.read_bytes() == payload
+    assert captured_calls[0][1] == 60.0
+
+    # Mismatched sha256 raises ValueError and leaves no file/temp behind.
+    bad_dir = tmp_path / "bad"
+    with pytest.raises(ValueError, match="SHA-256"):
+        runtime.resolve_or_download_weight(
+            "LibreGTRs-seg.pt",
+            [bad_dir],
+            expected_sha256="0" * 64,
+        )
+    assert not (bad_dir / "LibreGTRs-seg.pt").exists()
+    assert list(bad_dir.glob("*.tmp")) == []
+
+    # GTRProximityEngine loads both checkpoints with weights_only=True.
+    seg_file = tmp_path / "LibreGTRs-seg.pt"
+    depth_file = tmp_path / "LibreGTRs-depth.pt"
+    seg_file.write_bytes(b"seg")
+    depth_file.write_bytes(b"depth")
+    load_kwargs: list[dict] = []
+
+    def _fake_torch_load(path, **kwargs):
+        load_kwargs.append(kwargs)
+        return {"w": torch.zeros(1)}
+
+    fake_model = MagicMock()
+    fake_model.deploy.return_value = fake_model
+    fake_model.to.return_value = fake_model
+    monkeypatch.setattr(runtime, "LibreGTRModel", lambda **_: fake_model)
+    monkeypatch.setattr(runtime, "LibreGTRDepthModel", lambda **_: fake_model)
+    monkeypatch.setattr(runtime.torch, "load", _fake_torch_load)
+
+    runtime.GTRProximityEngine(
+        seg_model_path=str(seg_file),
+        depth_model_path=str(depth_file),
+        device="cpu",
+    )
+    assert len(load_kwargs) == 2
+    assert all(kw.get("weights_only") is True for kw in load_kwargs)

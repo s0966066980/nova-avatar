@@ -8,6 +8,7 @@ from typing import Any
 
 from aiohttp import web
 
+from src.server.session_guard import guard_session_request
 from src.server.state import state
 
 
@@ -48,11 +49,15 @@ async def run_voice_test(request: web.Request) -> web.Response:
         params = await request.json()
     except (ValueError, TypeError):
         raise web.HTTPBadRequest(text="請提供有效的 JSON")
+    if not isinstance(params, dict):
+        raise web.HTTPBadRequest(text="請提供 JSON 物件")
 
     try:
         session_id = int(params.get("sessionid", 0))
     except (TypeError, ValueError):
         raise web.HTTPBadRequest(text="sessionid 必須是整數")
+    if (forbidden := guard_session_request(request, session_id, payload=params)) is not None:
+        return forbidden
     prompt = str(params.get("prompt") or "").strip()
     label = str(params.get("label") or "").strip()
     if not prompt:

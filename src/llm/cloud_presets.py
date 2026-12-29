@@ -6,8 +6,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import ipaddress
 import os
 from pathlib import Path
+import socket
 from typing import Any
 from urllib.parse import urlparse
 
@@ -167,6 +169,30 @@ def normalize_base_url(base_url: str) -> str:
     return (base_url or "").strip().rstrip("/")
 
 
+_BLOCKED_METADATA_HOSTS = frozenset({
+    "metadata.google.internal",
+    "metadata.goog",
+    "metadata.azure.com",
+})
+
+
+def _parse_ip_literal(hostname: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    cleaned = hostname.strip().strip("[]").split("%", 1)[0]
+    if not cleaned:
+        return None
+    try:
+        addr = ipaddress.ip_address(cleaned)
+    except ValueError:
+        try:
+            packed = socket.inet_aton(cleaned)
+        except OSError:
+            return None
+        addr = ipaddress.IPv4Address(packed)
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped:
+        return addr.ipv4_mapped
+    return addr
+
+
 def validate_openai_base_url(base_url: str) -> str:
     """Validate an OpenAI-compatible HTTP(S) base_url and return trimmed value."""
     raw = (base_url or "").strip()
@@ -175,6 +201,20 @@ def validate_openai_base_url(base_url: str) -> str:
     parsed = urlparse(raw)
     if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
         raise ValueError("Base URL 必須為有效的 http:// 或 https:// 位址")
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError("Base URL 不可包含帳號或密碼資訊")
+    try:
+        _ = parsed.port
+    except ValueError as exc:
+        raise ValueError("Base URL 連接埠格式不正確") from exc
+    hostname = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not hostname:
+        raise ValueError("Base URL 必須包含有效的主機名稱")
+    if hostname in _BLOCKED_METADATA_HOSTS:
+        raise ValueError("Base URL 不可指向雲端中繼資料服務")
+    addr = _parse_ip_literal(hostname)
+    if addr is not None and (addr.is_link_local or addr.is_unspecified or addr.is_multicast):
+        raise ValueError("Base URL 不可指向 link-local、中繼資料或未指定位址")
     return raw
 
 
@@ -210,12 +250,16 @@ def resolve_cloud_key_status(
     base_url: str = "",
     *,
     config_api_key: str = "",
+    config_base_url: str = "",
     project_root: Path | None = None,
 ) -> dict[str, Any]:
     """Resolve non-secret server credential state for a cloud preset or base URL."""
     resolved_id = (preset_id or "").strip().lower()
     preset = get_cloud_preset(resolved_id) if resolved_id else get_cloud_preset(match_cloud_preset(base_url))
     if preset is None:
+        preset = _PRESETS_BY_ID["custom"]
+    # Never attach a preset-specific API key to a URL that does not match that preset.
+    if base_url and preset.id != "custom" and match_cloud_preset(base_url) != preset.id:
         preset = _PRESETS_BY_ID["custom"]
     expected_var = preset.env_var or FALLBACK_API_KEY_ENV
     candidate_vars = (expected_var,) if expected_var == FALLBACK_API_KEY_ENV else (expected_var, FALLBACK_API_KEY_ENV)
@@ -255,7 +299,12 @@ def resolve_cloud_key_status(
             }
 
     raw_cfg = (config_api_key or "").strip()
-    if raw_cfg and raw_cfg.lower() not in PLACEHOLDER_API_KEYS:
+    cfg_url_matches = True
+    if config_base_url or (preset.id == "custom" and base_url):
+        norm_target = normalize_base_url(base_url).lower()
+        norm_cfg = normalize_base_url(config_base_url).lower()
+        cfg_url_matches = bool(norm_target and norm_cfg and norm_target == norm_cfg)
+    if raw_cfg and raw_cfg.lower() not in PLACEHOLDER_API_KEYS and cfg_url_matches:
         return {
             "api_key": raw_cfg,
             "configured": True,
@@ -291,10 +340,12 @@ def resolve_llm_api_key(
 
     effective_base_url = base_url or str(getattr(llm_cfg, "base_url", "") or "")
     cfg_key = str(getattr(llm_cfg, "api_key", "") or "")
+    cfg_base_url = str(getattr(llm_cfg, "base_url", "") or "")
     status = resolve_cloud_key_status(
         preset_id=preset_id,
         base_url=effective_base_url,
         config_api_key=cfg_key,
+        config_base_url=cfg_base_url,
         project_root=project_root,
     )
     if status["error"]:

@@ -178,12 +178,20 @@ def resolve_gguf(model: str, extra_dir: str = "") -> Optional[Path]:
     raw = (model or "").strip()
     if not raw:
         return None
+    allowed_roots = [folder.resolve() for folder in default_model_dirs(extra_dir) if folder.exists()]
+    if not allowed_roots:
+        return None
     as_path = Path(raw).expanduser()
     if as_path.is_file() and as_path.suffix.lower() == ".gguf":
-        return as_path.resolve()
+        resolved = as_path.resolve()
+        if any(resolved.is_relative_to(root) for root in allowed_roots):
+            return resolved
+        return None
     for item in list_gguf_models(extra_dir):
         if item["name"] == raw or Path(item["path"]).name == raw:
-            return Path(item["path"]).resolve()
+            resolved = Path(item["path"]).resolve()
+            if any(resolved.is_relative_to(root) for root in allowed_roots):
+                return resolved
     return None
 
 
@@ -462,16 +470,16 @@ def ensure_server(
         if ngl > 0:
             cmd.extend(["-ngl", str(ngl)])
             logger.info("llama-server 使用 CUDA 解除安裝 %s 層", ngl)
-        log_file = log_path.open("ab")
         logger.info("啟動 llama-server: %s", " ".join(cmd))
-        _server_proc = subprocess.Popen(
-            cmd,
-            cwd=str(binary.parent),
-            env=env,
-            stdout=log_file,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-        )
+        with log_path.open("ab") as log_file:
+            _server_proc = subprocess.Popen(
+                cmd,
+                cwd=str(binary.parent),
+                env=env,
+                stdout=log_file,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
         _loaded_model = gguf.stem
         try:
             _wait_until_ready(host, port, timeout=timeout, log_path=log_path)
@@ -566,15 +574,6 @@ def install_shutdown_handlers() -> None:
 
 
 atexit.register(shutdown_llama_server)
-
-
-def _has_cuda() -> bool:
-    try:
-        import torch
-
-        return torch.cuda.is_available()
-    except Exception:
-        return False
 
 
 def _format_bytes(size: int) -> str:

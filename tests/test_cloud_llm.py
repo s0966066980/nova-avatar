@@ -373,3 +373,134 @@ def test_fetch_llm_catalog_merges_cloud_models_and_strips_gemini_prefix(monkeypa
     assert model_names[0] == "gemini-2.5-flash"
     assert "gemini-2.5-flash-preview" in model_names
     assert model_names.count("gemini-2.5-flash") == 1
+
+
+def test_cloud_llm_ssrf_and_preset_base_url_isolation(monkeypatch):
+    import asyncio
+    from src.llm.cloud_presets import validate_openai_base_url
+
+    # Non-HTTP/HTTPS, userinfo, and link-local/metadata endpoints rejected.
+    for bad_url in (
+        "file:///etc/passwd",
+        "ftp://example.com/v1",
+        "https://api.openai.com@evil.example/v1",
+        "https://user:pass@example.com/v1",
+        "http://169.254.169.254/latest/meta-data",
+        "http://169.254.169.254/v1",
+        "http://[fe80::1]/v1",
+        "http://0xa9fea9fe/v1",
+        "http://2852039166/v1",
+        "http://metadata.google.internal/computeMetadata/v1",
+        "http://0.0.0.0:8080/v1",
+    ):
+        with pytest.raises(ValueError):
+            validate_openai_base_url(bad_url)
+
+    # Valid external and local loopback endpoints remain allowed.
+    assert validate_openai_base_url("https://api.example.com/v1") == "https://api.example.com/v1"
+    assert validate_openai_base_url("http://127.0.0.1:8001/v1") == "http://127.0.0.1:8001/v1"
+
+    # Non-custom preset ignores attacker-supplied base_url in fetch_llm_catalog.
+    monkeypatch.setenv("NOVA_OPENAI_API_KEY", "sk-openai-real")
+    config = Config()
+    config.llm.provider = "openai"
+    config.llm.base_url = "https://api.openai.com/v1"
+    config.llm.model = "gpt-4o-mini"
+
+    seen_urls: list[str] = []
+
+    async def _fake_probe(base_url, *, api_key="", strip_models_prefix=False):
+        seen_urls.append(base_url)
+        return [], ""
+
+    with patch("src.server.runtime_settings.fetch_ollama_models", return_value={"reachable": False, "models": [], "error": ""}), patch(
+        "src.server.runtime_settings.list_gguf_models", return_value=[]
+    ), patch("src.server.runtime_settings.server_status", return_value={"running": False, "binary": ""}), patch(
+        "src.server.runtime_settings.find_llama_server", return_value=""
+    ), patch("src.server.runtime_settings._probe_openai_models_catalog", side_effect=_fake_probe):
+        catalog = asyncio.run(
+            fetch_llm_catalog(config, cloud_preset="openai", cloud_base_url="https://attacker.example/v1")
+        )
+
+    assert seen_urls == ["https://api.openai.com/v1"]
+    assert catalog["providers"]["openai"]["base_url"] == "https://api.openai.com/v1"
+
+    # Non-custom preset ignores attacker-supplied base_url in apply_llm_model.
+    with patch("src.server.runtime_settings.probe_openai_model") as probe, patch(
+        "src.server.runtime_settings.persist_runtime_overrides"
+    ), patch("src.server.runtime_settings.switch_llm_endpoint"):
+        result = apply_llm_model(
+            config,
+            "gpt-4o-mini",
+            "openai",
+            cloud_preset="openai",
+            base_url="https://attacker.example/v1",
+        )
+    assert probe.call_args.args[0] == "https://api.openai.com/v1"
+    assert result["base_url"] == "https://api.openai.com/v1"
+
+    # Preset-specific keys must never attach to non-matching hosts.
+    monkeypatch.delenv("NOVA_LLM_API_KEY", raising=False)
+    status_mismatch = resolve_cloud_key_status(
+        preset_id="openai",
+        base_url="https://attacker.example/v1",
+        config_api_key="sk-custom-other",
+        config_base_url="https://other.example/v1",
+    )
+    assert status_mismatch["configured"] is False
+    assert status_mismatch["api_key"] == ""
+
+    status_custom_match = resolve_cloud_key_status(
+        preset_id="custom",
+        base_url="https://my-llm.example/v1",
+        config_api_key="sk-custom-mine",
+        config_base_url="https://my-llm.example/v1/",
+    )
+    assert status_custom_match["configured"] is True
+    assert status_custom_match["api_key"] == "sk-custom-mine"
+
+    status_custom_mismatch = resolve_cloud_key_status(
+        preset_id="custom",
+        base_url="https://evil.example/v1",
+        config_api_key="sk-custom-mine",
+        config_base_url="https://my-llm.example/v1",
+    )
+    assert status_custom_mismatch["configured"] is False
+    assert status_custom_mismatch["api_key"] == ""
+
+
+def test_apply_llm_model_validates_semantic_wait_and_rolls_back_on_persist_error():
+    config = Config()
+    config.llm.provider = "ollama"
+    config.llm.model = "initial-model"
+    config.llm.base_url = "http://localhost:11434/v1"
+    config.llm.response_max_chars = 120
+    config.reply_streaming.semantic_wait_seconds = 0.5
+
+    for bad_wait in ("not-a-number", True, float("nan"), float("inf")):
+        with pytest.raises(SettingsError) as exc_info:
+            apply_llm_model(config, "other-model", "ollama", semantic_wait_seconds=bad_wait)
+        assert exc_info.value.status == 400
+
+    with patch("src.server.runtime_settings.switch_llm_endpoint"), patch(
+        "src.server.runtime_settings.persist_runtime_overrides", side_effect=OSError("disk full")
+    ):
+        with pytest.raises(SettingsError) as exc_info:
+            apply_llm_model(
+                config,
+                "new-model",
+                "ollama",
+                response_max_chars=180,
+                semantic_wait_seconds=2.0,
+            )
+    assert exc_info.value.status == 500
+    assert config.llm.model == "initial-model"
+    assert config.llm.response_max_chars == 120
+    assert config.reply_streaming.semantic_wait_seconds == 0.5
+
+
+def test_llm_config_repr_hides_api_key():
+    from src.config.schema import LLMConfig
+
+    cfg = LLMConfig(api_key="sk-secret-value-12345")
+    assert "sk-secret-value-12345" not in repr(cfg)

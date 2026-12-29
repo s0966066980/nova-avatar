@@ -15,6 +15,7 @@ from src.llm.cloud_presets import (
     match_cloud_preset,
     normalize_base_url,
     resolve_cloud_key_status,
+    validate_openai_base_url,
 )
 from src.llm.llamacpp import (
     find_llama_server,
@@ -287,6 +288,7 @@ async def fetch_llm_catalog(
             preset_id=preset.id,
             base_url=preset_url,
             config_api_key=cfg_api_key if current_provider == "openai" and match_cloud_preset(cfg_base_url) == preset.id else "",
+            config_base_url=cfg_base_url if current_provider == "openai" else "",
         )
         presets_payload.append(preset.to_public_dict(key_status=key_status))
 
@@ -294,20 +296,33 @@ async def fetch_llm_catalog(
     if not selected_preset_id:
         selected_preset_id = match_cloud_preset(cfg_base_url) if current_provider == "openai" else "gemini"
     selected_preset = get_cloud_preset(selected_preset_id) or get_cloud_preset("custom")
-    effective_cloud_url = (cloud_base_url or "").strip()
-    if not effective_cloud_url:
-        if selected_preset.id == "custom":
-            effective_cloud_url = cfg_base_url if current_provider == "openai" and match_cloud_preset(cfg_base_url) == "custom" else ""
-        else:
-            effective_cloud_url = selected_preset.base_url
+    if selected_preset.id == "custom":
+        effective_cloud_url = (cloud_base_url or "").strip()
+        if not effective_cloud_url:
+            effective_cloud_url = (
+                cfg_base_url
+                if current_provider == "openai" and match_cloud_preset(cfg_base_url) == "custom"
+                else ""
+            )
+    else:
+        effective_cloud_url = selected_preset.base_url
+
+    url_error = ""
+    if effective_cloud_url and selected_preset.id == "custom":
+        try:
+            effective_cloud_url = validate_openai_base_url(effective_cloud_url)
+        except ValueError as exc:
+            url_error = str(exc)
+
     active_key_status = resolve_cloud_key_status(
         preset_id=selected_preset.id,
         base_url=effective_cloud_url,
         config_api_key=cfg_api_key if current_provider == "openai" else "",
+        config_base_url=cfg_base_url if current_provider == "openai" else "",
     )
 
     cloud_reachable = False
-    cloud_error = active_key_status["error"]
+    cloud_error = url_error or active_key_status["error"]
     remote_models: list[dict[str, Any]] | None = None
     if not cloud_error:
         if selected_preset.requires_api_key and not active_key_status["configured"]:
