@@ -127,6 +127,8 @@ def auto_reply_grammar(system_prompt: str, *, max_items: int, board_only: bool =
 
     Providers without GBNF support still receive the identical system prompt.
     Grammar constrains structure, while the model follows Rules for meaning.
+    Board strings exclude brackets: a forgotten closing quote would otherwise turn
+    the rest of the envelope into item text up to the token limit.
     """
     if AUTO_MODE_PROMPT not in system_prompt:
         return None
@@ -138,6 +140,6 @@ board-speech ::= [^\n\r\[\]{}<>`#*|:：、。！？.!?]+ [。！？.!?]
 board-json ::= "{" ws "\"title\":" ws json-string "," ws "\"items\":" ws "[" item ("," ws item){0,COUNT} "]" ws "}"
 item ::= "{" ws "\"title\":" ws json-string "," ws "\"content\":" ws json-string ws "}"
 json-string ::= "\"" json-char+ "\""
-json-char ::= [^"\\\x00-\x1f] | "\\" (["\\/bfnrt] | "u" [0-9a-fA-F]{4})
+json-char ::= [^"\\\x00-\x1f\[\]{}] | "\\" (["\\/bfnrt] | "u" [0-9a-fA-F]{4})
 ws ::= [ \t\n]{0,2}
 '''.replace('COUNT', str(count))
