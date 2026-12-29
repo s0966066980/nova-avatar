@@ -12,6 +12,7 @@ VAD 服務層：把「上傳的音訊位元組」變成「只含語音的音訊�
 from __future__ import annotations
 
 from dataclasses import dataclass
+import threading
 
 import numpy as np
 
@@ -19,6 +20,8 @@ from src.utils.logging import logger
 from src.vad.audio import decode_audio, pcm16_to_wav_bytes
 from src.vad.factory import create_vad_from_config, get_vad_engine_from_config
 from src.vad.segmenter import detect_speech_segments
+
+_VAD_PREPROCESS_LOCK = threading.Lock()
 
 
 @dataclass
@@ -69,9 +72,10 @@ def preprocess_audio_bytes(audio_bytes: bytes, vad_config=None, config=None) -> 
         pcm = decode_audio(audio_bytes, sample_rate)
         total_ms = int(len(pcm) * 1000 / sample_rate)
 
-        vad = get_vad_engine_from_config(vad_config, config=config)
-        vad.reset()
-        segments = detect_speech_segments(vad, pcm, **_segmenter_kwargs(vad_config))
+        with _VAD_PREPROCESS_LOCK:
+            vad = get_vad_engine_from_config(vad_config, config=config)
+            vad.reset()
+            segments = detect_speech_segments(vad, pcm, **_segmenter_kwargs(vad_config))
 
         if not segments:
             logger.info(f'[VAD] {engine_type}: {total_ms}ms 音訊中未檢測到語音')

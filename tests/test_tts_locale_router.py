@@ -257,9 +257,9 @@ def test_locale_routing_tts_lazy_instantiation_and_signature_reuse(monkeypatch) 
         ("melotts", ""),
     ]
 
-    # ko-KR shares ("melotts", "") signature -> reuses existing instance
+    # ko-KR gets its own child instance so child_config.conversation.locale stays accurate
     router.txt_to_audio(("안녕하세요", {"locale": "ko-KR", "turn_id": "t4"}))
-    assert len(created) == 3
+    assert len(created) == 4
 
     assert [(t, v, txt, ev.get("locale")) for t, v, txt, ev in calls] == [
         ("magpietts", "", "你好台灣", "zh-TW"),

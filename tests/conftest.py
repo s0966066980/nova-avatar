@@ -22,6 +22,7 @@ AREA_BY_FILE = {
     "test_avatar_safe_loading.py": "avatar",
     "test_avatar_transition.py": "avatar",
     "test_avatar_performance.py": "avatar",
+    "test_avatar_speech_vad_webrtc_fixes.py": "avatar",
     "test_branding_compliance.py": "governance",
     "test_cloud_llm.py": "llm",
     "test_concurrent_preparation.py": "conversation",

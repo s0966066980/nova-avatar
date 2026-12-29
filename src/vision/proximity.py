@@ -10,7 +10,6 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from typing import Any, Optional
@@ -23,7 +22,7 @@ from src.config.locale import (
 )
 from src.config.schema import ProximityConfig
 from src.utils.logging import logger
-from src.utils.paths import get_models_dir, get_project_root
+from src.utils.paths import get_cache_dir, get_models_dir, get_project_root
 
 
 def resolve_yolo_python() -> Optional[Path]:
@@ -146,7 +145,13 @@ class ProximityService:
         self._error = ""
         self._nearest_distance_m: float | None = None
         self._person_count = 0
-        self._preview_path = Path(tempfile.gettempdir()) / "nova_proximity_preview.jpg"
+        preview_dir = get_cache_dir() / "proximity"
+        preview_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            os.chmod(preview_dir, 0o700)
+        except OSError:
+            pass
+        self._preview_path = preview_dir / "preview.jpg"
 
     def read_preview_jpeg(self) -> bytes | None:
         """Return latest annotated YOLO preview JPEG bytes if worker is running."""
@@ -298,8 +303,15 @@ class ProximityService:
         except Exception:
             try:
                 proc.kill()
+                proc.wait(timeout=2)
             except Exception:
                 pass
+        finally:
+            if proc.stdout is not None:
+                try:
+                    proc.stdout.close()
+                except Exception:
+                    pass
 
     def stop(self) -> None:
         with self._lock:

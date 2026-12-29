@@ -36,7 +36,7 @@ class BaseAudioStreamHandler:
     負責音訊緩衝管理、音訊幀處理和特徵提取的基礎框架。
     各 Avatar 模型應繼承此類並實現 run_step() 方法。
     """
-    def __init__(self, config, parent: BaseAvatar = None):
+    def __init__(self, config, parent: BaseAvatar = None, *, use_mp_queues: bool = True):
         self.config = config
         self.parent = parent
 
@@ -46,7 +46,7 @@ class BaseAudioStreamHandler:
         self.chunk = self.sample_rate // self.fps
         self.queue = Queue()
         # 渲染側消費的音訊輸出佇列
-        self.output_queue = mp.Queue()
+        self.output_queue = mp.Queue() if use_mp_queues else Queue()
 
         self.batch_size = config.model.batch_size
 
@@ -54,7 +54,7 @@ class BaseAudioStreamHandler:
         self.stride_left_size = config.audio.l
         self.stride_right_size = config.audio.r
         #self.context_size = 10
-        self.feat_queue = mp.Queue(2)
+        self.feat_queue = mp.Queue(2) if use_mp_queues else Queue(maxsize=2)
 
         #self.warm_up()
 
@@ -156,9 +156,6 @@ class BaseAudioStreamHandler:
                 frames.append((frame, frame_type, None))
         return frames
 
-    def get_audio_out(self): 
-        return self.output_queue.get()
-    
     def av_offset_frames(self) -> int:
         """把 av_offset_ms 換算成音訊幀數，並夾在不會讓輸出佇列見底的範圍內。"""
         offset_ms = int(getattr(self.config.audio, "av_offset_ms", 0) or 0)
@@ -187,6 +184,3 @@ class BaseAudioStreamHandler:
     def run_step(self):
         """執行一步音訊處理，子類需要實現此方法"""
         pass
-
-    def get_next_feat(self, block, timeout):        
-        return self.feat_queue.get(block, timeout)

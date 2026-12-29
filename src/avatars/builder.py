@@ -201,7 +201,10 @@ def _build_musetalk(
 
     from src.avatars.musetalk.utils.blending import get_image_prepare_material
     from src.avatars.musetalk.utils.face_parsing import FaceParsing
-    from src.avatars.musetalk.utils.preprocessing import get_landmark_and_bbox
+    from src.avatars.musetalk.utils.preprocessing import (
+        get_landmark_and_bbox,
+        release_face_detector,
+    )
 
     full_imgs = work_dir / "full_imgs"
     mask_dir = work_dir / "mask"
@@ -227,11 +230,14 @@ def _build_musetalk(
     )
 
     report(30, "正在檢測人臉與關鍵點")
-    coord_list, frame_list = get_landmark_and_bbox(
-        img_paths,
-        musetalk["bbox_shift"],
-        info["face_detector"],
-    )
+    try:
+        coord_list, frame_list = get_landmark_and_bbox(
+            img_paths,
+            musetalk["bbox_shift"],
+            info["face_detector"],
+        )
+    finally:
+        release_face_detector()
     runtime_vae = _active_runtime_sd_vae()
     vae = _musetalk_vae()
     owns_vae = vae is not runtime_vae

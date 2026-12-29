@@ -90,21 +90,6 @@ def read_imgs(img_list):
         frames.append(frame)
     return frames
 
-def play_audio(quit_event,queue):        
-    import pyaudio
-    p = pyaudio.PyAudio()
-    stream = p.open(
-        rate=16000,
-        channels=1,
-        format=8,
-        output=True,
-        output_device_index=1,
-    )
-    stream.start_stream()
-    while not quit_event.is_set():
-        stream.write(queue.get(block=True))
-    stream.close()
-
 class BaseAvatar:
     def __init__(self, config):
         self.config = config
@@ -125,6 +110,7 @@ class BaseAvatar:
 
         # 錄製相關狀態
         self.recording = False
+        self._record_lock = RLock()
         self._record_video_pipe = None
         self._record_audio_pipe = None
         self.width = self.height = 0
@@ -661,24 +647,32 @@ class BaseAvatar:
         logger.info('basereal process_frames thread stop') 
 
 
+    def _ensure_record_lock(self):
+        lock = getattr(self, "_record_lock", None)
+        if lock is None:
+            lock = RLock()
+            self._record_lock = lock
+        return lock
+
     def start_recording(self):
         """開始錄製影片"""
-        logger.info(f'[錄製] start_recording 被呼叫, sessionid={self.config.sessionid}')
-        logger.info(f'[錄製] 當前 recording 狀態: {self.recording}')
-        logger.info(f'[錄製] 當前影片尺寸: width={self.width}, height={self.height}')
-        
-        if self.recording:
-            logger.warning(f'[錄製] 已經在錄製中，忽略本次呼叫')
-            return
+        with self._ensure_record_lock():
+            logger.info(f'[錄製] start_recording 被呼叫, sessionid={self.config.sessionid}')
+            logger.info(f'[錄製] 當前 recording 狀態: {self.recording}')
+            logger.info(f'[錄製] 當前影片尺寸: width={self.width}, height={self.height}')
 
-        # 等到首幀拿到真實尺寸後再啟動 ffmpeg
-        self.recording = True
-        if self.width == 0 or self.height == 0:
-            logger.info(f'[錄製] 影片尺寸未初始化，將在第一幀資料到達時啟動 ffmpeg 程式')
-            return
-        
-        # 如果尺寸已知，立即啟動 ffmpeg 程式
-        self._init_recording_pipes()
+            if self.recording:
+                logger.warning(f'[錄製] 已經在錄製中，忽略本次呼叫')
+                return
+
+            # 等到首幀拿到真實尺寸後再啟動 ffmpeg
+            self.recording = True
+            if self.width == 0 or self.height == 0:
+                logger.info(f'[錄製] 影片尺寸未初始化，將在第一幀資料到達時啟動 ffmpeg 程式')
+                return
+
+            # 如果尺寸已知，立即啟動 ffmpeg 程式
+            self._init_recording_pipes()
     
     def _init_recording_pipes(self):
         """初始化錄製管道（需要在 width/height 已知後呼叫）"""
@@ -719,54 +713,68 @@ class BaseAvatar:
         logger.info(f'[錄製] ffmpeg 程式初始化完成')
     
     def record_video_data(self,image):
-        # 首幀到來時寫入真實尺寸
-        if self.width == 0:
-            print("image.shape:",image.shape)
-            self.height,self.width,_ = image.shape
-        if self.recording:
-            self._record_video_pipe.stdin.write(image.tostring())
+        with self._ensure_record_lock():
+            # 首幀到來時寫入真實尺寸
+            if self.width == 0:
+                print("image.shape:",image.shape)
+                self.height,self.width,_ = image.shape
+            if self.recording:
+                if self._record_video_pipe is None:
+                    self._init_recording_pipes()
+                if self._record_video_pipe is not None and self._record_video_pipe.stdin is not None:
+                    self._record_video_pipe.stdin.write(image.tobytes())
 
     def record_audio_data(self,frame):
-        if self.recording:
-            self._record_audio_pipe.stdin.write(frame.tostring())
+        if not getattr(self, "recording", False):
+            return
+        with self._ensure_record_lock():
+            if (
+                self.recording
+                and self._record_audio_pipe is not None
+                and self._record_audio_pipe.stdin is not None
+            ):
+                self._record_audio_pipe.stdin.write(frame.tobytes())
     
     def stop_recording(self):
         """停止錄製影片"""
-        logger.info(f'[錄製] stop_recording 被呼叫, sessionid={self.config.sessionid}')
-        logger.info(f'[錄製] 當前 recording 狀態: {self.recording}')
-        
-        if not self.recording:
-            logger.warning(f'[錄製] 當前未在錄製狀態，忽略停止請求')
-            return
-        
-        self.recording = False
-        
-        # 檢查是否已經初始化了管道
-        if self._record_video_pipe is None or self._record_audio_pipe is None:
-            logger.warning(f'[錄製] ffmpeg 程式未初始化（可能尚未收到第一幀資料），無法停止錄製')
-            return
-        
+        with self._ensure_record_lock():
+            logger.info(f'[錄製] stop_recording 被呼叫, sessionid={self.config.sessionid}')
+            logger.info(f'[錄製] 當前 recording 狀態: {self.recording}')
+
+            if not self.recording:
+                logger.warning(f'[錄製] 當前未在錄製狀態，忽略停止請求')
+                return
+
+            self.recording = False
+
+            # 檢查是否已經初始化了管道
+            if self._record_video_pipe is None or self._record_audio_pipe is None:
+                logger.warning(f'[錄製] ffmpeg 程式未初始化（可能尚未收到第一幀資料），無法停止錄製')
+                return
+
+            video_pipe = self._record_video_pipe
+            audio_pipe = self._record_audio_pipe
+            # 重置管道
+            self._record_video_pipe = None
+            self._record_audio_pipe = None
+
         logger.info(f'[錄製] 開始關閉錄製程式...')
         
         try:
-            self._record_video_pipe.stdin.close()
+            video_pipe.stdin.close()
             logger.info(f'[錄製] 影片管道已關閉，等待程式結束...')
-            self._record_video_pipe.wait()
+            video_pipe.wait()
             logger.info(f'[錄製] 影片錄製程式已結束')
         except Exception as e:
             logger.error(f'[錄製] 關閉影片錄製程式失敗: {e}')
         
         try:
-            self._record_audio_pipe.stdin.close()
+            audio_pipe.stdin.close()
             logger.info(f'[錄製] 音訊管道已關閉，等待程式結束...')
-            self._record_audio_pipe.wait()
+            audio_pipe.wait()
             logger.info(f'[錄製] 音訊錄製程式已結束')
         except Exception as e:
             logger.error(f'[錄製] 關閉音訊錄製程式失敗: {e}')
-        
-        # 重置管道
-        self._record_video_pipe = None
-        self._record_audio_pipe = None
         
         # 生成唯一檔名（帶時間戳）
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -785,10 +793,18 @@ class BaseAvatar:
         if os.path.exists(audio_file):
             logger.info(f'[錄製]   音訊檔案大小: {os.path.getsize(audio_file)} bytes')
         
-        cmd_combine_audio = f"ffmpeg -y -i {audio_file} -i {video_file} -c:v copy -c:a copy {output_file}"
-        logger.info(f'[錄製] 合併音影片命令: {cmd_combine_audio}')
-        result = os.system(cmd_combine_audio)
-        logger.info(f'[錄製] 合併命令返回值: {result}')
+        cmd_combine_audio = [
+            "ffmpeg",
+            "-y",
+            "-i", audio_file,
+            "-i", video_file,
+            "-c:v", "copy",
+            "-c:a", "copy",
+            output_file,
+        ]
+        logger.info(f'[錄製] 合併音影片命令: {" ".join(cmd_combine_audio)}')
+        proc_result = subprocess.run(cmd_combine_audio, check=False)
+        logger.info(f'[錄製] 合併命令返回值: {proc_result.returncode}')
         
         if os.path.exists(output_file):
             logger.info(f'[錄製] ✓ 錄製完成! 輸出檔案: {output_file}, 大小: {os.path.getsize(output_file)} bytes')

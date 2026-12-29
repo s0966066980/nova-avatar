@@ -35,11 +35,12 @@ def resample_int16(pcm: np.ndarray, src_sr: int, dst_sr: int) -> np.ndarray:
 def to_mono_int16(data: np.ndarray) -> np.ndarray:
     """多聲道 → 單聲道，任意 dtype → int16"""
     arr = np.asarray(data)
+    is_float = np.issubdtype(arr.dtype, np.floating)
     if arr.ndim > 1:
         arr = arr.astype(np.float32).mean(axis=1)
     if arr.dtype == np.int16:
         return arr
-    if np.issubdtype(arr.dtype, np.floating):
+    if is_float:
         return np.clip(arr * 32768.0, -32768, 32767).astype(np.int16)
     return arr.astype(np.int16)
 

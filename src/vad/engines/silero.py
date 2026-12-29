@@ -168,7 +168,7 @@ class SileroVAD(BaseVAD):
 
         audio = frame.astype(np.float32) / 32768.0
         tensor = torch.from_numpy(audio)
-        if self.device != "cpu":
+        if self.device != "cpu" and not self.use_onnx:
             tensor = tensor.to(self.device)
         with torch.no_grad():
             return self.model(tensor, self.sample_rate).item()

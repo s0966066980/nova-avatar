@@ -28,11 +28,12 @@ def to_int16(data: AudioLike) -> np.ndarray:
         return np.frombuffer(bytes(data), dtype=np.int16)
 
     arr = np.asarray(data)
+    is_float = np.issubdtype(arr.dtype, np.floating)
     if arr.ndim > 1:  # 多聲道取平均降成單聲道
         arr = arr.mean(axis=1)
     if arr.dtype == np.int16:
         return arr
-    if np.issubdtype(arr.dtype, np.floating):
+    if is_float:
         return np.clip(arr * 32768.0, -32768, 32767).astype(np.int16)
     return arr.astype(np.int16)
 

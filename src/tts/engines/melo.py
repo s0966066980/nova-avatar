@@ -28,7 +28,7 @@ from src.config.locale import (
     prewarm_text_for_voice,
     voice_field_for_locale,
 )
-from src.tts.base import BaseTTS, State
+from src.tts.base import BaseTTS, State, sanitize_speech_text
 from src.tts.pcm_emitter import DirectFrameSink, TurnPCMEmitter
 from src.utils.logging import logger
 from src.utils.paths import get_cache_dir, get_models_dir, get_project_root
@@ -122,6 +122,10 @@ def _read_exact(stream, expected_bytes: int) -> bytes:
     return bytes(buf)
 
 
+class WorkerAppError(RuntimeError):
+    """Application-level synthesis error returned by a healthy worker subprocess."""
+
+
 class _MeloWorkerClient:
     """Thread-safe persistent subprocess client for scripts/workers/melotts_worker.py."""
 
@@ -130,6 +134,7 @@ class _MeloWorkerClient:
         self._write_lock = threading.Lock()
         self._req_counter = itertools.count(1)
         self._proc: subprocess.Popen[bytes] | None = None
+        self._active_req_id: str | None = None
 
     def _ensure_started(self) -> subprocess.Popen[bytes]:
         if self._proc is not None and self._proc.poll() is None:
@@ -196,11 +201,13 @@ class _MeloWorkerClient:
                     raise RuntimeError("MeloTTS worker exited unexpectedly")
                 header = json.loads(header_raw.decode("utf-8"))
                 if not header.get("ok"):
-                    raise RuntimeError(header.get("error") or "MeloTTS synthesis failed")
+                    raise WorkerAppError(header.get("error") or "MeloTTS synthesis failed")
                 num_samples = int(header.get("num_samples") or 0)
                 if num_samples <= 0:
                     return header, b""
                 return header, _read_exact(proc.stdout, num_samples * 4)
+            except WorkerAppError:
+                raise
             except Exception:
                 self.close_unlocked()
                 raise
@@ -218,6 +225,7 @@ class _MeloWorkerClient:
             proc = self._ensure_started()
             assert proc.stdin is not None and proc.stdout is not None
             req_id = f"melo-{next(self._req_counter)}"
+            self._active_req_id = req_id
             done_seen = False
             pipe_failed = False
             cancel_sent = False
@@ -249,7 +257,7 @@ class _MeloWorkerClient:
                     header = json.loads(header_raw.decode("utf-8"))
                     if not header.get("ok"):
                         done_seen = True
-                        raise RuntimeError(header.get("error") or "MeloTTS synthesis failed")
+                        raise WorkerAppError(header.get("error") or "MeloTTS synthesis failed")
                     if header.get("type") == "done":
                         done_seen = True
                         return
@@ -260,11 +268,14 @@ class _MeloWorkerClient:
                         continue
                     if raw_pcm:
                         yield np.frombuffer(raw_pcm, dtype="<f4").copy()
+            except WorkerAppError:
+                raise
             except Exception:
                 pipe_failed = True
                 self.close_unlocked()
                 raise
             finally:
+                self._active_req_id = None
                 if not done_seen and not pipe_failed:
                     if not cancel_sent:
                         self.cancel(req_id)
@@ -302,8 +313,16 @@ class _MeloWorkerClient:
         except Exception:
             try:
                 proc.kill()
+                proc.wait(timeout=2)
             except Exception:
                 pass
+        finally:
+            for stream in (proc.stdin, proc.stdout):
+                if stream is not None:
+                    try:
+                        stream.close()
+                    except Exception:
+                        pass
 
     def close(self) -> None:
         with self._lock:
@@ -505,14 +524,20 @@ class MeloTTS(BaseTTS):
         if current is not None:
             current["cancel_event"].set()
             current["sink"].cancel()
+            req_id = current.get("req_id") or getattr(self._worker, "_active_req_id", None)
+            if isinstance(req_id, str) and req_id and hasattr(self._worker, "cancel"):
+                self._worker.cancel(req_id)
         for job in list(self._prefetch_jobs):
             job["cancel_event"].set()
             job["sink"].cancel()
+            req_id = job.get("req_id")
+            if isinstance(req_id, str) and req_id and hasattr(self._worker, "cancel"):
+                self._worker.cancel(req_id)
 
     def has_pending_work(self) -> bool:
         with self._active_lock:
             pending = self._pending_jobs > 0 or not self._playback_complete_event.is_set()
-        return pending or bool(self._prefetch_jobs)
+        return pending or bool(self._prefetch_jobs) or super().has_pending_work()
 
     def _synthesize_to_sink(
         self,
@@ -527,6 +552,15 @@ class MeloTTS(BaseTTS):
             return
 
         turn_id = event_dict.get("turn_id")
+        is_preview = bool(event_dict.get("preview"))
+        speech_text = sanitize_speech_text(str(text or ""))
+        if not speech_text:
+            if is_preview:
+                raise RuntimeError("MeloTTS preview text is empty")
+            if event_dict:
+                self.notify_fragment_synthesis_failed(event_dict, "tts_empty_audio")
+            return
+
         with self._active_lock:
             self._pending_jobs += 1
             if turn_id is not None:
@@ -535,15 +569,15 @@ class MeloTTS(BaseTTS):
 
         start_time = time.time()
         configured_voice = self._resolve_voice(event_dict or None)
-        voice = select_melotts_voice_for_text(str(text or ""), configured_voice, self.config)
+        voice = select_melotts_voice_for_text(speech_text, configured_voice, self.config)
         if voice != configured_voice:
             logger.warning(
                 f"[MeloTTS] text script mismatch: configured={configured_voice} routed={voice}"
             )
-        emitter = TurnPCMEmitter(self, str(text or ""), event_dict, frame_sink=sink)
+        emitter = TurnPCMEmitter(self, speech_text, event_dict, frame_sink=sink)
         slice_size = max(self.chunk * 4, 1280)
         try:
-            for pcm_chunk in self._iter_pcm_chunks(text, voice, self._speaking_rate, cancel_event):
+            for pcm_chunk in self._iter_pcm_chunks(speech_text, voice, self._speaking_rate, cancel_event):
                 if self.state != State.RUNNING or cancel_event.is_set() or emitter.cancelled:
                     cancel_event.set()
                     break
@@ -556,9 +590,17 @@ class MeloTTS(BaseTTS):
                     break
             if self.state == State.RUNNING and not cancel_event.is_set() and not emitter.cancelled:
                 emitter.finish_pcm()
-                logger.info(f"[MeloTTS] {voice} synthesized in {time.time() - start_time:.3f}s")
+                if not emitter.emitted:
+                    if is_preview:
+                        raise RuntimeError("MeloTTS returned empty audio")
+                    if event_dict:
+                        self.notify_fragment_synthesis_failed(event_dict, "tts_empty_audio")
+                else:
+                    logger.info(f"[MeloTTS] {voice} synthesized in {time.time() - start_time:.3f}s")
         except Exception as exc:
             logger.error(f"[MeloTTS] synthesis failed for voice={voice}: {exc}")
+            if is_preview:
+                raise
             if not emitter.emitted and event_dict:
                 self.notify_fragment_synthesis_failed(event_dict, "tts_synthesis_failed")
         finally:

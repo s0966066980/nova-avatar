@@ -348,10 +348,16 @@ class GoogleCloudTTS(BaseTTS):
         super().__init__(config, parent)
         self._timeout_seconds = max(1.0, float(timeout_seconds))
 
-    def _resolve_voice(self) -> tuple[str, str]:
+    def _resolve_voice(self, textevent: dict | None = None) -> tuple[str, str]:
         tts_cfg = getattr(self.config, "tts", None)
         conv_cfg = getattr(self.config, "conversation", None)
-        locale = normalize_locale(getattr(conv_cfg, "locale", None))
+        conv_locale = normalize_locale(getattr(conv_cfg, "locale", None))
+        raw_locale = textevent.get("locale") if isinstance(textevent, dict) else None
+        locale = (
+            normalize_locale(raw_locale, default=conv_locale)
+            if isinstance(raw_locale, str) and raw_locale.strip()
+            else conv_locale
+        )
         spec = LOCALE_REGISTRY[locale]
 
         ref_file = str(getattr(tts_cfg, "ref_file", "") or "").strip()
@@ -365,8 +371,8 @@ class GoogleCloudTTS(BaseTTS):
         fallback = spec.default_google_voice
         return fallback, language_code_from_voice(fallback)
 
-    def _synthesize_pcm(self, text: str) -> np.ndarray:
-        voice_name, language_code = self._resolve_voice()
+    def _synthesize_pcm(self, text: str, textevent: dict | None = None) -> np.ndarray:
+        voice_name, language_code = self._resolve_voice(textevent)
         speaking_rate = clamp_speaking_rate(
             getattr(getattr(self.config, "tts", None), "speaking_rate", 1.0)
         )
@@ -434,7 +440,7 @@ class GoogleCloudTTS(BaseTTS):
         ):
             return
 
-        samples = self._synthesize_pcm(speech_text)
+        samples = self._synthesize_pcm(speech_text, textevent)
         if self.state != State.RUNNING or (
             discard_uncommitted is not None and discard_uncommitted()
         ):

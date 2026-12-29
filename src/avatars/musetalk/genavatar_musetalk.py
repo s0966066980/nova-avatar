@@ -34,16 +34,19 @@ from utils.face_parsing import FaceParsing
 def video2imgs(vid_path, save_path, ext='.png', cut_frame=10000000):
     cap = cv2.VideoCapture(vid_path)
     count = 0
-    while True:
-        if count > cut_frame:
-            break
-        ret, frame = cap.read()
-        if ret:
-            cv2.putText(frame, "Nova Avatar", (10, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.3, (128,128,128), 1)
-            cv2.imwrite(f"{save_path}/{count:08d}.png", frame)
-            count += 1
-        else:
-            break
+    try:
+        while True:
+            if count > cut_frame:
+                break
+            ret, frame = cap.read()
+            if ret:
+                cv2.putText(frame, "Nova Avatar", (10, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.3, (128,128,128), 1)
+                cv2.imwrite(f"{save_path}/{count:08d}.png", frame)
+                count += 1
+            else:
+                break
+    finally:
+        cap.release()
 
 ##todo 簡單根據檔案字尾判斷  要更精確的可以自己修改 使用 magic
 def is_video_file(file_path):
@@ -92,23 +95,25 @@ def create_musetalk_human(file, avatar_id, vae):
     print("extracting landmarks...")
     coord_list, frame_list = get_landmark_and_bbox(input_img_list, args.bbox_shift)
     input_latent_list = []
-    idx = -1
+    kept_frames = []
+    kept_coords = []
     # maker if the bbox is not sufficient
     coord_placeholder = (0.0, 0.0, 0.0, 0.0)
     try:
         for bbox, frame in zip(coord_list, frame_list):
-            idx = idx + 1
-            if bbox == coord_placeholder:
+            if tuple(bbox) == coord_placeholder:
                 continue
-            x1, y1, x2, y2 = bbox
+            x1, y1, x2, y2 = [int(v) for v in bbox]
             if args.version == "v15":
-                y2 = y2 + args.extra_margin
-                y2 = min(y2, frame.shape[0])
-                coord_list[idx] = [x1, y1, x2, y2]  # 更新coord_list中的bbox
+                y2 = min(y2 + args.extra_margin, frame.shape[0])
             crop_frame = frame[y1:y2, x1:x2]
+            if crop_frame.size == 0:
+                continue
             resized_crop_frame = cv2.resize(crop_frame, (256, 256), interpolation=cv2.INTER_LANCZOS4)
             latents = vae.get_latents_for_unet(resized_crop_frame)
             input_latent_list.append(latents)
+            kept_coords.append([x1, y1, x2, y2])
+            kept_frames.append(frame)
     finally:
         # Unload SD-VAE encoder right after latent cache generation.
         if vae is not None and hasattr(vae, "release"):
@@ -118,9 +123,11 @@ def create_musetalk_human(file, avatar_id, vae):
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
 
-    frame_list_cycle = frame_list #+ frame_list[::-1]
-    coord_list_cycle = coord_list #+ coord_list[::-1]
+    frame_list_cycle = kept_frames #+ kept_frames[::-1]
+    coord_list_cycle = kept_coords #+ kept_coords[::-1]
     input_latent_list_cycle = input_latent_list #+ input_latent_list[::-1]
+    for stale_path in glob.glob(os.path.join(save_full_path, '*.[jpJP][pnPN]*[gG]')):
+        os.remove(stale_path)
     mask_coords_list_cycle = []
     mask_list_cycle = []
     for i, frame in enumerate(tqdm(frame_list_cycle)):

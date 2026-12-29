@@ -174,8 +174,16 @@ def _write_preview_jpeg(preview_path: str, canvas: np.ndarray) -> None:
         return
     target = Path(preview_path)
     target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(target.parent, 0o700)
+    except OSError:
+        pass
+    if target.is_symlink():
+        return
     tmp_path = target.with_name(f"{target.name}.tmp")
-    tmp_path.write_bytes(encoded.tobytes())
+    fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(encoded.tobytes())
     os.replace(tmp_path, target)
 
 

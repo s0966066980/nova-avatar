@@ -33,11 +33,7 @@ def create_asr_engine(
             f"支援的型別: {list(_ENGINE_MAP.keys())}"
         )
     
-    # 根據不同引擎傳遞引數
-    if asr_type == "whisper":
-        return engine_cls(config=config, model_size=model_size)
-    else:
-        return engine_cls(config=config, **kwargs)
+    return engine_cls(config=config, model_size=model_size)
 
 _asr_instance: Optional[BaseASR] = None
 _asr_instance_key = None
@@ -77,9 +73,6 @@ def release_asr_engine():
         if _asr_instance is not None:
             from src.utils.logging import logger
             logger.info('[ASR] release ASR engine resources')
-            worker = getattr(_asr_instance, "worker", None)
-            if worker is not None:
-                worker.close()
             _asr_instance = None
             _asr_instance_key = None
 
@@ -96,11 +89,6 @@ def activate_asr_engine(
     device = getattr(getattr(config, "asr", None), "device", "auto")
     language = getattr(getattr(config, "asr", None), "language", "zh")
     with _asr_lock:
-        previous = _asr_instance
-        if previous is not None and previous is not engine:
-            worker = getattr(previous, "worker", None)
-            if worker is not None:
-                worker.close()
         _asr_instance = engine
         _asr_instance_key = (asr_type, model_size, device, language)
         return engine

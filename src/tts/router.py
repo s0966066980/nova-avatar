@@ -72,6 +72,25 @@ class _RouterGatedFrameSink:
             self._buffer.clear()
 
 
+class _SinkParentAdapter:
+    """Route a legacy child engine's put_audio_frame calls through a gated sink."""
+
+    def __init__(self, orig_parent, sink, cancel_event: threading.Event) -> None:
+        self._orig_parent = orig_parent
+        self._sink = sink
+        self._cancel_event = cancel_event
+
+    def put_audio_frame(self, samples, eventpoint=None):
+        if self._cancel_event.is_set():
+            return False
+        self._sink.emit(samples, dict(eventpoint or {}))
+        self._sink.first_pcm.set()
+        return True
+
+    def __getattr__(self, name: str):
+        return getattr(self._orig_parent, name)
+
+
 class LocaleRoutingTTS(BaseTTS):
     """Route TTS fragments to per-locale child engines without silent fallback."""
 
@@ -98,7 +117,7 @@ class LocaleRoutingTTS(BaseTTS):
             main_variant=self._main_variant,
         )
         self._engine_factory = engine_factory
-        self._engines: dict[tuple[str, str], BaseTTS] = {}
+        self._engines: dict[tuple[str, str, str, str], BaseTTS] = {}
         self._engines_lock = threading.RLock()
         self._state_lock = threading.Lock()
         self._active_lock = threading.Lock()
@@ -142,12 +161,13 @@ class LocaleRoutingTTS(BaseTTS):
         child_config.tts.type = effective.type
         child_config.tts.variant = effective.variant
         child_config.tts.locale_overrides = {}
+        child_config.conversation.locale = effective.locale
         if effective.overridden and effective.has_explicit_ref:
             child_config.tts.ref_file = effective.ref_file
         return child_config
 
     def _get_or_create_engine(self, effective: EffectiveTTSSpec) -> BaseTTS:
-        signature = effective.signature
+        signature = (effective.type, effective.variant, effective.locale, effective.ref_file)
         with self._engines_lock:
             cached = self._engines.get(signature)
             if cached is not None:
@@ -256,8 +276,14 @@ class LocaleRoutingTTS(BaseTTS):
                 if callable(sink_synth):
                     sink_synth((text, textevent), sink, cancel_event)
                 else:
-                    child.txt_to_audio((text, textevent))
-                    sink.first_pcm.set()
+                    orig_parent = child.parent
+                    child.parent = _SinkParentAdapter(orig_parent, sink, cancel_event)
+                    try:
+                        child.txt_to_audio((text, textevent))
+                    finally:
+                        child.parent = orig_parent
+                    if not cancel_event.is_set():
+                        sink.first_pcm.set()
             except Exception:
                 logger.exception(
                     "TTS child synthesis failed for locale=%s engine=%s variant=%s without fallback",

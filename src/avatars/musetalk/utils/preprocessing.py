@@ -32,15 +32,15 @@ def _face_detector():
     return SFDDetector(device=device)
 
 
+def release_face_detector() -> None:
+    """Drop the cached S3FD detector so GPU/CPU memory can be reclaimed."""
+    _face_detector.cache_clear()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+
 # maker if the bbox is not sufficient 
 coord_placeholder = (0.0,0.0,0.0,0.0)
-
-def resize_landmark(landmark, w, h, new_w, new_h):
-    w_ratio = new_w / w
-    h_ratio = new_h / h
-    landmark_norm = landmark / [w, h]
-    landmark_resized = landmark_norm * [new_w, new_h]
-    return landmark_resized
 
 def read_imgs(img_list):
     frames = []
@@ -96,11 +96,6 @@ def _range_text(frame_count, lower_ranges, upper_ranges, upperbondrange):
     lower = int(sum(lower_ranges) / len(lower_ranges)) if lower_ranges else 0
     upper = int(sum(upper_ranges) / len(upper_ranges)) if upper_ranges else 0
     return f"Total frame:「{frame_count}」 Manually adjust range : [ -{lower}~{upper} ] , the current value: {upperbondrange}"
-
-
-def get_bbox_range(img_list, upperbondrange=0):
-    _, frames, lower_ranges, upper_ranges = _process_frames(img_list, upperbondrange)
-    return _range_text(len(frames), lower_ranges, upper_ranges, upperbondrange)
 
 
 def get_landmark_and_bbox(img_list, upperbondrange=0, face_detector="s3fd"):
