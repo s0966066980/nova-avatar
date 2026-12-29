@@ -257,7 +257,12 @@ class StageGreetingRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("stage_greeting_ready", [e["type"] for e in events])
 
     async def test_graceful_degradation_on_timeout_and_generation_error(self):
-        config = _stage_config(welcome_mode="ai", recommended_prompts_mode="ai")
+        config = _stage_config(
+            welcome_mode="ai",
+            welcome_text="",
+            recommended_prompts_mode="ai",
+            recommended_prompts=[],
+        )
         with (
             patch(
                 "src.llm.greeting_generator.generate_stage_welcome",
@@ -279,8 +284,13 @@ class StageGreetingRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("stage_greeting_ready", [e["type"] for e in events])
         commit_hist.assert_not_called()
 
-    async def test_partial_failure_still_emits_successful_ai_section(self):
-        config = _stage_config(welcome_mode="ai", recommended_prompts_mode="ai")
+    async def test_partial_failure_still_emits_successful_ai_section_with_static_fallback(self):
+        config = _stage_config(
+            welcome_mode="ai",
+            welcome_text="預設歡迎詞",
+            recommended_prompts_mode="ai",
+            recommended_prompts=["靜態備援提問"],
+        )
         with (
             patch(
                 "src.llm.greeting_generator.generate_stage_welcome",
@@ -299,10 +309,105 @@ class StageGreetingRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(session._stage_recommended_prompts, ["現場有哪些展品？"])
         ready_events = [e for e in events if e["type"] == "stage_greeting_ready"]
         self.assertEqual(len(ready_events), 1)
-        self.assertEqual(ready_events[0]["welcome_text"], "")
+        self.assertEqual(ready_events[0]["welcome_text"], "預設歡迎詞")
         self.assertEqual(ready_events[0]["welcome_mode"], "ai")
         self.assertEqual(ready_events[0]["recommended_prompts"], ["現場有哪些展品？"])
         self.assertEqual(ready_events[0]["recommended_prompts_mode"], "ai")
+
+    async def test_prompts_failure_falls_back_to_static_prompts_without_wiping(self):
+        config = _stage_config(
+            welcome_mode="ai",
+            welcome_text="預設歡迎詞",
+            recommended_prompts_mode="ai",
+            recommended_prompts=["靜態備援一", "靜態備援二"],
+        )
+        with (
+            patch(
+                "src.llm.greeting_generator.generate_stage_welcome",
+                new_callable=AsyncMock,
+                return_value={"text": "AI 歡迎詞！", "length": 6, "in_range": True, "attempts": 1},
+            ),
+            patch(
+                "src.llm.greeting_generator.generate_recommended_prompts",
+                new_callable=AsyncMock,
+                side_effect=GreetingGenerationError("prompts timeout"),
+            ),
+        ):
+            session, events = self._make_session(config)
+            await session._stage_greeting_task
+
+        ready_events = [e for e in events if e["type"] == "stage_greeting_ready"]
+        self.assertEqual(len(ready_events), 1)
+        self.assertEqual(ready_events[0]["welcome_text"], "AI 歡迎詞！")
+        self.assertEqual(ready_events[0]["recommended_prompts"], ["靜態備援一", "靜態備援二"])
+        self.assertEqual(session._stage_recommended_prompts, [])
+
+    async def test_ai_generation_runs_concurrently_within_shared_timeout_budget(self):
+        config = _stage_config(welcome_mode="ai", recommended_prompts_mode="ai")
+        both_started = asyncio.Event()
+        started_flags = {"welcome": False, "prompts": False}
+
+        async def fake_welcome(*_args, **kwargs):
+            self.assertLessEqual(kwargs.get("timeout", 999), 15.0)
+            started_flags["welcome"] = True
+            if started_flags["prompts"]:
+                both_started.set()
+            await asyncio.wait_for(both_started.wait(), timeout=0.5)
+            return {"text": "並行歡迎詞", "length": 5, "in_range": True, "attempts": 1}
+
+        async def fake_prompts(*_args, **kwargs):
+            self.assertLessEqual(kwargs.get("timeout", 999), 15.0)
+            started_flags["prompts"] = True
+            if started_flags["welcome"]:
+                both_started.set()
+            await asyncio.wait_for(both_started.wait(), timeout=0.5)
+            return {"items": ["並行提問"], "count": 1, "attempts": 1, "used_kb": False, "kb_names": []}
+
+        with (
+            patch("src.llm.greeting_generator.generate_stage_welcome", side_effect=fake_welcome),
+            patch("src.llm.greeting_generator.generate_recommended_prompts", side_effect=fake_prompts),
+        ):
+            session, events = self._make_session(config)
+            await session._stage_greeting_task
+
+        ready_events = [e for e in events if e["type"] == "stage_greeting_ready"]
+        self.assertEqual(len(ready_events), 1)
+        self.assertEqual(ready_events[0]["welcome_text"], "並行歡迎詞")
+        self.assertEqual(ready_events[0]["recommended_prompts"], ["並行提問"])
+
+    async def test_mid_session_mode_switch_to_scripts_drops_late_ai_result(self):
+        config = _stage_config(
+            welcome_mode="ai",
+            welcome_text="固定歡迎詞",
+            recommended_prompts_mode="ai",
+            recommended_prompts=["固定提問"],
+        )
+        gate = asyncio.Event()
+        started = asyncio.Event()
+
+        async def delayed_welcome(*_args, **_kwargs):
+            started.set()
+            await gate.wait()
+            return {"text": "遲到的 AI 歡迎詞", "length": 8, "in_range": True, "attempts": 1}
+
+        async def delayed_prompts(*_args, **_kwargs):
+            await gate.wait()
+            return {"items": ["遲到的 AI 提問"], "count": 1, "attempts": 1, "used_kb": False, "kb_names": []}
+
+        with (
+            patch("src.llm.greeting_generator.generate_stage_welcome", side_effect=delayed_welcome),
+            patch("src.llm.greeting_generator.generate_recommended_prompts", side_effect=delayed_prompts),
+        ):
+            session, events = self._make_session(config)
+            await started.wait()
+            # Operator switches both sections back to scripts while AI is in flight
+            session.config.stage.welcome_mode = "scripts"
+            session.config.stage.recommended_prompts_mode = "scripts"
+            gate.set()
+            await session._stage_greeting_task
+
+        self.assertEqual(session._stage_recommended_prompts, [])
+        self.assertNotIn("stage_greeting_ready", [e["type"] for e in events])
 
     async def test_chat_route_accepts_ai_session_prompt_when_composer_disabled(self):
         config = _stage_config(
@@ -335,6 +440,7 @@ class StageGreetingRuntimeTests(unittest.IsolatedAsyncioTestCase):
             app.router.add_post("/human", chat.human)
             try:
                 async with TestClient(TestServer(app)) as client:
+                    # AI mode with non-empty session prompts: allows AI prompt, rejects unknown and static
                     denied = await client.post(
                         "/human",
                         json={
@@ -347,6 +453,18 @@ class StageGreetingRuntimeTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(denied.status, 409)
                     self.assertEqual(await denied.text(), "composer_disabled")
 
+                    denied_static_while_ai_active = await client.post(
+                        "/human",
+                        json={
+                            "type": "chat",
+                            "sessionid": 202,
+                            "client_id": "stage-owner",
+                            "text": "靜態題目",
+                        },
+                    )
+                    self.assertEqual(denied_static_while_ai_active.status, 409)
+                    self.assertEqual(await denied_static_while_ai_active.text(), "composer_disabled")
+
                     allowed_ai = await client.post(
                         "/human",
                         json={
@@ -358,7 +476,9 @@ class StageGreetingRuntimeTests(unittest.IsolatedAsyncioTestCase):
                     )
                     self.assertEqual(allowed_ai.status, 200)
 
-                    allowed_static = await client.post(
+                    # AI mode with empty session prompts: falls back to static prompts
+                    stage_session._stage_recommended_prompts = []
+                    allowed_static_fallback = await client.post(
                         "/human",
                         json={
                             "type": "chat",
@@ -367,8 +487,34 @@ class StageGreetingRuntimeTests(unittest.IsolatedAsyncioTestCase):
                             "text": "靜態題目",
                         },
                     )
-                    self.assertEqual(allowed_static.status, 200)
-                    self.assertEqual(stage_session.start_text_turn.await_count, 2)
+                    self.assertEqual(allowed_static_fallback.status, 200)
+
+                    # Scripts mode with stale AI session prompts: rejects stale AI, allows static
+                    config.stage.recommended_prompts_mode = "scripts"
+                    stage_session._stage_recommended_prompts = ["AI 推薦題目"]
+                    denied_stale_ai = await client.post(
+                        "/human",
+                        json={
+                            "type": "chat",
+                            "sessionid": 202,
+                            "client_id": "stage-owner",
+                            "text": "AI 推薦題目",
+                        },
+                    )
+                    self.assertEqual(denied_stale_ai.status, 409)
+                    self.assertEqual(await denied_stale_ai.text(), "composer_disabled")
+
+                    allowed_static_scripts = await client.post(
+                        "/human",
+                        json={
+                            "type": "chat",
+                            "sessionid": 202,
+                            "client_id": "stage-owner",
+                            "text": "靜態題目",
+                        },
+                    )
+                    self.assertEqual(allowed_static_scripts.status, 200)
+                    self.assertEqual(stage_session.start_text_turn.await_count, 3)
             finally:
                 await stage_session.close()
         finally:

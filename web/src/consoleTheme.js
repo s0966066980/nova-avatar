@@ -17,7 +17,7 @@ const LEGACY_VALUES = Object.freeze({
 })
 
 export function normalizeThemePreference(value) {
-  return LEGACY_VALUES[value] || 'system'
+  return Object.hasOwn(LEGACY_VALUES, value) ? LEGACY_VALUES[value] : 'system'
 }
 
 export function applyThemePreference(preference, root = globalThis.document?.documentElement) {

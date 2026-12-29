@@ -49,15 +49,26 @@ async def human(request):
             text_value = str(params.get('text', '') or '').strip()
             if getattr(voice_session, '_presenter', 'console') == 'stage' and not getattr(state.config.stage, 'composer_enabled', False):
                 from src.config.overrides import normalize_recommended_prompts
-                recommended = normalize_recommended_prompts(
-                    getattr(state.config.stage, 'recommended_prompts', []),
-                    max_items=None,
-                )
-                session_recommended = normalize_recommended_prompts(
-                    getattr(voice_session, '_stage_recommended_prompts', []),
-                    max_items=None,
-                )
-                if selection or text_value not in {*recommended, *session_recommended}:
+                prompts_mode = str(getattr(state.config.stage, 'recommended_prompts_mode', 'scripts') or 'scripts')
+                if prompts_mode == 'ai':
+                    session_recommended = normalize_recommended_prompts(
+                        getattr(voice_session, '_stage_recommended_prompts', []),
+                        max_items=None,
+                    )
+                    allowed_prompts = set(session_recommended) or set(
+                        normalize_recommended_prompts(
+                            getattr(state.config.stage, 'recommended_prompts', []),
+                            max_items=None,
+                        )
+                    )
+                else:
+                    allowed_prompts = set(
+                        normalize_recommended_prompts(
+                            getattr(state.config.stage, 'recommended_prompts', []),
+                            max_items=None,
+                        )
+                    )
+                if selection or text_value not in allowed_prompts:
                     raise web.HTTPConflict(text='composer_disabled')
             try:
                 if store:

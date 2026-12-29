@@ -481,11 +481,11 @@ def test_generate_recommended_prompts_handles_kb_dedup_retry_and_timeout(tmp_pat
     assert res["used_kb"] is False
     assert res["kb_names"] == []
 
-    # With kb_context passed directly and use_kb=True
-    captured_sys = []
+    # With kb_context passed directly and use_kb=True, kb_text lives in user message
+    captured_messages = []
 
     async def fake_kb_gen(_cfg, messages):
-        captured_sys.append(messages[0]["content"])
+        captured_messages.append(messages)
         return '["展館幾點開門？"]'
 
     res_kb = asyncio.run(
@@ -499,7 +499,10 @@ def test_generate_recommended_prompts_handles_kb_dedup_retry_and_timeout(tmp_pat
             generate=fake_kb_gen,
         )
     )
-    assert "上午九點開門" in captured_sys[0]
+    assert "上午九點開門" not in captured_messages[0][0]["content"]
+    assert "上午九點開門" in captured_messages[0][1]["content"]
+    assert "<kb_reference>" in captured_messages[0][1]["content"]
+    assert "</kb_reference>" in captured_messages[0][1]["content"]
     assert res_kb["used_kb"] is True
     assert res_kb["items"] == ["展館幾點開門？"]
 
@@ -518,6 +521,94 @@ def test_generate_recommended_prompts_handles_kb_dedup_retry_and_timeout(tmp_pat
                 generate=too_many,
             )
         )
+
+
+def test_generate_recommended_prompts_offloads_kb_context_to_thread() -> None:
+    from src.llm.greeting_generator import generate_recommended_prompts
+
+    cfg = _make_config()
+    to_thread_calls = []
+
+    async def fake_to_thread(fn, *args, **kwargs):
+        to_thread_calls.append((fn, args, kwargs))
+        return "知識庫：展館資訊\n- guide.md：開放時間九點", ["展館資訊"]
+
+    async def fake_gen(_cfg, _messages):
+        return '["展館幾點開門？"]'
+
+    with patch("src.llm.greeting_generator.asyncio.to_thread", side_effect=fake_to_thread):
+        res = asyncio.run(
+            generate_recommended_prompts(
+                cfg,
+                prompt="根據知識庫提問",
+                count=2,
+                max_chars=24,
+                use_kb=True,
+                generate=fake_gen,
+            )
+        )
+
+    assert len(to_thread_calls) == 1
+    assert to_thread_calls[0][0].__name__ == "collect_kb_context"
+    assert res["used_kb"] is True
+    assert res["kb_names"] == ["展館資訊"]
+
+
+def test_generators_treat_none_raw_output_as_empty_not_literal_none() -> None:
+    from src.llm.greeting_generator import (
+        GreetingGenerationError,
+        generate_recommended_prompts,
+        generate_stage_welcome,
+    )
+
+    cfg = _make_config()
+
+    async def returns_none(_cfg, _messages):
+        return None
+
+    with pytest.raises(GreetingGenerationError):
+        asyncio.run(
+            generate_stage_welcome(
+                cfg,
+                prompt="歡迎詞",
+                min_chars=1,
+                max_chars=20,
+                generate=returns_none,
+            )
+        )
+
+    with pytest.raises(GreetingGenerationError):
+        asyncio.run(
+            generate_recommended_prompts(
+                cfg,
+                prompt="提問",
+                count=2,
+                max_chars=20,
+                use_kb=False,
+                generate=returns_none,
+            )
+        )
+
+
+def test_read_head_excerpt_logs_debug_on_parse_error(tmp_path, caplog) -> None:
+    import logging
+
+    from src.llm.greeting_generator import _read_head_excerpt
+
+    broken = tmp_path / "broken.pdf"
+    broken.write_bytes(b"not a real pdf")
+
+    with (
+        caplog.at_level(logging.DEBUG, logger="src.llm.greeting_generator"),
+        patch("src.knowledge.parsers.parse_document_bytes", side_effect=ValueError("corrupt pdf")),
+    ):
+        excerpt = _read_head_excerpt(broken, "broken.pdf", 120)
+
+    assert excerpt == ""
+    assert any(
+        rec.levelno == logging.DEBUG and "broken.pdf" in rec.getMessage()
+        for rec in caplog.records
+    )
 
 
 # ---------------------------------------------------------------------------

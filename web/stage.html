@@ -1270,13 +1270,18 @@ import {
       return;
     }
     if(ev.type === 'stage_greeting_ready'){
-      if(ev.welcome_mode === 'ai' && typeof ev.welcome_text === 'string' && ev.welcome_text.trim()){
-        stageWelcome.mode = 'ai';
-        stageWelcome.text = ev.welcome_text.trim();
-        const stageIdle = !speaking && !stageHasTurn && !stageWelcomeShown;
-        if(stageEntered && stageIdle){
-          pendingWelcome = true;
-          void presentWelcomeIfNeeded();
+      if(ev.welcome_mode === 'ai'){
+        const nextWelcome = typeof ev.welcome_text === 'string' ? ev.welcome_text.trim() : '';
+        if(nextWelcome){
+          stageWelcome.mode = 'ai';
+          stageWelcome.text = nextWelcome;
+          const stageIdle = !speaking && !stageHasTurn && !stageWelcomeShown;
+          if(stageEntered && stageIdle){
+            pendingWelcome = true;
+            void presentWelcomeIfNeeded();
+          }
+        }else{
+          pendingWelcome = false;
         }
       }
       if(ev.recommended_prompts_mode === 'ai' && Array.isArray(ev.recommended_prompts)){

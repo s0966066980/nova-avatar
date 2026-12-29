@@ -150,9 +150,10 @@ function stageUxHarness({
     },
     setTimeout: () => 1,
     clearTimeout() {},
-    setInterval() {},
+    setInterval(fn) { intervalCallbacks.push(fn); return intervalCallbacks.length },
     addEventListener() {},
   }
+  const intervalCallbacks = []
   const body = stageScript.replace(/^import[\s\S]*?from '[^']+';\s*/gm, '')
   vm.runInNewContext(body, context)
 
@@ -172,7 +173,12 @@ function stageUxHarness({
       await new Promise((r) => setImmediate(r))
       return btn
     },
-    event(data) { channel.onmessage({ data: JSON.stringify(data) }) }
+    event(data) { channel.onmessage({ data: JSON.stringify(data) }) },
+    async tick() {
+      for (const fn of intervalCallbacks) fn()
+      await new Promise((r) => setImmediate(r))
+    },
+    reopenChannel() { channel.onopen() }
   }
 }
 
@@ -375,4 +381,36 @@ test('stage.html 在 scripts 模式下忽略 stage_greeting_ready 中的 AI 覆�
   assert.equal(stage.element('reply').textContent, '固定歡迎詞')
   assert.equal(stage.element('recommendedPrompts').children.length, 1)
   assert.equal(stage.element('recommendedPrompts').children[0].textContent, '固定提問')
+})
+
+test('stage.html 在 stage_greeting_ready 回傳空 AI 歡迎詞時清除 pendingWelcome，不無限等待', async () => {
+  const stageConfig = {
+    welcome_mode: 'ai',
+    welcome_text: '',
+    welcome_speak: false,
+    recommended_prompts_mode: 'ai',
+    recommended_prompts: []
+  }
+  const stage = stageUxHarness({ stageConfig })
+  await stage.enter('zh-TW')
+  assert.equal(stage.element('reply').textContent, '')
+
+  // AI welcome arrived empty: must clear pendingWelcome
+  stage.event({
+    seq: 1,
+    type: 'stage_greeting_ready',
+    welcome_mode: 'ai',
+    welcome_text: '   ',
+    recommended_prompts_mode: 'ai',
+    recommended_prompts: ['提問一']
+  })
+  assert.equal(stage.element('reply').textContent, '')
+
+  // Later settings sync switching back to scripts + channel reopen must not replay stale pendingWelcome
+  stageConfig.welcome_mode = 'scripts'
+  stageConfig.welcome_text = '事後切換的靜態歡迎詞'
+  await stage.tick()
+  stage.reopenChannel()
+  await new Promise((r) => setImmediate(r))
+  assert.equal(stage.element('reply').textContent, '')
 })

@@ -425,6 +425,7 @@ async def _prepare_stage_greeting(session, epoch: int, snapshot: dict) -> None:
     """Run history-free AI greeting/prompt generation and emit stage_greeting_ready."""
     from src.config.overrides import normalize_recommended_prompts
     from src.llm.greeting_generator import (
+        DEFAULT_TIMEOUT_SECONDS,
         GreetingGenerationError,
         generate_recommended_prompts,
         generate_stage_welcome,
@@ -433,53 +434,99 @@ async def _prepare_stage_greeting(session, epoch: int, snapshot: dict) -> None:
     current_task = asyncio.current_task()
     welcome_mode = snapshot["welcome_mode"]
     prompts_mode = snapshot["recommended_prompts_mode"]
-    welcome_text = "" if welcome_mode == "ai" else snapshot["welcome_text"]
-    prompts: list[str] = (
-        []
-        if prompts_mode == "ai"
-        else normalize_recommended_prompts(snapshot["recommended_prompts"], max_items=4)
-    )
+    fallback_welcome = snapshot["welcome_text"]
+    fallback_prompts = normalize_recommended_prompts(snapshot["recommended_prompts"], max_items=4)
+    welcome_text = fallback_welcome
+    prompts: list[str] = list(fallback_prompts)
     ai_welcome_ok = False
     ai_prompts_ok = False
     try:
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + DEFAULT_TIMEOUT_SECONDS
+        coros = []
+        keys: list[str] = []
+
         if welcome_mode == "ai":
+            async def _run_welcome():
+                remaining = max(0.0, deadline - loop.time())
+                async with asyncio.timeout(remaining):
+                    return await generate_stage_welcome(
+                        session.config,
+                        prompt=snapshot["welcome_prompt"],
+                        min_chars=snapshot["welcome_min_chars"],
+                        max_chars=snapshot["welcome_max_chars"],
+                        locale=snapshot["locale"] or None,
+                        timeout=remaining,
+                    )
+
+            keys.append("welcome")
+            coros.append(_run_welcome())
+
+        if prompts_mode == "ai":
+            async def _run_prompts():
+                remaining = max(0.0, deadline - loop.time())
+                async with asyncio.timeout(remaining):
+                    return await generate_recommended_prompts(
+                        session.config,
+                        prompt=snapshot["recommended_prompts_prompt"],
+                        count=snapshot["recommended_prompts_count"],
+                        max_chars=snapshot["recommended_prompts_max_chars"],
+                        use_kb=snapshot["recommended_prompts_use_kb"],
+                        locale=snapshot["locale"] or None,
+                        timeout=remaining,
+                    )
+
+            keys.append("prompts")
+            coros.append(_run_prompts())
+
+        if len(coros) == 1:
             try:
-                res = await generate_stage_welcome(
-                    session.config,
-                    prompt=snapshot["welcome_prompt"],
-                    min_chars=snapshot["welcome_min_chars"],
-                    max_chars=snapshot["welcome_max_chars"],
-                    locale=snapshot["locale"] or None,
+                single_result = await coros[0]
+            except BaseException as exc:
+                single_result = exc
+            results = {keys[0]: single_result}
+        else:
+            results = dict(zip(keys, await asyncio.gather(*coros, return_exceptions=True)))
+
+        if "welcome" in results:
+            res = results["welcome"]
+            if isinstance(res, asyncio.CancelledError):
+                raise res
+            if isinstance(res, GreetingGenerationError):
+                logger.warning(
+                    "Stage AI welcome generation degraded session=%s: %s",
+                    session.sessionid,
+                    res,
                 )
+            elif isinstance(res, BaseException):
+                logger.warning(
+                    "Stage AI welcome generation failed session=%s: %s",
+                    session.sessionid,
+                    res,
+                )
+            else:
                 generated = str((res or {}).get("text") or "").strip()
                 if generated:
                     welcome_text = generated
                     ai_welcome_ok = True
-            except asyncio.CancelledError:
-                raise
-            except GreetingGenerationError as exc:
-                logger.warning(
-                    "Stage AI welcome generation degraded session=%s: %s",
-                    session.sessionid,
-                    exc,
-                )
-            except Exception as exc:
-                logger.warning(
-                    "Stage AI welcome generation failed session=%s: %s",
-                    session.sessionid,
-                    exc,
-                )
 
-        if prompts_mode == "ai":
-            try:
-                res = await generate_recommended_prompts(
-                    session.config,
-                    prompt=snapshot["recommended_prompts_prompt"],
-                    count=snapshot["recommended_prompts_count"],
-                    max_chars=snapshot["recommended_prompts_max_chars"],
-                    use_kb=snapshot["recommended_prompts_use_kb"],
-                    locale=snapshot["locale"] or None,
+        if "prompts" in results:
+            res = results["prompts"]
+            if isinstance(res, asyncio.CancelledError):
+                raise res
+            if isinstance(res, GreetingGenerationError):
+                logger.warning(
+                    "Stage AI recommended prompts generation degraded session=%s: %s",
+                    session.sessionid,
+                    res,
                 )
+            elif isinstance(res, BaseException):
+                logger.warning(
+                    "Stage AI recommended prompts generation failed session=%s: %s",
+                    session.sessionid,
+                    res,
+                )
+            else:
                 items = normalize_recommended_prompts(
                     (res or {}).get("items", []),
                     max_items=snapshot["recommended_prompts_count"],
@@ -487,33 +534,55 @@ async def _prepare_stage_greeting(session, epoch: int, snapshot: dict) -> None:
                 if items:
                     prompts = items
                     ai_prompts_ok = True
-            except asyncio.CancelledError:
-                raise
-            except GreetingGenerationError as exc:
-                logger.warning(
-                    "Stage AI recommended prompts generation degraded session=%s: %s",
-                    session.sessionid,
-                    exc,
-                )
-            except Exception as exc:
-                logger.warning(
-                    "Stage AI recommended prompts generation failed session=%s: %s",
-                    session.sessionid,
-                    exc,
-                )
 
         if session._closed or session._conversation_epoch != epoch:
             return
-        if not ai_welcome_ok and not ai_prompts_ok:
+
+        # Re-check live modes so switching a section back to scripts mid-flight
+        # never gets overwritten by a late AI result.
+        live_stage = getattr(session.config, "stage", None)
+        live_welcome_mode = str(getattr(live_stage, "welcome_mode", "scripts") or "scripts")
+        live_prompts_mode = str(
+            getattr(live_stage, "recommended_prompts_mode", "scripts") or "scripts"
+        )
+
+        welcome_still_ai = welcome_mode == "ai" and live_welcome_mode == "ai"
+        prompts_still_ai = prompts_mode == "ai" and live_prompts_mode == "ai"
+        if not welcome_still_ai and not prompts_still_ai:
+            return
+
+        if welcome_still_ai:
+            emit_welcome_mode = "ai"
+            emit_welcome_text = welcome_text
+        else:
+            emit_welcome_mode = live_welcome_mode
+            emit_welcome_text = str(getattr(live_stage, "welcome_text", "") or "").strip()
+            ai_welcome_ok = False
+
+        if prompts_still_ai:
+            emit_prompts_mode = "ai"
+            emit_prompts = list(prompts)
+        else:
+            emit_prompts_mode = live_prompts_mode
+            emit_prompts = normalize_recommended_prompts(
+                getattr(live_stage, "recommended_prompts", []) or [],
+                max_items=4,
+            )
+            ai_prompts_ok = False
+
+        has_fallback = (welcome_still_ai and bool(fallback_welcome)) or (
+            prompts_still_ai and bool(fallback_prompts)
+        )
+        if not ai_welcome_ok and not ai_prompts_ok and not has_fallback:
             return
         if ai_prompts_ok:
-            session._stage_recommended_prompts = list(prompts)
+            session._stage_recommended_prompts = list(emit_prompts)
         session._emit(
             "stage_greeting_ready",
-            welcome_text=welcome_text,
-            welcome_mode=welcome_mode,
-            recommended_prompts=list(prompts),
-            recommended_prompts_mode=prompts_mode,
+            welcome_text=emit_welcome_text,
+            welcome_mode=emit_welcome_mode,
+            recommended_prompts=emit_prompts,
+            recommended_prompts_mode=emit_prompts_mode,
         )
     finally:
         if session._stage_greeting_task is current_task:

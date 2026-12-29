@@ -64,6 +64,8 @@ test('consoleTheme normalizes preferences, manages data-theme attribute, and mig
   assert.equal(normalizeThemePreference('dark'), 'dark')
   assert.equal(normalizeThemePreference('obsidian'), 'dark')
   assert.equal(normalizeThemePreference('unknown'), 'system')
+  assert.equal(normalizeThemePreference('constructor'), 'system')
+  assert.equal(normalizeThemePreference('toString'), 'system')
   assert.equal(normalizeThemePreference(null), 'system')
   assert.equal(normalizeThemePreference(undefined), 'system')
 
