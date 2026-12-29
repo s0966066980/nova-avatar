@@ -299,3 +299,80 @@ test('stage.html 與 stageLocale 提供麥克風拒權、ASR 拒收、LLM/TTS �
   assert.match(fmtGuide.message, /PDF, JPG, PNG, WebP/)
   assert.match(composerVue, /composer-error-recovery/)
 })
+
+test('stage.html 在 AI 模式下消費 stage_greeting_ready、不中斷進行中輪次，並在 reset 時清除過期 AI 提問', async () => {
+  const stage = stageUxHarness({
+    stageConfig: {
+      welcome_mode: 'ai',
+      welcome_text: '舊的靜態歡迎詞',
+      welcome_speak: false,
+      recommended_prompts_mode: 'ai',
+      recommended_prompts: ['舊的靜態提問']
+    }
+  })
+  await stage.enter('zh-TW')
+  assert.equal(stage.element('reply').textContent, '')
+  assert.equal(stage.element('recommendedPrompts').hidden, true)
+
+  stage.event({
+    seq: 1,
+    type: 'stage_greeting_ready',
+    welcome_mode: 'ai',
+    welcome_text: 'AI 生成的即時歡迎詞',
+    recommended_prompts_mode: 'ai',
+    recommended_prompts: ['AI 提問一', 'AI 提問二']
+  })
+  assert.equal(stage.element('reply').textContent, 'AI 生成的即時歡迎詞')
+  assert.equal(stage.element('recommendedPrompts').hidden, false)
+  assert.equal(stage.element('recommendedPrompts').children.length, 2)
+  assert.equal(stage.element('recommendedPrompts').children[0].textContent, 'AI 提問一')
+
+  // Full reset clears stale AI prompts until refreshed
+  stage.event({ seq: 2, type: 'conversation_reset' })
+  assert.equal(stage.element('recommendedPrompts').hidden, true)
+  assert.equal(stage.element('recommendedPrompts').children.length, 0)
+  assert.equal(stage.element('reply').textContent, '')
+
+  // Starting a turn prevents delayed AI welcome from interrupting the active turn
+  stage.event({ seq: 3, type: 'user_transcript', text: '你好' })
+  stage.event({ seq: 4, type: 'assistant_fragment', turn_id: 'turn-1', text: '正在回答中' })
+  stage.event({
+    seq: 5,
+    type: 'stage_greeting_ready',
+    welcome_mode: 'ai',
+    welcome_text: '遲到的 AI 歡迎詞',
+    recommended_prompts_mode: 'ai',
+    recommended_prompts: ['新 AI 提問']
+  })
+  assert.equal(stage.element('reply').textContent, '正在回答中')
+  assert.equal(stage.element('recommendedPrompts').hidden, false)
+  assert.equal(stage.element('recommendedPrompts').children.length, 1)
+  assert.equal(stage.element('recommendedPrompts').children[0].textContent, '新 AI 提問')
+})
+
+test('stage.html 在 scripts 模式下忽略 stage_greeting_ready 中的 AI 覆寫', async () => {
+  const stage = stageUxHarness({
+    stageConfig: {
+      welcome_mode: 'scripts',
+      welcome_text: '固定歡迎詞',
+      welcome_speak: false,
+      recommended_prompts_mode: 'scripts',
+      recommended_prompts: ['固定提問']
+    }
+  })
+  await stage.enter('zh-TW')
+  assert.equal(stage.element('reply').textContent, '固定歡迎詞')
+  assert.equal(stage.element('recommendedPrompts').children[0].textContent, '固定提問')
+
+  stage.event({
+    seq: 1,
+    type: 'stage_greeting_ready',
+    welcome_mode: 'scripts',
+    welcome_text: '不應覆寫歡迎詞',
+    recommended_prompts_mode: 'scripts',
+    recommended_prompts: ['不應覆寫提問']
+  })
+  assert.equal(stage.element('reply').textContent, '固定歡迎詞')
+  assert.equal(stage.element('recommendedPrompts').children.length, 1)
+  assert.equal(stage.element('recommendedPrompts').children[0].textContent, '固定提問')
+})
