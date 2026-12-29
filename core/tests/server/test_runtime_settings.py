@@ -419,11 +419,11 @@ class DefaultPromptSettingsTests(unittest.TestCase):
             )
 
         self.assertEqual(config.llm.response_max_chars, 240)
-        self.assertEqual(config.llm.max_tokens, 888)
+        self.assertEqual(config.llm.max_tokens, 1656)
         self.assertEqual(result["response_max_chars"], 240)
         self.assertEqual(llm.engine_settings[-1].response_max_chars, 240)
-        self.assertEqual(llm.engine_settings[-1].max_tokens, 888)
-        self.assertEqual(config.llm.extra_body["options"]["num_predict"], 888)
+        self.assertEqual(llm.engine_settings[-1].max_tokens, 1656)
+        self.assertEqual(config.llm.extra_body["options"]["num_predict"], 1656)
 
     def test_apply_llm_rejects_invalid_response_length(self):
         llm = FakeLlm()

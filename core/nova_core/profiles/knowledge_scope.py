@@ -14,6 +14,7 @@ from typing import Any
 
 import yaml
 
+from nova_contracts.llm import RetrievalRequest
 from nova_core.utils.avatar_ids import is_safe_avatar_id
 from nova_core.utils.logging import logger
 from nova_core.utils.paths import get_config_dir
@@ -121,12 +122,17 @@ def validate_selection(value):
 
 
 def public_domains(domains):
-    """Lower-cased, de-duplicated public domain names; reject URLs, paths, IPs and bare hosts."""
+    """Lower-cased, de-duplicated public domain names; a pasted address counts as its domain.
+
+    IPs and bare hosts are rejected.
+    """
     normalized = []
     for domain in domains:
         if not isinstance(domain, str):
             raise ValueError('請填寫網域名稱，不含網址或路徑')
         domain = domain.strip().lower()
+        if pasted := re.fullmatch(r'https?://(?:www\.)?([^/?#]+)(?:[/?#].*)?', domain):
+            domain = pasted[1]
         if len(domain) > 253 or not re.fullmatch(r'(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}', domain):
             raise ValueError('請填寫公開網域名稱，例如 gov.tw，不含網址或路徑')
         if domain not in normalized:
@@ -162,3 +168,26 @@ def web_access(value=None):
         raise ValueError('網頁搜尋開關或網域清單不正確')
     normalized = public_domains(domains)
     return {'enabled': enabled, 'allowed_domains': normalized}
+
+
+def own_sites(config) -> tuple[str, ...]:
+    """The websites the administrator entered for this role, while its web access is on.
+
+    That is the venue's official domains. Without any, it is the only domains the web search may
+    use: an administrator who pastes the venue's address there means the same.
+    """
+    policy = getattr(config, "profile_web_search", None) or {}
+    if not policy.get("enabled"):
+        return ()
+    return tuple(config.llm.venue_identity.official_domains or policy.get("allowed_domains", ()))
+
+
+async def prepare_own_sites(llm, configs) -> None:
+    """Have the roles' own websites read before the first question about them."""
+    sites = tuple(dict.fromkeys(site for config in configs for site in own_sites(config)))
+    if not sites:
+        return
+    try:
+        await llm.retrieve(RetrievalRequest(question="", dataset_ids=(), site_domains=sites))
+    except Exception as exc:
+        logger.warning("Preparing the official sites failed: %s", type(exc).__name__)

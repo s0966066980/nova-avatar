@@ -109,7 +109,7 @@ class Retriever:
 
     def _embed(self, text: str, emb: ActiveEmbeddingConfig) -> list[float]:
         try:
-            embedding = self._embedder.text_embedder(emb).run(text=text).get("embedding")
+            embedding = self._embedder.question_vector(text, emb)
         except Exception as exc:
             raise KnowledgeError(f"嵌入查詢失敗：{type(exc).__name__}") from exc
         if not isinstance(embedding, list) or len(embedding) != emb.dim:

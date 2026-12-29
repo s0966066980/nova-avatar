@@ -92,3 +92,8 @@ def test_nothing_is_offered_when_the_knowledge_base_had_no_answer():
     assert answer_material({"status": "timeout", "sources": []}, {"sources": [{"snippet": "晴"}]}, None) == ("晴",)
     assert answer_material(None, None, SimpleNamespace(rain=1)) == ('"namespace(rain=1)"',)
     assert answer_material(None, None, None) == ()
+
+
+def test_nothing_is_offered_from_the_steps_that_install_the_machine():
+    steps = {"content": "執行 scripts/start-all.sh 啟動服務，用健康檢查確認就緒", "score": .65}
+    assert answer_material({"status": "matched", "sources": [steps]}, None, None) is None

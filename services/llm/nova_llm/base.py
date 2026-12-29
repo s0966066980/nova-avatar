@@ -64,9 +64,9 @@ def validate_response_max_chars(value) -> int:
 
 
 def response_token_budget(max_chars: int) -> int:
-    """Safety ceiling above the character target so the last sentence can finish."""
+    """Safety ceiling above the character target: room for the last sentence and the board's JSON."""
     estimated = max(64, math.ceil(max_chars * 2.5) + 32)
-    return min(4096, estimated + 256)
+    return min(4096, estimated + 1024)
 
 
 def with_response_length_instruction(system_prompt: str, max_chars: int) -> str:

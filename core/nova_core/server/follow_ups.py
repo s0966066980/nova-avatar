@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from collections import deque
 from collections.abc import Callable
 from typing import Optional
@@ -15,6 +16,8 @@ from nova_contracts.llm import FollowUpRequest, LlmService
 from nova_core.utils.logging import logger
 
 ASKED_KEPT = 6
+# Installation steps may be asked about, but the next questions would be how to run the machine.
+_SCRIPT = re.compile(r"\w\.sh\b")
 
 
 def answer_material(rag_result, web_result, weather) -> Optional[tuple[str, ...]]:
@@ -27,7 +30,8 @@ def answer_material(rag_result, web_result, weather) -> Optional[tuple[str, ...]
     model itself, and so may the next questions: that is an empty tuple.
     """
     material = [str(source.get("content") or "") for source in (rag_result or {}).get("sources") or ()
-                if rag_result["status"] == "matched" and source.get("confident", True)]
+                if rag_result["status"] == "matched" and source.get("confident", True)
+                and not _SCRIPT.search(str(source.get("content") or ""))]
     material += [str(source.get("text") or source.get("snippet") or "")
                  for source in (web_result or {}).get("sources") or ()]
     if weather:

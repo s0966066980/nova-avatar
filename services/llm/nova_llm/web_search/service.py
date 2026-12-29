@@ -92,7 +92,16 @@ def page_text(body, charset, is_html):
     return re.sub(r'\s+', ' ', raw).strip()[:8000]
 
 
-async def read_page(client, url, domains):
+def site_client(timeout=15):
+    """An HTTP client that can only reach public addresses."""
+    return aiohttp.ClientSession(
+        connector=aiohttp.TCPConnector(resolver=PublicResolver(), use_dns_cache=False), trust_env=False,
+        timeout=aiohttp.ClientTimeout(total=timeout),
+        headers={'User-Agent': 'NovaAvatar/1.0 (public web retrieval)'})
+
+
+async def fetch_page(client, url, domains, *, text_only=True):
+    """The final URL, body, charset and whether it is HTML; each redirect is checked again."""
     for _ in range(4):
         url = public_url(url, domains)
         async with client.get(url, allow_redirects=False) as response:
@@ -101,16 +110,20 @@ async def read_page(client, url, domains):
                 continue
             response.raise_for_status()
             kind = response.headers.get('Content-Type', '').lower()
-            if not any(t in kind for t in ('text/html', 'text/plain', 'application/xhtml+xml')):
+            if text_only and not any(t in kind for t in ('text/html', 'text/plain', 'application/xhtml+xml')):
                 raise ValueError('unsupported page type')
             body = bytearray()
             async for chunk in response.content.iter_chunked(16384):
                 body.extend(chunk)
                 if len(body) > MAX_BYTES:
                     raise ValueError('page too large')
-            return url, await asyncio.to_thread(
-                page_text, body, response.charset or 'utf-8', 'html' in kind)
+            return url, bytes(body), response.charset or 'utf-8', 'html' in kind
     raise ValueError('too many redirects')
+
+
+async def read_page(client, url, domains):
+    url, body, charset, is_html = await fetch_page(client, url, domains)
+    return url, await asyncio.to_thread(page_text, body, charset, is_html)
 
 
 def search_engine(query, engine, timeout):
@@ -156,10 +169,7 @@ async def search(query, domains=()):
             result['status'] = 'unavailable' if failed_engines == len(chosen) else 'empty'
             return
         result['status'] = 'snippets'
-        connector = aiohttp.TCPConnector(resolver=PublicResolver(), use_dns_cache=False)
-        async with aiohttp.ClientSession(connector=connector, trust_env=False,
-                timeout=aiohttp.ClientTimeout(total=BUDGET),
-                headers={'User-Agent': 'NovaAvatar/1.0 (public web retrieval)'}) as client:
+        async with site_client(BUDGET) as client:
             async def read(source):
                 try:
                     url, body = await read_page(client, source['url'], domains)

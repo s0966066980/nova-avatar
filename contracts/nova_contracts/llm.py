@@ -801,6 +801,9 @@ class RetrievalRequest(ContractModel):
     # The turn before, so that a follow-up ("what is it used for?") finds its topic. It
     # never decides whether this question matches.
     previous_question: str = ""
+    # The administrator's own websites, searched beside the datasets. They are read in the
+    # background: a request with no question only prepares them.
+    site_domains: tuple[str, ...] = ()
 
 
 class Retrieval(ContractModel):

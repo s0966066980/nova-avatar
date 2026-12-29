@@ -84,7 +84,7 @@ nova-avatar/
 
 - **角色組合與交接**：由 1 位主數位人與最多 5 位專門數位人組成。每位角色可在設定檔選擇回答模型與聲音，包含語音合成引擎和中、英、日、韓聲線。所有組合成員都使用 MuseTalk 與綠幕素材。非綠幕素材可作為單一角色使用。交接說明由目前角色播放，目的角色以自己的模型和聲音繼續回答。支援任意角色直接交接、轉場特效／影片及中央氣象署（CWA）天氣工具。
 - **對話附件**：支援 PDF、JPG、PNG、WebP 問答（本機 PDFium 擷取、Tesseract OCR 與相容 `mmproj` 視覺模型分析），附件僅屬於單場對話，不寫入永久知識庫。
-- **網頁搜尋（選用）**：可按角色開啟並限制允許網域；商用請設定 Brave Search API 金鑰（`uv run python services/llm/scripts/configure-brave.py`）。
+- **網頁搜尋（選用）**：可按角色開啟並限制允許網域；填了「官方網站」時會先讀完整個網站供回答使用，不受搜尋引擎限流影響；商用請設定 Brave Search API 金鑰（`uv run python services/llm/scripts/configure-brave.py`）。
 
 ## 安裝
 

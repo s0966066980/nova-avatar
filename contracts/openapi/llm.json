@@ -4262,6 +4262,14 @@
             "default": "",
             "title": "Previous Question",
             "type": "string"
+          },
+          "site_domains": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Site Domains",
+            "type": "array"
           }
         },
         "required": [

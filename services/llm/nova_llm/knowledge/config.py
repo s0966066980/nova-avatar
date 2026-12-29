@@ -19,11 +19,11 @@ DEFAULT_EMBEDDING_CONTEXT = 2048
 DEFAULT_EMBEDDING_API_KEY = "local"
 DEFAULT_SIMILARITY_THRESHOLD = 0.2
 # Scores are only comparable within one model. bge-m3, measured 2026-12-25: questions a
-# passage answers score 0.47 or more, unrelated ones mostly below 0.43. Chunks cut at headings
-# keep every answer above it too (50 questions, lowest 0.48).
+# passage answers score 0.48 or more, unrelated ones mostly below 0.43. Greetings reach 0.4795
+# (2026-12-29), so a passage is only trusted from 0.48.
 # shortcut: other models keep the permissive default, measure one before adding it here.
 MODEL_SIMILARITY_THRESHOLDS = {"bge-m3": 0.42}
-MODEL_CONFIDENT_SCORES = {"bge-m3": 0.47}
+MODEL_CONFIDENT_SCORES = {"bge-m3": 0.48}
 DEFAULT_MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]

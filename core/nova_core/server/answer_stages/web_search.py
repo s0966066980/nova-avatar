@@ -56,8 +56,10 @@ async def search(ctx: StageContext, inputs: AnswerInputs, question: str,
     previous = ctx.web_cache.previous(role, policy)
     rag_matched = bool(inputs.rag_result and inputs.rag_result.get('status') == 'matched')
     refresh = bool(_REFRESH.search(question))
-    if rag_matched and not refresh:
-        # Venue facts the knowledge base already holds need no web, and no planner call.
+    if rag_matched and not refresh and any(
+            source.get('confident', True) for source in inputs.rag_result.get('sources') or [{}]):
+        # Venue facts the knowledge base already holds need no web, and no planner call;
+        # a weak match may be about something else, so it does not stop the search.
         return replace(inputs, path='rag_gated_skip')
     ctx.emit('state', state='search_planning')
     ctx.stage_start('web_search_plan')
