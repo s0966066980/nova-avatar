@@ -289,11 +289,11 @@ function stageMultilingualHarness() {
   }
 }
 
-test('stage.html 包含四語系進場按鈕與工具列切換選單，且無二元 en-US 硬編碼', () => {
+test('stage.html 包含 1-Tap 四語系分段軌與進場相容結構，且無二元 en-US 硬編碼', () => {
+  const shortLabels = { 'zh-TW': '中', 'en-US': 'EN', 'ja-JP': '日', 'ko-KR': '한' }
   for (const { code, label } of STAGE_LOCALES) {
-    const buttonLabel = code === 'zh-TW' ? '中文' : label
     assert.match(stageHtml, new RegExp(`<option value="${code}">${label}</option>`))
-    assert.match(stageHtml, new RegExp(`data-locale="${code}"[^>]*>${buttonLabel}</button>`))
+    assert.match(stageHtml, new RegExp(`data-locale="${code}"[^>]*>${shortLabels[code]}</button>`))
   }
   assert.doesNotMatch(stageScript, /stageLocale\s*===\s*'en-US'/)
 })

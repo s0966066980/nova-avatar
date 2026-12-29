@@ -1,6 +1,6 @@
 <!-- Copyright (c) 2026 HongXian0903; SPDX-License-Identifier: Apache-2.0 -->
 <template>
-  <section v-show="enabled" ref="root" class="conversation-composer" :class="{ 'stage-composer': stage, 'composer-preview': preview }"
+  <section v-show="enabled" ref="root" class="conversation-composer" :class="{ 'stage-composer': stage, 'stage-zero-text': stage, 'composer-preview': preview }"
     :style="stage ? placement : {}" @dragover.prevent @drop.prevent="drop" @paste="paste"
     @focusin="edit(true)" @focusout="focusOut">
     <label class="composer-label" :for="inputId">{{ tr('問題與附件', 'Question and attachments') }}</label>
@@ -37,16 +37,31 @@
     <div v-if="error" class="composer-error-recovery">
       <p class="composer-error" role="alert">{{ error }}</p>
       <div class="composer-error-actions">
-        <button v-if="ready && connected && !sending" type="button" @click="error = ''; openPicker()">{{ tr('重新選取檔案', 'Choose another file') }}</button>
-        <button type="button" @click="error = ''">{{ tr('關閉提示', 'Dismiss') }}</button>
+        <button v-if="ready && connected && !sending" type="button" :aria-label="tr('重新選取檔案', 'Choose another file')" @click="error = ''; openPicker()">
+          <svg v-if="stage" class="composer-sf" width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
+          <span :class="{ 'composer-sr-only': stage }">{{ tr('重新選取檔案', 'Choose another file') }}</span>
+        </button>
+        <button type="button" :aria-label="tr('關閉提示', 'Dismiss')" @click="error = ''">
+          <svg v-if="stage" class="composer-sf" width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          <span :class="{ 'composer-sr-only': stage }">{{ tr('關閉提示', 'Dismiss') }}</span>
+        </button>
       </div>
     </div>
     </div>
     <div class="composer-actions">
       <input ref="picker" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" multiple hidden @change="pick" @cancel="edit(false)">
-      <button type="button" :disabled="preview || !connected || !ready || sending" @click="openPicker">{{ tr('附加 PDF／圖片', 'Attach PDF / image') }}</button>
-      <button v-if="sending || active" type="button" @click="cancel">{{ tr('取消', 'Cancel') }}</button>
-      <button type="button" class="composer-send" :disabled="!connected || sending || (!text.trim() && !draft.length && !selected.length)" @click="send">{{ tr('送出', 'Send') }}</button>
+      <button type="button" :class="{ 'composer-icon-btn': stage }" :aria-label="tr('附加 PDF／圖片', 'Attach PDF / image')" :disabled="preview || !connected || !ready || sending" @click="openPicker">
+        <svg v-if="stage" class="composer-sf" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+        <span :class="{ 'composer-sr-only': stage }">{{ tr('附加 PDF／圖片', 'Attach PDF / image') }}</span>
+      </button>
+      <button v-if="sending || active" type="button" :class="{ 'composer-icon-btn': stage }" :aria-label="tr('取消', 'Cancel')" @click="cancel">
+        <svg v-if="stage" class="composer-sf-fill" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="3"/></svg>
+        <span :class="{ 'composer-sr-only': stage }">{{ tr('取消', 'Cancel') }}</span>
+      </button>
+      <button type="button" class="composer-send" :class="{ 'composer-icon-btn': stage }" :aria-label="tr('送出', 'Send')" :disabled="!connected || sending || (!text.trim() && !draft.length && !selected.length)" @click="send">
+        <svg v-if="stage" class="composer-sf" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+        <span :class="{ 'composer-sr-only': stage }">{{ tr('送出', 'Send') }}</span>
+      </button>
     </div>
   </section>
 </template>
@@ -442,4 +457,10 @@ defineExpose({ send, receive, reset })
 .conversation-composer button{min-height:44px;min-width:44px;border:1px solid #7b8da9;border-radius:8px;background:#25334b;color:#fff;padding:6px 12px;cursor:pointer;font:inherit}
 .conversation-composer button:disabled{opacity:.5;cursor:default}.conversation-composer :focus-visible{outline:2px solid #b3ceff;outline-offset:2px}.composer-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.composer-send{margin-left:auto;background:#234ba3!important}
 .composer-help,.composer-status,.composer-error{font-size:max(12px,.8em);margin:6px 0 0}.composer-help{opacity:.85}.composer-error{color:#ffb9b9}.composer-error-recovery{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;margin-top:4px}.composer-error-actions{display:flex;gap:6px}.composer-error-actions button{min-height:28px;min-width:auto;padding:3px 9px;font-size:11.5px;border-radius:999px}.composer-files,.composer-reference-list{max-height:130px;overflow:auto}.composer-file{display:flex;align-items:center;gap:8px;padding:4px 0;font-size:.85em;overflow-wrap:anywhere}.composer-file>span,.composer-file>label{flex:1;min-width:0}.composer-file img{width:36px;height:36px;object-fit:cover}.composer-pages{width:70px;min-height:36px;background:#182236;color:#fff;border:1px solid #7b8da9;border-radius:4px}.composer-references{margin-top:6px;font-size:.85em}.composer-references summary{cursor:pointer;min-height:32px}.composer-file input[type=checkbox]{width:20px;height:20px;vertical-align:middle}
+.composer-sr-only{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}
+.composer-sf{display:block;fill:none;stroke:currentColor;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.composer-sf-fill{display:block;fill:currentColor;stroke:none;pointer-events:none}
+.stage-zero-text .composer-label,.stage-zero-text .composer-help{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}
+.stage-zero-text .composer-icon-btn{width:44px;height:44px;padding:0;border-radius:999px;display:inline-flex;align-items:center;justify-content:center}
+.stage-zero-text .composer-error-actions button{min-width:36px;min-height:36px;padding:0;display:inline-flex;align-items:center;justify-content:center}
 </style>

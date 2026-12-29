@@ -339,3 +339,172 @@ test('無頭 Chromium 驗證控制台與設定中心 16 個子分頁於 1280×72
 
   assert.deepEqual(allFailures, [])
 })
+
+test('無頭 Chromium 驗證零文字獨立舞台 stage.html：1-Tap 四語軌、零可見文字按鈕、桌面與手機不重疊', { timeout: 60_000 }, async (t) => {
+  const chromeBin = findChromium()
+  const distDir = path.join(webRoot, 'dist')
+  if (!chromeBin) {
+    t.skip('No local Chromium binary found')
+    return
+  }
+  if (!existsSync(path.join(distDir, 'stage.html'))) {
+    t.skip('web/dist/stage.html not built yet')
+    return
+  }
+
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1')
+    if (url.pathname === '/api/settings') {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ code: 0, data: { vad: { enabled: true }, stage: { board_preview: false }, speech: { default_locale: 'zh-TW' } } }))
+      return
+    }
+    if (url.pathname === '/api/proximity') {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ code: 0, data: { enabled: false } }))
+      return
+    }
+    if (url.pathname.startsWith('/api/') || url.pathname === '/offer') {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ code: 0, data: {} }))
+      return
+    }
+    const rel = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\/+/, '')
+    const filePath = path.join(distDir, rel)
+    if (existsSync(filePath) && statSync(filePath).isFile()) {
+      res.writeHead(200, { 'Content-Type': MIME[path.extname(filePath)] || 'application/octet-stream' })
+      createReadStream(filePath).pipe(res)
+    } else {
+      res.writeHead(404)
+      res.end('not found')
+    }
+  })
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const origin = `http://127.0.0.1:${server.address().port}`
+  const debugPort = 22300 + Math.floor(Math.random() * 600)
+  const chrome = spawn(chromeBin, [
+    '--headless=new', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage',
+    `--remote-debugging-port=${debugPort}`, 'about:blank'
+  ], { stdio: 'ignore' })
+
+  let ws
+  t.after(() => {
+    try { ws?.close() } catch {}
+    try { chrome.kill() } catch {}
+    server.close()
+  })
+
+  let wsUrl = ''
+  for (let i = 0; i < 40; i++) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${debugPort}/json`)
+      const list = await res.json()
+      const page = list.find((item) => item.type === 'page')
+      if (page?.webSocketDebuggerUrl) { wsUrl = page.webSocketDebuggerUrl; break }
+    } catch {}
+    await new Promise((resolve) => setTimeout(resolve, 150))
+  }
+  assert.ok(wsUrl, 'Failed to connect to headless Chromium DevTools')
+
+  ws = new WebSocket(wsUrl)
+  await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject })
+  let id = 0
+  const pending = new Map()
+  ws.onmessage = (ev) => {
+    const msg = JSON.parse(ev.data)
+    if (msg.id && pending.has(msg.id)) {
+      const { resolve, reject } = pending.get(msg.id)
+      pending.delete(msg.id)
+      if (msg.error) reject(new Error(msg.error.message))
+      else resolve(msg.result)
+    }
+  }
+  const cdp = (method, params = {}) => new Promise((resolve, reject) => {
+    const mid = ++id
+    pending.set(mid, { resolve, reject })
+    ws.send(JSON.stringify({ id: mid, method, params }))
+  })
+  const evalJs = async (expression) => {
+    const result = await cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+    if (result.exceptionDetails) throw new Error(JSON.stringify(result.exceptionDetails))
+    return result.result.value
+  }
+
+  await cdp('Page.enable')
+  await cdp('Runtime.enable')
+
+  for (const vp of [{ width: 1280, height: 720 }, { width: 375, height: 812 }]) {
+    await cdp('Emulation.setDeviceMetricsOverride', { width: vp.width, height: vp.height, deviceScaleFactor: 1, mobile: vp.width < 500 })
+    await cdp('Page.navigate', { url: `${origin}/stage.html` })
+    await new Promise((resolve) => setTimeout(resolve, 650))
+
+    const report = await evalJs(`(() => {
+      const visibleTextOfButton = (btn) => {
+        const clone = btn.cloneNode(true)
+        clone.querySelectorAll('.sr-only, .composer-sr-only, svg').forEach((n) => n.remove())
+        return clone.textContent.trim()
+      }
+      const rail = document.getElementById('stageLanguageRail')
+      const veil = document.getElementById('veil')
+      const board = document.getElementById('board')
+      const mode = document.getElementById('mode')
+      const mic = document.getElementById('mic')
+
+      // 1. Even with veil visible, 1-Tap rail chips must be hit-testable
+      veil.hidden = false
+      const enChip = rail.querySelector('[data-locale="en-US"]')
+      const r1 = enChip.getBoundingClientRect()
+      const hitWithVeil = document.elementFromPoint(r1.left + r1.width / 2, r1.top + r1.height / 2)
+      const hitVeilOk = Boolean(hitWithVeil && (hitWithVeil === enChip || enChip.contains(hitWithVeil)))
+
+      // 2. With veil hidden and board open, rail stays hit-testable and mode/rail don't overlap
+      veil.hidden = true
+      board.hidden = false
+      board.style.top = '64px'
+      board.style.right = '12px'
+      board.style.left = 'auto'
+      board.style.width = '240px'
+      board.style.height = '240px'
+      const r2 = enChip.getBoundingClientRect()
+      const hitWithBoard = document.elementFromPoint(r2.left + r2.width / 2, r2.top + r2.height / 2)
+      const hitBoardOk = Boolean(hitWithBoard && (hitWithBoard === enChip || enChip.contains(hitWithBoard)))
+
+      const modeR = mode.getBoundingClientRect()
+      const railR = rail.getBoundingClientRect()
+      const topOverlap = modeR.right > railR.left + 1 && modeR.bottom > railR.top + 1
+
+      // 3. Zero-text check on all visible non-prompt, non-lang-chip buttons
+      const textButtons = [...document.querySelectorAll('button')]
+        .filter((btn) => btn.offsetParent !== null && !btn.classList.contains('stage-lang-chip') && !btn.classList.contains('recommended-prompt-pill'))
+        .map((btn) => ({ id: btn.id || btn.className, text: visibleTextOfButton(btn) }))
+        .filter((item) => item.text.length > 0)
+
+      // 4. Touch target check (rail >= 44px high, mic >= 68px)
+      const railH = Math.round(railR.height)
+      const micR = mic.getBoundingClientRect()
+
+      // 5. 1-Tap switch to English without opening any dropdown or modal
+      const chipLabels = [...rail.querySelectorAll('.stage-lang-chip')].map((el) => el.textContent.trim())
+      enChip.click()
+      const enSelected = enChip.getAttribute('aria-checked') === 'true'
+
+      return {
+        hasModal: Boolean(document.getElementById('proximityLangModal')),
+        hitVeilOk, hitBoardOk, topOverlap, textButtons, railH,
+        micW: Math.round(micR.width), micH: Math.round(micR.height),
+        chipLabels, enSelected,
+      }
+    })()`)
+
+    assert.equal(report.hasModal, false, 'blocking #proximityLangModal must be removed')
+    assert.equal(report.hitVeilOk, true, `[${vp.width}x${vp.height}] EN chip blocked by .veil`)
+    assert.equal(report.hitBoardOk, true, `[${vp.width}x${vp.height}] EN chip blocked by .float-board`)
+    assert.equal(report.topOverlap, false, `[${vp.width}x${vp.height}] #mode overlaps #stageLanguageRail`)
+    assert.deepEqual(report.textButtons, [], `[${vp.width}x${vp.height}] visible buttons must be icon-only`)
+    assert.ok(report.railH >= 44, `[${vp.width}x${vp.height}] rail height ${report.railH}px < 44px`)
+    assert.ok(report.micW >= 68 && report.micH >= 68, `[${vp.width}x${vp.height}] mic target < 68px`)
+    assert.deepEqual(report.chipLabels, ['中', 'EN', '日', '한'])
+    assert.equal(report.enSelected, true, `[${vp.width}x${vp.height}] 1-Tap EN switch failed`)
+  }
+})

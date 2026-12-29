@@ -89,8 +89,8 @@ def test_resolve_proximity_greeting_prefers_welcome_text_else_locale_default() -
     cfg.stage.welcome_text = "  歡迎來到智慧導覽台  "
     assert resolve_proximity_greeting(cfg, "zh-TW") == "歡迎來到智慧導覽台"
     assert resolve_proximity_greeting(cfg, "en-US") == PROXIMITY_GREETINGS_BY_LOCALE["en-US"]
-    assert PROXIMITY_INITIAL_GREETINGS_BY_LOCALE["zh-TW"] == "請選擇使用語言"
-    assert resolve_proximity_initial_greeting(cfg, "zh-TW") == "請選擇使用語言"
+    assert PROXIMITY_INITIAL_GREETINGS_BY_LOCALE["zh-TW"] == "您好，歡迎蒞臨，請選擇使用語言"
+    assert resolve_proximity_initial_greeting(cfg, "zh-TW") == "您好，歡迎蒞臨，請選擇使用語言"
 
     cfg.stage.welcome_text = ""
     for locale, expected in PROXIMITY_GREETINGS_BY_LOCALE.items():

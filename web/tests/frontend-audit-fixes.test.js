@@ -252,16 +252,18 @@ test('stage.html does not reschedule reconnect after 409 stage_occupied from rec
   assert.equal(afterTimers.length, 1, 'Must NOT schedule another reconnect after 409 stage_occupied')
 })
 
-test('stage.html hides proximity modal on speech_detected, re-enables languageBtn in teardown, and supports reopen-board button', async () => {
+test('stage.html clears rail attention on speech_detected, re-enables language chips in teardown, and supports reopen-board button', async () => {
   const stage = stageAuditHarness()
+  const langChips = ['zh-TW', 'en-US'].map((locale) => ({ dataset: { locale }, disabled: false, setAttribute() {} }))
+  stage.element('stageLanguageRail').querySelectorAll = (sel) => (sel === '[data-locale]' ? langChips : [])
   await stage.enter()
   stage.markConnected()
 
-  // Proximity modal closes on speech_detected
+  // Proximity greet lights up 1-Tap language rail attention without modal blocking; speech clears it
   stage.event({ seq: 1, type: 'proximity_greet', text: 'Hi' })
-  assert.equal(stage.element('proximityLangModal').hidden, false)
+  assert.equal(stage.element('stageLanguageRail').dataset.attention, 'true')
   stage.event({ seq: 2, type: 'state', state: 'speech_detected' })
-  assert.equal(stage.element('proximityLangModal').hidden, true)
+  assert.equal(stage.element('stageLanguageRail').dataset.attention, 'false')
 
   // Board reopen button appears when live board is closed
   stage.event({
@@ -281,16 +283,18 @@ test('stage.html hides proximity modal on speech_detected, re-enables languageBt
   assert.equal(stage.element('board').hidden, false)
   assert.equal(stage.element('openBoard').hidden, true)
 
-  // languageBtn re-enabled on teardown & displayedBoardReceipts cleared
+  // Language chips re-enabled on teardown & displayedBoardReceipts cleared
   stage.event({ seq: 4, type: 'conversation_settings_pending' })
-  assert.equal(stage.element('stageLocaleBtn').disabled, true)
+  assert.equal(stage.element('stageLocale').disabled, true)
+  assert.equal(stage.element('stageLanguageRail').dataset.switching, 'true')
   stage.peer.connectionState = 'disconnected'
   stage.peer.onconnectionstatechange()
   const retryTimer = stage.scheduledTimeouts.find(t => t.delay === 1000)
   assert.ok(retryTimer, 'expected reconnect timer')
   await retryTimer.fn()
   await setImmediate()
-  assert.equal(stage.element('stageLocaleBtn').disabled, false)
+  assert.equal(stage.element('stageLocale').disabled, false)
+  assert.equal(stage.element('stageLanguageRail').dataset.switching, 'false')
   // After teardown, board_displayed receipt for same turn_id/board_id/index should be re-sent
   const sentBefore = stage.sent.filter(m => m.type === 'board_displayed').length
   stage.markConnected()
@@ -304,6 +308,118 @@ test('stage.html hides proximity modal on speech_detected, re-enables languageBt
   stage.flushRaf()
   const sentAfter = stage.sent.filter(m => m.type === 'board_displayed').length
   assert.equal(sentAfter, sentBefore + 1, 'displayedBoardReceipts should have been cleared in teardown')
+})
+
+test('stage.html lights up 1-Tap language rail on auto-entry without auto-clear and sends proximity_locale_select on pick', async () => {
+  const stage = stageAuditHarness()
+  const { readFileSync } = await import('node:fs')
+  const vm = await import('node:vm')
+  const html = readFileSync(new URL('../stage.html', import.meta.url), 'utf8')
+  const script = html.match(/<script type="module">([\s\S]*)<\/script>/)[1]
+  const nodes = new Map()
+  const scheduled = []
+  const sent = []
+  let peer = null
+  let channel = null
+  const mkNode = (id) => {
+    const listeners = {}
+    const node = {
+      id, hidden: id === 'veil' || id === 'board', disabled: false,
+      value: id === 'stageLocale' ? 'zh-TW' : '', textContent: '', dataset: {}, style: { setProperty() {} },
+      classList: { add() {}, remove() {}, toggle() {}, contains() { return false } },
+      attributes: {},
+      setAttribute(k, v) { this.attributes[k] = String(v) },
+      getAttribute(k) { return this.attributes[k] },
+      addEventListener(type, fn) { (listeners[type] ||= []).push(fn) },
+      dispatch(type, ev = { preventDefault() {}, stopPropagation() {} }) { (listeners[type] || []).forEach(fn => fn(ev)) },
+      querySelectorAll() { return [] },
+      appendChild() {},
+      contains() { return false },
+      clientWidth: 400, clientHeight: 700, offsetHeight: 60, scrollHeight: 60,
+    }
+    nodes.set(id, node)
+    return node
+  }
+  const element = (id) => nodes.get(id) || mkNode(id)
+  const langButtons = ['zh-TW', 'en-US'].map((locale) => ({ dataset: { locale }, onclick: null, disabled: false, setAttribute() {} }))
+  element('stageLanguageRail').querySelectorAll = (sel) => (sel === '[data-locale]' ? langButtons : [])
+
+  const body = script.replace(/^import[\s\S]*?from '[^']+';\s*/gm, '')
+  vm.runInNewContext(body, {
+    console, URL, Promise, Set, Map, JSON, Number, String, Boolean, Math, Date, Array, Object, Error, DOMException,
+    window: { RTCPeerConnection: function MockPC() {}, location: { protocol: 'https:', hostname: 'localhost' }, isSecureContext: true },
+    document: {
+      getElementById: element,
+      addEventListener() {},
+      createElement: () => mkNode(`dyn-${nodes.size}`),
+      documentElement: { setAttribute() {} },
+      title: ''
+    },
+    navigator: { mediaDevices: { getUserMedia: async () => ({ getAudioTracks: () => [{ enabled: true, stop() {} }], getTracks: () => [{ stop() {} }] }) } },
+    RTCPeerConnection: function MockPC() {
+      peer = {
+        connectionState: 'new',
+        localDescription: { sdp: 'offer', type: 'offer' },
+        ontrack: null, onconnectionstatechange: null,
+        createDataChannel() {
+          channel = { readyState: 'open', onopen: null, onmessage: null, onclose: null, onerror: null, send: (m) => sent.push(JSON.parse(m)), close() {} }
+          return channel
+        },
+        addTransceiver() {}, addTrack() {}, getTransceivers: () => [],
+        createOffer: async () => ({ sdp: 'offer', type: 'offer' }),
+        setLocalDescription: async () => {}, setRemoteDescription: async () => {}, close() {}
+      }
+      return peer
+    },
+    RTCSessionDescription: function (x) { return x },
+    MediaStream: function () { return { getTracks: () => [], addTrack() {} } },
+    PointerEvent: function (t) { this.type = t },
+    AudioContext: function () { return { state: 'running', resume: async () => {} } },
+    requestAnimationFrame: (fn) => fn(),
+    createApp: () => ({ mount() {} }), h: () => null, reactive: (o) => o,
+    composerSettings: (v) => ({ composer_enabled: false, ...v }),
+    normalizeStageLocale: (l) => l || 'zh-TW',
+    stageText: (s) => s, stageItemCount: (n) => `${n} 項`, stageErrorGuidance: (k) => ({ message: k, actionKind: 'dismiss', actionLabel: 'ok' }),
+    DEFAULT_STAGE_CAPTION_MAX_CHARS: 120,
+    StageCaptionWindow: class { push() {} clear() {} },
+    StageCaptionView: class { constructor({ container }) { this.container = container } append(text) { this.container.textContent += text } clear() { this.container.textContent = '' } destroy() {} },
+    shouldFadeStageReply: () => false, configureReplyPlayout() {},
+    newClientId: () => 'stage-test', releaseSession: async () => {}, avatarIsReady: async () => true,
+    boardReopenPresentation: () => ({ style: {}, edge: 'top', icon: '▣' }),
+    placeStageCaption: () => ({}), previewScale: () => 1,
+    STAGE_CAPTION_RATIO: 0.9, STAGE_BOARD_PREVIEW_ITEMS: [], STAGE_BOARD_PREVIEW_TITLE: '',
+    placeStageBoard: () => ({ width: 200, height: 200, left: 0, top: 0 }),
+    fetch: async (url) => ({ ok: true, json: async () => {
+      if (url === '/api/vad') return { data: { enabled: true } }
+      if (url === '/api/stage') return { data: { composer_enabled: false, welcome_text: '歡迎！', welcome_speak: true } }
+      if (url === '/api/proximity') return { data: { enabled: false } }
+      return { sessionid: 9, sdp: 'answer', type: 'answer' }
+    } }),
+    setTimeout: (fn, delay) => { scheduled.push({ fn, delay }); return scheduled.length },
+    clearTimeout() {}, setInterval() {}, addEventListener() {},
+  })
+
+  await new Promise((r) => setTimeout(r, 10))
+  assert.ok(peer, 'expected RTCPeerConnection created on auto-entry')
+  peer.connectionState = 'connected'
+  peer.onconnectionstatechange()
+  channel.onopen()
+
+  // Initial auto-entry highlights 1-Tap rail without auto-clear timer
+  assert.equal(element('stageLanguageRail').dataset.attention, 'true')
+  assert.equal(scheduled.filter(t => t.delay === 20000).length, 0)
+
+  // Picking a language clears attention and sends proximity_locale_select
+  langButtons[1].onclick()
+  assert.equal(element('stageLanguageRail').dataset.attention, 'false')
+  assert.deepEqual(sent.filter(m => m.type === 'proximity_locale_select'), [{ type: 'proximity_locale_select', locale: 'en-US' }])
+
+  // Receiving proximity_greet re-highlights 1-Tap rail with 20s auto-clear
+  channel.onmessage({ data: JSON.stringify({ seq: 1, type: 'proximity_greet', text: '您好，歡迎蒞臨，請選擇使用語言' }) })
+  assert.equal(element('stageLanguageRail').dataset.attention, 'true')
+  assert.equal(scheduled.filter(t => t.delay === 20000).length, 1)
+
+  void stage
 })
 
 test('stage.html reconnects when retrying mic on a recvonly audio transceiver and reuses acquired stream', async () => {

@@ -18,7 +18,7 @@ function stageHarness() {
     return {
       id,
       tagName,
-      hidden: false,
+      hidden: id === 'proximityLangModal' || id === 'veil' || id === 'board',
       disabled: id === 'mic',
       dataset: {},
       style: { setProperty() {} },
