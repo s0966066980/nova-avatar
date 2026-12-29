@@ -48,7 +48,16 @@ export const runtime = reactive({
     mic_preset: 'custom',
     welcome_text: '',
     welcome_speak: false,
-    recommended_prompts: []
+    welcome_mode: 'scripts',
+    welcome_prompt: '',
+    welcome_min_chars: 20,
+    welcome_max_chars: 60,
+    recommended_prompts: [],
+    recommended_prompts_mode: 'scripts',
+    recommended_prompts_prompt: '',
+    recommended_prompts_count: 4,
+    recommended_prompts_max_chars: 24,
+    recommended_prompts_use_kb: true
   },
   avatar: {
     type: '',
