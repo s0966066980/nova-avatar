@@ -94,21 +94,24 @@ _CLOSED = re.compile(r"不開放|暫停|關閉|停止|休館|維護|保養|整�
 
 
 def closure_today(topic: str, texts: Iterable[str], today: date) -> tuple[str, str] | None:
-    """``(last day, notice)`` of the closure in force today that shares a word with ``topic``.
+    """``(subject, last day)`` of a closure in force today; the subject is two characters of ``topic``.
 
     A small model does not compare dates reliably, and mentions a closure last or not at all.
+    Only the clause with the dates counts: the next one may say what stays open.
     """
-    named = {topic[i:i + 2] for i in range(len(topic) - 1)}
-    for line in dict.fromkeys(line.strip() for text in texts for line in text.split("\n")):
+    named = [topic[i:i + 2] for i in range(len(topic) - 1) if _HAN_PAIR.fullmatch(topic[i:i + 2])]
+    for line in (line for text in texts for line in text.split("\n")):
         period = _PERIOD.search(line)
-        if not period or not _CLOSED.search(line) or not any(pair in line for pair in named if _HAN_PAIR.fullmatch(pair)):
+        if not period or not _CLOSED.search(line):
             continue
+        clause = re.split("[，。；]", line[period.end():])[0]
+        subject = next((pair for pair in named if pair in clause), None)
         try:
             first, last = date(*map(int, period.groups()[:3])), date(*map(int, period.groups()[3:]))
         except ValueError:
             continue
-        if first <= today <= last:
-            return last.isoformat(), line[:200]
+        if subject and first <= today <= last:
+            return subject, last.isoformat()
     return None
 
 

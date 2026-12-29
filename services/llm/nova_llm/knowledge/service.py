@@ -220,7 +220,7 @@ class KnowledgeService:
 
         found, site = await asyncio.to_thread(both)
         if not site.sources:
-            return found
+            return site if not found.sources and site.status == "unavailable" else found
         ranked = sorted((*found.sources, *site.sources), key=lambda chunk: chunk.score or 0, reverse=True)
         # Beside passages that surely fit, a doubtful one only misleads a small model.
         sure = [source for source in ranked if source.confident]

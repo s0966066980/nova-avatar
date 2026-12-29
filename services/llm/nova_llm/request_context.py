@@ -16,7 +16,8 @@ def with_reference_rule(question, today, closed=None, *, foreign=False):
 
     A small model reads the passages long before the question: it then praises a
     pool that a notice in the same passage says is closed, or drops a digit of a phone number.
-    ``closed`` is the ``(last day, notice)`` in force today. ``foreign`` words it in English:
+    ``closed`` is the ``(subject, last day)`` of a closure in force today. The notice itself stays among
+    the passages: its text comes from outside and must not read as an instruction. ``foreign`` words it in English:
     a Chinese note beside the question pulls the answer of another language into Chinese.
     """
     if foreign:
@@ -26,8 +27,8 @@ def with_reference_rule(question, today, closed=None, *, foreign=False):
             'material and translated. Copy phone numbers, times and prices in digits.\n'
             'Each board item is one short translated fact that answers the question; list every match the material names.')
         if closed:
-            rule += (f'\n[Status today] What was asked about is CLOSED until {closed[0]} (notice: {closed[1]}). '
-                     'The first spoken sentence and the first board item say so; normal hours come after.')
+            rule += (f'\n[Status today] {closed[0]} is CLOSED until {closed[1]} (see the notice in the reference '
+                     'material). The first spoken sentence and the first board item say so; normal hours come after.')
     else:
         rule = (
             f'[系統附註：今天是 {today}。使用參考資料回答時，不要在回答中提到這段附註]\n'
@@ -36,7 +37,7 @@ def with_reference_rule(question, today, closed=None, *, foreign=False):
             '看板先寫直接回答問題的項目，與問題無關的不要列；問有哪些時，把參考資料裡提到的都列出來。\n'
             '看板每項只寫一句三十字以內的事實。問題提到兩件事（例如甲和乙），看板就要有甲的項目，也要有乙的項目。')
         if closed:
-            rule += (f'\n[今天的狀態] 不開放到 {closed[0]} 為止。公告原文：{closed[1]}\n'
+            rule += (f'\n[今天的狀態] 「{closed[0]}」不開放，到 {closed[1]} 為止（見參考資料的公告）。\n'
                      '口語第一句必須先說目前不開放、到哪一天為止（只說結束日期）；'
                      '用看板時，第一項也寫這件事，之後才寫平常的時間。')
     return RequestQuestion(question, rule)

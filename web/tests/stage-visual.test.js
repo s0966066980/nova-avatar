@@ -101,6 +101,8 @@ test('舞台在各種畫面比例與每個狀態下都不重疊、不出界、�
     await page.goto(`${origin}stage.html`)
     const say = (...events) => page.evaluate(list => window.say(...list), events)
     const check = async (label, expected) => {
+      // A slow machine loads the settings and shows the pictures later than the pause below.
+      if (expected.pictures) await page.waitForSelector('.ask-picture', { state: 'visible' }).catch(() => {})
       await page.waitForTimeout(450)
       const { problems, ...seen } = await page.evaluate(inspect)
       const where = `${label} @ ${viewport.width}×${viewport.height}`

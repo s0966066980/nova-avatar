@@ -6,6 +6,7 @@
 import asyncio
 import contextlib
 import threading
+import time
 from datetime import date
 from types import SimpleNamespace
 
@@ -139,6 +140,24 @@ def test_small_talk_has_nothing_to_look_up(text, expected):
     assert bool(SMALL_TALK.fullmatch(text)) is expected
 
 
+def test_a_site_is_searchable_by_its_titles_while_it_is_still_being_embedded(library):
+    steps, pages = [], [("泳池", "水深 120 公分"), ("停車", "免費"), ("早餐", "六點半")]
+    sites = library.build()
+    emb = sites._active_embedding()
+    final = sites._build(pages, emb, None, lambda partial: steps.append((partial, list(library.embedder.embedded))))
+    first, embedded = steps[0]
+    assert embedded == ["泳池", "停車", "早餐"], "only the titles so far"
+    assert first.texts == final.texts and len(first.vectors) == 3
+    sites._sites[HOST], sites._due[HOST] = first, float("inf")
+    assert "120" in _ask(sites, "泳池多深").sources[0].content
+
+
+def test_a_site_not_read_yet_is_not_an_answer_of_nothing(library):
+    sites = library.build()
+    sites._due[HOST] = float("inf")
+    assert _ask(sites, "泳池多深").status == "unavailable"
+
+
 def test_a_restart_uses_the_copy_on_disk_and_embeds_only_what_changed(library):
     _ask(library.build(), "")
     _wait()
@@ -172,7 +191,9 @@ def test_a_repeated_passage_leaves_room_for_another(library):
 def test_a_closure_counts_only_on_its_days_and_for_its_subject():
     notice = "自 2026/12/1 起至 2027/01/25戶外泳池區將進行設備保養，期間不開放使用"
     texts = [f"泳池\n{notice}", f"設施\n{notice}"]
-    assert closure_today("泳池幾點開", texts, date(2026, 12, 29)) == ("2027-01-25", notice)
+    assert closure_today("泳池幾點開", texts, date(2026, 12, 29)) == ("泳池", "2027-01-25")
+    open_too = [f"設施\n{notice}，室內三溫暖正常開放"]
+    assert closure_today("有三溫暖嗎", open_too, date(2026, 12, 29)) is None
     assert closure_today("泳池幾點開", texts, date(2027, 1, 26)) is None
     assert closure_today("早餐幾點開始", texts, date(2026, 12, 29)) is None
     assert closure_today("泳池", ["泳池優惠 2026/12/1 至 2027/01/25"], date(2026, 12, 29)) is None
@@ -187,7 +208,21 @@ def test_a_domain_never_becomes_another_path(library):
 
 @pytest.mark.parametrize("foreign, word", [(False, "不開放"), (True, "CLOSED")])
 def test_the_note_beside_the_question_never_changes_the_question(foreign, word):
-    asked = with_reference_rule("泳池幾點開", "2026-12-29", ("2027-01-25", "泳池維護"), foreign=foreign)
+    asked = with_reference_rule("泳池幾點開", "2026-12-29", ("泳池", "2027-01-25"), foreign=foreign)
     assert str(asked) == "泳池幾點開"
     assert word in asked.request_instructions and "2027-01-25" in asked.request_instructions
     assert word not in with_reference_rule("泳池幾點開", "2026-12-29", foreign=foreign).request_instructions
+
+
+@pytest.mark.parametrize("rule, path, matches", [
+    ("/admin", "/admin/x", True), ("/admin", "/a", False), ("/*/print", "/pool/print/1", True),
+    ("/*.pdf$", "/a.pdf", True), ("/*.pdf$", "/a.pdf?x", False), ("/a$", "/a", True), ("/a$", "/ab", False),
+    ("/ab*b$", "/ab", False), ("/a*", "/a", True), ("*", "/x", True)])
+def test_robots_wildcards(rule, path, matches):
+    assert site._rule_matches(rule, path) is matches
+
+
+def test_a_hostile_robots_rule_costs_no_time():
+    started = time.monotonic()
+    assert not site._disallowed("User-agent: *\nDisallow: /" + "*a" * 20_000 + "$")("/" + "a" * 2_000 + "!")
+    assert time.monotonic() - started < 1

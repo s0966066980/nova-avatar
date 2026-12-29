@@ -39,8 +39,10 @@ REFRESH_SECONDS = 6 * 3600
 RETRY_SECONDS = 60
 MAX_TITLE_CHARS = 80
 MAX_PAGE_CHARS = 20_000
+MAX_ROBOTS_CHARS = 100_000
 # Passages are embedded one at a time with a pause, so a visitor's question gets its turn.
 EMBED_PAUSE_SECONDS = 0.1
+PUBLISH_EVERY = 25
 _NOT_A_PAGE = re.compile(r"\.(?:jpe?g|png|gif|svg|webp|ico|css|js|pdf|zip|mp[34]|docx?|xlsx?)$", re.I)
 
 
@@ -93,11 +95,29 @@ class _Page(PageText):
         return [line for line in (" ".join(part.split()) for part in self.parts) if line]
 
 
+def _rule_matches(rule: str, path: str) -> bool:
+    """``*`` and a closing ``$`` as robots.txt means them; no regex, because the site writes the rule."""
+    ends = rule.endswith("$")
+    first, *rest = rule.removesuffix("$").split("*")
+    if not path.startswith(first):
+        return False
+    if not rest:
+        return not ends or path == first
+    at = len(first)
+    for piece in rest[:-1]:
+        found = path.find(piece, at)
+        if found < 0:
+            return False
+        at = found + len(piece)
+    last = rest[-1]
+    return len(path) - len(last) >= at and path.endswith(last) if ends else path.find(last, at) >= 0
+
+
 def _disallowed(robots: str) -> Callable[[str], bool]:
     """The ``User-agent: *`` rules; ``urllib.robotparser`` does not know ``*`` inside a path."""
-    rules: list[tuple[int, bool, re.Pattern]] = []
+    rules: list[tuple[int, bool, str]] = []
     applies = in_agents = False
-    for line in robots.splitlines():
+    for line in robots[:MAX_ROBOTS_CHARS].splitlines():
         key, _, value = line.split("#")[0].partition(":")
         key, value = key.strip().lower(), value.strip()
         if key == "user-agent":
@@ -106,11 +126,10 @@ def _disallowed(robots: str) -> Callable[[str], bool]:
             continue
         in_agents = False
         if applies and value and key in ("allow", "disallow"):
-            pattern = re.escape(value).replace(r"\*", ".*").replace(r"\$", "$")
-            rules.append((len(value), key == "allow", re.compile(pattern)))
+            rules.append((len(value), key == "allow", value))
 
     def check(path: str) -> bool:
-        matched = [rule[:2] for rule in rules if rule[2].match(path)]
+        matched = [rule[:2] for rule in rules if _rule_matches(rule[2], path)]
         return bool(matched) and not max(matched)[1]
 
     return check
@@ -219,7 +238,9 @@ class SiteLibrary:
             return Retrieval(status="empty")
         sites = [site for domain in request.site_domains if (site := self._site(domain, emb))]
         question = request.question.strip()[:2000]
-        if not question or not sites:
+        if question and not sites:
+            return Retrieval(status="unavailable")  # still being read: not the same as knowing nothing
+        if not question:
             return Retrieval(status="empty")
         threshold = self._config.threshold_for(emb.model_id)
         confident = MODEL_CONFIDENT_SCORES.get(emb.model_id, 0)
@@ -271,8 +292,15 @@ class SiteLibrary:
 
     def _refresh(self, domain: str, emb: ActiveEmbeddingConfig) -> None:
         started, site = time.monotonic(), None
+        known = self._sites.get(domain)
+
+        def publish(partial: _Site) -> None:
+            with self._lock:
+                self._sites[domain] = partial
+
         try:
-            site = self._build(asyncio.run(self._read(domain)), emb, self._sites.get(domain))
+            usable = known is not None and known.model_id == emb.model_id
+            site = self._build(asyncio.run(self._read(domain)), emb, known, None if usable else publish)
             if site is None:
                 logger.warning("Official site %s has no readable page", domain)
             else:
@@ -288,29 +316,48 @@ class SiteLibrary:
             self._due[domain] = time.monotonic() + (REFRESH_SECONDS if site else RETRY_SECONDS)
             self._reading.discard(domain)
 
-    def _build(self, pages: list[tuple[str, str]], emb: ActiveEmbeddingConfig,
-               known: _Site | None) -> _Site | None:
+    def _build(self, pages: list[tuple[str, str]], emb: ActiveEmbeddingConfig, known: _Site | None,
+               publish: Callable[[_Site], None] | None = None) -> _Site | None:
+        """Embed the pages. ``publish`` gets the site while that takes minutes, for a first start:
+        a passage not embedded yet is found by its page's title, which takes seconds.
+        """
         vectors = (dict(zip(known.texts, known.vectors))
                    if known is not None and known.model_id == emb.model_id else {})
         size = min(max_chars_for_context(emb.context_size), MAX_CHUNK_CHARS) - MAX_TITLE_CHARS - 1
         embedder = self._embedder.text_embedder(emb)
         seen: set[str] = set()
-        found: list[tuple[str, str, np.ndarray]] = []
+        found: list[tuple[str, str]] = []
         for title, text in pages:
             for chunk in split_document(text, meta={}, max_chars=size):
                 if chunk.content in seen:
                     continue  # terms repeated under several pages
                 seen.add(chunk.content)
                 # The title says what a passage from the middle of a page is about.
-                passage = f"{title}\n{chunk.content}"
-                if passage not in vectors:
-                    vectors[passage] = _unit(embedder.run(text=passage)["embedding"])
-                    time.sleep(EMBED_PAUSE_SECONDS)
-                found.append((title, passage, vectors[passage]))
+                found.append((title, f"{title}\n{chunk.content}"))
         if not found:
             return None
-        names, texts, embedded = zip(*found)
-        return _Site(emb.model_id, list(names), list(texts), np.stack(embedded))
+
+        def embed(text: str) -> np.ndarray:
+            vector = _unit(embedder.run(text=text)["embedding"])
+            time.sleep(EMBED_PAUSE_SECONDS)
+            return vector
+
+        titles: dict[str, np.ndarray] = {}
+
+        def site() -> _Site:
+            return _Site(emb.model_id, [title for title, _ in found], [passage for _, passage in found],
+                         np.stack([vectors[passage] if passage in vectors else titles[title]
+                                   for title, passage in found]))
+
+        missing = [passage for _, passage in found if passage not in vectors]
+        if publish and missing:
+            titles = {title: embed(title) for title in dict.fromkeys(title for title, _ in found)}
+            publish(site())
+        for count, passage in enumerate(missing, start=1):
+            vectors[passage] = embed(passage)
+            if publish and count % PUBLISH_EVERY == 0:
+                publish(site())
+        return site()
 
 
 def _unit(vector: list[float]) -> np.ndarray:
