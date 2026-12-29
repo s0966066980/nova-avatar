@@ -10,15 +10,17 @@ import sys
 from typing import Any
 
 
-def _header(headers: Any, name: str) -> str:
+def _headers(headers: Any, name: str) -> list[str]:
     if not headers:
-        return ""
+        return []
     target = name.lower()
     if hasattr(headers, "items"):
-        for key, value in headers.items():
-            if str(key).lower() == target:
-                return str(value or "").strip()
-    return ""
+        return [
+            str(value or "").strip()
+            for key, value in headers.items()
+            if str(key).lower() == target
+        ]
+    return []
 
 
 def is_loopback_ip(raw: str | None) -> bool:
@@ -43,13 +45,12 @@ def is_loopback_ip(raw: str | None) -> bool:
 
 def is_loopback_request(request: Any) -> bool:
     remote = getattr(request, "remote", None)
-    if remote is not None and not is_loopback_ip(str(remote)):
+    if remote is None or not is_loopback_ip(str(remote)):
         return False
-    forwarded_for = _header(getattr(request, "headers", None), "X-Forwarded-For")
-    if forwarded_for:
-        first_hop = forwarded_for.split(",", 1)[0].strip()
-        if first_hop and not is_loopback_ip(first_hop):
-            return False
+    for forwarded_for in _headers(getattr(request, "headers", None), "X-Forwarded-For"):
+        for hop in (item.strip() for item in forwarded_for.split(",")):
+            if not hop or not is_loopback_ip(hop):
+                return False
     return True
 
 

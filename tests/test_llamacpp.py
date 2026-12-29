@@ -132,6 +132,28 @@ class ModelDiscoveryTests(unittest.TestCase):
             ):
                 self.assertEqual(len(list_gguf_models(str(model.parent))), 1)
 
+    def test_resolve_gguf_rejects_paths_and_symlinks_outside_model_dirs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            model_dir = root / "llama"
+            model_dir.mkdir()
+            outside = root / "outside.gguf"
+            outside.write_bytes(b"GGUF")
+            escaped_link = model_dir / "escape.gguf"
+            escaped_link.symlink_to(outside)
+            allowed = model_dir / "valid.gguf"
+            allowed.write_bytes(b"GGUF")
+
+            with patch("src.llm.llamacpp.get_project_root", return_value=root), patch(
+                "src.llm.llamacpp.Path.home", return_value=root / "home"
+            ):
+                self.assertIsNone(resolve_gguf(str(outside)))
+                self.assertIsNone(resolve_gguf(str(model_dir / "../outside.gguf")))
+                self.assertIsNone(resolve_gguf("escape"))
+                self.assertIsNone(resolve_gguf(str(escaped_link)))
+                self.assertEqual(resolve_gguf(str(allowed)), allowed.resolve())
+                self.assertEqual(resolve_gguf(str(outside), extra_dir=str(root)), outside.resolve())
+
 
 class GpuLayerPlanningTests(unittest.TestCase):
     def test_jetson_queries_cuda_when_smi_memory_is_unsupported(self):
@@ -277,6 +299,53 @@ def test_rotate_log_shifts_oversized_files_and_keeps_three_generations(tmp_path,
     assert (tmp_path / "llama-server.log.2").read_bytes() == b"third-00000"
     assert (tmp_path / "llama-server.log.3").read_bytes() == b"second-0000"
     assert not (tmp_path / "llama-server.log.4").exists()
+
+
+def test_ensure_server_closes_log_file_in_parent_process(tmp_path, monkeypatch):
+    import src.llm.llamacpp as llamacpp
+
+    model = tmp_path / "llama" / "test.gguf"
+    model.parent.mkdir()
+    model.write_bytes(b"GGUF")
+    binary = tmp_path / "llama-server"
+    binary.write_text("#!/bin/sh\n")
+    binary.chmod(0o755)
+
+    opened_files = []
+    real_open = Path.open
+
+    def tracking_open(self, mode="r", *args, **kwargs):
+        handle = real_open(self, mode, *args, **kwargs)
+        if self.name == "llama-server.log" and "a" in mode:
+            opened_files.append(handle)
+        return handle
+
+    class FakeProc:
+        def poll(self):
+            return None
+
+        def terminate(self):
+            pass
+
+        def wait(self, timeout=None):
+            return 0
+
+    monkeypatch.setattr(llamacpp, "get_project_root", lambda: tmp_path)
+    monkeypatch.setattr(llamacpp, "find_llama_server", lambda: binary)
+    monkeypatch.setattr(llamacpp, "server_status", lambda *a, **kw: {"running": False, "owned": False})
+    monkeypatch.setattr(llamacpp, "has_cuda_backend", lambda *a, **kw: False)
+    monkeypatch.setattr(llamacpp, "_wait_until_ready", lambda *a, **kw: None)
+    monkeypatch.setattr(llamacpp, "build_server_env", lambda *a, **kw: {})
+    monkeypatch.setattr(llamacpp.subprocess, "Popen", lambda *a, **kw: FakeProc())
+    monkeypatch.setattr(Path, "open", tracking_open)
+    monkeypatch.setattr(llamacpp, "_server_proc", None)
+    monkeypatch.setattr(llamacpp, "_loaded_model", "")
+
+    url = llamacpp.ensure_server(model.stem, extra_dir=str(model.parent))
+    assert url == "http://127.0.0.1:8080/v1"
+    assert len(opened_files) == 1
+    assert opened_files[0].closed is True
+    assert not hasattr(llamacpp, "_has_cuda")
 
 
 if __name__ == "__main__":

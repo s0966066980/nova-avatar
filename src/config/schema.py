@@ -186,7 +186,7 @@ class AssistantProfileConfig:
 @dataclass
 class LLMConfig:
     """LLM 配置"""
-    api_key: str = ""
+    api_key: str = field(default="", repr=False)
     base_url: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"
     model: str = "qwen-plus"
     # ollama | llamacpp | openai

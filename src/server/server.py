@@ -145,6 +145,32 @@ def _build_asset_handler(assets_dir: Path):
     return serve_asset
 
 
+def _allowed_cors_origins() -> dict[str, aiohttp_cors.ResourceOptions]:
+    """Build explicit loopback/local-dev CORS origins without wildcard+credentials."""
+    ports = {3000, 8010}
+    cfg = state.config
+    app_cfg = getattr(cfg, "app", None) if cfg is not None else None
+    if app_cfg is not None:
+        listenport = getattr(app_cfg, "listenport", None)
+        if isinstance(listenport, int) and not isinstance(listenport, bool) and listenport > 0:
+            ports.add(listenport)
+        web_cfg = getattr(app_cfg, "web", None)
+        web_port = web_cfg.get("port") if isinstance(web_cfg, dict) else getattr(web_cfg, "port", None)
+        if isinstance(web_port, int) and not isinstance(web_port, bool) and web_port > 0:
+            ports.add(web_port)
+    opts = aiohttp_cors.ResourceOptions(
+        allow_credentials=True,
+        expose_headers="*",
+        allow_headers="*",
+    )
+    return {
+        f"{scheme}://{host}:{port}": opts
+        for port in sorted(ports)
+        for scheme in ("http", "https")
+        for host in ("localhost", "127.0.0.1")
+    }
+
+
 def create_app():
     """建立並配置 aiohttp 應用"""
     # 單獨設定較大的請求體上限，方便上傳音影片
@@ -300,14 +326,8 @@ def create_app():
         app.router.add_get("/assets/{filename:.+}", _build_asset_handler(assets_dir))
     app.router.add_static("/", path=frontend)
     
-    # 寬鬆 CORS 方便本地除錯和跨域訪問
-    cors = aiohttp_cors.setup(app, defaults={
-        "*": aiohttp_cors.ResourceOptions(
-            allow_credentials=True,
-            expose_headers="*",
-            allow_headers="*",
-        )
-    })
+    # 僅允許本地開發來源攜帶憑證存取，避免萬用字元反射任意外部 Origin
+    cors = aiohttp_cors.setup(app, defaults=_allowed_cors_origins())
     
     for route in list(app.router.routes()):
         cors.add(route)
