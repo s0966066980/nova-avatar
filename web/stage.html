@@ -427,6 +427,15 @@ See LICENSE and NOTICE.
     border:0; background:rgba(255,255,255,.07); border-radius:14px; padding:12px; margin:0 0 8px;
   }
   .stage[data-board-style="cue"] .float-board .item-number{border-radius:999px}
+  .board-open-btn{
+    position:absolute; z-index:5; display:inline-flex; align-items:center; gap:6px;
+    padding:7px 12px; border-radius:999px; border:1px solid rgba(255,255,255,.22);
+    background:rgba(10,16,24,.78); color:var(--ink); font:600 12px/1 var(--font);
+    backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); cursor:pointer;
+    box-shadow:0 8px 24px rgba(0,0,0,.35);
+  }
+  .board-open-btn:focus-visible{outline:2px solid var(--hear); outline-offset:2px}
+  .board-open-btn[hidden]{display:none}
 
   @media (max-width:520px){
     .stage{border-radius:0; height:100vh; max-width:100vw}
@@ -512,6 +521,10 @@ See LICENSE and NOTICE.
         <ol class="board-list" id="boardList"></ol>
       </div>
     </section>
+    <button class="board-open-btn" id="openBoard" type="button" hidden aria-label="展開看板">
+      <span class="stage-board-open-icon" id="openBoardIcon" aria-hidden="true">▣</span>
+      <span id="openBoardLabel">展開看板</span>
+    </button>
 
     <div id="conversationComposer"></div>
     <div class="proximity-lang-modal" id="proximityLangModal" hidden role="dialog" aria-modal="false" aria-label="Language">
@@ -551,8 +564,9 @@ import { configureReplyPlayout } from '/src/replyPlayout.js';
 import { downloadMedia } from '/src/mediaDownload.js';
 import { newClientId, releaseSession, avatarIsReady } from '/src/sessionTransport.js';
 const stageClientId = newClientId('stage');
-let stageGeneration = 0, stageRelease = Promise.resolve(), stageRetry = null, connectingPromise = null;
+let stageGeneration = 0, stageRelease = Promise.resolve(), stageRetry = null, connectingPromise = null, stageOccupied = false;
 import {
+  boardReopenPresentation,
   placeStageCaption,
   previewScale,
   STAGE_CAPTION_RATIO,
@@ -573,7 +587,8 @@ import {
         veilBtn=$('veilBtn');
   const board=$('board'), boardList=$('boardList'), boardKicker=$('boardKicker'),
         boardBadge=$('boardBadge'), captions=$('captions'), micWrap=$('micWrap'),
-        hideBoardBtn=$('hideBoard'),
+        hideBoardBtn=$('hideBoard'), openBoardBtn=$('openBoard'),
+        openBoardIcon=$('openBoardIcon'), openBoardLabel=$('openBoardLabel'),
         boardTitle=$('boardTitle'), boardSource=$('boardSource');
 
   // ── 連線狀態 ────────────────────────────────
@@ -633,6 +648,8 @@ import {
     mic.setAttribute('aria-label', t('收音'));
     board.setAttribute('aria-label', t('回答看板'));
     hideBoardBtn.setAttribute('aria-label', t('關閉看板'));
+    if(openBoardBtn) openBoardBtn.setAttribute('aria-label', t('展開看板'));
+    if(openBoardLabel) openBoardLabel.textContent=t('展開看板');
     $('boardLabel').textContent=t('回答看板');
     if(audioUnlock) audioUnlock.textContent=t('點擊開啟聲音');
     if(recommendedPrompts) recommendedPrompts.setAttribute('aria-label', t('推薦提問'));
@@ -748,6 +765,16 @@ import {
     const hasItems=shown.items.length>0;
     const show=hasItems && !liveBoard.hidden;
     board.hidden=!show;
+    if(openBoardBtn){
+      const showReopen=liveBoard.items.length>0 && liveBoard.hidden;
+      openBoardBtn.hidden=!showReopen;
+      if(showReopen){
+        const presentation=boardReopenPresentation(boardOpenLayout.x, boardOpenLayout.y);
+        openBoardBtn.dataset.edge=presentation.edge;
+        Object.assign(openBoardBtn.style, presentation.style);
+        if(openBoardIcon) openBoardIcon.textContent=presentation.icon;
+      }
+    }
     if(!hasItems) return;
     const scale=previewScale(stage.clientWidth, stage.clientHeight);
     const box=placeStageBoard({
@@ -1229,7 +1256,7 @@ import {
       const v = VISUAL[ev.state];
       if(v) setVisual(v);
       if(ev.state === 'listening'){ speaking = false; }
-      if(ev.state === 'hearing'){ hideProximityLangModal(); }
+      if(ev.state === 'speech_detected'){ hideProximityLangModal(); }
       refreshAffordance();
       return;
     }
@@ -1314,13 +1341,14 @@ import {
   }
 
   function scheduleStageReconnect(){
-    if(stageRetry) return;
+    if(stageRetry || stageOccupied) return;
     setCapture(false);
     stageRetry = setTimeout(async () => {
       stageRetry = null;
+      if(stageOccupied) return;
       if(!(await avatarIsReady())) { scheduleStageReconnect(); return; }
       await connect();
-      if(!pc) scheduleStageReconnect();
+      if(!pc && !stageOccupied) scheduleStageReconnect();
     }, 1000);
   }
 
@@ -1429,6 +1457,7 @@ import {
         }catch(_){}
         if(res.status === 409 && code === 'stage_occupied'){
           teardown({release:false});
+          stageOccupied = true;
           showVeil('舞台使用中', m, {btn:'接管此舞台', onBtn:() => connect({takeover:true})});
           return;
         }
@@ -1460,13 +1489,17 @@ import {
 
   function teardown({release=true}={}){
     stageGeneration++;
+    stageOccupied = false;
     if(stageRetry) clearTimeout(stageRetry);
     stageRetry = null;
     if(sessionId && release) stageRelease = releaseSession(sessionId, stageClientId);
     sessionId = 0;
     composerState.connected=false;
     live = false; speaking = false; holding = false; interruptedPress = false; lastSeq = 0;
-    languageSwitching=false; languageSelect.disabled=false; languageStatus.textContent='';
+    displayedBoardReceipts.clear();
+    languageSwitching=false; languageSelect.disabled=false;
+    if(languageBtn) languageBtn.disabled=false;
+    languageStatus.textContent='';
     clearReply();
     if(chan){ chan.onopen=null; chan.onmessage=null; chan.onclose=null; chan.onerror=null; try{chan.close();}catch(_){} }
     chan = null;
@@ -1495,7 +1528,14 @@ import {
     try{
       const stream=await microphoneRequest;
       if(peer !== pc){stream.getTracks().forEach(track=>track.stop());return;}
-      const sender=peer.getTransceivers().find(item=>item.receiver.track.kind === 'audio')?.sender;
+      const transceiver=peer.getTransceivers().find(item=>item.receiver.track.kind === 'audio');
+      if(transceiver && (transceiver.direction === 'recvonly' || transceiver.currentDirection === 'recvonly')){
+        stream.getTracks().forEach(track=>track.stop());
+        microphoneRequest=null;
+        await connect();
+        return;
+      }
+      const sender=transceiver?.sender;
       if(!sender){stream.getTracks().forEach(track=>track.stop());throw new Error('Audio sender unavailable');}
       await sender.replaceTrack(stream.getAudioTracks()[0]);
       micStream=stream; autoPaused=false;
@@ -1659,6 +1699,7 @@ import {
   addEventListener('resize', applyBoardLayout);
   if(window.ResizeObserver){const overlayObserver=new ResizeObserver(applyBoardLayout);overlayObserver.observe(stage);overlayObserver.observe(captions);}
   hideBoardBtn?.addEventListener('click', () => { liveBoard.hidden=true; applyBoardLayout(); });
+  openBoardBtn?.addEventListener('click', () => { liveBoard.hidden=false; applyBoardLayout(); });
   setMode();
   applyBoardLayout();
   if(typeof document.addEventListener === 'function' && typeof window.RTCPeerConnection === 'function'){

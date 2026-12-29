@@ -287,6 +287,8 @@ See LICENSE and NOTICE.
                     @click="handleVoiceButtonClick"
                     @touchstart.prevent="handleVoiceButtonPress"
                     @touchend="handleVoiceButtonRelease"
+                    @mouseleave="handleVoiceButtonRelease"
+                    @touchcancel="handleVoiceButtonRelease"
                   >
                     <i class="bi bi-mic-fill"></i>
                     <span id="voicePushText">{{ voiceButtonLabel }}</span>
@@ -1040,6 +1042,7 @@ const {
   clientId,
   startPlay,
   stopPlay,
+  cleanup: cleanupWebRTC,
   resumePlayback,
   setCaptureEnabled,
   getCaptureRequested,
@@ -1056,7 +1059,17 @@ const {
   },
   onConnectionState: (state) => {
     if (state === 'connected') connectionStatus.value = 'connected'
-    if (state === 'failed') connectionStatus.value = 'disconnected'
+    if (state === 'failed') {
+      connectionStatus.value = 'disconnected'
+      isRecording.value = false
+      isThinking.value = false
+      composerCaptureBefore = null
+    }
+    if (state === 'closed') {
+      isRecording.value = false
+      isThinking.value = false
+      composerCaptureBefore = null
+    }
     if (state === 'preparing' || state === 'reconnecting') {
       connectionStatus.value = 'connecting'
       voiceState.value = 'reconnecting'
@@ -1286,6 +1299,10 @@ const handleStopConnection = () => {
   sessionId.value = 0
   voiceState.value = 'disconnected'
   isRecordingVoice.value = false
+  isRecording.value = false
+  isThinking.value = false
+  composerCaptureBefore = null
+  assistantStreamState.clear()
   connectionStatus.value = 'disconnected'
   showNotification(t('notifications.disconnected'), 'info')
 }
@@ -1486,14 +1503,10 @@ watch(handsFreeTalk, (enabled) => {
   if (isConnected.value) setCaptureEnabled(false)
 })
 
-onUnmounted(() => {
-  stopPlay()
-  videoResizeObserver?.disconnect()
-})
-
 // 清空對話歷史
 const resetChatMessages = () => {
   chatMessages.value = []
+  assistantStreamState.clear()
   Object.keys(ragByTurn).forEach(key => delete ragByTurn[key])
 }
 
@@ -1549,15 +1562,17 @@ const stopBackendReadinessPolling = () => {
 }
 
 let settingsPrefetchTimer = null
+let settingsPrefetchIdleId = null
 
 const scheduleSettingsPrefetch = () => {
-  if (settingsOpened.value || settingsPrefetchTimer) return
+  if (settingsOpened.value || settingsPrefetchTimer || settingsPrefetchIdleId !== null) return
   const prefetch = () => {
     settingsPrefetchTimer = null
+    settingsPrefetchIdleId = null
     void loadSettingsPanelChunk().catch(() => {})
   }
   if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
-    window.requestIdleCallback(prefetch, { timeout: 2500 })
+    settingsPrefetchIdleId = window.requestIdleCallback(prefetch, { timeout: 2500 })
   } else {
     settingsPrefetchTimer = setTimeout(prefetch, 1500)
   }
@@ -1626,6 +1641,24 @@ onMounted(async () => {
   // 載入語言設定
   loadLocale()
 
+  // 載入已保存的控制台設定，避免開啟設定頁時覆寫為預設值
+  const savedSettings = readMigratedStorage(
+    localStorage,
+    STORAGE_KEYS.settings,
+    LEGACY_STORAGE_KEYS.settings
+  )
+  if (savedSettings) {
+    try {
+      const parsed = JSON.parse(savedSettings)
+      if (parsed && typeof parsed === 'object') {
+        appSettings.value = { ...appSettings.value, ...parsed }
+        if (parsed.videoSize !== undefined) updateVideoSize(appSettings.value.videoSize)
+      }
+    } catch (e) {
+      console.error('Failed to parse saved settings:', e)
+    }
+  }
+
   // 應用初始主題
   const savedSample = readMigratedStorage(
     localStorage,
@@ -1641,9 +1674,19 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  consoleSessionStarted = false
+  cleanupWebRTC()
+  assistantStreamState.clear()
   document.removeEventListener('click', handleToolsOutsideClick)
   document.removeEventListener('keydown', handleToolsKeydown)
-  if (settingsPrefetchTimer) clearTimeout(settingsPrefetchTimer)
+  if (settingsPrefetchTimer) {
+    clearTimeout(settingsPrefetchTimer)
+    settingsPrefetchTimer = null
+  }
+  if (settingsPrefetchIdleId !== null) {
+    window.cancelIdleCallback?.(settingsPrefetchIdleId)
+    settingsPrefetchIdleId = null
+  }
   stopBackendReadinessPolling()
   videoResizeObserver?.disconnect()
 })
