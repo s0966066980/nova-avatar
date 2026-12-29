@@ -84,6 +84,7 @@ AREA_BY_FILE = {
     "test_skill_update.py": "governance",
     "test_speech_timing.py": "conversation",
     "test_ssl_certs.py": "runtime",
+    "test_stage_greeting_ai.py": "conversation",
     "test_stage_idle_reset.py": "conversation",
     "test_stage_takeover.py": "runtime",
     "test_tts_locale_router.py": "speech",
