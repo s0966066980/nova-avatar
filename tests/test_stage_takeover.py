@@ -14,7 +14,7 @@ from aiohttp.test_utils import TestClient, TestServer
 from src.config.loader import load_yaml_config
 from src.config.schema import Config
 from src.server import conversations
-from src.server.routes import attachments, audio, chat, video, webrtc
+from src.server.routes import attachments, chat, video, webrtc
 from src.server.state import state
 from src.server.voice_session import VoiceTurnSession
 
@@ -245,9 +245,6 @@ def test_session_routes_enforce_client_id_while_preserving_console_stage_control
         avatar = SimpleNamespace(
             config=deepcopy(config),
             flush_talk=Mock(),
-            is_speaking=Mock(return_value=False),
-            put_audio_file=Mock(),
-            set_custom_state=Mock(),
             recording=False,
             width=540,
             height=960,
@@ -267,11 +264,8 @@ def test_session_routes_enforce_client_id_while_preserving_console_stage_control
 
         app = web.Application()
         app.router.add_post("/human", chat.human)
-        app.router.add_post("/humanaudio", audio.humanaudio)
-        app.router.add_post("/set_audiotype", video.set_audiotype)
         app.router.add_post("/record", video.record)
         app.router.add_post("/interrupt_talk", chat.interrupt_talk)
-        app.router.add_post("/is_speaking", chat.is_speaking)
         app.router.add_post("/clear_history", chat.clear_history)
         app.router.add_post("/api/sessions/release", webrtc.release_session)
         app.router.add_post(r"/api/conversations/{sessionid:\d+}", conversations.update_conversation)
@@ -284,9 +278,7 @@ def test_session_routes_enforce_client_id_while_preserving_console_stage_control
                 for path, body in [
                     ("/human", {"sessionid": 101, "type": "chat", "text": "hi"}),
                     ("/interrupt_talk", {"sessionid": 101}),
-                    ("/is_speaking", {"sessionid": 101}),
                     ("/clear_history", {"sessionid": 101}),
-                    ("/set_audiotype", {"sessionid": 101, "audiotype": 1, "reinit": False}),
                     ("/record", {"sessionid": 101, "type": "start_record"}),
                     ("/api/sessions/release", {"sessionid": 101}),
                 ]:
@@ -296,29 +288,6 @@ def test_session_routes_enforce_client_id_while_preserving_console_stage_control
                     assert wrong.status == 403, path
                     wrong_header = await client.post(path, json=body, headers={"X-Client-Id": "intruder"})
                     assert wrong_header.status == 403, path
-
-                # Multipart /humanaudio enforces client_id as well.
-                from aiohttp import FormData
-
-                def _audio_form(cid=None):
-                    form = FormData()
-                    form.add_field("sessionid", "101")
-                    if cid is not None:
-                        form.add_field("client_id", cid)
-                    form.add_field("file", b"RIFF", filename="clip.wav", content_type="audio/wav")
-                    return form
-
-                assert (await client.post("/humanaudio", data=_audio_form())).status == 403
-                assert (
-                    await client.post("/humanaudio", data=_audio_form("intruder"))
-                ).status == 403
-                assert (
-                    await client.post(
-                        "/humanaudio",
-                        data=_audio_form(),
-                        headers={"X-Client-Id": "stage-owner"},
-                    )
-                ).status == 200
 
                 # Matching client_id via header, query, or JSON body succeeds.
                 ok_body = await client.post(
@@ -343,11 +312,6 @@ def test_session_routes_enforce_client_id_while_preserving_console_stage_control
                     headers={"X-Client-Id": "stage-owner"},
                 )
                 assert ok_record.status == 200
-                ok_audiotype = await client.post(
-                    "/set_audiotype",
-                    json={"sessionid": 101, "audiotype": 1, "reinit": False, "client_id": "stage-owner"},
-                )
-                assert ok_audiotype.status == 200
 
                 # 2. Attachment routes enforce client_id.
                 assert (await client.get("/api/conversations/101/attachments")).status == 403

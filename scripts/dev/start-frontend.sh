@@ -23,6 +23,9 @@ PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 FRONTEND_DIR="$PROJECT_ROOT/web"
 # 配置檔案
 CONFIG_FILE="${1:-config/config.yaml}"
+if [[ "$CONFIG_FILE" != /* ]]; then
+    CONFIG_FILE="$PROJECT_ROOT/$CONFIG_FILE"
+fi
 
 echo -e "${BLUE}========================================${NC}"
 echo -e "${BLUE}🚀 Nova Avatar - 前端服務啟動${NC}"
@@ -56,7 +59,7 @@ check_config() {
 # 檢查 uv 環境（如果存在）
 show_uv_env() {
     if command -v uv &> /dev/null; then
-        if [ -d ".venv" ]; then
+        if [ -d "$PROJECT_ROOT/.venv" ]; then
             PYTHON_VERSION=$(uv run python --version 2>/dev/null || echo "未知")
             echo -e "${GREEN}✓${NC} uv 虛擬環境: $PYTHON_VERSION"
         fi
@@ -117,7 +120,7 @@ check_and_kill_port() {
     echo -e "${BLUE}🔍 檢查埠 $port 是否被佔用...${NC}"
     
     # 查詢佔用埠的程式
-    local pid=$(lsof -ti:$port 2>/dev/null)
+    local pid=$(lsof -ti:"$port" -sTCP:LISTEN 2>/dev/null)
     
     if [ -n "$pid" ]; then
         echo -e "${YELLOW}⚠ 埠 $port 被程式 $pid 佔用${NC}"
@@ -142,7 +145,7 @@ check_and_kill_port() {
         fi
         
         # 再次檢查埠
-        local new_pid=$(lsof -ti:$port 2>/dev/null)
+        local new_pid=$(lsof -ti:"$port" -sTCP:LISTEN 2>/dev/null)
         if [ -n "$new_pid" ]; then
             echo -e "${RED}❌ 無法清理埠 $port，請手動處理${NC}"
             exit 1

@@ -244,11 +244,6 @@ def _engine_weights_ready(engine: str) -> tuple[bool, str]:
     return False, "未知引擎"
 
 
-def apply_engine_paths(config: Any, engine: str, avatar_id: str) -> None:
-    """為需要路徑的引擎寫入對應角色目錄（MuseTalk 不需額外覆寫路徑）。"""
-    del config, engine, avatar_id
-
-
 def resolve_preview_path(avatar_id: str) -> Optional[Path]:
     if not is_safe_avatar_id(avatar_id):
         return None

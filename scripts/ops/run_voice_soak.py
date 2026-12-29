@@ -384,6 +384,9 @@ class SoakPeer:
 
 
 async def synthesize_fixture(text: str, voice: str) -> np.ndarray:
+    from src.tts.edge_connection import configure_edge_endpoint
+
+    configure_edge_endpoint()
     encoded = bytearray()
     async for item in edge_tts.Communicate(text, voice).stream():
         if item.get("type") == "audio":

@@ -40,96 +40,6 @@ def _parse_camera_source(raw: str) -> int | str:
     return int(text) if text.isdigit() else text
 
 
-def _resolve_model_path(model_spec: str, models_dir: str) -> str:
-    candidate = Path(model_spec).expanduser()
-    if candidate.is_file() or "/" in model_spec or "\\" in model_spec:
-        return str(candidate)
-    if models_dir:
-        nested = Path(models_dir).expanduser() / model_spec
-        if nested.is_file():
-            return str(nested)
-    return model_spec
-
-
-def _to_numpy(value: Any) -> np.ndarray:
-    if hasattr(value, "cpu"):
-        value = value.cpu()
-    if hasattr(value, "numpy"):
-        return np.asarray(value.numpy())
-    return np.asarray(value)
-
-
-def extract_person_detections(
-    seg_result: Any,
-    depth_result: Any,
-    frame_shape: tuple[int, int],
-) -> list[dict[str, Any]]:
-    """Extract per-person median depth (meters), confidence, and bbox from YOLO results."""
-    import cv2
-
-    masks_obj = getattr(seg_result, "masks", None)
-    boxes_obj = getattr(seg_result, "boxes", None)
-    depth_obj = getattr(depth_result, "depth", None)
-    if masks_obj is None or boxes_obj is None or depth_obj is None:
-        return []
-
-    depth = _to_numpy(depth_obj.data).astype(np.float32, copy=False)
-    depth = np.squeeze(depth)
-    if depth.ndim != 2:
-        return []
-
-    h, w = frame_shape
-    if depth.shape != (h, w):
-        depth = cv2.resize(depth, (w, h))
-
-    masks = _to_numpy(masks_obj.data)
-    classes = _to_numpy(boxes_obj.cls).reshape(-1)
-    confidences = _to_numpy(boxes_obj.conf).reshape(-1)
-    xyxy_raw = getattr(boxes_obj, "xyxy", None)
-    xyxy = _to_numpy(xyxy_raw) if xyxy_raw is not None else None
-
-    detections: list[dict[str, Any]] = []
-    for idx, (mask, cls, conf) in enumerate(zip(masks, classes, confidences)):
-        if int(cls) != 0:
-            continue
-        if mask.shape != (h, w):
-            mask = cv2.resize(mask, (w, h), interpolation=cv2.INTER_NEAREST)
-        valid = depth[(mask > 0.5) & np.isfinite(depth) & (depth > 0)]
-        if valid.size < 10:
-            continue
-        distance = round(float(np.median(valid)), 3)
-        if xyxy is not None and idx < len(xyxy):
-            x1, y1, x2, y2 = [int(v) for v in xyxy[idx][:4]]
-        else:
-            ys, xs = np.where(mask > 0.5)
-            x1, y1, x2, y2 = (
-                (int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max()))
-                if xs.size
-                else (0, 0, w, h)
-            )
-        detections.append(
-            {
-                "distance_m": distance,
-                "confidence": round(float(conf), 3),
-                "bbox": [x1, y1, x2, y2],
-            }
-        )
-    return detections
-
-
-def compute_nearest_person_distance(
-    seg_result: Any,
-    depth_result: Any,
-    frame_shape: tuple[int, int],
-) -> tuple[int, float | None, float | None]:
-    """Compute nearest person median depth (meters) and confidence from YOLO results."""
-    detections = extract_person_detections(seg_result, depth_result, frame_shape)
-    if not detections:
-        return 0, None, None
-    nearest = min(detections, key=lambda item: item["distance_m"])
-    return len(detections), nearest["distance_m"], nearest["confidence"]
-
-
 def render_proximity_preview(
     frame: np.ndarray,
     detections: list[dict[str, Any]],
@@ -185,18 +95,6 @@ def _write_preview_jpeg(preview_path: str, canvas: np.ndarray) -> None:
     with os.fdopen(fd, "wb") as f:
         f.write(encoded.tobytes())
     os.replace(tmp_path, target)
-
-
-def _resolve_device(raw_device: str) -> int | str:
-    cleaned = str(raw_device or "auto").strip().lower() or "auto"
-    if cleaned != "auto":
-        return int(cleaned) if cleaned.isdigit() else raw_device
-    try:
-        import torch
-
-        return 0 if torch.cuda.is_available() else "cpu"
-    except Exception:
-        return "cpu"
 
 
 class _LatestFrameReader:

@@ -55,7 +55,7 @@ check_uv() {
 # 檢查 uv 虛擬環境
 setup_uv_env() {
     # 檢查 .venv 目錄是否存在
-    if [ ! -d ".venv" ]; then
+    if [ ! -d "$PROJECT_ROOT/.venv" ]; then
         echo -e "${RED}❌ 錯誤: 虛擬環境 '.venv' 不存在${NC}"
         echo -e "${YELLOW}請先執行: uv venv --python 3.10.19${NC}"
         exit 1
@@ -87,7 +87,7 @@ check_and_kill_port() {
     echo -e "${BLUE}🔍 檢查埠 $port 是否被佔用...${NC}"
     
     # 查詢佔用埠的程式
-    local pid=$(lsof -ti:$port 2>/dev/null)
+    local pid=$(lsof -ti:"$port" -sTCP:LISTEN 2>/dev/null)
     
     if [ -n "$pid" ]; then
         echo -e "${YELLOW}⚠ 埠 $port 被程式 $pid 佔用${NC}"
@@ -112,7 +112,7 @@ check_and_kill_port() {
         fi
         
         # 再次檢查埠
-        local new_pid=$(lsof -ti:$port 2>/dev/null)
+        local new_pid=$(lsof -ti:"$port" -sTCP:LISTEN 2>/dev/null)
         if [ -n "$new_pid" ]; then
             echo -e "${RED}❌ 無法清理埠 $port，請手動處理${NC}"
             exit 1

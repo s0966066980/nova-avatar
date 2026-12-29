@@ -163,7 +163,7 @@ BACKEND_PORT=$(read_backend_port "$CONFIG_FILE")
 clear_port() {
     local port=$1
     local pid
-    pid=$(lsof -ti:"$port" 2>/dev/null || true)
+    pid=$(lsof -ti:"$port" -sTCP:LISTEN 2>/dev/null || true)
     if [ -n "$pid" ]; then
         echo -e "${YELLOW}⚠ 清理埠 $port (PID $pid)${NC}"
         kill $pid 2>/dev/null || true
