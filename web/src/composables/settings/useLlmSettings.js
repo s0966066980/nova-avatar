@@ -202,32 +202,6 @@ function restoreDefaultRules() {
   rulesNotice.value = '已回填預設規則，請按儲存並套用。'
 }
 
-async function applyReplyRules() {
-  if (!rulesDirty.value) return rulesApplied
-  rulesSaving.value = true
-  rulesError.value = ''
-  rulesNotice.value = ''
-  try {
-    const data = await parseJson(await fetch('/api/llm/rules', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        expected_revision: rulesApplied.revision,
-        rules: { ...rulesDraft }
-      })
-    }))
-    Object.assign(rulesApplied, data.rules || {})
-    runtime.llm.reply_rules = { ...rulesApplied }
-    rulesNotice.value = '已套用，從下一輪生效。'
-    return data
-  } catch (error) {
-    rulesError.value = error.message
-    throw error
-  } finally {
-    rulesSaving.value = false
-  }
-}
-
 async function applyLlmBehavior() {
   rulesSaving.value = true
   rulesError.value = ''
@@ -479,7 +453,6 @@ export function useLlmSettings() {
     selectedSystemPrompt,
     selectedRestrictionPrompt,
     selectedAssistantName,
-    selectedOutputLocale,
     selectedEnforceOutputLocale,
     selectedForbiddenSelfNames,
     selectedResponseMaxChars,
@@ -487,20 +460,13 @@ export function useLlmSettings() {
     selectedSemanticWaitSeconds,
     rulesDraft,
     rulesApplied,
-    rulesDefaults,
-    rulesLimits,
-    rulesLoading,
     rulesSaving,
     rulesError,
-    rulesNotice,
     rulesDirty,
     loadReplyRules,
     restoreDefaultRules,
-    applyReplyRules,
     applyLlmBehavior,
     promptDirty,
-    responseLengthError,
-    boardItemsError,
     llmDirty,
     loadOllamaModels,
     applyLlmModel,

@@ -459,16 +459,10 @@ const settingsTabs = computed(() => [
 const currentPillar = computed(() => settingsTabs.value.find((tab) => tab.id === activeSettingsTab.value) || settingsTabs.value[0])
 
 const defaultSettings = {
-  useStun: false,
-  stunServer: 'stun:stun.miwifi.com:3478',
-  customStunServer: '',
-  autoRecord: false,
-  recordFormat: 'mp4',
   showDebugPanel: false,
   showTimestamp: true,
   theme: 'obsidian',
-  uiLanguage: 'zh-TW',
-  videoSize: 100
+  uiLanguage: 'zh-TW'
 }
 const normalizeThemeValue = (theme) => (
   theme === 'bento' || theme === 'white' || theme === 'light' ? 'bento' : 'obsidian'

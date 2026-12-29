@@ -116,7 +116,7 @@ const MAGPIETTS_VOICES_FALLBACK = {
   'ko-KR': MAGPIETTS_SPEAKERS_FALLBACK.map((s) => ({ ...s, locale: 'ko-KR' }))
 }
 
-export const LOCALE_VOICE_CONFIGS = [
+const LOCALE_VOICE_CONFIGS = [
   {
     code: 'zh-TW',
     label: '繁體中文',
@@ -308,14 +308,9 @@ const ttsDraft = reactive({
 })
 const applyingStt = ref(false)
 const applyingTts = ref(false)
-const speechError = ref('')
 const refreshingGoogleVoices = ref(false)
 const googleVoicesError = ref('')
 const applyingVad = ref(false)
-const comparingVad = ref(false)
-const vadError = ref('')
-const vadCompareError = ref('')
-const vadCompareResult = ref(null)
 
 const vadDirty = computed(() => {
   return (
@@ -430,7 +425,6 @@ const magpieOptionsByLocale = computed(() => Object.fromEntries(
 ))
 
 const edgeVoiceOptions = computed(() => edgeOptionsByLocale.value['zh-TW'])
-const edgeEnVoiceOptions = computed(() => edgeOptionsByLocale.value['en-US'])
 const googleZhVoiceOptions = computed(() => googleOptionsByLocale.value['zh-TW'])
 const googleEnVoiceOptions = computed(() => googleOptionsByLocale.value['en-US'])
 
@@ -529,10 +523,6 @@ watch(() => ttsDraft.type, (type) => {
     if (ttsDraft.locale_overrides?.[cfg.code]?.type) continue
     resetLocaleVoiceForEngine(cfg, type)
   }
-})
-
-const selectedVadEngine = computed(() => {
-  return vad.engines.find((item) => item.id === vadDraft.type) || null
 })
 
 export function applyVadSnapshot(data) {
@@ -715,7 +705,6 @@ async function previewLocaleVoice(locale) {
   const voiceId = String(ttsDraft[cfg.draftModelField] || ttsDraft[cfg.voiceField] || '').trim()
   if (!voiceId) return null
   previewingLocale.value = locale
-  speechError.value = ''
   try {
     const data = await parseJson(await fetch('/api/speech/tts', {
       method: 'POST',
@@ -735,30 +724,20 @@ async function previewLocaleVoice(locale) {
       await preview.play()
     }
     return data
-  } catch (error) {
-    speechError.value = error.message
-    throw error
   } finally {
     previewingLocale.value = ''
   }
 }
 
 async function loadSpeechSettings() {
-  speechError.value = ''
-  try {
-    const data = await parseJson(await fetch('/api/speech'))
-    applySpeechSnapshot(data)
-    await syncConversationVoiceDefaults()
-    return data
-  } catch (error) {
-    speechError.value = error.message
-    throw error
-  }
+  const data = await parseJson(await fetch('/api/speech'))
+  applySpeechSnapshot(data)
+  await syncConversationVoiceDefaults()
+  return data
 }
 
 async function applySttSettings() {
   applyingStt.value = true
-  speechError.value = ''
   try {
     const result = await parseDeferredJson(await fetch('/api/speech/stt', {
       method: 'POST',
@@ -771,9 +750,6 @@ async function applySttSettings() {
     }
     applySpeechSnapshot({ stt: data })
     return data
-  } catch (error) {
-    speechError.value = error.message
-    throw error
   } finally {
     applyingStt.value = false
   }
@@ -781,7 +757,6 @@ async function applySttSettings() {
 
 async function applyTtsSettings() {
   applyingTts.value = true
-  speechError.value = ''
   try {
     if (ttsDraft.type === 'edgetts' && String(ttsDraft.ref_file || '').startsWith('zh-TW-')) {
       ttsDraft.voice_zh_tw = ttsDraft.ref_file
@@ -830,50 +805,13 @@ async function applyTtsSettings() {
       await preview.play()
     }
     return data
-  } catch (error) {
-    speechError.value = error.message
-    throw error
   } finally {
     applyingTts.value = false
   }
 }
 
-async function loadVadSettings() {
-  vadError.value = ''
-  try {
-    const data = await parseJson(await fetch('/api/vad'))
-    applyVadSnapshot(data)
-    return data
-  } catch (error) {
-    vadError.value = error.message
-    throw error
-  }
-}
-
-async function compareVadEngines(file) {
-  comparingVad.value = true
-  vadCompareError.value = ''
-  vadCompareResult.value = null
-  try {
-    const form = new FormData()
-    form.append('file', file)
-    const data = await parseJson(await fetch('/api/vad/compare', {
-      method: 'POST',
-      body: form
-    }))
-    vadCompareResult.value = data
-    return data
-  } catch (error) {
-    vadCompareError.value = error.message
-    throw error
-  } finally {
-    comparingVad.value = false
-  }
-}
-
 async function applyVadSettings() {
   applyingVad.value = true
-  vadError.value = ''
   try {
     const result = await parseDeferredJson(await fetch('/api/vad', {
       method: 'POST',
@@ -892,13 +830,7 @@ async function applyVadSettings() {
       return { ...data, pending: true, msg: result.msg }
     }
     applyVadSnapshot(data)
-    if (data.warmup_error) {
-      vadError.value = data.warmup_error
-    }
     return data
-  } catch (error) {
-    vadError.value = error.message
-    throw error
   } finally {
     applyingVad.value = false
   }
@@ -909,15 +841,8 @@ export function useSpeechSettings() {
     vad,
     vadDraft,
     vadDirty,
-    vadError,
     applyingVad,
-    comparingVad,
-    selectedVadEngine,
-    vadCompareError,
-    vadCompareResult,
-    loadVadSettings,
     applyVadSettings,
-    compareVadEngines,
     speech,
     defaultLocale,
     localeOptions: LOCALE_VOICE_CONFIGS,
@@ -930,14 +855,12 @@ export function useSpeechSettings() {
     ttsDirty,
     mainTtsEngineOptions,
     edgeVoiceOptions,
-    edgeEnVoiceOptions,
     googleZhVoiceOptions,
     googleEnVoiceOptions,
     ttsLocaleVoiceRows,
     applyingStt,
     applyingTts,
     refreshingGoogleVoices,
-    speechError,
     googleVoicesError,
     loadSpeechSettings,
     applySttSettings,

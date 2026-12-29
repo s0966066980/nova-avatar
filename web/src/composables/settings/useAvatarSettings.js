@@ -47,13 +47,8 @@ const avatarDirty = computed(() => (
   (selectedEngine.value !== runtime.avatar.type || selectedAvatarId.value !== runtime.avatar.avatar_id)
 ))
 
-const selectedEngineInfo = computed(() => {
-  return runtime.engines.find((item) => item.id === selectedEngine.value) || null
-})
-
 const qualityDraft = reactive(mergeQuality())
 const applyingQuality = ref(false)
-const qualityError = ref('')
 
 const selectedOutputHeight = ref(0)
 const applyingVideo = ref(false)
@@ -179,7 +174,6 @@ async function applyVideoSettings() {
 
 async function applyMouthQuality() {
   applyingQuality.value = true
-  qualityError.value = ''
   try {
     const data = await parseJson(await fetch('/api/avatar/quality', {
       method: 'POST',
@@ -189,9 +183,6 @@ async function applyMouthQuality() {
     runtime.avatar_quality = mergeQuality(data)
     assignQualityDraft(data)
     return data
-  } catch (error) {
-    qualityError.value = error.message
-    throw error
   } finally {
     applyingQuality.value = false
   }
@@ -369,17 +360,6 @@ async function deleteMusetalkWeights(weightsId) {
   }
 }
 
-async function loadArchivedMusetalkWeights() {
-  const data = await parseJson(await fetch('/api/avatar/musetalk/weights/deleted'))
-  musetalkWeights.archived = Array.isArray(data?.items) ? data.items : []
-  runtime.avatar.musetalk_weights = {
-    active: musetalkWeights.active,
-    items: musetalkWeights.items,
-    archived: musetalkWeights.archived
-  }
-  return data
-}
-
 async function restoreMusetalkWeights(archiveName) {
   weightsError.value = ''
   try {
@@ -441,7 +421,6 @@ export function useAvatarSettings() {
     selectedFaceDetector,
     filteredCharacters,
     avatarDirty,
-    selectedEngineInfo,
     applyAvatar,
     applyVideoSettings,
     applyMouthQuality,
@@ -454,7 +433,6 @@ export function useAvatarSettings() {
     qualityDraft,
     qualityDirty,
     applyingQuality,
-    qualityError,
     importCharacter,
     importing,
     importJob,
@@ -471,7 +449,6 @@ export function useAvatarSettings() {
     applyMusetalkWeights,
     uploadMusetalkWeights,
     deleteMusetalkWeights,
-    loadArchivedMusetalkWeights,
     restoreMusetalkWeights,
     purgeMusetalkWeights
   }

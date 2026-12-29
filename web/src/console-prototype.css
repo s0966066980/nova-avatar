@@ -231,40 +231,6 @@
       user-select: none;
     }
 
-    /* ══════════════════════════════════════════════════════════════
-       3. 頂部樣式切換與原型導覽列 (Top Sample Switcher)
-       ══════════════════════════════════════════════════════════════ */
-    .sample-switch-bar {
-      height: 38px;
-      background: #020305;
-      color: #e2e8f0;
-      padding: 0 20px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-      font-size: 12px;
-      z-index: 1000;
-      position: relative;
-    }
-    .sample-badges {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .sample-tag {
-      background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
-      color: #ffffff;
-      padding: 2px 8px;
-      border-radius: 4px;
-      font-size: 11px;
-      font-weight: 700;
-    }
-    .sample-btn-group {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
     .sample-btn {
       padding: 4px 10px;
       border-radius: 6px;
@@ -486,25 +452,6 @@
       scrollbar-width: none;
     }
     .quick-chips-row::-webkit-scrollbar { display: none; }
-    .chip-item {
-      padding: 4px 11px;
-      border-radius: 999px;
-      font-size: 12px;
-      white-space: nowrap;
-      background: var(--bg-surface-elevated);
-      border: 1px solid var(--border-subtle);
-      color: var(--text-secondary);
-      transition: all var(--anim-fast);
-    }
-    .chip-item:hover {
-      border-color: var(--brand);
-      color: var(--brand-light);
-      transform: translateY(-1px);
-    }
-    .chip-item.board-chip {
-      color: #34d399;
-      border-color: rgba(16, 185, 129, 0.3);
-    }
 
     .chat-flow-container {
       flex: 1;
@@ -560,45 +507,6 @@
       color: #ffffff;
     }
 
-    .inline-board-preview {
-      margin-top: 8px;
-      background: rgba(0, 0, 0, 0.24);
-      border: 1px solid var(--border-default);
-      border-radius: 8px;
-      padding: 10px 14px;
-    }
-    .inline-board-title {
-      font-size: 12px;
-      font-weight: 700;
-      color: #6ee7b7;
-      margin-bottom: 6px;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-    .inline-board-list {
-      list-style: none;
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-    }
-    .inline-board-list li {
-      font-size: 12px;
-      color: var(--text-secondary);
-      display: flex;
-      align-items: baseline;
-      gap: 6px;
-    }
-    .num-tag {
-      font-family: var(--font-mono);
-      font-size: 10.5px;
-      background: rgba(16, 185, 129, 0.2);
-      color: #34d399;
-      padding: 1px 5px;
-      border-radius: 4px;
-      font-weight: 700;
-    }
-
     .studio-input-dock {
       min-height: 180px;
       overflow-y: auto;
@@ -608,17 +516,6 @@
       display: flex;
       flex-direction: column;
       gap: 10px;
-    }
-    .input-box-row {
-      display: flex;
-      background: var(--bg-input);
-      border: 1px solid var(--border-default);
-      border-radius: var(--radius-md);
-      transition: border-color var(--anim-fast);
-    }
-    .input-box-row:focus-within {
-      border-color: var(--brand);
-      box-shadow: 0 0 0 2px var(--brand-surface);
     }
     .chat-text-entry {
       flex: 1;
@@ -945,14 +842,6 @@
     .rail-nav-item.active i {
       color: var(--brand-light);
     }
-    .rail-item-badge {
-      font-size: 10.5px;
-      padding: 1px 6px;
-      border-radius: 4px;
-      background: var(--bg-surface-elevated);
-      color: var(--text-tertiary);
-      font-weight: 600;
-    }
 
     /* ★ 右側主設定空間：100% 滿板自適應，絕無 1100px 截斷！ */
     .settings-main-container {
@@ -989,9 +878,6 @@
       flex-direction: column;
       gap: 16px;
       box-shadow: var(--shadow-sm);
-    }
-    .setting-card.full-span {
-      grid-column: 1 / -1;
     }
     .card-title-row {
       display: flex;
@@ -1295,12 +1181,6 @@
     }
 
     /* 滿板舞台九宮格與即時對照大視窗 */
-    .stage-layout-bento {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 20px;
-      width: 100%;
-    }
     .position-alignment-box {
       display: flex;
       flex-direction: column;
@@ -1606,9 +1486,6 @@
       .settings-category-panel {
         grid-template-columns: 1fr;
       }
-      .stage-layout-bento {
-        grid-template-columns: 1fr;
-      }
     }
 
     @media (max-width: 1100px) {
@@ -1617,7 +1494,6 @@
         padding: 12px;
         gap: 12px;
       }
-      .sample-badges > span:not(.sample-tag),
       .nav-version-pill {
         display: none;
       }
@@ -1668,7 +1544,6 @@
       .rail-header { display: none; }
       .rail-nav-list { flex-direction: row; overflow-x: auto; padding: 8px; }
       .rail-nav-item { flex: 0 0 auto; padding: 8px 10px; }
-      .rail-item-badge { display: none; }
       .settings-main-container { width: 100%; min-height: 0; }
       .settings-content-scroll { padding: 12px; }
       .settings-fixed-footer { position: sticky; bottom: 0; height: auto; min-height: 58px; padding: 9px 12px; gap: 8px; }

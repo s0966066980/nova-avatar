@@ -553,7 +553,7 @@ See LICENSE and NOTICE.
 import { createApp, h, reactive } from 'vue';
 import ConversationComposer from '/src/components/ConversationComposer.vue';
 import { composerSettings } from '/src/conversationAttachments.js';
-import { normalizeStageLocale, stageText, stageItemCount, stageErrorGuidance, stageExportProgress } from '/src/stageLocale.js';
+import { normalizeStageLocale, stageText, stageItemCount, stageErrorGuidance } from '/src/stageLocale.js';
 import {
   DEFAULT_STAGE_CAPTION_MAX_CHARS,
   StageCaptionWindow
@@ -561,7 +561,6 @@ import {
 import { StageCaptionView } from '/src/stageCaptionView.js';
 import { shouldFadeStageReply } from '/src/stageReplyLifecycle.js';
 import { configureReplyPlayout } from '/src/replyPlayout.js';
-import { downloadMedia } from '/src/mediaDownload.js';
 import { newClientId, releaseSession, avatarIsReady } from '/src/sessionTransport.js';
 const stageClientId = newClientId('stage');
 let stageGeneration = 0, stageRelease = Promise.resolve(), stageRetry = null, connectingPromise = null, stageOccupied = false;
@@ -596,7 +595,7 @@ import {
   let sessionId=0, lastSeq=0;
   let stageLocale='zh-TW', languageSwitching=false, hasConnected=false;
   let stageComposer=null, microphoneRequest=null, enablingMicrophonePress=false, composerCaptureBefore=null, composerBox=null;
-  let stageWelcome={text:'', speak:false}, stageRecommendedPrompts=[], pendingWelcome=false, welcomeTurnId=null;
+  let stageWelcome={text:'', speak:false}, stageRecommendedPrompts=[], pendingWelcome=false;
   const composerState=reactive({stage:true, sessionId:0, clientId:stageClientId, connected:false, enabled:false,
     locale:'zh-TW', settings:composerSettings()});
   createApp({render:()=>h(ConversationComposer, {...composerState,
@@ -957,7 +956,6 @@ import {
       if(res.ok){
         const payload=await res.json().catch(() => ({}));
         if(payload?.turn_id){
-          welcomeTurnId=payload.turn_id;
           if(replyTurnId === 'welcome') replyTurnId=payload.turn_id;
         }
       }
@@ -1354,7 +1352,6 @@ import {
 
   async function connectOnce({takeover=false}={}){
     teardown();
-    if(entryLanguages) entryLanguages.hidden=true;
     const attempt = stageGeneration;
     const checkCurrent = () => { if(attempt !== stageGeneration) throw new DOMException('連線已取消','AbortError'); };
     showVeil('連線中', '正在建立與數字人的即時通道。', {btn:'', onBtn:null});

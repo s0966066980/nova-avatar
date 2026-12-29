@@ -189,10 +189,6 @@ function selectBoardPreset(preset) {
   }
 }
 
-function markBoardPositionCustom() {
-  selectedBoardPreset.value = 'custom'
-}
-
 function selectMicPreset(preset) {
   selectedMicPreset.value = preset
   const point = BOARD_PRESETS[preset]
@@ -423,12 +419,9 @@ export function useStageSettings() {
     stageRecommendedPromptsError,
     addRecommendedPrompt,
     removeRecommendedPrompt,
-    boardSizeError,
     selectBoardPreset,
-    markBoardPositionCustom,
     selectMicPreset,
     markMicPositionCustom,
-    stageCaptionLengthError,
     stageDirty,
     composerDraft,
     applyStageSettings
