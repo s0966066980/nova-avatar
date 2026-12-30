@@ -39,7 +39,7 @@ REQUIRED_FILES = {
     "third_party/licenses/MuseTalk-LICENSE.txt": (),
     "third_party/licenses/Wav2Lip-NON-COMMERCIAL-NOTICE.txt": (),
     "services/tts/README.md": ("Development only",),
-    "AGENTS.md": ("Workflow", "Clearing past work items"),
+    "AGENTS.md": (),
 }
 REQUIRED_MODULES = ("openai", "edge_tts", "yaml")
 RUNTIME_MODULES = {

@@ -25,7 +25,7 @@ CATEGORIES = ("general", "rag", "handoff")
 LANGUAGES = ("zh-TW", "en-US")
 HANDOFF_DIRECTIONS = ("to_specialist", "to_main")
 
-# Spec targets, judged on perceived first-audio latency (CONTEXT.md).
+# Spec targets, judged on perceived first-audio latency (GLOSSARY.md).
 TARGETS = {
     "general": {"phase1": {"p50": 1.2, "p95": 2.5}, "phase2": {"p50": 1.0, "p95": 1.5}},
     "rag": {"phase1": {"p50": 1.6, "p95": 3.0}},

@@ -54,7 +54,7 @@ core/
 
 ## 對外介面
 
-- **HTTP**：沒有登入，連得到伺服器的人可使用所有路由；`nova_core/server/access.py` 只檢查 Host 名稱與同源（ADR 0038，見 `AGENTS.md` 的 Trust boundary）。
+- **HTTP**：沒有登入，連得到伺服器的人可使用所有路由；`nova_core/server/access.py` 只檢查 Host 名稱與同源（ADR 0038）。
 - **對話 API**：`GET /api/conversations` 和更新預設、套用場次設定、清空場次的路由仍由核心提供。控制台已移除場次設定表單。對話附件與舞台語系仍由各自介面操作。舊角色訓練與角色包路由已移除（ADR 0041）。
 - **舞台提問**：舞台以 `voice-events` 資料通道送出 `{"type": "ask", "text": …}`；只接受使用中版本的四個問句與目前顯示的延伸詢問，其他文字一律拒絕。延伸詢問由 `nova_core/server/follow_ups.py` 在回答播放時準備，以 `follow_ups` 事件送出。
 - **舞台不教操作**：知識庫中含有鍵入指令（`bash …`、`Ctrl+…`）的段落是寫給操作人員的，`answer_stages/visitor_scope.py` 不讓舞台使用；訪客問的正是這類內容時，固定回答請洽現場人員。控制台不受影響。延伸詢問也不從含腳本檔名的段落出題。

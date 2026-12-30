@@ -329,7 +329,7 @@
       },
       "TtsVoice": {
         "additionalProperties": false,
-        "description": "The voice a role speaks with: its engine and what that engine needs.\n\n``voice`` is an Edge, Google Cloud or MagpieTTS voice name, one the core\nvalidated (AGENTS.md Coding Standards rule 1), never a path.",
+        "description": "The voice a role speaks with: its engine and what that engine needs.\n\n``voice`` is an Edge, Google Cloud or MagpieTTS voice name, one the core\nvalidated, never a path.",
         "properties": {
           "engine": {
             "enum": [

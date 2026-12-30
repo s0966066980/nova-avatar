@@ -124,7 +124,7 @@ class TtsVoice(ContractModel):
     """The voice a role speaks with: its engine and what that engine needs.
 
     ``voice`` is an Edge, Google Cloud or MagpieTTS voice name, one the core
-    validated (AGENTS.md Coding Standards rule 1), never a path.
+    validated, never a path.
     """
 
     engine: TtsEngine
