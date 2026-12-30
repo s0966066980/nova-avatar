@@ -1,6 +1,12 @@
 # Copyright (c) 2026 HongXian0903
 # SPDX-License-Identifier: Apache-2.0
 """Backend-owned, request-only instructions; str() retains the original question."""
+import re
+
+# "What can you do?", as typed or as transcribed in simplified characters.
+_ASKS_ABILITY = re.compile("[你您](?:可以|能夠|能|會|会|知道|懂)(?:[幫帮替為为]我)?(?:做|提供|回答|介紹|介绍)?"
+                           "(?:哪些|(?:什麼|什么|甚麼)(?![時时]))")
+
 
 class RequestQuestion(str):
     def __new__(cls, question, instructions):
@@ -30,8 +36,13 @@ def with_reference_rule(question, today, closed=None, *, foreign=False):
             rule += (f'\n[Status today] {closed[0]} is CLOSED until {closed[1]} (see the notice in the reference '
                      'material). The first spoken sentence and the first board item say so; normal hours come after.')
     else:
+        note = '使用參考資料回答時，不要在回答中提到這段附註]'
+        if _ASKS_ABILITY.search(question):
+            # Otherwise a small model answers "from the material you provided", more so when told not to.
+            # Only here: beside other questions this wording draws in unrelated facts.
+            note = '不要在回答中提到這段附註]\n訪客問你能做什麼時，直接說出你能介紹的主題。'
         rule = (
-            f'[系統附註：今天是 {today}。使用參考資料回答時，不要在回答中提到這段附註]\n'
+            f'[系統附註：今天是 {today}。{note}\n'
             '口語第一句就說出答案本身（名稱、時間、價格或地點），不要只說「資訊如下」或形容很美、很方便。\n'
             '電話、時刻、價格與門牌一律用阿拉伯數字照抄，例如 06-1234567、07:30，不要改寫成國字。\n'
             '看板先寫直接回答問題的項目，與問題無關的不要列；問有哪些時，把參考資料裡提到的都列出來。\n'
