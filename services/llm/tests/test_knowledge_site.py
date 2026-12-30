@@ -214,6 +214,14 @@ def test_the_note_beside_the_question_never_changes_the_question(foreign, word):
     assert word not in with_reference_rule("泳池幾點開", "2026-12-29", foreign=foreign).request_instructions
 
 
+@pytest.mark.parametrize("question, expected", [
+    ("你可以幫我做什麼？", True), ("你可以帮我做什么?", True), ("您能提供什麼服務？", True), ("你會什麼？", True),
+    ("你知道哪些事情？", True), ("你知道什麼時候開放嗎？", False), ("你會推薦什麼餐點？", False), ("有停車場嗎？", False)])
+def test_only_a_question_about_the_avatar_itself_asks_for_its_topics(question, expected):
+    note = with_reference_rule(question, "2026-12-29").request_instructions
+    assert ("你能介紹的主題" in note) is expected
+
+
 @pytest.mark.parametrize("rule, path, matches", [
     ("/admin", "/admin/x", True), ("/admin", "/a", False), ("/*/print", "/pool/print/1", True),
     ("/*.pdf$", "/a.pdf", True), ("/*.pdf$", "/a.pdf?x", False), ("/a$", "/a", True), ("/a$", "/ab", False),

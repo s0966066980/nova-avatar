@@ -1390,15 +1390,14 @@ class VoiceTurnSession:
             self._silent_output_frames = 0
             self._tts_pending_silent_frames = 0
             if self._metrics is not None:
-                had_first_audio = self._metrics.snapshot().get("first_audio_seconds") is not None
-                self._metrics.mark_first_audio()
+                first_audio = self._metrics.mark_first_audio()
                 self._metrics.mark_stage_end("avatar_to_webrtc_commit")
                 self._metrics.mark_stage_end("webrtc_audio_commit")
                 self._metrics.mark_stage_start("webrtc_audible_onset")
                 if peak is None or peak > AUDIBLE_PEAK:
                     self._metrics.mark_stage_end("webrtc_audible_onset")
                     self._metrics.mark_first_audible()
-                if not had_first_audio:
+                if first_audio:
                     logger.info(
                         "first active audio committed turn=%s stages=%s",
                         self._turn_id,

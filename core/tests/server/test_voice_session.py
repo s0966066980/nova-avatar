@@ -192,6 +192,18 @@ class VoiceTurnSessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(session.metrics_snapshot()["first_audio_seconds"], 0.8)
         await session.close()
 
+    async def test_a_turn_without_speech_logs_its_first_audio_once(self):
+        # A greeting has no speech end, so its first_audio_seconds stays None.
+        session, _, _ = make_session(None)
+        session.start_greeting("歡迎光臨")
+
+        with self.assertLogs("nova_core", "INFO") as logs:
+            for _ in range(3):
+                session.on_output_audio(True)
+
+        self.assertEqual(sum("first active audio committed" in line for line in logs.output), 1)
+        await session.close()
+
     async def test_streaming_vad_does_not_block_the_media_event_loop(self):
         started = Event()
         release = Event()
