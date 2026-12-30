@@ -17,7 +17,7 @@ from nova_tts.config_section import TTSConfig
 class AppConfig:
     """應用配置"""
     listenport: int = 8010
-    listenhost: str = "0.0.0.0"  # 監聽地址：0.0.0.0 允許外部訪問，127.0.0.1 僅本地
+    listenhost: str = "127.0.0.1"  # 監聽地址：127.0.0.1 僅本機；沒有登入，0.0.0.0 會讓同網路的人都能操作
     # 除 localhost 與 IP 外，瀏覽器可用來連線的主機名稱（防 DNS rebinding）
     allowed_hosts: List[str] = field(default_factory=list)
     max_session: int = 1
@@ -29,7 +29,7 @@ class AppConfig:
     ssl_key: Optional[str] = None   # SSL 私鑰檔案路徑（.key）
     
     # 前端開發伺服器設定（只有 web/vite.config.js 讀取）
-    web: Optional[Dict[str, Any]] = field(default_factory=lambda: {"port": 3000, "host": "0.0.0.0"})
+    web: Optional[Dict[str, Any]] = field(default_factory=lambda: {"port": 3000, "host": "127.0.0.1"})
 
 
 @dataclass

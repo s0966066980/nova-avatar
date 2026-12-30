@@ -133,9 +133,7 @@ def inspect_file(name: str, data: bytes) -> tuple[str, int]:
     if suffix not in {'.jpg', '.jpeg', '.png', '.webp'}:
         raise AttachmentError('unsupported_file')
     try:
-        with Image.open(BytesIO(data)) as image:
-            if image.format not in {'JPEG', 'PNG', 'WEBP'}:
-                raise AttachmentError('unsupported_file')
+        with Image.open(BytesIO(data), formats=('JPEG', 'PNG', 'WEBP')) as image:
             if image.width * image.height > MAX_IMAGE_PIXELS:
                 raise AttachmentError('pixel_limit')
             image.verify()

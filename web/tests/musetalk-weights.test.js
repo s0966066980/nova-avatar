@@ -81,3 +81,19 @@ test('權重回收桶呼叫復原與永久刪除', async t => {
   assert.deepEqual(sent, [['POST', '/api/avatar/weights/deleted/anime-0123456789ab/restore'],
     ['DELETE', '/api/avatar/weights/deleted/anime-0123456789ab']])
 })
+
+test('PyTorch 不安全時不提供權重上傳表單', async t => {
+  const noop = () => {}
+  assignWeights({ selected: '', items })
+  const view = mount(AvatarTab, { page: 'weights', requestDeleteAvatar: noop, handleRestoreAvatar: noop,
+    requestPermanentlyDeleteAvatar: noop, onNotification: noop })
+  t.after(() => { view.unmount(); assignWeights(null) })
+  await settle()
+  assert.equal(all(view.root, n => n.props?.name === 'weights-unet').length, 0)
+  assert.match(textContent(view.root), /已停用網頁上傳/)
+
+  assignWeights({ selected: '', items, can_upload: true })
+  await settle()
+  assert.equal(all(view.root, n => n.props?.class === 'weights-add').length, 1)
+  assert.doesNotMatch(textContent(view.root), /已停用網頁上傳/)
+})

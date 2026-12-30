@@ -41,6 +41,18 @@ def test_lan_clients_need_no_login():
     asyncio.run(run())
 
 
+def test_no_response_can_be_framed_and_only_this_host_is_served_by_default():
+    from nova_core.config.schema import AppConfig
+
+    assert AppConfig().listenhost == "127.0.0.1"
+
+    async def run():
+        async with access_client() as client:
+            for path in ("/", "/stage.html", "/api/stage", "/missing"):
+                assert (await client.get(path)).headers["X-Frame-Options"] == "DENY", path
+    asyncio.run(run())
+
+
 def test_cross_origin_state_changes_are_rejected():
     async def run():
         async with access_client() as client:

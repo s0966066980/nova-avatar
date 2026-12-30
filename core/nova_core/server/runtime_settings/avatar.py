@@ -105,6 +105,7 @@ def musetalk_weights_snapshot(config, *, avatars: AvatarService) -> Dict[str, An
         "selected": str(getattr(getattr(config.model, "musetalk", None), "weights", "") or ""),
         "items": avatars.list_musetalk_weights(),
         "archived": avatars.list_archived_musetalk_weights(),
+        "can_upload": avatars.musetalk_uploads_allowed(),
     }
 
 

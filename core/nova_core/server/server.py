@@ -261,7 +261,7 @@ def run_server(app, config):
                   hasattr(config.app, 'ssl_key') and config.app.ssl_key
     
     protocol = 'https' if use_ssl else 'http'
-    listen_host = getattr(config.app, 'listenhost', '0.0.0.0')
+    listen_host = getattr(config.app, 'listenhost', '127.0.0.1')
     listen_port = config.app.listenport
     
     # 啟動資訊集中列印，便於排查配置問題

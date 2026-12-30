@@ -341,6 +341,17 @@ def test_background_pixel_count_is_checked_from_the_header_before_decoding(
     assert not (tmp_path / "backgrounds").exists() or not any((tmp_path / "backgrounds").iterdir())
 
 
+@pytest.mark.parametrize("name", ["disguised.gif", "disguised.png"])
+def test_background_name_cannot_reach_other_pillow_decoders(tmp_path, monkeypatch, name):
+    from PIL import Image
+
+    monkeypatch.setattr(service, "backgrounds_root", lambda: tmp_path / "backgrounds")
+    upload = tmp_path / name
+    Image.new("RGB", (8, 8)).save(upload, "TIFF")
+    with pytest.raises(service.SceneError, match="無法解碼背景"):
+        service.add_background(upload, name)
+
+
 def test_background_bomb_upload_answers_400(tmp_path, monkeypatch):
     monkeypatch.setattr(service, "backgrounds_root", lambda: tmp_path / "backgrounds")
     monkeypatch.setattr(settings_routes.state, "config", SimpleNamespace())

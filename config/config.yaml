@@ -2,6 +2,9 @@
 # 數字人引擎、角色、LLM 端點與模型請在網頁「設定」裡選擇，不必再換 config_musetalk.yaml。
 app:
   prewarm: true  # 啟動時預熱本機模型與語音鏈路
+  # 只接受本機連線。控制台沒有登入，改成 0.0.0.0 會讓同網路的人都能操作。
+  # 需要從其他裝置管理時才改，並用防火牆限制可連線的來源。
+  listenhost: 127.0.0.1
   listenport: 8010
   max_session: 1
   # 除 localhost 與 IP 外，管理者瀏覽器可用來連線的主機名稱；其他 Host 一律

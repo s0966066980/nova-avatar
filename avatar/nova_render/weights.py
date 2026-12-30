@@ -13,6 +13,7 @@ import inspect
 import json
 import re
 import shutil
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -25,14 +26,25 @@ from nova_core.utils.paths import get_models_dir
 ORIGINAL = {"id": "", "label": "MuseTalk 1.5（原始）", "description": "隨 Nova Avatar 安裝的官方權重"}
 # What the renderer feeds the UNet; any other shape cannot work here.
 INTERFACE = {"in_channels": 8, "out_channels": 4, "cross_attention_dim": 384}
+# Older versions can run code from a crafted file even with weights_only=True
+# (CVE-2025-32434, CVE-2026-24747), and the console has no login.
+UPLOAD_MIN_TORCH = (2, 10)
 
 
 def weights_root() -> Path:
     return get_models_dir() / "musetalk" / "weights"
 
 
+def uploads_allowed() -> bool:
+    """Whether the installed PyTorch is safe for weights sent over the network."""
+    major, minor = version("torch").split(".")[:2]
+    return (int(major), int(minor)) >= UPLOAD_MIN_TORCH
+
+
 def staging_dir() -> Path:
     """A new folder for an upload; its leading dot keeps it out of the list."""
+    if not uploads_allowed():
+        raise ValueError("目前的 PyTorch 版本有安全漏洞，已停用網頁上傳。請在主機上將可信來源的檔案放進 models/musetalk/weights/。")
     folder = weights_root() / f".upload-{uuid4().hex[:12]}"
     folder.mkdir(parents=True)
     return folder

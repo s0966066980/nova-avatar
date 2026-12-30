@@ -15,7 +15,7 @@ license = { text = "Apache-2.0" }
 maintainers = [{ name = "HongXian0903" }]
 dependencies = [
     "nova-contracts",
-    "aiohttp",
+    "aiohttp>=3.14.4",
     "av",
     # The connection pool imports edge_tts.data_classes from this version.
     "edge-tts==7.2.8",

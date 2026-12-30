@@ -208,8 +208,15 @@ class AvatarService(Protocol):
         """Selectable MuseTalk UNet weights; the original ones come first with an empty id."""
         ...
 
+    def musetalk_uploads_allowed(self) -> bool:
+        """Whether weights may be uploaded over HTTP with the installed PyTorch."""
+        ...
+
     def musetalk_weights_staging(self) -> Path:
-        """A new hidden folder to upload ``unet.pth`` and ``musetalk.json`` into."""
+        """A new hidden folder to upload ``unet.pth`` and ``musetalk.json`` into.
+
+        ``ValueError`` when uploads are not allowed.
+        """
         ...
 
     def discard_musetalk_weights_staging(self, folder: Path) -> None: ...

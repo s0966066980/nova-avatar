@@ -79,7 +79,8 @@ Modified by HongXian0903, 2026. See LICENSE and NOTICE.
         {{ applyingWeights ? t('載入中…') : t('套用權重') }}
       </button>
     </div>
-    <form class="weights-add" @submit.prevent="handleUploadWeights">
+    <p v-if="!runtime.musetalk_weights.can_upload" class="card-footnote">{{ t('目前的 PyTorch 版本有安全漏洞，已停用網頁上傳。請在主機上將可信來源的檔案放進 models/musetalk/weights/。') }}</p>
+    <form v-else class="weights-add" @submit.prevent="handleUploadWeights">
       <div class="card-title-text">{{ t('新增權重') }}</div>
       <p class="card-subtitle-desc">{{ t('只上傳可信來源的檔案，並自行確認權重授權。') }}</p>
       <label>{{ t('名稱（英文、數字、. - _）') }}<input v-model.trim="newWeights.name" name="weights-name" required pattern="[A-Za-z0-9][A-Za-z0-9_.\-]*"></label>
