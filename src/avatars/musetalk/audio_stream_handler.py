@@ -165,13 +165,24 @@ class MuseAudioStreamHandler(BaseAudioStreamHandler):
             whisper_chunks = ()
         else:
             inputs = np.concatenate(self.frames)  # [N * chunk]
-            whisper_feature = self.audio_processor.audio2feat(inputs)
-            whisper_chunks = self.audio_processor.feature2chunks(
-                feature_array=whisper_feature,
-                fps=self.fps / 2,
-                batch_size=effective_batch_size,
-                start=self.stride_left_size / 2
-            )
+            feat_tensor_fn = getattr(self.audio_processor, "audio2feat_tensor", None)
+            chunk_tensor_fn = getattr(self.audio_processor, "feature2chunks_tensor", None)
+            if callable(feat_tensor_fn) and callable(chunk_tensor_fn):
+                whisper_feature = feat_tensor_fn(inputs)
+                whisper_chunks = chunk_tensor_fn(
+                    feature_tensor=whisper_feature,
+                    fps=self.fps / 2,
+                    batch_size=effective_batch_size,
+                    start=self.stride_left_size / 2,
+                )
+            else:
+                whisper_feature = self.audio_processor.audio2feat(inputs)
+                whisper_chunks = self.audio_processor.feature2chunks(
+                    feature_array=whisper_feature,
+                    fps=self.fps / 2,
+                    batch_size=effective_batch_size,
+                    start=self.stride_left_size / 2
+                )
         #print(f"whisper_chunks len:{len(whisper_chunks)},self.audio_feats len:{len(self.audio_feats)},self.output_queue len:{self.output_queue.qsize()}")
         #self.audio_feats = self.audio_feats[-(self.stride_left_size + self.stride_right_size):]
         batch = MuseInferenceBatch(

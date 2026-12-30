@@ -549,3 +549,58 @@ class EndToEndProtocolStreamingTests(unittest.TestCase):
         finally:
             llm_service._session_llm_instances.clear()
             llm_service._session_llm_instances.update(old_instances)
+
+
+def test_compact_wire_protocol_streaming_and_board_heartbeat():
+    from src.llm.base import BaseLLM
+    from src.llm.response_protocol import ResponseProtocolParser
+
+    # 1. Compact SIMPLE tags streamed across chunk boundaries
+    parser_simple = ResponseProtocolParser(mode=ReplyMode.AUTO)
+    out = []
+    for chunk in ("[", "[S]", "]\n你", "好，參考 [1] 資料。\n[", "[E]]"):
+        out.extend(parser_simple.feed(chunk))
+    tail, board = parser_simple.flush()
+    out.extend(tail)
+    assert parser_simple.mode == ReplyMode.SIMPLE
+    assert board is None
+    assert "".join(out).strip() == "你好，參考 [1] 資料。"
+
+    # 2. Compact BOARD tags parsed into speech + board payload
+    parser_board = ResponseProtocolParser(mode=ReplyMode.AUTO, max_items=4)
+    out_b = []
+    for chunk in ("[[B]]\n結論在此。\n[[J]]\n", '{"title":"步驟","items":[{"title":"A","content":"一"}]}', "\n[[E]]"):
+        out_b.extend(parser_board.feed(chunk))
+    tail_b, board_b = parser_board.flush()
+    out_b.extend(tail_b)
+    assert parser_board.mode == ReplyMode.BOARD
+    assert "".join(out_b).strip() == "結論在此。"
+    assert board_b is not None and board_b.title == "步驟" and len(board_b.items) == 1
+
+    # 3. BaseLLM emits "" heartbeats during IN_BOARD chunks
+    from types import SimpleNamespace
+    from src.config.schema import Config
+
+    heartbeats = []
+    avatar = SimpleNamespace(
+        put_msg_txt=lambda *_a, **_kw: None,
+        notify_llm_chunk=lambda delta, *_a, **_kw: heartbeats.append(delta),
+    )
+
+    class _DummyLLM(BaseLLM):
+        def chat_stream(self, *_a, **_kw):
+            yield "[[B]]\n摘要句。\n[[J]]\n"
+            yield '{"title":"清單","items":['
+            yield '{"title":"一","content":"說明一"},'
+            yield '{"title":"二","content":"說明二"}]}'
+            yield "\n[[E]]"
+
+    llm = _DummyLLM(Config())
+    llm.generate_response(
+        "列出兩項",
+        avatar,
+        stream_to_avatar=True,
+        datainfo={"turn_id": "t1", "generation": 1},
+        reply_mode=ReplyMode.AUTO,
+    )
+    assert "" in heartbeats

@@ -221,6 +221,8 @@ class EmbeddingSupervisor:
         self._port = self._resolve_port(port)
         self._threads = self._resolve_threads(threads)
         self._health_probe = health_probe or _default_health_probe
+        self._custom_health_probe = health_probe is not None
+        self._models_probe = None
         self._popen_factory = popen_factory or subprocess.Popen
         self._binary_finder = binary_finder or llamacpp.find_llama_server
         self._startup_timeout = float(startup_timeout)
@@ -384,11 +386,48 @@ class EmbeddingSupervisor:
                 external=is_external,
             )
 
+    def _models_match(self, expected_model_id: str) -> bool:
+        """Verify /v1/models on the local embedding server serves expected_model_id."""
+        probe = getattr(self, "_models_probe", None)
+        if probe is None:
+            if getattr(self, "_custom_health_probe", False):
+                return True
+            try:
+                import requests
+
+                resp = requests.get(f"{self.local_base_url}/models", timeout=2.0)
+                if resp.status_code != 200:
+                    return False
+                data = resp.json()
+                served = data.get("data") if isinstance(data, dict) else None
+                if not isinstance(served, list):
+                    return False
+                ids = [str(item.get("id") or "") for item in served if isinstance(item, dict)]
+            except Exception:
+                return False
+        else:
+            ok, ids = probe(f"{self.local_base_url}/models")
+            if not ok:
+                return False
+        target = expected_model_id.strip().lower()
+        target_stem = Path(target).stem
+        for raw_id in ids:
+            cleaned = str(raw_id or "").strip().lower()
+            if not cleaned:
+                continue
+            name = Path(cleaned).name
+            stem = Path(cleaned).stem
+            if cleaned == target or name == target or stem == target or stem == target_stem:
+                return True
+        return False
+
     def probe_ready(self) -> tuple[bool, str]:
         cfg = self.active_config()
         probe_url = f"{cfg.url}/models" if cfg.external else self.local_health_url
         ok, err = self._health_probe(probe_url)
         if ok:
+            if not cfg.external and not self._models_match(cfg.model_id):
+                return False, "本機嵌入服務目前載入其他模型"
             return True, ""
         if cfg.external:
             return False, err
@@ -782,6 +821,15 @@ class EmbeddingSupervisor:
                 raise KnowledgeError(self._last_error)
             ok, _err = self._health_probe(self.local_health_url)
             if ok:
+                if proc.poll() is not None:
+                    detail = _tail_log(self._log_path)
+                    self._stop_owned_process()
+                    suffix = f"：{detail}" if detail else ""
+                    self._last_error = f"本機嵌入服務啟動後即退出{suffix}"
+                    raise KnowledgeError(self._last_error)
+                if not self._models_match(model_id):
+                    time.sleep(self._poll_interval)
+                    continue
                 logger.info("Owned 嵌入服務已就緒：%s (%s:%s)", model_id, self._host, self._port)
                 return
             time.sleep(self._poll_interval)
@@ -797,7 +845,7 @@ class EmbeddingSupervisor:
             if cfg.external:
                 return
             ok, _ = self._health_probe(self.local_health_url)
-            if ok:
+            if ok and self._models_match(cfg.model_id):
                 return
 
             entry = self._find_model_entry(cfg.model_id)
@@ -871,13 +919,31 @@ class EmbeddingSupervisor:
                 raise KnowledgeError(
                     "找不到 llama-server 執行檔，請確認 llama.cpp 已安裝或置於 .local/jetson/llama.cpp/build/bin/"
                 )
+            prev_model_id = self._running_model_id if self._is_owned_running() else ""
+            prev_pooling = cfg.pooling
+            prev_ctx = cfg.context_size
             self._stop_owned_process()
-            self._start_owned_process(
-                model_id=clean_id,
-                model_path=model_path,
-                pooling=effective_pooling,
-                context_size=effective_ctx,
-            )
+            try:
+                self._start_owned_process(
+                    model_id=clean_id,
+                    model_path=model_path,
+                    pooling=effective_pooling,
+                    context_size=effective_ctx,
+                )
+            except Exception:
+                if prev_model_id and prev_model_id != clean_id:
+                    prev_entry = self._find_model_entry(prev_model_id)
+                    if prev_entry is not None and prev_entry[0].downloaded and prev_entry[1].is_file():
+                        try:
+                            self._start_owned_process(
+                                model_id=prev_model_id,
+                                model_path=prev_entry[1],
+                                pooling=prev_pooling,
+                                context_size=prev_ctx,
+                            )
+                        except Exception:
+                            logger.warning("Failed to restore previous embedding model %s", prev_model_id)
+                raise
 
             knowledge_settings.save_embedding_section(
                 model_id=clean_id,

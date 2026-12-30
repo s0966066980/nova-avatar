@@ -317,3 +317,73 @@ class VideoRouteHardeningTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(await ok_resp.read(), b"mp4-data")
                 finally:
                     await client.close()
+
+    async def test_recording_uses_data_dir_offloads_stop_and_rejects_non_dict_json(self):
+        import os
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+        from aiohttp import web
+        from aiohttp.test_utils import TestClient, TestServer
+        from src.avatars.base import BaseAvatar
+        from src.server.routes import chat as chat_routes, video as video_routes
+        from src.server.state import state
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            custom_data = Path(tmpdir) / "custom_data"
+            other_cwd = Path(tmpdir) / "other_cwd"
+            other_cwd.mkdir()
+            prev_cwd = os.getcwd()
+            avatar = BaseAvatar.__new__(BaseAvatar)
+            avatar.config = SimpleNamespace(sessionid=55)
+            avatar.recording = True
+            avatar.width = 4
+            avatar.height = 4
+            avatar.current_record_file = None
+            avatar._record_lock = __import__("threading").RLock()
+            video_pipe = MagicMock()
+            audio_pipe = MagicMock()
+            avatar._record_video_pipe = video_pipe
+            avatar._record_audio_pipe = audio_pipe
+
+            def fake_mux(cmd, **_kw):
+                Path(cmd[-1]).write_bytes(b"muxed-mp4")
+                return SimpleNamespace(returncode=0)
+
+            old_streams = dict(state.avatar_streams)
+            state.avatar_streams[55] = avatar
+            try:
+                os.chdir(other_cwd)
+                with (
+                    patch("src.utils.paths.get_data_dir", return_value=custom_data),
+                    patch("src.server.routes.video.get_data_dir", return_value=custom_data),
+                    patch("src.avatars.base.subprocess.run", side_effect=fake_mux),
+                ):
+                    app = web.Application()
+                    app.router.add_post("/record", video_routes.record)
+                    app.router.add_get("/download/{filename}", video_routes.download_record)
+                    app.router.add_post("/human", chat_routes.human)
+                    app.router.add_post("/interrupt_talk", chat_routes.interrupt_talk)
+                    app.router.add_post("/clear_history", chat_routes.clear_history)
+                    client = TestClient(TestServer(app))
+                    try:
+                        await client.start_server()
+                        for route in ("/record", "/human", "/interrupt_talk", "/clear_history"):
+                            bad = await client.post(route, json=["not", "a", "dict"])
+                            self.assertEqual(bad.status, 400, f"{route} should reject non-dict JSON")
+                        with patch("src.server.routes.video.asyncio.to_thread", wraps=__import__("asyncio").to_thread) as to_thread:
+                            stop_resp = await client.post(
+                                "/record", json={"sessionid": 55, "type": "end_record"}
+                            )
+                            self.assertEqual(stop_resp.status, 200)
+                            to_thread.assert_awaited_once()
+                            payload = await stop_resp.json()
+                            dl = await client.get(f"/download/{payload['filename']}")
+                            self.assertEqual(dl.status, 200)
+                            self.assertEqual(await dl.read(), b"muxed-mp4")
+                    finally:
+                        await client.close()
+            finally:
+                os.chdir(prev_cwd)
+                state.avatar_streams.clear()
+                state.avatar_streams.update(old_streams)

@@ -558,6 +558,7 @@ class VoiceTurnSession:
         await asyncio.sleep(0.3)
         if self._generation == gen and not self._closed:
             self._turn_id = None
+            self._talk_held = False
             self._manual_pause = False
             self._capture_requested = True
             self._refresh_gate()

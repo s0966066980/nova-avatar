@@ -1268,17 +1268,26 @@ const sendTTSMessage = async () => {
 }
 
 // WebRTC microphone controls; server-side Silero owns endpointing and STT.
+const detachVoiceReleaseListeners = () => {
+  window.removeEventListener('mouseup', handleVoiceButtonRelease)
+  window.removeEventListener('blur', handleVoiceButtonRelease)
+}
+
 const handleVoiceButtonPress = () => {
   if (handsFreeTalk.value || !isConnected.value) return
   handsFreePaused.value = false
   voiceState.value = 'listening'
   isRecordingVoice.value = true
+  window.addEventListener('mouseup', handleVoiceButtonRelease)
+  window.addEventListener('blur', handleVoiceButtonRelease)
   setCaptureEnabled(true)
 }
 
 const handleVoiceButtonRelease = () => {
-  if (handsFreeTalk.value || !isConnected.value) return
+  if (!isRecordingVoice.value) return
+  detachVoiceReleaseListeners()
   isRecordingVoice.value = false
+  if (handsFreeTalk.value || !isConnected.value) return
   voiceState.value = 'paused'
   setCaptureEnabled(false, { finalize: true })
 }

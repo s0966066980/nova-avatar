@@ -27,6 +27,10 @@ TAG_BOARD = "[[BOARD_JSON]]"
 TAG_END = "[[END]]"
 TAG_MODE_SIMPLE = "[[MODE:SIMPLE]]"
 TAG_MODE_BOARD = "[[MODE:BOARD]]"
+TAG_SHORT_SIMPLE = "[[S]]"
+TAG_SHORT_BOARD = "[[B]]"
+TAG_SHORT_JSON = "[[J]]"
+TAG_SHORT_END = "[[E]]"
 TAG_MODE_SIMPLE_ZH = "模式：簡答"
 TAG_MODE_BOARD_ZH = "模式：看板"
 TAG_SPEECH_ZH = "口語："
@@ -43,7 +47,10 @@ SPEECH_TAG_PATTERN = (
     + r"|(?<!\[)\[{1,2}\s*SPEECH\s*:\s*"
     + r"|(?:^|[\r\n]+)\s*SPEECH\s*:\s*|(?:^|[\r\n]+)\s*口語\s*[:：]\s*"
 )
-BOARD_TAG_RE = re.compile(_bracket_tag(r"\s*BOARD(?:_JSON)?(?::\s*)?"), re.IGNORECASE)
+BOARD_TAG_RE = re.compile(
+    _bracket_tag(r"\s*BOARD(?:_JSON)?(?::\s*)?") + r"|\[\[J\]\]",
+    re.IGNORECASE,
+)
 # Only a Chinese envelope uses this marker, and only at the start of a line.
 BOARD_TAG_ZH_RE = re.compile(r"(?:^|(?<=[\r\n]))[ \t]*(?:資料|看板(?:資料)?)\s*[:：]")
 _JSON_BOUNDARY = r"(?:^|(?<=[\s。！？!?]))(?:```(?:json)?\s*)?"
@@ -51,32 +58,35 @@ _JSON_BOUNDARY = r"(?:^|(?<=[\s。！？!?]))(?:```(?:json)?\s*)?"
 RAW_JSON_RE = re.compile(_JSON_BOUNDARY + r"(?:\{|\[\s*[{\"])|\{\s*\"", re.IGNORECASE)
 RAW_JSON_START_RE = re.compile(_JSON_BOUNDARY + r"\[\s*$", re.IGNORECASE)
 _ALT_BOARD_TAG_RE = re.compile(
-    r"(?<!\[)(?:\[\[\s*BOARD(?:_JSON)?(?::\s*)?\]\]|\[\s*BOARD(?:_JSON)?(?::\s*)?\])",
+    r"(?<!\[)(?:\[\[\s*BOARD(?:_JSON)?(?::\s*)?\]\]|\[\s*BOARD(?:_JSON)?(?::\s*)?\]|\[\[J\]\])",
     re.IGNORECASE,
 )
 _ALT_END_RE = re.compile(
-    r"(?:\[{1,2}\s*/?\s*END\s*\]{1,2}|<\|tool_call_end\|>|\]\)|```\s*$)",
+    r"(?:\[{1,2}\s*/?\s*END\s*\]{1,2}|\[\[E\]\]|<\|tool_call_end\|>|\]\)|```\s*$)",
     re.IGNORECASE,
 )
 _SPEECH_TAG_RE = re.compile(SPEECH_TAG_PATTERN, re.IGNORECASE)
 _END_OR_CLOSE_SPEECH_RE = re.compile(
-    _bracket_tag(r"\s*/?\s*END\s*") + "|" + _bracket_tag(r"\s*/\s*SPEECH\s*"),
+    _bracket_tag(r"\s*/?\s*END\s*")
+    + "|"
+    + _bracket_tag(r"\s*/\s*SPEECH\s*")
+    + r"|\[\[E\]\]",
     re.IGNORECASE,
 )
 _CLEAN_TOOL_FULL_RE = re.compile(r"<\|tool_call_start\|>.*?<\|tool_call_end\|>", re.DOTALL)
 _CLEAN_TOOL_OPEN_RE = re.compile(r"<\|tool_call_start\|>.*")
 _CLEAN_TOOL_CLOSE_RE = re.compile(r"<\|tool_call_end\|>")
 _CLEAN_INLINE_CALL_RE = re.compile(r"\[(?:BOARD|think|thought)\(.*?\)?\]", re.DOTALL)
-_CLEAN_MODE_RE = re.compile(r"\[{1,2}\s*MODE\s*:\s*(?:SIMPLE|BOARD)\s*\]{1,2}", re.IGNORECASE)
+_CLEAN_MODE_RE = re.compile(r"\[{1,2}\s*(?:MODE\s*:\s*(?:SIMPLE|BOARD)|[SB])\s*\]{1,2}", re.IGNORECASE)
 _CLEAN_MODE_ZH_RE = re.compile(r"模式\s*[:：]\s*(?:簡答|看板)")
 _CLEAN_BRACKET_SPEECH_RE = re.compile(r"\[{1,2}\s*(?:SPEECH|speech)\s*:\s*", re.IGNORECASE)
 _CLEAN_SPEECH_TAG_RE = re.compile(r"\[{1,2}\s*/?\s*(?:SPEECH|speech)(?::\s*)?\]{1,2}", re.IGNORECASE)
 _CLEAN_SPEECH_LINE_RE = re.compile(r"(?i)(?:^|[\r\n]+)\s*SPEECH\s*:\s*")
 _CLEAN_SPEECH_ZH_LINE_RE = re.compile(r"(?:^|[\r\n]+)\s*口語\s*[:：]\s*")
-_CLEAN_BOARD_TAG_RE = re.compile(r"\[{1,2}\s*/?\s*BOARD(?:_JSON)?(?::\s*)?\]{1,2}", re.IGNORECASE)
+_CLEAN_BOARD_TAG_RE = re.compile(r"\[{1,2}\s*(?:/?\s*BOARD(?:_JSON)?(?::\s*)?|J)\s*\]{1,2}", re.IGNORECASE)
 _CLEAN_BOARD_OPEN_RE = re.compile(r"\[{1,2}\s*BOARD(?:_JSON)?\s*:\s*", re.IGNORECASE)
 _CLEAN_BOARD_LINE_RE = re.compile(r"(?i)(?:^|[\r\n]+)\s*BOARD(?:_JSON)?\s*:\s*")
-_CLEAN_END_RE = re.compile(r"\[{1,2}\s*/?\s*END\s*\]{1,2}", re.IGNORECASE)
+_CLEAN_END_RE = re.compile(r"\[{1,2}\s*(?:/?\s*END|E)\s*\]{1,2}", re.IGNORECASE)
 _SENTENCE_END_RE = re.compile(r"[。！？.!?]")
 FORMAT_RECOVERY_MESSAGE = "抱歉，剛剛的回覆格式異常，請再說一次。"
 FORMAT_RECOVERY_MESSAGES: dict[str, str] = {
@@ -483,6 +493,8 @@ class ResponseProtocolParser:
         """Resolve one mode marker before delegating to the fixed parser."""
         self._buffer += chunk
         candidates = (
+            (TAG_SHORT_SIMPLE, ReplyMode.SIMPLE),
+            (TAG_SHORT_BOARD, ReplyMode.BOARD),
             (TAG_MODE_SIMPLE, ReplyMode.SIMPLE),
             (TAG_MODE_BOARD, ReplyMode.BOARD),
             ("[MODE:SIMPLE]", ReplyMode.SIMPLE),
@@ -493,6 +505,7 @@ class ResponseProtocolParser:
             (TAG_MODE_BOARD_ZH, ReplyMode.BOARD),
             ("模式:看板", ReplyMode.BOARD),
             ("模式:簡答", ReplyMode.SIMPLE),
+            (TAG_SHORT_JSON, ReplyMode.BOARD),
             (TAG_BOARD, ReplyMode.BOARD),
         )
         found = []
@@ -506,7 +519,11 @@ class ResponseProtocolParser:
         if found:
             _, tag, mode = min(found, key=lambda item: item[0])
             self.mode = mode
-            self._state = ParserState.WAIT_SPEECH
+            self._state = (
+                ParserState.IN_SPEECH
+                if tag in (TAG_SHORT_SIMPLE, TAG_SHORT_BOARD)
+                else ParserState.WAIT_SPEECH
+            )
             self._protocol_wrapped = True
             self._chinese_protocol = tag in (TAG_MODE_SIMPLE_ZH, TAG_MODE_BOARD_ZH, "模式:看板", "模式:簡答")
             self._notify_mode()
@@ -517,7 +534,7 @@ class ResponseProtocolParser:
                 text = self._buffer
                 self._buffer = ""
                 return self._process_simple_wrapped_chunk(text)
-            if tag == TAG_BOARD:
+            if tag in (TAG_BOARD, TAG_SHORT_JSON):
                 self._state = ParserState.IN_BOARD
             text = self._buffer
             self._buffer = ""
@@ -530,6 +547,7 @@ class ResponseProtocolParser:
 
     def _board_tag_prefix_overlap(self, text: str) -> int:
         return max(
+            ThinkFilter._prefix_overlap(text, TAG_SHORT_JSON),
             ThinkFilter._prefix_overlap(text, TAG_BOARD),
             ThinkFilter._prefix_overlap(text, "[BOARD_JSON]"),
             ThinkFilter._prefix_overlap(text, "[BOARD]"),
@@ -593,6 +611,7 @@ class ResponseProtocolParser:
             self._state = ParserState.DONE
         else:
             overlap = max(
+                ThinkFilter._prefix_overlap(self._buffer, TAG_SHORT_END),
                 ThinkFilter._prefix_overlap(self._buffer, TAG_END),
                 ThinkFilter._prefix_overlap(self._buffer, "[END]"),
                 board_overlap,
@@ -672,6 +691,7 @@ class ResponseProtocolParser:
 
                 # Check if buffer ends with a prefix of board tag
                 overlap = max(
+                    ThinkFilter._prefix_overlap(self._buffer, TAG_SHORT_JSON),
                     ThinkFilter._prefix_overlap(self._buffer, TAG_BOARD),
                     ThinkFilter._prefix_overlap(self._buffer, "[BOARD_JSON]"),
                     ThinkFilter._prefix_overlap(self._buffer, "[BOARD]"),
@@ -712,6 +732,7 @@ class ResponseProtocolParser:
                     continue
 
                 overlap = max(
+                    ThinkFilter._prefix_overlap(self._buffer, TAG_SHORT_END),
                     ThinkFilter._prefix_overlap(self._buffer, TAG_END),
                     ThinkFilter._prefix_overlap(self._buffer, "[END]"),
                     ThinkFilter._prefix_overlap(self._buffer, "<|tool_call_end|>"),

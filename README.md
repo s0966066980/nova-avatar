@@ -184,6 +184,7 @@ Nova Avatar 自行撰寫的程式碼採 [Apache-2.0](LICENSE) 授權。MuseTalk 
 
 ## 最近更新紀錄
 
+- **2026-12-30**：完成 MuseTalk ROI／GPU 管線與 WebRTC `ultrafast` 節拍優化、縮短 LLM 協定標記、Whisper `beam_size=1`、Silero 執行緒還原與降低播放緩衝以消除卡頓；無損移除死碼／GTR 訓練殘留並整併 TTS 引擎共用層，修復 14 項潛在 Bug（含共用 `PDF_LOCK`、VAD 短雜訊鎖死、錄影路徑與退避重連）並補齊回歸測試與擴充 [隱含工程規則](docs/implicit-rules.md)。
 - **2026-12-29**：完成效能加速、C4/C10 精簡瘦身、Bug 修復補測與 [隱含工程規則](docs/implicit-rules.md)；同步整理 `README.md`、`CONTEXT.md`、`THIRD_PARTY_NOTICES.md`、`docs/` 全部技術文件與 ADR（移除失效連結與已停用功能描述，將 ADR-0028 標記為 `retired`）。
 - **2026-12-28**：建置 `anime-ta2-all-last` 專屬 FP16 TRT UNet 引擎、移除閒置 DWPose、移植可切換 MuseTalk 權重／延遲套用／動漫臉偵測器，並停用預錄呈現（[ADR-0027](docs/adr/0027-musetalk-weights-trt-cache-and-anime-face-detector.md)）。
 - **2026-12-23**：完整移除 Chatterbox 與零消費者自訂參考聲線，保留 **NVIDIA MagpieTTS Multilingual 357M**（[ADR-0025](docs/adr/0025-neural-tts-magpie.md)）與 MuseTalk FP16 TRT TAESD（[ADR-0026](docs/adr/0026-musetalk-trt-taesd-and-on-demand-vae.md)）。

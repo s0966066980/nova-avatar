@@ -114,25 +114,23 @@ BOARD 的口語只用一句整體結論，以完整句號結束；展開說明�
 """
 
 AUTO_MODE_PROMPT = """【固定回覆格式】
-先依「看板啟用規則」判斷問題是否需要看板：符合啟用規則就選 BOARD，否則選 SIMPLE。
+先依「看板啟用規則」判斷問題是否需要看板：符合啟用規則就選 [[B]]（看板），否則選 [[S]]（簡答）。
 選擇一次模式後，整輪不得改變模式。
-BOARD 的完整格式：
-[[MODE:BOARD]]
-[[SPEECH]]
+看板的完整格式：
+[[B]]
 一句有實質結論的口語摘要。
-[[BOARD_JSON]]
+[[J]]
 {"title":"主題","items":[{"title":"項目標題","content":"具體內容"}]}
-[[END]]
+[[E]]
 
-SIMPLE 的完整格式（結束後不可再輸出看板）：
-[[MODE:SIMPLE]]
-[[SPEECH]]
+簡答的完整格式（結束後不可再輸出看板）：
+[[S]]
 自然、簡短的回答。
-[[END]]
+[[E]]
 
 以上是格式示例，請用本輪實際答案替換內容。
-第一行只能是選定的模式標記；先口語，再看板，最後必須輸出 [[END]]。
-不可先標 SIMPLE 再附加看板，不加前言、Markdown、其他函式或解說格式的文字。
+第一行只能是 [[S]] 或 [[B]]；先口語，再 [[J]] 看板 JSON，最後必須輸出 [[E]]。
+不可先標 [[S]] 再附加看板，不加前言、Markdown、其他函式或解說格式的文字。
 看板資料格式不是回答內容；標記與 JSON 是傳輸資料，不是工具呼叫。
 不可把思考、工具標記、JSON 或格式說明放入口語。
 """ + AUTO_BOARD_SCHEMA_PROMPT
@@ -148,8 +146,8 @@ def auto_reply_grammar(system_prompt: str, *, max_items: int, thinking: bool = F
         return None
     count = max(1, min(12, int(max_items))) - 1
     root = '[^<]* "</think>" "\\n" (simple | board)' if thinking else '(simple | board)'
-    return 'root ::= ' + root + '\n' + r'''simple ::= "[[MODE:SIMPLE]]\n[[SPEECH]]\n" speech "\n[[END]]"
-board ::= "[[MODE:BOARD]]\n[[SPEECH]]\n" board-speech "\n[[BOARD_JSON]]\n" board-json "\n[[END]]"
+    return 'root ::= ' + root + '\n' + r'''simple ::= "[[S]]\n" speech "\n[[E]]"
+board ::= "[[B]]\n" board-speech "\n[[J]]\n" board-json "\n[[E]]"
 speech ::= [^\n\r\[\]{}<>`#*|]+
 board-speech ::= [^\n\r\[\]{}<>`#*|:：、。！？.!?]+ [。！？.!?]
 board-json ::= "{" ws "\"title\":" ws json-string "," ws "\"items\":" ws "[" item ("," ws item){0,COUNT} "]" ws "}"

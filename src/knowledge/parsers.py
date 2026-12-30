@@ -64,25 +64,32 @@ def _decode_text(data: bytes) -> str:
 
 
 def _parse_pdf(data: bytes) -> str:
+    from src.utils.pdf_lock import PDF_LOCK
+
     pdf = None
     try:
         try:
             import pypdfium2 as pdfium
 
-            pdf = pdfium.PdfDocument(data)
-            pages: list[str] = []
-            for idx in range(len(pdf)):
-                page = pdf[idx]
-                textpage = None
+            with PDF_LOCK:
+                pdf = pdfium.PdfDocument(data)
                 try:
-                    textpage = page.get_textpage()
-                    extracted = (textpage.get_text_range() or "").strip()
-                    if extracted:
-                        pages.append(extracted)
+                    pages: list[str] = []
+                    for idx in range(len(pdf)):
+                        page = pdf[idx]
+                        textpage = None
+                        try:
+                            textpage = page.get_textpage()
+                            extracted = (textpage.get_text_range() or "").strip()
+                            if extracted:
+                                pages.append(extracted)
+                        finally:
+                            if textpage is not None:
+                                textpage.close()
+                            page.close()
                 finally:
-                    if textpage is not None:
-                        textpage.close()
-                    page.close()
+                    pdf.close()
+                    pdf = None
         except ImportError:
             reader = PdfReader(io.BytesIO(data))
             pages = [
@@ -94,7 +101,8 @@ def _parse_pdf(data: bytes) -> str:
         raise DocumentParseError(f"PDF 解析失敗：{type(exc).__name__}") from exc
     finally:
         if pdf is not None:
-            pdf.close()
+            with PDF_LOCK:
+                pdf.close()
     return "\n\n".join(pages).strip()
 
 

@@ -211,11 +211,16 @@ def delete_musetalk_weights(config, weights_id: str, *, pending_id: str) -> Dict
 
 def apply_mouth_quality(config, params: Dict[str, Any]) -> Dict[str, Any]:
     """Validate and persist mouth paste-back / character-build quality settings."""
+    previous = quality_from_model(config.model)
     try:
         quality = apply_quality_to_model(config.model, params or {})
     except QualityError as exc:
         raise SettingsError(str(exc)) from exc
-    persist_overrides(config)
+    try:
+        persist_overrides(config)
+    except Exception:
+        apply_quality_to_model(config.model, previous)
+        raise
     return quality
 
 

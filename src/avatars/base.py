@@ -17,6 +17,7 @@ import cv2
 import glob
 import resampy
 from datetime import datetime
+from pathlib import Path
 
 import queue
 from queue import Queue
@@ -632,6 +633,8 @@ class BaseAvatar:
                     cache_key=cache_key,
                     changed_bbox=changed_bbox,
                 )
+            if not is_speech and not custom_frame and combine_frame is target_frame:
+                combine_frame = combine_frame.copy()
             cv2.putText(combine_frame, "Nova Avatar", (10, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.3, (128,128,128), 1)
            
             image = combine_frame
@@ -674,11 +677,21 @@ class BaseAvatar:
             # 如果尺寸已知，立即啟動 ffmpeg 程式
             self._init_recording_pipes()
     
+    def _record_paths(self) -> tuple[Path, Path, Path]:
+        from src.utils.paths import get_data_dir
+
+        records_dir = get_data_dir() / "records"
+        records_dir.mkdir(parents=True, exist_ok=True)
+        video_file = records_dir / f".temp_{self.config.sessionid}.mp4"
+        audio_file = records_dir / f".temp_{self.config.sessionid}.aac"
+        return records_dir, video_file, audio_file
+
     def _init_recording_pipes(self):
         """初始化錄製管道（需要在 width/height 已知後呼叫）"""
         if self._record_video_pipe is not None:
             return  # 已經初始化過了
-        
+
+        _records_dir, video_file, audio_file = self._record_paths()
         logger.info(f'[錄製] 初始化 ffmpeg 程式，影片尺寸: {self.width}x{self.height}')
         
         command = ['ffmpeg',
@@ -691,8 +704,7 @@ class BaseAvatar:
                     '-i', '-',
                     '-pix_fmt', 'yuv420p', 
                     '-vcodec', "h264",
-                    #'-f' , 'flv',                  
-                    f'temp{self.config.sessionid}.mp4']
+                    str(video_file)]
         logger.info(f'[錄製] 啟動影片錄製程式: {" ".join(command)}')
         self._record_video_pipe = subprocess.Popen(command, shell=False, stdin=subprocess.PIPE)
         logger.info(f'[錄製] 影片錄製程式 PID: {self._record_video_pipe.pid}')
@@ -700,13 +712,11 @@ class BaseAvatar:
         acommand = ['ffmpeg',
                     '-y', '-vn',
                     '-f', 's16le',
-                    #'-acodec','pcm_s16le',
                     '-ac', '1',
                     '-ar', '16000',
                     '-i', '-',
                     '-acodec', 'aac',
-                    #'-f' , 'wav',                  
-                    f'temp{self.config.sessionid}.aac']
+                    str(audio_file)]
         logger.info(f'[錄製] 啟動音訊錄製程式: {" ".join(acommand)}')
         try:
             self._record_audio_pipe = subprocess.Popen(acommand, shell=False, stdin=subprocess.PIPE)
@@ -739,10 +749,25 @@ class BaseAvatar:
                 print("image.shape:",image.shape)
                 self.height,self.width,_ = image.shape
             if self.recording:
+                if image.shape[:2] != (self.height, self.width):
+                    logger.warning(
+                        "[錄製] 畫面尺寸變更 (%sx%s -> %sx%s)，安全中止錄製",
+                        self.width, self.height, image.shape[1], image.shape[0],
+                    )
+                    self.recording = False
+                    return
                 if self._record_video_pipe is None:
                     self._init_recording_pipes()
                 if self._record_video_pipe is not None and self._record_video_pipe.stdin is not None:
-                    self._record_video_pipe.stdin.write(image.tobytes())
+                    try:
+                        self._record_video_pipe.stdin.write(image.tobytes())
+                    except (BrokenPipeError, OSError) as exc:
+                        logger.warning("[錄製] 寫入影片管道失敗，已中止錄製: %s", exc)
+                        self.recording = False
+                        try:
+                            self._record_video_pipe.stdin.close()
+                        except Exception:
+                            pass
 
     def record_audio_data(self,frame):
         if not getattr(self, "recording", False):
@@ -753,7 +778,15 @@ class BaseAvatar:
                 and self._record_audio_pipe is not None
                 and self._record_audio_pipe.stdin is not None
             ):
-                self._record_audio_pipe.stdin.write(frame.tobytes())
+                try:
+                    self._record_audio_pipe.stdin.write(frame.tobytes())
+                except (BrokenPipeError, OSError) as exc:
+                    logger.warning("[錄製] 寫入音訊管道失敗，已中止錄製: %s", exc)
+                    self.recording = False
+                    try:
+                        self._record_audio_pipe.stdin.close()
+                    except Exception:
+                        pass
     
     def stop_recording(self):
         """停止錄製影片"""
@@ -792,8 +825,9 @@ class BaseAvatar:
             except Exception as e:
                 logger.error(f'[錄製] 關閉{label}錄製程式失敗: {e}')
 
-        video_file = f'temp{self.config.sessionid}.mp4'
-        audio_file = f'temp{self.config.sessionid}.aac'
+        records_dir, video_file_path, audio_file_path = self._record_paths()
+        video_file = str(video_file_path)
+        audio_file = str(audio_file_path)
 
         if video_pipe is None or audio_pipe is None:
             logger.warning('[錄製] 僅部分錄製管道存在，已清理管道並略過合併')
@@ -808,10 +842,7 @@ class BaseAvatar:
 
         # 生成唯一檔名（帶時間戳）
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        records_dir = 'data/records'
-        os.makedirs(records_dir, exist_ok=True)
-        
-        output_file = f'{records_dir}/record_{timestamp}_session{self.config.sessionid}.mp4'
+        output_file = str(records_dir / f'record_{timestamp}_session{self.config.sessionid}.mp4')
         
         logger.info(f'[錄製] 檢查臨時檔案:')
         logger.info(f'[錄製]   影片檔案: {video_file}, 存在: {os.path.exists(video_file)}')

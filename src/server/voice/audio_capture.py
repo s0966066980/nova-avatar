@@ -69,16 +69,18 @@ async def consume_track(session, track) -> None:
                 continue
             loop = asyncio.get_running_loop()
             generation = session._generation
-            pcm_chunks = await loop.run_in_executor(
+            results = await loop.run_in_executor(
                 session._voice_executor,
-                resample_frame_sync,
+                resample_and_segment_sync,
                 session,
                 frame,
             )
             if generation != session._generation:
                 continue
-            for pcm in pcm_chunks:
-                await session.feed_pcm(pcm)
+            for was_speaking, is_speaking, segments in results:
+                await _handle_segment_result(
+                    session, generation, was_speaking, is_speaking, segments
+                )
     except asyncio.CancelledError:
         raise
     except Exception as exc:
@@ -109,17 +111,24 @@ def segment_pcm_sync(session, pcm: np.ndarray):
     return was_speaking, session._segmenter.is_speaking, segments
 
 
-async def feed_pcm(session, pcm: np.ndarray) -> None:
-    """Feed mono 16 kHz int16 PCM into Silero VAD and start a turn on endpoint."""
-    if not session._gate_open or session._closed or session._segmenter is None:
-        return
-    loop = asyncio.get_running_loop()
-    generation = session._generation
-    was_speaking, is_speaking, segments = await loop.run_in_executor(
-        session._voice_executor,
-        session._segment_pcm_sync,
-        pcm,
-    )
+def resample_and_segment_sync(session, frame):
+    """Resample one frame and run Silero VAD in a single executor hop."""
+    results = []
+    for pcm in resample_frame_sync(session, frame):
+        results.append(session._segment_pcm_sync(pcm))
+    return results
+
+
+def _clear_aborted_speech_turn(session) -> None:
+    if session._turn_context is not None and not session._turn_context.terminal:
+        session._turn_context.cancel("speech_too_short")
+    session._turn_id = None
+    session._refresh_gate()
+
+
+async def _handle_segment_result(
+    session, generation: int, was_speaking: bool, is_speaking: bool, segments
+) -> None:
     if session._closed or generation != session._generation or not session._gate_open:
         return
     if not was_speaking and is_speaking:
@@ -127,6 +136,10 @@ async def feed_pcm(session, pcm: np.ndarray) -> None:
         session._start_turn_context(session._turn_id)
         session._emit("state", state="speech_detected")
     if not segments:
+        # Noise/cough exceeded speech_start_ms then dropped below min_speech_ms:
+        # release the speculative turn slot so gate and idle reset stay live.
+        if was_speaking and not is_speaking and session._turn_task is None and session._turn_id is not None:
+            _clear_aborted_speech_turn(session)
         return
     # max_speech_ms and normal endpointing both finalize exactly one turn.
     session._close_gate()
@@ -150,6 +163,22 @@ async def feed_pcm(session, pcm: np.ndarray) -> None:
     )
 
 
+async def feed_pcm(session, pcm: np.ndarray) -> None:
+    """Feed mono 16 kHz int16 PCM into Silero VAD and start a turn on endpoint."""
+    if not session._gate_open or session._closed or session._segmenter is None:
+        return
+    loop = asyncio.get_running_loop()
+    generation = session._generation
+    was_speaking, is_speaking, segments = await loop.run_in_executor(
+        session._voice_executor,
+        session._segment_pcm_sync,
+        pcm,
+    )
+    await _handle_segment_result(
+        session, generation, was_speaking, is_speaking, segments
+    )
+
+
 async def finalize_capture(session) -> None:
     """Flush buffered VAD speech when capture is paused with finalize=True."""
     loop = asyncio.get_running_loop()
@@ -163,6 +192,10 @@ async def finalize_capture(session) -> None:
         if session._closed or generation != session._generation:
             return
         if not segments:
+            if session._turn_task is None and session._turn_id is not None:
+                if session._turn_context is not None and not session._turn_context.terminal:
+                    session._turn_context.cancel("speech_too_short")
+                session._turn_id = None
             return
         session._close_gate()
         if session._turn_id is None:

@@ -148,6 +148,7 @@ class TensorRTTinyVAEDecoder:
         self._lock = Lock()
         self._stream = None
         self._failed = False
+        self._verified_zero_timestep = None
 
     def __getattr__(self, name):
         original = self.__dict__.get("original")
@@ -253,6 +254,7 @@ class TensorRTUNet(torch.nn.Module):
         self._lock = Lock()
         self._stream = None
         self._failed = False
+        self._verified_zero_timestep = None
 
     @property
     def dtype(self):
@@ -279,7 +281,13 @@ class TensorRTUNet(torch.nn.Module):
                 try:
                     if kwargs.keys() - {"return_dict"}:
                         raise ValueError("UNet engine does not implement optional conditioning")
-                    if float(timestep) != 0:
+                    if isinstance(timestep, torch.Tensor):
+                        ts_key = (id(timestep), timestep._version, timestep.data_ptr(), tuple(timestep.shape))
+                        if self._verified_zero_timestep != ts_key:
+                            if float(timestep) != 0:
+                                raise ValueError("UNet engine only implements diffusion step zero")
+                            self._verified_zero_timestep = ts_key
+                    elif float(timestep) != 0:
                         raise ValueError("UNet engine only implements diffusion step zero")
                     if sample.device.type != "cuda" or sample.dtype != torch.float16:
                         raise ValueError("UNet engine requires CUDA FP16 samples")
@@ -302,12 +310,16 @@ class TensorRTUNet(torch.nn.Module):
                         self._context.set_tensor_address(name, tensor.data_ptr())
                     if self._stream is None:
                         self._stream = torch.cuda.Stream(device=sample.device)
-                    self._stream.wait_stream(torch.cuda.current_stream(sample.device))
+                    caller_stream = torch.cuda.current_stream(sample.device)
+                    self._stream.wait_stream(caller_stream)
                     if not self._context.execute_async_v3(self._stream.cuda_stream):
                         raise RuntimeError("UNet engine execution failed")
-                    # Do not reuse a context or release input buffers until its
-                    # private stream finishes. Returned output owns its storage.
-                    self._stream.synchronize()
+                    # Chain caller stream to private stream without stalling CPU;
+                    # record_stream keeps inputs/output alive until TRT completes.
+                    for tensor in inputs.values():
+                        tensor.record_stream(self._stream)
+                    output.record_stream(self._stream)
+                    caller_stream.wait_stream(self._stream)
                     return (output,) if kwargs.get("return_dict") is False else SimpleNamespace(sample=output)
                 except Exception as exc:
                     if self._stream is not None:

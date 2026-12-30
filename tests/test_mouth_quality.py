@@ -229,3 +229,19 @@ class QualityFromModelTests(unittest.TestCase):
         quality = quality_from_model(SimpleNamespace(type="musetalk"))
         self.assertEqual(quality["musetalk"]["parsing_mode"], "jaw")
         self.assertEqual(quality["paste_interpolation"], "lanczos")
+
+    def test_apply_mouth_quality_rolls_back_on_persist_failure(self):
+        from src.server.settings.avatar import apply_mouth_quality
+
+        config = SimpleNamespace(
+            model=SimpleNamespace(
+                mouth_sharpen=0.2,
+                paste_interpolation="linear",
+                musetalk={},
+            )
+        )
+        with patch("src.server.settings.avatar.persist_overrides", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                apply_mouth_quality(config, {"mouth_sharpen": 0.9, "paste_interpolation": "lanczos"})
+        self.assertEqual(config.model.mouth_sharpen, 0.2)
+        self.assertEqual(config.model.paste_interpolation, "linear")

@@ -1416,8 +1416,15 @@ import {
       const blocked = Boolean(video.paused || video.muted || video.volume === 0);
       setAudioUnlockVisible(blocked);
       return !blocked;
-    }catch(_){
+    }catch(error){
       if(video.srcObject !== stream) return false;
+      if(error?.name === 'NotAllowedError'){
+        video.muted = true;
+        try{
+          await video.play();
+        }catch(_){}
+        if(video.srcObject !== stream) return false;
+      }
       setAudioUnlockVisible(true);
       return false;
     }

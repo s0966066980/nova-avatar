@@ -113,7 +113,10 @@ class SileroVAD(BaseVAD):
         try:
             from silero_vad import load_silero_vad
 
+            prev_threads = torch.get_num_threads()
             model = load_silero_vad(onnx=False)
+            if torch.get_num_threads() != prev_threads:
+                torch.set_num_threads(prev_threads)
             if self.device != "cpu":
                 model.to(self.device)
             self._source = 'silero-vad package'
@@ -123,6 +126,7 @@ class SileroVAD(BaseVAD):
 
         # 3. torch.hub 線上下載
         try:
+            prev_threads = torch.get_num_threads()
             model, _ = torch.hub.load(
                 repo_or_dir='snakers4/silero-vad',
                 model='silero_vad',
@@ -130,6 +134,8 @@ class SileroVAD(BaseVAD):
                 onnx=False,
                 trust_repo=True,
             )
+            if torch.get_num_threads() != prev_threads:
+                torch.set_num_threads(prev_threads)
             if self.device != "cpu":
                 model.to(self.device)
             self._source = 'torch.hub'

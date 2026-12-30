@@ -3,6 +3,7 @@
 # Modified by HongXian0903, 2026. See LICENSE and NOTICE.
 
 """影片相關路由"""
+import asyncio
 import os
 import json
 from aiohttp import web
@@ -17,6 +18,12 @@ async def record(request):
     """處理錄製請求"""
     try:
         params = await request.json()
+        if not isinstance(params, dict):
+            return web.Response(
+                content_type="application/json",
+                text=json.dumps({"code": -1, "msg": "invalid JSON object"}),
+                status=400,
+            )
         logger.info(f'[錄製API] 收到請求: {params}')
 
         sessionid = params.get('sessionid', 0)
@@ -63,7 +70,7 @@ async def record(request):
             )
         elif record_type == 'end_record':
             logger.info(f'[錄製API] 停止錄製 sessionid={sessionid}')
-            avatar_stream.stop_recording()
+            await asyncio.to_thread(avatar_stream.stop_recording)
             logger.info(f'[錄製API] stop_recording 呼叫完成')
             
             response_data = {"code": 0, "msg": "ok"}

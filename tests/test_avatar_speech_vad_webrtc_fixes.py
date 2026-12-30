@@ -520,12 +520,36 @@ def test_musetalk_load_model_respects_cpu_dtype():
     assert next(pe.buffers()).dtype == torch.float32
 
 
-def test_genavatar_musetalk_releases_capture_and_skips_missing_frames_consistently(tmp_path):
-    source = (PROJECT_ROOT / "src" / "avatars" / "musetalk" / "genavatar_musetalk.py").read_text(encoding="utf-8")
+def test_avatar_builder_releases_capture_and_skips_missing_frames_consistently():
+    source = (PROJECT_ROOT / "src" / "avatars" / "builder.py").read_text(encoding="utf-8")
     assert "finally:" in source
     assert "cap.release()" in source
-    assert "kept_frames" in source
-    assert "kept_coords" in source
+    assert "kept" in source
+
+
+def test_record_data_handles_broken_pipe_without_crashing_render_thread():
+    import numpy as np
+
+    avatar = BaseAvatar.__new__(BaseAvatar)
+    avatar.config = SimpleNamespace(sessionid=101)
+    avatar.recording = True
+    avatar.width = 4
+    avatar.height = 4
+    avatar._record_lock = threading.Lock()
+    video_pipe = MagicMock()
+    video_pipe.stdin.write.side_effect = BrokenPipeError("pipe closed")
+    avatar._record_video_pipe = video_pipe
+    avatar._record_audio_pipe = None
+
+    avatar.record_video_data(np.zeros((4, 4, 3), dtype=np.uint8))
+    assert avatar.recording is False
+
+    avatar.recording = True
+    audio_pipe = MagicMock()
+    audio_pipe.stdin.write.side_effect = BrokenPipeError("pipe closed")
+    avatar._record_audio_pipe = audio_pipe
+    avatar.record_audio_data(np.zeros(160, dtype=np.int16))
+    assert avatar.recording is False
 
 
 def test_init_recording_pipes_cleans_up_video_pipe_when_audio_spawn_fails():

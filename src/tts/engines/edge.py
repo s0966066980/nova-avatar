@@ -27,6 +27,7 @@ from src.tts.pcm_emitter import (
     ACTIVITY_THRESHOLD,
     DirectFrameSink as _DirectFrameSink,
     FRAME_SECONDS,
+    GatedFrameSink as _GatedFrameSink,
     MAX_PREROLL_SECONDS,
     ONSET_THRESHOLD,
     SILENCE_GUARD_SECONDS,
@@ -53,7 +54,7 @@ EDGE_MAX_PREFETCH_JOBS = 2
 EDGE_TURN_RETRY_WAIT_SECONDS = 2.0
 # Speech held back at the start of a fragment so a late Edge packet delays the
 # first sound instead of cutting a silence into the sentence.
-EDGE_START_BUFFER_SECONDS = 0.8
+EDGE_START_BUFFER_SECONDS = 0.24
 EDGE_RATE_LIMIT_BACKOFF_SECONDS = 1.0
 # Edge-specific timing constants live above; shared PCM constants come from
 # src.tts.pcm_emitter.
@@ -148,60 +149,6 @@ def shutdown_edge_tts() -> None:
 
 
 atexit.register(shutdown_edge_tts)
-
-
-class _GatedFrameSink:
-    """Buffer a synthesized fragment until every preceding fragment is emitted."""
-
-    def __init__(self, parent) -> None:
-        self.parent = parent
-        self.first_pcm = threading.Event()
-        self._buffer: deque[tuple[np.ndarray, dict]] = deque()
-        self._lock = threading.Lock()
-        self._released = False
-        self._cancelled = False
-
-    def emit(self, samples: np.ndarray, eventpoint: dict) -> None:
-        live = False
-        with self._lock:
-            if self._cancelled:
-                return
-            if self._released:
-                live = True
-            else:
-                self._buffer.append(
-                    (np.asarray(samples, dtype=np.float32).copy(), dict(eventpoint))
-                )
-        if live:
-            self.parent.put_audio_frame(samples, eventpoint)
-            self.first_pcm.set()
-
-    async def wait_for_space(self) -> None:
-        # A gated sink owns a complete in-memory fragment.  Do not throttle
-        # the Edge stream here: later fragments must finish synthesis while
-        # earlier audio is still playing.
-        return None
-
-    def release(self) -> None:
-        # Remain gated while draining: the decoder can keep producing while
-        # put_audio_frame blocks on WebRTC backpressure. Switching to live
-        # output first lets new samples overtake the buffered prefix.
-        while True:
-            with self._lock:
-                if self._cancelled:
-                    return
-                if not self._buffer:
-                    self._released = True
-                    break
-                samples, eventpoint = self._buffer.popleft()
-            self.parent.put_audio_frame(samples, eventpoint)
-            self.first_pcm.set()
-
-    def cancel(self) -> None:
-        with self._lock:
-            self._cancelled = True
-            self._buffer.clear()
-
 
 
 def _edge_communicate(text: str, voicename: str):

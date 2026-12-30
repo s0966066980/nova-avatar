@@ -12,9 +12,10 @@ class AutoResponseProtocolTests(unittest.TestCase):
             reply_mode=ReplyMode.AUTO,
         )
 
-        self.assertIn("[[MODE:BOARD]]", prompt)
-        self.assertIn("[[SPEECH]]", prompt)
-        self.assertIn("[[BOARD_JSON]]", prompt)
+        self.assertIn("[[B]]", prompt)
+        self.assertIn("[[S]]", prompt)
+        self.assertIn("[[J]]", prompt)
+        self.assertIn("[[E]]", prompt)
         self.assertIn("title (string)", prompt)
         self.assertIn("items (array)", prompt)
         self.assertIn("content (string)", prompt)

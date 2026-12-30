@@ -204,14 +204,20 @@ def server_status(host: str = "127.0.0.1", port: int = 8080) -> Dict[str, Any]:
     import urllib.request
 
     url = f"http://{host}:{int(port)}/health"
+    ok = False
+    loading = False
     try:
         with urllib.request.urlopen(url, timeout=1.5) as resp:
             ok = 200 <= resp.status < 300
+    except urllib.error.HTTPError as exc:
+        if exc.code == 503:
+            loading = True
     except (urllib.error.URLError, TimeoutError, OSError):
         ok = False
     binary = find_llama_server()
     return {
         "running": ok,
+        "loading": loading,
         "owned": _server_proc is not None and _server_proc.poll() is None,
         "loaded_model": _loaded_model,
         "base_url": openai_base_url(host, port),
@@ -344,13 +350,16 @@ def _process_cmdline(pid: int) -> str:
 
 def stop_llama_on_port(port: int) -> None:
     """Stop a leftover llama-server on our configured port so settings can switch GGUF."""
+    from src.llm.service import invalidate_llamacpp_ready_cache
+
     for pid in _pids_listening_on(port):
         cmdline = _process_cmdline(pid)
         if "llama-server" not in cmdline:
             raise RuntimeError(
-                f"埠 {port} 已被其他程式佔用，無法切換模型：{cmdline[:120] or pid}"
+                f"埠 {port} 已被其他程式佔用（PID {pid}），無法切換模型"
             )
         logger.info("停止佔用埠 %s 的 llama-server pid=%s", port, pid)
+        invalidate_llamacpp_ready_cache()
         try:
             os.kill(pid, signal.SIGTERM)
         except ProcessLookupError:
@@ -383,6 +392,9 @@ def ensure_server(
         raise FileNotFoundError(f"找不到 GGUF 模型: {model}")
 
     status = server_status(host, port)
+    if status.get("loading") and status["owned"] and _loaded_model == gguf.stem:
+        _wait_until_ready(host, port, _server_proc)
+        return openai_base_url(host, port)
     if status["running"]:
         same = (status["owned"] and _loaded_model == gguf.stem) or (
             (not status["owned"]) and _same_external_model(host, port, gguf.stem)
@@ -542,6 +554,9 @@ def _tail_log(path: Optional[Path], n: int = 6) -> str:
 
 def _stop_owned_server() -> None:
     global _server_proc, _loaded_model
+    from src.llm.service import invalidate_llamacpp_ready_cache
+
+    invalidate_llamacpp_ready_cache()
     if _server_proc is None:
         return
     if _server_proc.poll() is None:

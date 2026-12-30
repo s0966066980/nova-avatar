@@ -18,6 +18,7 @@ export function useWebRTC(options = {}) {
   // The console's microphone control is the explicit user consent boundary.
   let captureRequested = false
   let reconnectTimer = null
+  let reconnectAttempts = 0
   let shouldReconnect = false
   let lastStunServer = null
   let startPromise = null
@@ -74,6 +75,8 @@ export function useWebRTC(options = {}) {
     setCaptureEnabled(false)
     captureRequested = resumeCapture
     notifyConnection('reconnecting')
+    const delayMs = Math.min(8000, 500 * (2 ** reconnectAttempts))
+    reconnectAttempts += 1
     reconnectTimer = setTimeout(async () => {
       reconnectTimer = null
       if (!shouldReconnect) return
@@ -85,7 +88,7 @@ export function useWebRTC(options = {}) {
         if (onNotification) onNotification(`語音通道重連失敗：${error.message}`, 'error')
         if (shouldReconnect) scheduleReconnect()
       }
-    }, 500)
+    }, delayMs)
   }
 
   const openMicrophone = async () => {
@@ -186,6 +189,7 @@ export function useWebRTC(options = {}) {
     pc.onconnectionstatechange = () => {
       if (!isCurrent()) return
       const state = peer.connectionState || 'closed'
+      if (state === 'connected') reconnectAttempts = 0
       notifyConnection(state)
       if (state === 'failed' || state === 'disconnected') scheduleReconnect()
     }
@@ -261,7 +265,7 @@ export function useWebRTC(options = {}) {
           // Keep the HTTP fallback.
         }
         const error = new Error(message)
-        error.retryable = [409, 429, 503].includes(response.status)
+        error.retryable = [409, 429, 502, 503, 504].includes(response.status)
         throw error
       }
       const data = await response.json()
@@ -278,6 +282,9 @@ export function useWebRTC(options = {}) {
       return sessionIdValue
     } catch (error) {
       if (isCurrent()) {
+        if (error instanceof TypeError && error.retryable === undefined) {
+          error.retryable = true
+        }
         if (onNotification) onNotification(`WebRTC 連線失敗：${error.message}`, 'error')
         disposeConnection(false)
         if (error.retryable && shouldReconnect) scheduleReconnect()
@@ -303,6 +310,7 @@ export function useWebRTC(options = {}) {
     if (manual) {
       startPromise = null
       shouldReconnect = false
+      reconnectAttempts = 0
       if (reconnectTimer) clearTimeout(reconnectTimer)
       reconnectTimer = null
     }

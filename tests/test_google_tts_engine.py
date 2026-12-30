@@ -446,3 +446,27 @@ def test_parse_remote_voices_excludes_unprefixed_model_required_and_neural_voice
     parsed = _parse_remote_voices(payload)
     assert [v["name"] for v in parsed["zh-TW"]] == ["cmn-TW-Standard-A"]
     assert [v["name"] for v in parsed["en-US"]] == ["en-US-Chirp3-HD-Aoede", "en-US-Standard-C"]
+
+
+def test_clamp_speaking_rate_handles_non_finite_values():
+    from src.tts.engines.google import clamp_speaking_rate
+
+    assert clamp_speaking_rate(float("nan")) == 1.0
+    assert clamp_speaking_rate(float("inf")) == 1.0
+    assert clamp_speaking_rate(float("-inf")) == 1.0
+
+
+def test_google_tts_close_closes_http_session():
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+    from src.tts.engines.google import GoogleCloudTTS
+
+    engine = GoogleCloudTTS(
+        SimpleNamespace(audio=SimpleNamespace(fps=50, sample_rate=16000)),
+        SimpleNamespace(),
+    )
+    session = MagicMock()
+    engine._http_session = session
+    engine.close()
+    session.close.assert_called_once()
+    assert engine._http_session is None

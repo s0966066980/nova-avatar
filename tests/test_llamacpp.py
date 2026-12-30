@@ -348,6 +348,53 @@ def test_ensure_server_closes_log_file_in_parent_process(tmp_path, monkeypatch):
     assert not hasattr(llamacpp, "_has_cuda")
 
 
+def test_ensure_server_waits_for_loading_owned_server_on_503(tmp_path, monkeypatch):
+    import urllib.error
+    from unittest.mock import MagicMock
+    from src.llm import llamacpp
+
+    model = tmp_path / "demo.gguf"
+    model.write_bytes(b"GGUF")
+    proc = MagicMock()
+    proc.poll.return_value = None
+    monkeypatch.setattr(llamacpp, "_server_proc", proc)
+    monkeypatch.setattr(llamacpp, "_loaded_model", model.stem)
+    monkeypatch.setattr(llamacpp, "resolve_gguf", lambda *a, **kw: model)
+
+    def raise_503(*_a, **_kw):
+        raise urllib.error.HTTPError(
+            "http://127.0.0.1:8080/health", 503, "Loading", None, None
+        )
+
+    waited = []
+    monkeypatch.setattr("urllib.request.urlopen", raise_503)
+    monkeypatch.setattr(llamacpp, "_wait_until_ready", lambda *a, **kw: waited.append(a))
+    stopped = []
+    monkeypatch.setattr(llamacpp, "_stop_owned_server", lambda: stopped.append(True))
+
+    url = llamacpp.ensure_server(model.stem, extra_dir=str(model.parent))
+    assert url == "http://127.0.0.1:8080/v1"
+    assert len(waited) == 1
+    assert not stopped
+
+
+def test_stop_llama_on_port_does_not_leak_cmdline_secrets(monkeypatch):
+    import pytest
+    from src.llm import llamacpp
+    monkeypatch.setattr(llamacpp, "_pids_listening_on", lambda _port: [999])
+    monkeypatch.setattr(
+        llamacpp,
+        "_process_cmdline",
+        lambda _pid: "python secret_app.py --api-key=sk-secret123",
+    )
+    with pytest.raises(RuntimeError) as exc_info:
+        llamacpp.stop_llama_on_port(8080)
+    message = str(exc_info.value)
+    assert "999" in message
+    assert "sk-secret123" not in message
+    assert "secret_app.py" not in message
+
+
 if __name__ == "__main__":
     os.chdir(PROJECT_ROOT)
     unittest.main()

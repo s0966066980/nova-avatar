@@ -25,6 +25,7 @@ from src.config.locale import (
 from src.server.reply_streaming.channel import PlayableFragment
 from src.tts import google_auth
 from src.tts.base import BaseTTS, State, sanitize_speech_text
+from src.tts.engines._neural_common import PrefetchingTTSMixin
 from src.tts.pcm_emitter import TurnPCMEmitter
 from src.utils.logging import logger
 
@@ -281,10 +282,14 @@ def language_code_from_voice(voice_name: str, *, default: str = "cmn-TW") -> str
 
 def clamp_speaking_rate(value: object) -> float:
     """Clamp speakingRate to Google Cloud TTS API bounds [0.25, 4.0]."""
+    import math
+
     try:
         rate = 1.0 if value is None else float(value)
     except (TypeError, ValueError):
         rate = 1.0
+    if not math.isfinite(rate):
+        return 1.0
     return max(MIN_SPEAKING_RATE, min(MAX_SPEAKING_RATE, rate))
 
 
@@ -335,8 +340,12 @@ def decode_linear16_audio(audio_b64: str, target_sample_rate: int = 16000) -> np
     return samples
 
 
-class GoogleCloudTTS(BaseTTS):
+class GoogleCloudTTS(PrefetchingTTSMixin, BaseTTS):
     """Runtime Google Cloud Text-to-Speech engine using REST v1."""
+
+    _prefetch_limit = 2
+    _synth_thread_prefix = "google-tts-synth"
+    _log_label = "GoogleCloudTTS"
 
     def __init__(
         self,
@@ -347,6 +356,22 @@ class GoogleCloudTTS(BaseTTS):
     ) -> None:
         super().__init__(config, parent)
         self._timeout_seconds = max(1.0, float(timeout_seconds))
+        self._http_session: Optional[requests.Session] = None
+        self._init_prefetch_state()
+
+    def _on_prefetch_loop_exit(self) -> None:
+        super()._on_prefetch_loop_exit()
+        self.close()
+
+    def close(self) -> None:
+        """Close the persistent HTTP session if created."""
+        session = getattr(self, "_http_session", None)
+        self._http_session = None
+        if session is not None:
+            try:
+                session.close()
+            except Exception:
+                logger.debug("Failed to close Google TTS HTTP session", exc_info=True)
 
     def _resolve_voice(self, textevent: dict | None = None) -> tuple[str, str]:
         tts_cfg = getattr(self.config, "tts", None)
@@ -431,6 +456,7 @@ class GoogleCloudTTS(BaseTTS):
         *,
         chunk_guard: Optional[Callable[[int], bool]] = None,
         discard_uncommitted: Optional[Callable[[], bool]] = None,
+        frame_sink=None,
     ) -> None:
         is_preview = bool(textevent.get("preview"))
         speech_text = sanitize_speech_text(text)
@@ -460,6 +486,7 @@ class GoogleCloudTTS(BaseTTS):
             speech_text,
             textevent,
             chunk_guard=chunk_guard,
+            frame_sink=frame_sink,
         )
         slice_size = max(self.chunk * 4, 1280)
         for offset in range(0, samples.size, slice_size):
@@ -484,6 +511,7 @@ class GoogleCloudTTS(BaseTTS):
         *,
         chunk_guard: Optional[Callable[[int], bool]] = None,
         discard_uncommitted: Optional[Callable[[], bool]] = None,
+        frame_sink=None,
     ) -> None:
         is_preview = bool(textevent.get("preview"))
         try:
@@ -492,6 +520,7 @@ class GoogleCloudTTS(BaseTTS):
                 textevent,
                 chunk_guard=chunk_guard,
                 discard_uncommitted=discard_uncommitted,
+                frame_sink=frame_sink,
             )
         except Exception:
             logger.exception("Google Cloud TTS synthesis failed")
@@ -501,6 +530,21 @@ class GoogleCloudTTS(BaseTTS):
                 textevent,
                 "tts_exhausted_before_audio",
             )
+
+    def _synthesize_to_sink(
+        self,
+        msg: tuple[str, dict],
+        sink,
+        cancel_event: threading.Event,
+    ) -> None:
+        text, raw_event = msg
+        textevent = dict(raw_event or {})
+        self._execute_synthesis(
+            text,
+            textevent,
+            discard_uncommitted=cancel_event.is_set,
+            frame_sink=sink,
+        )
 
     def txt_to_audio(self, msg: tuple[str, dict]) -> None:
         text, raw_event = msg

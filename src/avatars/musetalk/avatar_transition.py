@@ -50,11 +50,15 @@ class AvatarTransitionController:
         self.micro_crossfade_frames = max(0, int(micro_crossfade_frames))
         self.micro_crossfade_fullframe_max_diff = float(micro_crossfade_fullframe_max_diff)
         self.opening_frames = max(1, int(opening_frames))
-        self._full_masks = _LazyFrameCache(len(self._source_frames), self._build_full_mask)
+        cache_size = max(16, len(self._source_frames))
+        self._mask_rois = _LazyFrameCache(
+            len(self._source_frames), self._build_mask_roi, max_items=cache_size
+        )
         # Built lazily on first use: avoids 0.4-1.7 s stalls during /offer and switches.
         self._source_pose_descriptors = _LazyFrameCache(
             len(self._source_frames),
             lambda i: self._descriptor(self._source_frames[i], i),
+            max_items=cache_size,
         )
         self._lock = RLock()
         self.reset()
@@ -100,7 +104,8 @@ class AvatarTransitionController:
                 if cancelled:
                     logger.info("[AvatarTransition] transition cancelled by new speech")
                 self.state = TransitionState.SPEAKING
-                self._last_speech_frame, self._last_speech_index = output.copy(), index
+                self._last_speech_frame = output if output is not target else output.copy()
+                self._last_speech_index = index
                 self._previous_is_speech = True
                 return output
             if self._previous_is_speech:
@@ -122,7 +127,9 @@ class AvatarTransitionController:
                 self._settling_step += 1
                 if self._settling_step >= self._settling_total:
                     if self.micro_crossfade_enabled and self.micro_crossfade_frames:
-                        self.state, self._crossfade_origin, self._crossfade_step = TransitionState.CROSSFADING, output.copy(), 0
+                        self.state = TransitionState.CROSSFADING
+                        self._crossfade_origin = output if output is not target else output.copy()
+                        self._crossfade_step = 0
                         logger.info("[AvatarTransition] SETTLING -> CROSSFADING")
                     else:
                         self.state = TransitionState.IDLE
@@ -203,7 +210,20 @@ class AvatarTransitionController:
         x0, y0, x1, y1 = self._pose_roi(index, image.shape[1], image.shape[0])
         crop = image[y0:y1, x0:x1] if x1 > x0 and y1 > y0 else image
         gray = cv2.resize(cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY), (64, 64), interpolation=cv2.INTER_AREA).astype(np.float32)
-        mask = cv2.resize(self._full_masks[index][y0:y1, x0:x1], (64, 64), interpolation=cv2.INTER_AREA) if x1 > x0 and y1 > y0 else 0
+        if x1 > x0 and y1 > y0:
+            mask_roi_frame = np.zeros((y1 - y0, x1 - x0), dtype=np.float32)
+            box, roi_weights = self._mask_rois[index]
+            if box is not None:
+                mx0, my0, mx1, my1 = box
+                ix0, iy0 = max(x0, mx0), max(y0, my0)
+                ix1, iy1 = min(x1, mx1), min(y1, my1)
+                if ix1 > ix0 and iy1 > iy0:
+                    mask_roi_frame[iy0 - y0 : iy1 - y0, ix0 - x0 : ix1 - x0] = roi_weights[
+                        iy0 - my0 : iy1 - my0, ix0 - mx0 : ix1 - mx0
+                    ]
+            mask = cv2.resize(mask_roi_frame, (64, 64), interpolation=cv2.INTER_AREA)
+        else:
+            mask = 0
         weights = 1.0 - .9 * np.clip(mask, 0, 1)
         mean = float((gray * weights).sum() / max(weights.sum(), 1.0))
         std = float(np.sqrt((((gray - mean) ** 2 * weights).sum() / max(weights.sum(), 1.0))) + 1e-6)
@@ -222,29 +242,49 @@ class AvatarTransitionController:
         if mad <= self.micro_crossfade_fullframe_max_diff:
             output = cv2.addWeighted(origin, 1. - alpha, target, alpha, 0)
         else:
-            mask = self._full_masks[index][..., None] * alpha
             output = target.copy()
-            active = mask[..., 0] > 0
-            mixed = origin.astype(np.float32) * (1. - mask) + target.astype(np.float32) * mask
-            output[active] = np.clip(mixed[active], 0, 255).astype(output.dtype)
+            box, roi_weights = self._mask_rois[index]
+            if box is not None:
+                x0, y0, x1, y1 = box
+                mask = roi_weights[..., None] * alpha
+                active = mask[..., 0] > 0
+                if np.any(active):
+                    mixed = (
+                        origin[y0:y1, x0:x1].astype(np.float32) * (1. - mask)
+                        + target[y0:y1, x0:x1].astype(np.float32) * mask
+                    )
+                    output_roi = output[y0:y1, x0:x1]
+                    output_roi[active] = np.clip(mixed[active], 0, 255).astype(output.dtype)
         if self._crossfade_step >= self.micro_crossfade_frames:
             output, self.state, self._crossfade_origin = target.copy(), TransitionState.IDLE, None
             logger.info("[AvatarTransition] CROSSFADING -> IDLE")
         return output
 
-    def _build_full_mask(self, index):
+    def _build_mask_roi(self, index):
         source, mask = self._source_frames[index], self._masks[index]
-        if mask.shape[:2] == source.shape[:2]:
-            return self._feather(mask)
-        canvas = np.zeros(source.shape[:2], dtype=np.uint8)
+        h, w = source.shape[:2]
+        if mask.shape[:2] == (h, w):
+            values = self._feather(mask)
+            x, y, bw, bh = cv2.boundingRect((values > 0).astype(np.uint8))
+            if not bw or not bh:
+                return None, np.empty((0, 0), dtype=np.float32)
+            return (x, y, x + bw, y + bh), np.ascontiguousarray(values[y : y + bh, x : x + bw])
         if self._mask_coords is not None and len(self._mask_coords[index]) == 4:
             x0, y0, x1, y1 = (int(v) for v in self._mask_coords[index])
-            x0, x1 = max(0, x0), min(source.shape[1], x1)
-            y0, y1 = max(0, y0), min(source.shape[0], y1)
+            x0, x1 = max(0, x0), min(w, x1)
+            y0, y1 = max(0, y0), min(h, y1)
             if x1 > x0 and y1 > y0:
                 resized = cv2.resize(mask, (x1 - x0, y1 - y0))
-                canvas[y0:y1, x0:x1] = resized[..., 0] if resized.ndim == 3 else resized
-        return self._feather(canvas)
+                if resized.ndim == 3:
+                    resized = resized[..., 0]
+                x, y, bw, bh = cv2.boundingRect((resized > 0).astype(np.uint8))
+                if not bw or not bh:
+                    return None, np.empty((0, 0), dtype=np.float32)
+                return (
+                    (x0 + x, y0 + y, x0 + x + bw, y0 + y + bh),
+                    np.ascontiguousarray(self._feather(resized[y : y + bh, x : x + bw])),
+                )
+        return None, np.empty((0, 0), dtype=np.float32)
 
     @staticmethod
     def _feather(mask):

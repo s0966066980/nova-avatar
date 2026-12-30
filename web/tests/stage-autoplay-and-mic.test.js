@@ -214,3 +214,23 @@ test('stage shows permission-denied guidance when getUserMedia rejects with NotA
   await new Promise((r) => setImmediate(r))
   assert.match(stage.element('said').textContent, /權限/)
 })
+
+test('stage falls back to muted playback when unmuted autoplay raises NotAllowedError', async () => {
+  const stage = stageHarness()
+  const video = stage.element('video')
+  video.srcObject = { getTracks: () => [] }
+  video.muted = false
+  video.paused = true
+  video.play = async () => {
+    if (!video.muted) {
+      const err = new Error('Autoplay blocked')
+      err.name = 'NotAllowedError'
+      throw err
+    }
+    video.paused = false
+  }
+  await stage.element('audioUnlock').onclick()
+  assert.equal(video.muted, true)
+  assert.equal(video.paused, false)
+  assert.equal(stage.element('audioUnlock').hidden, false)
+})

@@ -1276,3 +1276,59 @@ def test_update_document_file_and_rename_keeps_extension_consistent(
         assert not (tmp_path / "knowledge" / "files" / ds.id / f"{doc.id}.txt").exists()
     finally:
         service.close()
+
+
+def test_partial_reindex_and_failed_update_write_preserve_existing_chunks(
+    tmp_path: Path,
+    embedding_server: _MockEmbeddingServer,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    service = _make_service(tmp_path, embedding_server, threshold=0.05)
+    try:
+        ds = asyncio.run(service.create_dataset(CreateDatasetRequest(name="保留舊向量")))
+        doc1 = asyncio.run(
+            service.create_text_document(
+                CreateTextDocumentRequest(dataset_id=ds.id, name="healthy.txt", content="健康文件保留檢索目標。")
+            )
+        )
+        doc2 = asyncio.run(
+            service.create_text_document(
+                CreateTextDocumentRequest(dataset_id=ds.id, name="missing.txt", content="將會遺失的文件。")
+            )
+        )
+        # Delete doc2's backing file so same-model reindex has failed_documents == 1.
+        (tmp_path / "knowledge" / "files" / ds.id / f"{doc2.id}.txt").unlink()
+        reindex_res = asyncio.run(service.reindex_dataset(ReindexDatasetRequest(dataset_id=ds.id)))
+        assert reindex_res.failed_documents == 1
+        hits = asyncio.run(
+            service.retrieve(RetrievalRequest(question="健康文件保留檢索目標", dataset_ids=(ds.id,)))
+        )
+        assert hits.status == "matched"
+        assert any(src.document_id == doc1.id for src in hits.sources)
+
+        # Disk write failure on staging .tmp must leave existing Qdrant chunks intact.
+        orig_open = Path.open
+
+        def fail_tmp_open(self, *args, **kwargs):
+            if self.name.endswith(".tmp"):
+                raise OSError("disk full")
+            return orig_open(self, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "open", fail_tmp_open)
+        with pytest.raises((OSError, KnowledgeError)):
+            asyncio.run(
+                service.update_document(
+                    UpdateDocumentRequest(
+                        dataset_id=ds.id,
+                        document_id=doc1.id,
+                        content="不應覆蓋的內容。",
+                    )
+                )
+            )
+        hits_after = asyncio.run(
+            service.retrieve(RetrievalRequest(question="健康文件保留檢索目標", dataset_ids=(ds.id,)))
+        )
+        assert hits_after.status == "matched"
+        assert any(src.document_id == doc1.id for src in hits_after.sources)
+    finally:
+        service.close()

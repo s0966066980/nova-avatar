@@ -1182,6 +1182,78 @@ class VoiceSessionAuditFixTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(session._turn_id)
         await session.close()
 
+    async def test_discarded_vad_burst_and_empty_ptt_flush_clear_turn_id(self):
+        from src.config.schema import Config
+
+        cfg = Config()
+        cfg.vad.enabled = True
+        session = VoiceTurnSession(701, cfg, FakeAvatar())
+        session._event_sink = lambda _raw: None
+        session._gate_open = True
+
+        # Simulate noise burst crossing speech_start_ms then dropping below min_speech_ms.
+        class _BurstSeg:
+            def __init__(self):
+                self.is_speaking = False
+                self._step = 0
+
+            def reset(self):
+                pass
+
+            def process(self, _pcm):
+                self._step += 1
+                self.is_speaking = self._step == 1
+                return []
+
+            def flush(self):
+                self.is_speaking = False
+                return []
+
+        session._segmenter = _BurstSeg()
+        await session.feed_pcm(np.zeros(512, dtype=np.int16))
+        self.assertIsNotNone(session._turn_id)
+        await session.feed_pcm(np.zeros(512, dtype=np.int16))
+        self.assertIsNone(session._turn_id)
+        self.assertTrue(session._gate_open)
+
+        # Simulate PTT release whose flush yields [].
+        session._turn_id = "ptt-turn"
+        session._start_turn_context("ptt-turn")
+        await session._finalize_capture()
+        self.assertIsNone(session._turn_id)
+        self.assertTrue(session._gate_open)
+        await session.close()
+
+    async def test_interrupt_clears_talk_held_with_vad_disabled(self):
+        from src.config.schema import Config
+
+        cfg = Config()
+        cfg.vad.enabled = False
+        session = VoiceTurnSession(702, cfg, FakeAvatar())
+        session._event_sink = lambda _raw: None
+        session._talk_held = True
+        await session.interrupt()
+        self.assertFalse(session._talk_held)
+        self.assertFalse(session._gate_open)
+        await session.close()
+
+    async def test_on_board_event_rejects_explicit_stale_generation(self):
+        from src.config.schema import Config
+        from src.server.voice import events as voice_events
+
+        emitted = []
+        session = VoiceTurnSession(703, Config(), FakeAvatar())
+        session._event_loop = asyncio.get_running_loop()
+        session._event_sink = lambda raw: emitted.append(json.loads(raw))
+        session._turn_id = "turn-1"
+        session._generation = 2
+        voice_events.on_board_event(
+            session, {"turn_id": "turn-1", "generation": 1, "kind": "begin", "title": "Stale"}
+        )
+        await asyncio.sleep(0)
+        self.assertFalse(any(ev.get("type", "").startswith("board_") for ev in emitted))
+        await session.close()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -92,7 +92,9 @@ class WhisperASR(BaseASR):
             audio_path,
             language=language,
             vad_filter=False,
-            beam_size=5,
+            beam_size=1,
+            best_of=1,
+            temperature=0.0,
             condition_on_previous_text=False,
         )
         segment_list = list(segments)

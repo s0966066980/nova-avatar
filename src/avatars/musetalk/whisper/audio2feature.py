@@ -69,7 +69,8 @@ class Audio2Feature():
             i += 1
         return whisper_chunks
     
-    def audio2feat(self, wav_data): #, weight_dtype=None
+    def audio2feat_tensor(self, wav_data):
+        """Extract Whisper encoder hidden states kept on device as [T, L, 384]."""
         with torch.inference_mode():
             input_feature = self.feature_extractor(
                 wav_data,
@@ -83,7 +84,7 @@ class Audio2Feature():
             whisper_feature = self.whisper.encoder(
                 input_feature, output_hidden_states=True
             ).hidden_states
-            # Slice to the needed audio horizon on GPU before copying back.
+            # Slice to the needed audio horizon on GPU before copying/slicing.
             needed_steps = min(
                 whisper_feature[0].shape[1],
                 max(16, int(math.ceil(len(wav_data) / 320.0)) + 16),
@@ -91,7 +92,30 @@ class Audio2Feature():
             stacked = torch.stack(
                 [layer[:, :needed_steps] for layer in whisper_feature], dim=2
             )
-            return stacked.squeeze(0).cpu().numpy()
+            return stacked.squeeze(0)
+
+    def feature2chunks_tensor(
+        self,
+        feature_tensor,
+        fps,
+        batch_size,
+        audio_feat_length=[2, 2],
+        start=0,
+    ):
+        """Slice [T, L, 384] tensor into [batch_size, 50, 384] directly on device."""
+        length = int(feature_tensor.shape[0])
+        chunks = []
+        for i in range(batch_size):
+            center_idx = int((i + start) * 50 / fps)
+            left_idx = center_idx - audio_feat_length[0] * 2
+            right_idx = center_idx + (audio_feat_length[1] + 1) * 2
+            indices = [max(0, min(length - 1, idx)) for idx in range(left_idx, right_idx)]
+            idx_t = torch.tensor(indices, device=feature_tensor.device, dtype=torch.long)
+            chunks.append(feature_tensor.index_select(0, idx_t).reshape(-1, 384))
+        return torch.stack(chunks, dim=0)
+
+    def audio2feat(self, wav_data): #, weight_dtype=None
+        return self.audio2feat_tensor(wav_data).cpu().numpy()
 
     # def audio2feat(self,audio_path):
     #     # get the sample rate of the audio

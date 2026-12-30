@@ -330,3 +330,20 @@ def test_route_question_preserves_non_taiwan_county_clarification():
     assert routed["county"] == ""
     assert routed["town"] == ""
     assert routed["clarification"] == "請問您想查詢臺灣哪個縣市及鄉鎮？"
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "台北下週末天氣",
+        "台北下周末天氣",
+        "台北下個月天氣",
+        "台北明年天氣",
+        "台北上個月天氣",
+        "taipei weather next weekend",
+        "taipei weather this year",
+        "taipei weather in may",
+    ],
+)
+def test_unresolved_future_or_month_queries_defer_to_llm(query):
+    assert keyword_route(query, date(2026, 4, 15)) is None

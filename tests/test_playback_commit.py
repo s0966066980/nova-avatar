@@ -643,6 +643,35 @@ class PrivacyLoggingTests(unittest.TestCase):
         self.assertNotIn("private transcript", str(asr_logger.method_calls))
         self.assertNotIn("private raw audio", str(asr_logger.method_calls))
 
+    def test_on_llm_chunk_empty_heartbeat_resets_stall_without_delta(self):
+        from src.server.voice import events as voice_events
+
+        emitted = []
+        session = SimpleNamespace(
+            _closed=False,
+            _turn_id="turn-1",
+            _generation=2,
+            _silent_output_frames=45,
+            _accept_llm_chunk=lambda *_a: True,
+            _is_current=lambda tid, gen: tid == "turn-1" and gen == 2,
+            _emit=lambda event_type, **payload: emitted.append((event_type, payload)),
+            _turn_context=None,
+            mark_stage_end=lambda *_a: None,
+        )
+        # Stale generation must not reset stall counter.
+        voice_events.on_llm_chunk(
+            session, "", {"turn_id": "turn-1", "generation": 1, "llm_sequence": 1}
+        )
+        self.assertEqual(session._silent_output_frames, 45)
+        self.assertEqual(emitted, [])
+
+        # Current empty heartbeat resets stall counter without emitting delta.
+        voice_events.on_llm_chunk(
+            session, "", {"turn_id": "turn-1", "generation": 2, "llm_sequence": 2}
+        )
+        self.assertEqual(session._silent_output_frames, 0)
+        self.assertEqual(emitted, [])
+
 
 if __name__ == "__main__":
     unittest.main()

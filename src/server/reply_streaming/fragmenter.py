@@ -308,6 +308,7 @@ class SemanticWaitTimer:
         self._active = active
         self._lock = threading.Lock()
         self._timer: threading.Timer | None = None
+        self._scheduled_deadline: float | None = None
         self._generation = 0
         self._closed = False
 
@@ -346,16 +347,28 @@ class SemanticWaitTimer:
             self._emit(fragment)
 
     def _schedule(self) -> None:
-        self._cancel()
         remaining = self._fragmenter.semantic_wait_remaining()
         if remaining is None:
+            self._cancel()
             return
+        deadline = self._fragmenter._clock() + remaining
+        # Avoid cancelling and spawning a new OS Timer thread on every token
+        # when a timer is already armed for this same buffer deadline.
+        if (
+            self._timer is not None
+            and self._scheduled_deadline is not None
+            and abs(deadline - self._scheduled_deadline) < 0.01
+        ):
+            return
+        self._cancel()
+        self._scheduled_deadline = deadline
         self._timer = threading.Timer(remaining, self._expire, args=(self._generation,))
         self._timer.daemon = True
         self._timer.start()
 
     def _cancel(self) -> None:
         self._generation += 1
+        self._scheduled_deadline = None
         if self._timer is not None:
             self._timer.cancel()
             self._timer = None

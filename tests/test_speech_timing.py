@@ -678,10 +678,13 @@ class MuseTalkSpeechOnsetTests(unittest.TestCase):
             def __call__(self, latent_batch, _timesteps, **_kwargs):
                 return SimpleNamespace(sample=latent_batch)
 
+        decode_batch_sizes = []
+
         class FakeVAE:
             @staticmethod
-            def decode_latents(_pred_latents):
-                return ["mouth-0", "mouth-1"]
+            def decode_latents(pred_latents):
+                decode_batch_sizes.append(int(pred_latents.shape[0]))
+                return [f"mouth-{i}" for i in range(int(pred_latents.shape[0]))]
 
         result_queue = ResultQueue()
         inference(
@@ -698,7 +701,8 @@ class MuseTalkSpeechOnsetTests(unittest.TestCase):
         )
 
         results = [result_queue.get_nowait() for _ in range(2)]
-        self.assertEqual([item[0] for item in results], [None, "mouth-1"])
+        self.assertEqual(decode_batch_sizes, [1])
+        self.assertEqual([item[0] for item in results], [None, "mouth-0"])
         self.assertEqual(
             [[frame_type for _, frame_type, _ in item[2]] for item in results],
             [[1, 1], [0, 0]],

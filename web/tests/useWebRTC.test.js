@@ -112,7 +112,7 @@ test('連線準備期間的重複 startPlay 共用同一次 offer', async () => 
     assert.equal(microphoneTrack.enabled, false)
     const receiver = { jitterBufferTarget: null }
     connectedPeer.ontrack({ track: { id: 'reply', kind: 'audio' }, receiver })
-    assert.equal(receiver.jitterBufferTarget, 160)
+    assert.equal(receiver.jitterBufferTarget, 60)
     const videoReceiver = { jitterBufferTarget: null }
     connectedPeer.ontrack({ track: { id: 'video', kind: 'video' }, receiver: videoReceiver })
     assert.equal(videoReceiver.jitterBufferTarget, null)
@@ -206,4 +206,11 @@ test('resumePlayback 在 NotAllowedError 時退回靜音播放並回報 blocked'
     if (previousDoc) Object.defineProperty(globalThis, 'document', previousDoc)
     else delete globalThis.document
   }
+})
+
+test('useWebRTC uses exponential backoff and marks TypeError/502 failures retryable', () => {
+  const src = readFileSync(new URL('../src/composables/useWebRTC.js', import.meta.url), 'utf8')
+  assert.match(src, /Math\.min\(8000,\s*500\s*\*\s*\(2\s*\*\*\s*reconnectAttempts\)\)/)
+  assert.match(src, /\[409,\s*429,\s*502,\s*503,\s*504\]\.includes\(response\.status\)/)
+  assert.match(src, /error instanceof TypeError/)
 })

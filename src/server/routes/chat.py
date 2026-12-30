@@ -16,6 +16,8 @@ async def human(request):
     """處理文本對話請求"""
     try:
         params = await request.json()
+        if not isinstance(params, dict):
+            raise web.HTTPBadRequest(text="無效的 JSON 物件")
         sessionid = params.get('sessionid', 0)
         if (forbidden := guard_session_request(request, sessionid, payload=params)) is not None:
             return forbidden
@@ -106,6 +108,8 @@ async def interrupt_talk(request):
     """中斷當前對話"""
     try:
         params = await request.json()
+        if not isinstance(params, dict):
+            raise web.HTTPBadRequest(text="無效的 JSON 物件")
         sessionid = params.get('sessionid', 0)
         if (forbidden := guard_session_request(request, sessionid, payload=params)) is not None:
             return forbidden
@@ -124,6 +128,8 @@ async def interrupt_talk(request):
                 {"code": 0, "msg": "ok"}
             ),
         )
+    except web.HTTPException:
+        raise
     except Exception as e:
         logger.exception('exception:')
         return web.Response(
@@ -138,6 +144,8 @@ async def clear_history(request):
     """清空對話歷史"""
     try:
         params = await request.json()
+        if not isinstance(params, dict):
+            raise web.HTTPBadRequest(text="無效的 JSON 物件")
         sessionid = params.get('sessionid', 0)
         if (forbidden := guard_session_request(request, sessionid, payload=params)) is not None:
             return forbidden
@@ -160,6 +168,8 @@ async def clear_history(request):
                 {"code": 0, "msg": "對話歷史已清空"}
             ),
         )
+    except web.HTTPException:
+        raise
     except Exception as e:
         logger.exception('清空歷史失敗:')
         return web.Response(

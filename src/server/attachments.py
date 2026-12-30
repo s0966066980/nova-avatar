@@ -15,6 +15,8 @@ from tempfile import TemporaryDirectory
 from threading import RLock
 from uuid import uuid4
 
+from src.utils.pdf_lock import PDF_LOCK
+
 from PIL import Image, ImageOps
 import pypdfium2 as pdfium
 import requests
@@ -29,7 +31,6 @@ MAX_REFERENCES = 4
 MAX_PAGES = 40
 MAX_IMAGE_PIXELS = 24_000_000
 RENDER_EDGE = 1024
-PDF_LOCK = RLock()  # PDFium is not thread safe, even for different documents.
 PAGE_EVIDENCE_SCHEMA = {
     'type': 'object', 'properties': {
         'relevant': {'type': 'boolean'},

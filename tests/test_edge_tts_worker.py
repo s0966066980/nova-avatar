@@ -833,3 +833,26 @@ class EdgeTTSWorkerTests(unittest.TestCase):
             finally:
                 quit_event.set()
                 worker.join(timeout=2)
+
+    def test_edge_pcm_emitter_holds_short_fragment_until_finish_pcm(self):
+        from src.tts.engines.edge import EDGE_START_BUFFER_SECONDS, _EdgePCMEmitter
+
+        emitted = []
+        owner = SimpleNamespace(
+            sample_rate=16000,
+            chunk=320,
+            state=State.RUNNING,
+            parent=SimpleNamespace(put_audio_frame=lambda pcm, ev: emitted.append((pcm, ev))),
+        )
+        emitter = _EdgePCMEmitter(owner, "短句", {})
+        # Feed speech strictly shorter than EDGE_START_BUFFER_SECONDS.
+        short_samples = max(1, int(owner.sample_rate * (EDGE_START_BUFFER_SECONDS * 0.5)))
+        tone = np.full(short_samples, 0.25, dtype=np.float32)
+        emitter.feed_pcm(tone)
+        self.assertTrue(emitter.holds_start)
+        self.assertEqual(emitted, [])
+
+        emitter.finish_pcm()
+        self.assertFalse(emitter.holds_start)
+        self.assertGreater(len(emitted), 0)
+        self.assertTrue(emitted[-1][1].get("status") == "end")

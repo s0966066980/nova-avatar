@@ -17,7 +17,7 @@ import queue
 from threading import Thread, Event
 
 #from musetalk.utils.preprocessing import get_landmark_and_bbox,read_imgs,coord_placeholder
-from src.avatars.musetalk.myutil import get_image_blending
+from src.avatars.musetalk.myutil import get_image_blending, prepare_blend_roi
 from src.avatars.mouth_quality import enhance_from_config
 from src.avatars.musetalk.utils.utils import load_sd_vae_model, load_unet_model
 from src.avatars.musetalk.models.unet import PositionalEncoding
@@ -308,9 +308,7 @@ def load_avatar(avatar_id):
         raise FileNotFoundError(
             f"MuseTalk 數字人素材不完整: {avatar_path}\n"
             f"缺少: {', '.join(missing)}\n"
-            "請先用閉嘴正面影片生成素材:\n"
-            f"  uv run python src/avatars/musetalk/genavatar_musetalk.py "
-            f"--avatar_id {avatar_id} --file /path/to/silent_video.mp4"
+            "請先透過控制台上傳閉嘴正面影片匯入角色素材"
         )
 
     input_latent_list_cycle = load_avatar_tensors(latents_out_path)
@@ -379,6 +377,7 @@ def inference(quit_event,batch_size,input_latent_list_cycle,audio_feat_queue,aud
     count=0
     counttime=0
     first_result_turns = set()
+    device_latents = None
 
     def mark_first_result(paired_audio) -> None:
         if on_stage_end is None:
@@ -450,45 +449,48 @@ def inference(quit_event,batch_size,input_latent_list_cycle,audio_feat_queue,aud
         else:
             # print('infer=======')
             t=time.perf_counter()
-            whisper_batch = np.stack(whisper_chunks)
-            latent_batch = []
-            for i in range(effective_batch_size):
-                idx = __mirror_index(length,index+i)
-                latent = input_latent_list_cycle[idx]
-                latent_batch.append(latent)
-            latent_batch = torch.cat(latent_batch, dim=0)
-            
-            # for i, (whisper_batch,latent_batch) in enumerate(gen):
-            audio_feature_batch = torch.from_numpy(whisper_batch)
-            audio_feature_batch = audio_feature_batch.to(device=unet.device,
-                                                            dtype=unet.model.dtype)
+            speech_slots = [
+                i for i in range(effective_batch_size)
+                if any(frame_type == 0 for _, frame_type, _ in audio_frames[i * 2 : i * 2 + 2])
+            ]
+            if device_latents is None and hasattr(unet, "device") and isinstance(unet.device, torch.device) and unet.device.type == "cuda":
+                try:
+                    device_latents = [
+                        lat.to(device=unet.device, dtype=unet.model.dtype)
+                        for lat in input_latent_list_cycle
+                    ]
+                except Exception:
+                    device_latents = False
+            latents_source = device_latents if isinstance(device_latents, list) else input_latent_list_cycle
+
+            if isinstance(whisper_chunks, torch.Tensor):
+                audio_feature_batch = whisper_chunks[speech_slots]
+            else:
+                whisper_batch = np.stack([whisper_chunks[i] for i in speech_slots])
+                audio_feature_batch = torch.from_numpy(whisper_batch)
+            audio_feature_batch = audio_feature_batch.to(
+                device=unet.device, dtype=unet.model.dtype
+            )
             audio_feature_batch = pe(audio_feature_batch)
-            latent_batch = latent_batch.to(device=unet.device, dtype=unet.model.dtype)
-            # print('prepare time:',time.perf_counter()-t)
-            # t=time.perf_counter()
+            latent_batch = torch.cat(
+                [latents_source[__mirror_index(length, index + i)] for i in speech_slots],
+                dim=0,
+            ).to(device=unet.device, dtype=unet.model.dtype)
 
-            pred_latents = unet.model(latent_batch, 
-                                        timesteps, 
-                                        encoder_hidden_states=audio_feature_batch).sample
-            # print('unet time:',time.perf_counter()-t)
-            # t=time.perf_counter()
-            recon = vae.decode_latents(pred_latents)
-            # infer_inqueue.put((whisper_batch,latent_batch,sessionid))
-            # recon,outsessionid = infer_outqueue.get()
-            # if outsessionid != sessionid:
-            #     print('outsessionid:',outsessionid,' mysessionid:',sessionid)
-
-            # print('vae time:',time.perf_counter()-t)
-            #print('diffusion len=',len(recon))
+            pred_latents = unet.model(
+                latent_batch,
+                timesteps,
+                encoder_hidden_states=audio_feature_batch,
+            ).sample
+            recon_speech = vae.decode_latents(pred_latents)
+            recon_by_slot = dict(zip(speech_slots, recon_speech))
             counttime += (time.perf_counter() - t)
-            count += effective_batch_size
-            #_totalframe += 1
+            count += len(speech_slots)
             if count>=100:
                 logger.info(f"------actual avg infer fps:{count/counttime:.4f}")
                 count=0
                 counttime=0
-            for i,res_frame in enumerate(recon):
-                #self.__pushmedia(res_frame,loop,audio_track,video_track)
+            for i in range(effective_batch_size):
                 paired_audio = audio_frames[i*2:i*2+2]
                 if not _media_batch_is_current(
                     paired_audio,
@@ -498,11 +500,7 @@ def inference(quit_event,batch_size,input_latent_list_cycle,audio_feat_queue,aud
                     if on_stale_drop is not None:
                         on_stale_drop("musetalk_result", "stale_generation")
                     break
-                output_frame = (
-                    res_frame
-                    if any(frame_type == 0 for _, frame_type, _ in paired_audio)
-                    else None
-                )
+                output_frame = recon_by_slot.get(i)
                 if not put_result_frame(
                     res_frame_queue,
                     (output_frame,__mirror_index(length,index),paired_audio),
@@ -537,7 +535,7 @@ class MuseTalkAvatar(BaseAvatar):
 
         musetalk_cfg = getattr(config.model, "musetalk", None)
         self.max_tts_audio_wait_seconds = float(
-            getattr(musetalk_cfg, "max_tts_audio_wait_seconds", 0.35) or 0.35
+            getattr(musetalk_cfg, "max_tts_audio_wait_seconds", 0.60) or 0.60
         )
         mouth_continuity_enabled = bool(
             getattr(
@@ -665,9 +663,10 @@ class MuseTalkAvatar(BaseAvatar):
         transition = getattr(self, "_avatar_transition", None)
         state = getattr(transition, "state", None)
         state_val = state.value if hasattr(state, "value") else state
-        if state_val == "crossfading":
-            return None, None
         cache_key = (id(frames), frame_idx)
+        if state_val == "crossfading":
+            img_h, img_w = frames[frame_idx].shape[:2]
+            return cache_key, (0, 0, img_w, img_h)
         is_active = bool(is_speech) or (state_val in {"speaking", "settling", "phase_matching"})
         if not is_active:
             return cache_key, ()
@@ -683,8 +682,23 @@ class MuseTalkAvatar(BaseAvatar):
         )
         mask = self.mask_list_cycle[idx]
         mask_crop_box = self.mask_coords_list_cycle[idx]
-
-        combine_frame = get_image_blending(ori_frame,res_frame,bbox,mask,mask_crop_box)
+        blend_cache = getattr(self, "_blend_roi_cache", None)
+        if blend_cache is None:
+            blend_cache = {}
+            self._blend_roi_cache = blend_cache
+        cache_key = (idx, ori_frame.shape[:2], res_frame.shape[:2])
+        if cache_key not in blend_cache:
+            blend_cache[cache_key] = prepare_blend_roi(
+                ori_frame.shape, res_frame.shape, bbox, mask, mask_crop_box
+            )
+        combine_frame = get_image_blending(
+            ori_frame,
+            res_frame,
+            bbox,
+            mask,
+            mask_crop_box,
+            prepared=blend_cache[cache_key],
+        )
         return combine_frame
             
     def render(self,quit_event,loop=None,audio_track=None,video_track=None):

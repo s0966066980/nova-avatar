@@ -563,3 +563,11 @@ test('ProximityPreviewPanel, VoiceTestPanel, and KnowledgeWorkbench have in-flig
   const kw = read('../src/components/KnowledgeWorkbench.vue')
   assert.match(kw, /expandedChunksDocId\.value\s*!==\s*doc\.id|chunksRequestId/)
 })
+
+test('App.vue guards PTT mouseleave release and preserves reconnecting state on retryable startPlay error', () => {
+  const app = read('../src/App.vue')
+  assert.match(app, /const handleVoiceButtonRelease = \(\) => \{\s*if \(!isRecordingVoice\.value\) return/)
+  assert.match(app, /window\.addEventListener\('mouseup', handleVoiceButtonRelease\)/)
+  assert.match(app, /window\.addEventListener\('blur', handleVoiceButtonRelease\)/)
+  assert.match(app, /if \(!\(error\.retryable && connectionStatus\.value === 'reconnecting'\)\)/)
+})

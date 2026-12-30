@@ -19,7 +19,7 @@ def on_output_audio(session, active: bool) -> None:
         session._silent_output_frames = 0
         session._tts_pending_silent_frames = 0
         if session._metrics is not None:
-            had_first_audio = session._metrics.snapshot().get("first_audio_seconds") is not None
+            had_first_audio = session._metrics.has_first_audio
             session._metrics.mark_first_audio()
             session._metrics.mark_stage_end("avatar_to_webrtc_commit")
             session._metrics.mark_stage_end("webrtc_audio_commit")

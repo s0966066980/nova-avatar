@@ -261,7 +261,10 @@ def test_musetalk_roi_blending_matches_pil_and_scene_compose_hint():
     assert bbox_speech == (34, 54, 76, 92)
 
     avatar._avatar_transition.state = TransitionState.CROSSFADING
-    assert avatar.scene_compose_hint(0, True) == (None, None)
+    assert avatar.scene_compose_hint(0, True) == (
+        (id(avatar.frame_list_cycle), 0),
+        (0, 0, image.shape[1], image.shape[0]),
+    )
 
 
 def test_myutil_get_image_blending_does_not_mutate_and_matches_pil_roi():

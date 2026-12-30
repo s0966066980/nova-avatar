@@ -323,7 +323,11 @@ def _tracked_engine_sources() -> list[Path]:
         text=True,
         check=True,
     ).stdout.split()
-    return [REPO_ROOT / name for name in listed if name.endswith(".py")]
+    return [
+        REPO_ROOT / name
+        for name in listed
+        if name.endswith(".py") and (REPO_ROOT / name).is_file()
+    ]
 
 
 def _enclosing_function_name(tree: ast.AST, target: ast.AST) -> str | None:

@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+import time
 from typing import Callable, Optional
 
 from src.avatars.base import BaseAvatar
@@ -18,6 +19,13 @@ from src.llm.router import ReplyMode
 from src.utils.logging import logger
 
 _session_llm_instances = {}
+_llamacpp_ready_cache: dict[tuple[str, int, str], float] = {}
+_LLAMACPP_READY_TTL_SECONDS = 15.0
+
+
+def invalidate_llamacpp_ready_cache() -> None:
+    """Clear cached llama-server readiness after shutdown, switch, or failure."""
+    _llamacpp_ready_cache.clear()
 
 
 def _close_client(llm) -> None:
@@ -142,6 +150,7 @@ def llm_response(
         )
         
     except Exception as e:
+        invalidate_llamacpp_ready_cache()
         logger.error("LLM service failed: %s", type(e).__name__)
         raise
 
@@ -155,8 +164,16 @@ def _ensure_llamacpp_if_needed(config) -> None:
 
     host = getattr(config.llm, "llamacpp_host", "127.0.0.1") or "127.0.0.1"
     port = int(getattr(config.llm, "llamacpp_port", 8080) or 8080)
-    if server_status(host, port)["running"]:
+    model = str(getattr(config.llm, "model", "") or "")
+    cache_key = (host, port, model)
+    now = time.monotonic()
+    cached_at = _llamacpp_ready_cache.get(cache_key)
+    if cached_at is not None and (now - cached_at) < _LLAMACPP_READY_TTL_SECONDS:
         return
+    if server_status(host, port)["running"]:
+        _llamacpp_ready_cache[cache_key] = now
+        return
+    _llamacpp_ready_cache.pop(cache_key, None)
     logger.warning("llama-server 未在執行，正在自動啟動...")
     base_url = ensure_server(
         config.llm.model,
@@ -167,6 +184,7 @@ def _ensure_llamacpp_if_needed(config) -> None:
         threads=int(getattr(config.llm, "llamacpp_threads", 0) or 0),
     )
     config.llm.base_url = base_url
+    _llamacpp_ready_cache[cache_key] = time.monotonic()
 
 
 def clear_session_history(sessionid: int):

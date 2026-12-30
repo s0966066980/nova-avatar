@@ -24,7 +24,6 @@ import torch.nn.functional as F
 from torch import nn
 from torch.nn import init
 
-from .denoising import get_contrastive_denoising_training_group
 from .segmentation_head import SegmentationHead
 from .utils import (
     bias_init_with_prob,
@@ -1424,27 +1423,9 @@ class GTRTransformer(nn.Module):
         # input projection and embedding
         memory, spatial_shapes, _proj_feats = self._get_encoder_input(feats)
 
-        # prepare denoising training
-        if self.training and self.num_denoising > 0:
-            denoising_logits, denoising_bbox_unact, attn_mask, dn_meta = (
-                get_contrastive_denoising_training_group(
-                    targets,
-                    self.num_classes,
-                    self.num_queries,
-                    self.denoising_class_embed,
-                    num_denoising=self.num_denoising,
-                    label_noise_ratio=self.label_noise_ratio,
-                    box_noise_scale=1.0,
-                    group_detr=self.group_detr if self.training else 1,
-                )
-            )
-        else:
-            denoising_logits, denoising_bbox_unact, attn_mask, dn_meta = (
-                None,
-                None,
-                None,
-                None,
-            )
+        # Denoising training removed (inference-only runtime); keep denoising_class_embed
+        # parameter registered above so pretrained checkpoints load strictly.
+        denoising_logits = denoising_bbox_unact = attn_mask = dn_meta = None
 
         (
             init_ref_contents,

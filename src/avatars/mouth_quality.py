@@ -193,12 +193,23 @@ def enhance_from_config(
     size: tuple[int, int],
     config: Any,
 ) -> np.ndarray:
-    quality = quality_from_model(getattr(config, "model", None))
+    model = getattr(config, "model", None)
+    if model is None:
+        sharpen = DEFAULT_MOUTH_SHARPEN
+        interpolation = DEFAULT_PASTE_INTERPOLATION
+    else:
+        sharpen = float(getattr(model, "mouth_sharpen", DEFAULT_MOUTH_SHARPEN))
+        raw_interp = str(
+            getattr(model, "paste_interpolation", DEFAULT_PASTE_INTERPOLATION)
+        ).strip().lower()
+        interpolation = (
+            raw_interp if raw_interp in PASTE_INTERPOLATIONS else DEFAULT_PASTE_INTERPOLATION
+        )
     return enhance_generated_mouth(
         frame,
         size,
-        interpolation=quality["paste_interpolation"],
-        sharpen=quality["mouth_sharpen"],
+        interpolation=interpolation,
+        sharpen=sharpen,
     )
 
 

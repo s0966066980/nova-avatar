@@ -46,6 +46,57 @@ class DirectFrameSink:
         return None
 
 
+class GatedFrameSink:
+    """Buffer a synthesized fragment until the playback barrier permits release."""
+
+    def __init__(self, parent) -> None:
+        self.parent = parent
+        self.first_pcm = threading.Event()
+        self._buffer: deque[tuple[np.ndarray, dict]] = deque()
+        self._lock = threading.Lock()
+        self._released = False
+        self._cancelled = False
+
+    def emit(self, samples: np.ndarray, eventpoint: dict) -> None:
+        live = False
+        with self._lock:
+            if self._cancelled:
+                return
+            if self._released:
+                live = True
+            else:
+                self._buffer.append(
+                    (np.asarray(samples, dtype=np.float32).copy(), dict(eventpoint))
+                )
+        if live:
+            self.parent.put_audio_frame(samples, eventpoint)
+            self.first_pcm.set()
+
+    async def wait_for_space(self) -> None:
+        # A gated sink owns a complete in-memory fragment so later fragments
+        # can finish synthesis while earlier audio is still playing.
+        return None
+
+    def release(self) -> None:
+        # Remain gated while draining so newly decoded samples cannot overtake
+        # the buffered prefix while put_audio_frame blocks on backpressure.
+        while True:
+            with self._lock:
+                if self._cancelled:
+                    return
+                if not self._buffer:
+                    self._released = True
+                    return
+                samples, eventpoint = self._buffer.popleft()
+            self.parent.put_audio_frame(samples, eventpoint)
+            self.first_pcm.set()
+
+    def cancel(self) -> None:
+        with self._lock:
+            self._cancelled = True
+            self._buffer.clear()
+
+
 class StreamingSilenceTrimmer:
     """Trim leading padding while preserving soft speech onset and natural pauses."""
 

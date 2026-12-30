@@ -6,7 +6,7 @@
 export function configureReplyPlayout(event) {
   if (event.track?.kind !== 'audio' || !event.receiver || !('jitterBufferTarget' in event.receiver)) return
   try {
-    event.receiver.jitterBufferTarget = 160
+    event.receiver.jitterBufferTarget = 60
   } catch {
     // Unsupported setters retain the browser's adaptive playback defaults.
   }

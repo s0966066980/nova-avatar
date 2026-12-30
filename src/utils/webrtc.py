@@ -96,6 +96,7 @@ class PlayerStreamTrack(MediaStreamTrack):
         self._last_committed_audio_event = None
         self._last_video_release_at: Optional[float] = None
         self._last_audio_release_at: Optional[float] = None
+        self._video_prev_late = False
         self._audio_late_release = False
         self.catch_up_burst_count = 0
         self.last_audio_lag_seconds = 0.0
@@ -226,15 +227,10 @@ class PlayerStreamTrack(MediaStreamTrack):
         if hasattr(self, "_timestamp"):
             self._timestamp += int(packet_time * clock_rate)
             self.current_frame_count += 1
-            # Video PTS include the previous release's scheduler jitter. Use
-            # that timeline rather than an ideal frame counter, which drifts
-            # behind the 40 ms release floor and periodically skips three RTP
-            # slots even when decoded frames are continuously available.
-            media_time = (
-                self._timestamp / clock_rate
-                if self.kind == "video"
-                else self.current_frame_count * packet_time
-            )
+            # Anchor both audio and video to the ideal packet grid so normal
+            # sub-millisecond sleep overshoots do not accumulate into 24.4 fps
+            # drift and periodic late_video frame drops.
+            media_time = self.current_frame_count * packet_time
             deadline = self._start + media_time
             lag = now - deadline
             if self.kind == "audio":
@@ -256,18 +252,20 @@ class PlayerStreamTrack(MediaStreamTrack):
                 ticks = int(packet_time * clock_rate)
                 self.current_frame_count += skipped
                 self._timestamp += skipped * ticks
-                deadline = self._start + self._timestamp / clock_rate
+                deadline = self._start + self.current_frame_count * packet_time
                 mylogger.warning(
                     "[AVSync] video pacing stalled %.0fms; skipped %d late frames",
                     lag * 1000.0,
                     skipped,
                 )
-            if self.kind == "video" and self._last_video_release_at is not None:
-                # A short event-loop or inference stall used to leave video up
-                # to 100 ms late.  Consecutive recv() calls then escaped with
-                # no sleep and appeared as a brief speed-up / shake.  Keep a
-                # hard wall-clock floor between displayed video frames even
-                # when RTP timestamps need to catch up or skip.
+            if (
+                self.kind == "video"
+                and self._last_video_release_at is not None
+                and self._video_prev_late
+            ):
+                # After a real (>10ms) video stall, keep a hard wall-clock
+                # floor between displayed frames so consecutive recv() calls
+                # do not burst to catch up.
                 deadline = max(deadline, self._last_video_release_at + packet_time)
             wait = deadline - now
             if wait > 0:
@@ -278,15 +276,10 @@ class PlayerStreamTrack(MediaStreamTrack):
             mylogger.info("%s start:%f", self.kind, self._start)
 
         if self.kind == "video":
-            self._last_video_release_at = time.monotonic()
-            # Preserve monotonic PTS and the no-burst floor while reflecting
-            # the actual release time on the shared audio-clock origin. Small
-            # sleep overshoots become small timestamp intervals, not a future
-            # 120 ms jump that the receiver interprets as missing video.
-            self._timestamp = max(
-                self._timestamp,
-                round((self._last_video_release_at - self._start) * clock_rate),
-            )
+            released_at = time.monotonic()
+            self._last_video_release_at = released_at
+            ideal_deadline = self._start + self.current_frame_count * packet_time
+            self._video_prev_late = (released_at - ideal_deadline) > 0.010
 
         if self.kind == "audio":
             released_at = time.monotonic()
@@ -403,10 +396,8 @@ class PlayerStreamTrack(MediaStreamTrack):
             rate = VIDEO_CLOCK_RATE if self.kind == "video" else SAMPLE_RATE
             self._player.notify_media_timing(self.kind, pts / rate, eventpoint)
         if self.kind == 'audio' and self._player is not None:
-            samples = np.empty(0, dtype=np.float32)
             try:
-                samples = frame.to_ndarray().astype(np.float32, copy=False)
-                active = bool(np.max(np.abs(samples))) if samples.size else False
+                active = bool(np.any(frame.to_ndarray()))
             except Exception:
                 active = False
             notify_audio_frame = getattr(self._player, "notify_audio_frame", None)
@@ -433,6 +424,41 @@ class PlayerStreamTrack(MediaStreamTrack):
         if self._player is not None:
             self._player._stop(self)
             self._player = None
+
+def configure_fast_h264_encoder() -> None:
+    """Switch aiortc's libx264 encoder from default 'medium' to 'ultrafast'."""
+    try:
+        from aiortc.codecs import h264 as aiortc_h264
+    except ImportError:
+        return
+    cls = getattr(aiortc_h264, "H264Encoder", None)
+    if cls is None or getattr(cls, "_nova_fast_configured", False):
+        return
+    orig_encode_frame = cls._encode_frame
+
+    def _fast_encode_frame(self, frame, force_keyframe):
+        had_codec = self.codec is not None
+        if not had_codec:
+            import av
+            self.codec = av.CodecContext.create("libx264", "w")
+            self.codec.width = frame.width
+            self.codec.height = frame.height
+            self.codec.bit_rate = self.target_bitrate
+            self.codec.pix_fmt = "yuv420p"
+            self.codec.framerate = fractions.Fraction(aiortc_h264.MAX_FRAME_RATE, 1)
+            self.codec.time_base = fractions.Fraction(1, aiortc_h264.MAX_FRAME_RATE)
+            self.codec.options = {
+                "level": "31",
+                "tune": "zerolatency",
+                "preset": "ultrafast",
+                "threads": "2",
+            }
+            self.codec.profile = "Baseline"
+        return orig_encode_frame(self, frame, force_keyframe)
+
+    cls._encode_frame = _fast_encode_frame
+    cls._nova_fast_configured = True
+
 
 def player_worker_thread(
     quit_event,

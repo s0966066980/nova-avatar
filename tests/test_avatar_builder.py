@@ -281,3 +281,70 @@ def test_build_character_failed_overwrite_preserves_existing_usable_avatar(tmp_p
     assert (existing / "latents.pt").read_bytes() == b"original-latents"
     assert not list(avatars_dir.glob(".building-*"))
 
+
+def test_musetalk_vae_does_not_call_half_on_cpu(monkeypatch):
+    import sys
+    import types
+
+    import torch
+
+    called = {"half": False, "to": None}
+
+    class _FakeInner:
+        def half(self):
+            called["half"] = True
+            raise AssertionError("must not call half on CPU")
+
+        def to(self, device):
+            called["to"] = str(device)
+            return self
+
+    class _FakeVAE:
+        def __init__(self, **_kwargs):
+            self.vae = _FakeInner()
+
+        def drop_decoder(self):
+            pass
+
+    monkeypatch.setattr(builder, "_active_runtime_sd_vae", lambda: None)
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    monkeypatch.setitem(
+        sys.modules,
+        "src.avatars.musetalk.models.vae",
+        types.SimpleNamespace(VAE=_FakeVAE),
+    )
+    builder._musetalk_vae()
+    assert called["half"] is False
+    assert called["to"] == "cpu"
+
+
+def test_build_character_preserves_existing_avatar_when_rename_fails(tmp_path):
+    from pathlib import Path as _Path
+
+    avatars_dir = tmp_path / "avatars"
+    existing = avatars_dir / "musetalk_keep"
+    existing.mkdir(parents=True)
+    (existing / "latents.pt").write_bytes(b"original-latents")
+    video = tmp_path / "ok.mp4"
+    video.write_bytes(b"video")
+
+    orig_rename = _Path.rename
+
+    def failing_rename(self, target):
+        if self.name.startswith(".building-"):
+            raise OSError("rename failed")
+        return orig_rename(self, target)
+
+    with (
+        patch.object(builder, "avatars_root", return_value=avatars_dir),
+        patch.object(catalog, "avatars_root", return_value=avatars_dir),
+        patch.object(builder, "extract_frames", return_value=1),
+        patch.object(builder, "_build_musetalk"),
+        patch.object(_Path, "rename", failing_rename),
+    ):
+        with pytest.raises(OSError, match="rename failed"):
+            builder.build_character("musetalk", video, "musetalk_keep", overwrite=True)
+
+    assert (existing / "latents.pt").read_bytes() == b"original-latents"
+    assert not list(avatars_dir.glob(".musetalk_keep.bak-*"))
+

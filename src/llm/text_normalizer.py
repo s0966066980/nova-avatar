@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
 import re
 
 from opencc import OpenCC
@@ -188,20 +189,25 @@ def join_spoken_fragments(fragments) -> str:
     return result
 
 
+@lru_cache(maxsize=32)
+def _leading_intro_pattern(assistant_name: str) -> re.Pattern[str]:
+    name = re.escape(assistant_name)
+    return re.compile(
+        rf"^\s*(?:您好[，,！!。\s]*)?(?:我(?:是|叫)|我的名字是)\s*{name}"
+        r"(?:[，,。！!、\s]+(?:很高興(?:為您)?服務|很高興認識您|我可以協助您)[，,。！!、\s]*)?"
+    )
+
+
 def strip_unsolicited_self_introduction(
     text: str, *, user_message: str, assistant_name: str
 ) -> str:
     """Remove only an opening self-introduction when the user did not ask for it."""
     if not text or not assistant_name or _IDENTITY_QUESTION.search(user_message or ""):
         return text
-    name = re.escape(assistant_name.strip())
-    if not name:
+    cleaned_name = assistant_name.strip()
+    if not cleaned_name:
         return text
-    leading_intro = re.compile(
-        rf"^\s*(?:您好[，,！!。\s]*)?(?:我(?:是|叫)|我的名字是)\s*{name}"
-        r"(?:[，,。！!、\s]+(?:很高興(?:為您)?服務|很高興認識您|我可以協助您)[，,。！!、\s]*)?"
-    )
-    stripped = leading_intro.sub("", text)
+    stripped = _leading_intro_pattern(cleaned_name).sub("", text)
     if stripped == text:
         return text
     stripped = stripped.lstrip("，,。！!、 \n")

@@ -131,6 +131,8 @@ def release_rejected_speech_turn(
         return
     if reason:
         session._emit("speech_rejected", reason=reason, turn_id=turn_id)
+    if session._turn_context is not None and not session._turn_context.terminal:
+        session._turn_context.cancel(reason or "speech_rejected")
     session._turn_id = None
     session._turn_task = None
     session._refresh_gate()

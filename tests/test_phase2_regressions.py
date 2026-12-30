@@ -327,3 +327,52 @@ def test_whisper_transcribe_pcm_skips_temp_wav_file():
     assert captured["input"].dtype == np.float32
     assert captured["kwargs"]["condition_on_previous_text"] is False
     asr._save_temp_audio.assert_not_called()
+
+
+def test_process_frames_handles_single_element_audio_frames_behaviorally():
+    import queue
+    from threading import Event
+    import numpy as np
+    from src.avatars.base import BaseAvatar
+
+    for frame_type, expect_paste in ((0, True), (1, False)):
+        avatar = BaseAvatar.__new__(BaseAvatar)
+        avatar.config = SimpleNamespace(
+            sessionid=7,
+            video=SimpleNamespace(max_height=0),
+            reply_streaming=SimpleNamespace(decoupled_audio_clock=True),
+        )
+        avatar.res_frame_queue = queue.Queue()
+        avatar._green_screen = False
+        avatar.custom_index = {}
+        avatar.frame_list_cycle = [np.zeros((8, 8, 3), dtype=np.uint8)]
+        avatar.accepts_media = lambda *_a, **_kw: True
+        avatar.record_stale_drop = lambda *_a, **_kw: None
+        avatar.mark_stage_end = lambda *_a, **_kw: None
+        avatar.record_audio_data = lambda *_a, **_kw: None
+        avatar.record_video_data = lambda *_a, **_kw: None
+        avatar._compose_avatar_transition = lambda frame, **_kw: frame
+        paste_calls = []
+
+        def fake_paste(res_frame, idx):
+            paste_calls.append(idx)
+            return np.zeros((8, 8, 3), dtype=np.uint8)
+
+        avatar.paste_back_frame = fake_paste
+        quit_event = Event()
+        avatar.res_frame_queue.put(
+            (
+                np.zeros((8, 8, 3), dtype=np.uint8),
+                0,
+                [(np.zeros(320, dtype=np.float32), frame_type, {"turn_id": "t1", "generation": 1})],
+            )
+        )
+
+        def fake_enqueue(*_a, **_kw):
+            quit_event.set()
+            return True
+
+        with patch("src.avatars.base.enqueue_media_frame", side_effect=fake_enqueue):
+            avatar.process_frames(quit_event, loop=None, audio_track=None, video_track=None)
+
+        assert (len(paste_calls) == 1) is expect_paste

@@ -754,3 +754,74 @@ def test_probe_ready_distinguishes_standby_missing_binary_missing_weight_and_las
         assert sup_external.probe_ready() == (False, "無法連線至本機嵌入服務")
     finally:
         sup_external.close()
+
+
+def test_probe_ready_and_ensure_running_reject_wrong_served_model(tmp_path: Path):
+    models_dir = tmp_path / "models" / "knowledge"
+    models_dir.mkdir(parents=True, exist_ok=True)
+    (models_dir / "bge-m3-f16.gguf").write_bytes(b"GGUF" + b"\x00" * 64)
+    fake_bin = tmp_path / "llama-server"
+    fake_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+    fake_bin.chmod(0o755)
+
+    spawned: list[_FakePopen] = []
+    served = [["bge-small-zh-v1.5-q8_0.gguf"]]
+    sup = _make_supervisor(
+        tmp_path,
+        health_check=lambda _url: (True, ""),
+        popen_factory=lambda cmd, **kw: spawned.append(_FakePopen(cmd, **kw)) or spawned[-1],
+        binary_finder=lambda: fake_bin,
+    )
+    sup._models_probe = lambda _url: (True, list(served[0]))
+    try:
+        ok, err = sup.probe_ready()
+        assert ok is False
+        assert "其他模型" in err
+
+        def _spawn_correct(cmd, **kw):
+            served[0] = ["bge-m3-f16.gguf"]
+            proc = _FakePopen(cmd, **kw)
+            spawned.append(proc)
+            return proc
+
+        sup._popen_factory = _spawn_correct
+        sup.ensure_running()
+        assert len(spawned) == 1
+    finally:
+        sup.close()
+
+
+def test_activate_model_restores_previous_server_on_failure(tmp_path: Path):
+    models_dir = tmp_path / "models" / "knowledge"
+    models_dir.mkdir(parents=True, exist_ok=True)
+    (models_dir / "bge-m3-f16.gguf").write_bytes(b"GGUF" + b"\x00" * 64)
+    (models_dir / "bge-small-zh-v1.5-q8_0.gguf").write_bytes(b"GGUF" + b"\x00" * 64)
+    fake_bin = tmp_path / "llama-server"
+    fake_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+    fake_bin.chmod(0o755)
+
+    calls: list[str] = []
+
+    def _popen(cmd, **kw):
+        model_arg = cmd[cmd.index("-m") + 1]
+        calls.append(Path(model_arg).name)
+        if "bge-small" in model_arg:
+            return _FakePopen(cmd, exit_code=1, **kw)
+        return _FakePopen(cmd, pid=5000 + len(calls), **kw)
+
+    sup = _make_supervisor(
+        tmp_path,
+        health_check=lambda _url: (True, ""),
+        popen_factory=_popen,
+        binary_finder=lambda: fake_bin,
+    )
+    try:
+        sup.activate_model("bge-m3")
+        assert sup._running_model_id == "bge-m3"
+        with pytest.raises(KnowledgeError):
+            sup.activate_model("bge-small-zh-v1.5")
+        assert sup._running_model_id == "bge-m3"
+        assert sup._is_owned_running() is True
+        assert calls == ["bge-m3-f16.gguf", "bge-small-zh-v1.5-q8_0.gguf", "bge-m3-f16.gguf"]
+    finally:
+        sup.close()

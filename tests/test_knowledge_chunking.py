@@ -92,3 +92,81 @@ def test_max_chars_for_context_clamps_bounds() -> None:
     assert max_chars_for_context(512) == 232
     assert max_chars_for_context(2048) == MAX_SPLIT_CHARS
     assert max_chars_for_context(8192) == MAX_SPLIT_CHARS
+
+
+def test_parse_pdf_serializes_with_shared_pdf_lock(monkeypatch) -> None:
+    import sys
+    import threading
+    import types
+
+    from src.knowledge.parsers import parse_document_bytes
+    from src.server import attachments
+    from src.utils.pdf_lock import PDF_LOCK
+
+    assert attachments.PDF_LOCK is PDF_LOCK
+    active = 0
+    max_active = 0
+    state_lock = threading.Lock()
+
+    class _FakeTextPage:
+        def get_text_range(self):
+            return "locked pdf text"
+
+        def close(self):
+            pass
+
+    class _FakePage:
+        def get_textpage(self):
+            return _FakeTextPage()
+
+        def close(self):
+            pass
+
+    class _FakePdfDoc:
+        def __init__(self, _data):
+            nonlocal active, max_active
+            with state_lock:
+                active += 1
+                max_active = max(max_active, active)
+            import time
+            time.sleep(0.03)
+            with state_lock:
+                active -= 1
+
+        def __len__(self):
+            return 1
+
+        def __getitem__(self, _idx):
+            return _FakePage()
+
+        def close(self):
+            pass
+
+    fake_pdfium = types.SimpleNamespace(PdfDocument=_FakePdfDoc)
+    monkeypatch.setitem(sys.modules, "pypdfium2", fake_pdfium)
+
+    errors = []
+
+    def _worker():
+        try:
+            assert parse_document_bytes("doc.pdf", b"%PDF-1.4") == "locked pdf text"
+        except Exception as exc:
+            errors.append(exc)
+
+    t1 = threading.Thread(target=_worker)
+    t2 = threading.Thread(target=_worker)
+    t1.start()
+    t2.start()
+    t1.join(timeout=5)
+    t2.join(timeout=5)
+    assert not errors
+    assert max_active == 1
+
+
+def test_retrieval_prompt_preserves_full_1000_char_chunk_tail() -> None:
+    from src.knowledge.service import retrieval_prompt
+
+    body = ("字" * 930) + "TAIL_PRICE_999" + ("尾" * 6)
+    assert len(body) <= MAX_SPLIT_CHARS
+    prompt = retrieval_prompt([{"document_name": "faq.txt", "content": body}])
+    assert "TAIL_PRICE_999" in prompt

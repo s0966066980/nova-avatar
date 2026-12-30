@@ -639,10 +639,12 @@ class _MeloEnginePool:
             speaker_id = next(iter(speaker_ids.values()))
         return speaker_id
 
-    def synthesize_clause(self, lang: str, speaker: str, clause_text: str, speed: float) -> np.ndarray:
+    def synthesize_clause(
+        self, lang: str, speaker: str, clause_text: str, speed: float, *, normalize: bool = True
+    ) -> np.ndarray:
         model = self._get_model(lang)
         speaker_id = self._resolve_speaker_id(model, speaker)
-        norm_text = self._normalize_text(lang, clause_text)
+        norm_text = self._normalize_text(lang, clause_text) if normalize else clause_text
         with contextlib.redirect_stdout(sys.stderr):
             audio = model.tts_to_file(
                 norm_text,
@@ -783,7 +785,7 @@ def main() -> int:
                     if _is_cancelled(req_id):
                         was_cancelled = True
                         break
-                    pcm = pool.synthesize_clause(lang, speaker, clause, speed)
+                    pcm = pool.synthesize_clause(lang, speaker, clause, speed, normalize=False)
                     if _is_cancelled(req_id):
                         was_cancelled = True
                         break

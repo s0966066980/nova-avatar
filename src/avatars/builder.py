@@ -166,9 +166,18 @@ def build_character(
 
         _build_musetalk(work_dir, avatar_id, source_name, report, options)
 
+        backup_dir = None
         if dest.exists():
-            shutil.rmtree(dest)
-        work_dir.rename(dest)
+            backup_dir = dest.with_name(f".{dest.name}.bak-{uuid.uuid4().hex[:8]}")
+            dest.rename(backup_dir)
+        try:
+            work_dir.rename(dest)
+        except Exception:
+            if backup_dir is not None and backup_dir.exists() and not dest.exists():
+                backup_dir.rename(dest)
+            raise
+        if backup_dir is not None and backup_dir.exists():
+            shutil.rmtree(backup_dir, ignore_errors=True)
         report(100, "角色製作完成")
         return {
             "type": engine,
@@ -368,5 +377,5 @@ def _musetalk_vae():
     vae = VAE(model_path=str(get_models_dir() / "sd-vae"))
     if hasattr(vae, "drop_decoder"):
         vae.drop_decoder()
-    vae.vae = vae.vae.half().to(device)
+    vae.vae = vae.vae.half().to(device) if device.type == "cuda" else vae.vae.to(device)
     return vae

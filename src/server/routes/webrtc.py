@@ -12,13 +12,15 @@ from aiortc import RTCPeerConnection, RTCSessionDescription, RTCIceServer, RTCCo
 from aiortc.rtcrtpsender import RTCRtpSender
 import asyncio
 
-from src.utils.webrtc import HumanPlayer
+from src.utils.webrtc import HumanPlayer, configure_fast_h264_encoder
 from src.avatars.factory import create_avatar
 from src.utils.logging import logger
 from src.server.session_guard import guard_session_request
 from src.server.state import state
 from src.server.utils import randN
 from src.server.voice_session import VoiceTurnSession
+
+configure_fast_h264_encoder()
 
 # A page that vanishes before ICE completes never reaches "failed": aioice keeps
 # waiting for more candidates.

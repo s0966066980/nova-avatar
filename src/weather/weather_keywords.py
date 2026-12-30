@@ -72,10 +72,10 @@ CURRENT_PHRASES = ("現在", "目前", "此刻", "此時", "right now", "now", "
 # Left to the model: dates the table above does not resolve, districts it
 # cannot validate, and a second topic that needs a clarification.
 _UNRESOLVED_DATE = re.compile(
-    r"[0-9０-９]|下週|下周|下禮拜|下星期|星期|禮拜|[週周][一二三四五六日天]|這週|本週|未來|幾天|七天|一週"
-    r"|昨天|前天|[一二三四五六七八九十]+[月號日]"
-    r"|\b(?:next|week|weeks|days|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday"
-    r"|january|february|march|april|june|july|august|september|october|november|december)\b")
+    r"[0-9０-９]|下週末|下周末|下週|下周|下禮拜|下星期|星期|禮拜|[週周][一二三四五六日天]|這週(?!末)|這周(?!末)|本週(?!末)|本周(?!末)|未來|幾天|七天|一週"
+    r"|明年|去年|今年|下個月|上個月|這個月|本月|昨天|前天|[一二三四五六七八九十]+[月號日]"
+    r"|\b(?:next|last|week|weeks|days|month|months|year|years|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday"
+    r"|january|february|march|april|may|june|july|august|september|october|november|december)\b")
 _DISTRICT = re.compile(r"[一-鿿][區鄉鎮市]|\b(?:district|township|village)\b")
 SECOND_TOPIC = ("順便", "另外", "以及", "還有", "介紹", "服務",
                 "also", "by the way", "as well as", "service", "services")
@@ -168,6 +168,8 @@ def keyword_route(text: str, today: date, *, confirmed: Optional[Mapping] = None
     if not any(pattern.search(lowered) for pattern in _WEATHER):
         return None
     if any(pattern.search(rest) for pattern in _TOPICS) or _DISTRICT.search(rest):
+        return None
+    if _UNRESOLVED_DATE.search(rest):
         return None
     dates, rest = _take(rest, _DATES)
     current = any(pattern.search(rest) for pattern in _CURRENT)

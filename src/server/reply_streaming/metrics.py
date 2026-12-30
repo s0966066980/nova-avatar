@@ -78,6 +78,10 @@ class TurnMetrics:
         if self._first_audio_at is None:
             self._first_audio_at = self._clock()
 
+    @property
+    def has_first_audio(self) -> bool:
+        return self._first_audio_at is not None
+
     def mark_interrupt(self) -> None:
         if self._interrupt_at is None:
             self._interrupt_at = self._clock()

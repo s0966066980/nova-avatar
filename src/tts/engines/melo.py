@@ -29,8 +29,13 @@ from src.config.locale import (
     voice_field_for_locale,
 )
 from src.tts.base import BaseTTS, State, sanitize_speech_text
-from src.tts.engines._neural_common import WorkerAppError, read_exact as _shared_read_exact
-from src.tts.pcm_emitter import DirectFrameSink, TurnPCMEmitter
+from src.tts.engines._neural_common import (
+    PrefetchingTTSMixin,
+    SubprocessTTSWorkerClient,
+    WorkerAppError,
+    read_exact as _shared_read_exact,
+)
+from src.tts.pcm_emitter import DirectFrameSink, GatedFrameSink as _MeloGatedFrameSink, TurnPCMEmitter
 from src.utils.logging import logger
 from src.utils.paths import get_cache_dir, get_models_dir, get_project_root
 
@@ -114,20 +119,14 @@ def _read_exact(stream, expected_bytes: int) -> bytes:
     return _shared_read_exact(stream, expected_bytes, label="MeloTTS worker")
 
 
-class _MeloWorkerClient:
+class _MeloWorkerClient(SubprocessTTSWorkerClient):
     """Thread-safe persistent subprocess client for scripts/workers/melotts_worker.py."""
 
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._write_lock = threading.Lock()
-        self._active_req_lock = threading.Lock()
-        self._req_counter = itertools.count(1)
-        self._proc: subprocess.Popen[bytes] | None = None
-        self._active_req_id: str | None = None
+    label = "MeloTTS worker"
+    req_prefix = "melo"
+    allow_wav_format = False
 
-    def _ensure_started(self) -> subprocess.Popen[bytes]:
-        if self._proc is not None and self._proc.poll() is None:
-            return self._proc
+    def _spawn_process(self) -> subprocess.Popen[bytes]:
         python_bin = resolve_melotts_python()
         if python_bin is None:
             raise RuntimeError("MeloTTS 環境尚未安裝（找不到 .venv-melotts/bin/python）")
@@ -145,68 +144,13 @@ class _MeloWorkerClient:
         env["OMP_NUM_THREADS"] = melo_threads
         env["OPENBLAS_NUM_THREADS"] = melo_threads
         env["MKL_NUM_THREADS"] = melo_threads
-        self._proc = subprocess.Popen(
+        return subprocess.Popen(
             [str(python_bin), str(worker_script)],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=None,
             env=env,
         )
-        return self._proc
-
-    def _write_json(self, proc: subprocess.Popen[bytes], payload: dict) -> None:
-        with self._write_lock:
-            if proc.poll() is not None or proc.stdin is None:
-                raise RuntimeError("MeloTTS worker stdin is closed")
-            proc.stdin.write((json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8"))
-            proc.stdin.flush()
-
-    def cancel(self, req_id: str) -> None:
-        """Send an asynchronous cancel signal without interrupting the worker process."""
-        if not req_id:
-            return
-        proc = self._proc
-        if proc is None:
-            return
-        with self._write_lock:
-            if proc.poll() is not None or proc.stdin is None:
-                return
-            try:
-                proc.stdin.write(
-                    (json.dumps({"cmd": "cancel", "req_id": req_id}) + "\n").encode("utf-8")
-                )
-                proc.stdin.flush()
-            except OSError:
-                pass
-
-    def cancel_active(self) -> None:
-        """Cancel the active synthesis request without blocking on stream_synthesize's _lock."""
-        with self._active_req_lock:
-            req_id = self._active_req_id
-        if req_id:
-            self.cancel(req_id)
-
-    def request(self, payload: dict) -> tuple[dict, bytes]:
-        with self._lock:
-            proc = self._ensure_started()
-            assert proc.stdin is not None and proc.stdout is not None
-            try:
-                self._write_json(proc, payload)
-                header_raw = proc.stdout.readline()
-                if not header_raw:
-                    raise RuntimeError("MeloTTS worker exited unexpectedly")
-                header = json.loads(header_raw.decode("utf-8"))
-                if not header.get("ok"):
-                    raise WorkerAppError(header.get("error") or "MeloTTS synthesis failed")
-                num_samples = int(header.get("num_samples") or 0)
-                if num_samples <= 0:
-                    return header, b""
-                return header, _read_exact(proc.stdout, num_samples * 4)
-            except WorkerAppError:
-                raise
-            except Exception:
-                self.close_unlocked()
-                raise
 
     def stream_synthesize(
         self,
@@ -217,114 +161,11 @@ class _MeloWorkerClient:
         cancel_event: threading.Event | None = None,
     ) -> Iterator[np.ndarray]:
         """Yield synthesized 16 kHz float32 clause chunks while supporting mid-turn cancel."""
-        with self._lock:
-            proc = self._ensure_started()
-            assert proc.stdin is not None and proc.stdout is not None
-            req_id = f"melo-{next(self._req_counter)}"
-            with self._active_req_lock:
-                self._active_req_id = req_id
-            done_seen = False
-            pipe_failed = False
-            cancel_sent = False
-
-            def _maybe_cancel() -> None:
-                nonlocal cancel_sent
-                if not cancel_sent and cancel_event is not None and cancel_event.is_set():
-                    self.cancel(req_id)
-                    cancel_sent = True
-
-            try:
-                self._write_json(
-                    proc,
-                    {
-                        "cmd": "synthesize_stream",
-                        "req_id": req_id,
-                        "text": str(text or ""),
-                        "voice": voice,
-                        "speed": speed,
-                    },
-                )
-                _maybe_cancel()
-                while True:
-                    _maybe_cancel()
-                    header_raw = proc.stdout.readline()
-                    if not header_raw:
-                        pipe_failed = True
-                        raise RuntimeError("MeloTTS worker exited unexpectedly")
-                    header = json.loads(header_raw.decode("utf-8"))
-                    if not header.get("ok"):
-                        done_seen = True
-                        raise WorkerAppError(header.get("error") or "MeloTTS synthesis failed")
-                    if header.get("type") == "done":
-                        done_seen = True
-                        return
-                    num_samples = int(header.get("num_samples") or 0)
-                    raw_pcm = _read_exact(proc.stdout, num_samples * 4) if num_samples > 0 else b""
-                    if cancel_event is not None and cancel_event.is_set():
-                        _maybe_cancel()
-                        continue
-                    if raw_pcm:
-                        yield np.frombuffer(raw_pcm, dtype="<f4").copy()
-            except WorkerAppError:
-                raise
-            except Exception:
-                pipe_failed = True
-                self.close_unlocked()
-                raise
-            finally:
-                with self._active_req_lock:
-                    self._active_req_id = None
-                if not done_seen and not pipe_failed:
-                    if not cancel_sent:
-                        self.cancel(req_id)
-                    try:
-                        while proc.poll() is None:
-                            header_raw = proc.stdout.readline()
-                            if not header_raw:
-                                self.close_unlocked()
-                                break
-                            header = json.loads(header_raw.decode("utf-8"))
-                            if not header.get("ok") or header.get("type") == "done":
-                                break
-                            num_samples = int(header.get("num_samples") or 0)
-                            if num_samples > 0:
-                                _read_exact(proc.stdout, num_samples * 4)
-                    except Exception:
-                        self.close_unlocked()
-
-    def close_unlocked(self) -> None:
-        proc = self._proc
-        self._proc = None
-        if proc is None:
-            return
-        try:
-            if proc.poll() is None:
-                if proc.stdin:
-                    try:
-                        with self._write_lock:
-                            proc.stdin.write(b'{"cmd":"shutdown"}\n')
-                            proc.stdin.flush()
-                    except Exception:
-                        pass
-                proc.terminate()
-                proc.wait(timeout=3)
-        except Exception:
-            try:
-                proc.kill()
-                proc.wait(timeout=2)
-            except Exception:
-                pass
-        finally:
-            for stream in (proc.stdin, proc.stdout):
-                if stream is not None:
-                    try:
-                        stream.close()
-                    except Exception:
-                        pass
-
-    def close(self) -> None:
-        with self._lock:
-            self.close_unlocked()
+        for chunk, _src_sr in self._stream_json_pcm(
+            {"text": str(text or ""), "voice": voice, "speed": speed},
+            cancel_event=cancel_event,
+        ):
+            yield chunk
 
 
 _SHARED_WORKER = _MeloWorkerClient()
@@ -363,52 +204,12 @@ def prewarm_melotts(
         return False
 
 
-class _MeloGatedFrameSink:
-    """Buffer a prefetched MeloTTS fragment until the playback barrier permits release."""
-
-    def __init__(self, parent) -> None:
-        self.parent = parent
-        self.first_pcm = threading.Event()
-        self._buffer: deque[tuple[np.ndarray, dict]] = deque()
-        self._lock = threading.Lock()
-        self._released = False
-        self._cancelled = False
-
-    def emit(self, samples: np.ndarray, eventpoint: dict) -> None:
-        live = False
-        with self._lock:
-            if self._cancelled:
-                return
-            if self._released:
-                live = True
-            else:
-                self._buffer.append(
-                    (np.asarray(samples, dtype=np.float32).copy(), dict(eventpoint))
-                )
-        if live:
-            self.parent.put_audio_frame(samples, eventpoint)
-            self.first_pcm.set()
-
-    def release(self) -> None:
-        while True:
-            with self._lock:
-                if self._cancelled:
-                    return
-                if not self._buffer:
-                    self._released = True
-                    return
-                samples, eventpoint = self._buffer.popleft()
-            self.parent.put_audio_frame(samples, eventpoint)
-            self.first_pcm.set()
-
-    def cancel(self) -> None:
-        with self._lock:
-            self._cancelled = True
-            self._buffer.clear()
-
-
-class MeloTTS(BaseTTS):
+class MeloTTS(PrefetchingTTSMixin, BaseTTS):
     """Local offline MeloTTS engine supporting ZH / EN / JP / KR."""
+
+    _prefetch_limit = MELO_MAX_PREFETCH_JOBS
+    _synth_thread_prefix = "melotts-synth"
+    _log_label = "MeloTTS"
 
     def __init__(self, opt, parent, *, worker: _MeloWorkerClient | None = None):
         super().__init__(opt, parent)
@@ -419,10 +220,7 @@ class MeloTTS(BaseTTS):
         self._playback_complete_event = threading.Event()
         self._playback_complete_event.set()
         self._speaking_rate = self._resolve_speaking_rate()
-        self._prefetch_jobs: deque[dict] = deque()
-        self._current_job: dict | None = None
-        self._executor_lock = threading.Lock()
-        self._synth_executor: ThreadPoolExecutor | None = None
+        self._init_prefetch_state()
         if worker is None and resolve_melotts_python() is not None:
             threading.Thread(
                 target=self.prewarm,
@@ -441,22 +239,6 @@ class MeloTTS(BaseTTS):
 
     def _resolve_voice(self, datainfo: dict | None = None) -> str:
         return resolve_melotts_voice(self.config, datainfo)
-
-    def _ensure_synth_executor(self) -> ThreadPoolExecutor:
-        with self._executor_lock:
-            if self._synth_executor is None:
-                self._synth_executor = ThreadPoolExecutor(
-                    max_workers=1,
-                    thread_name_prefix="melotts-synth",
-                )
-            return self._synth_executor
-
-    def _close_synth_executor(self) -> None:
-        with self._executor_lock:
-            executor = self._synth_executor
-            self._synth_executor = None
-        if executor is not None:
-            executor.shutdown(wait=False, cancel_futures=True)
 
     def _iter_pcm_chunks(
         self,
@@ -609,115 +391,11 @@ class MeloTTS(BaseTTS):
                 if self._pending_jobs == 0:
                     self._playback_complete_event.set()
 
-    def _launch_stream(self, msg: tuple[str, dict], *, gated: bool) -> dict:
-        sink = _MeloGatedFrameSink(self.parent) if gated else DirectFrameSink(self.parent)
-        cancel_event = threading.Event()
-        future: Future = self._ensure_synth_executor().submit(
-            self._synthesize_to_sink,
-            msg,
-            sink,
-            cancel_event,
-        )
-        return {"msg": msg, "sink": sink, "cancel_event": cancel_event, "future": future}
-
-    def _finish_job(self, job: dict) -> bool:
-        try:
-            job["future"].result(timeout=0.05)
-        except FuturesTimeoutError:
-            return False
-        except Exception:
-            logger.exception("[MeloTTS] prefetch job failed")
-        return True
-
-    def _playback_ended(self, job: dict) -> bool:
-        eventpoint = job["msg"][1]
-        if not isinstance(eventpoint, dict) or not eventpoint.get("turn_id"):
+    def _handle_prewarm_msg(self, msg: tuple[str, dict]) -> bool:
+        if isinstance(msg[1], dict) and msg[1].get("prewarm"):
+            self.prewarm(self._resolve_voice(msg[1]))
             return True
-        ended = getattr(self.parent, "fragment_playback_ended", None)
-        return bool(ended(eventpoint)) if callable(ended) else True
-
-    def _cancel_job(self, job: Optional[dict]) -> None:
-        if job is None:
-            return
-        job["cancel_event"].set()
-        job["sink"].cancel()
-        try:
-            job["future"].result(timeout=2)
-        except Exception:
-            pass
-
-    def _cancel_prefetch_jobs(self) -> None:
-        while self._prefetch_jobs:
-            self._cancel_job(self._prefetch_jobs.popleft())
-
-    def _launch_queued_prefetches(self) -> None:
-        """Synthesize bounded lookahead fragments while earlier audio drains."""
-        while (
-            self.state == State.RUNNING
-            and len(self._prefetch_jobs) < MELO_MAX_PREFETCH_JOBS
-        ):
-            try:
-                msg = self.msgqueue.get_nowait()
-            except Empty:
-                return
-            self._prefetch_jobs.append(self._launch_stream(msg, gated=True))
-
-    def process_tts(self, quit_event) -> None:
-        current: dict | None = None
-        try:
-            while not quit_event.is_set():
-                if current is None:
-                    if self._prefetch_jobs:
-                        current = self._prefetch_jobs.popleft()
-                        self._current_job = current
-                        if self.state != State.RUNNING:
-                            self._cancel_job(current)
-                            current = None
-                            self._current_job = None
-                            self._synthesis_active.clear()
-                            continue
-                        current["sink"].release()
-                    else:
-                        try:
-                            msg = self.msgqueue.get(block=True, timeout=1)
-                        except Empty:
-                            continue
-                        if isinstance(msg[1], dict) and msg[1].get("prewarm"):
-                            self.prewarm(self._resolve_voice(msg[1]))
-                            continue
-                        self.state = State.RUNNING
-                        self._synthesis_active.set()
-                        current = self._launch_stream(msg, gated=False)
-                        self._current_job = current
-
-                if self.state == State.RUNNING and current["sink"].first_pcm.is_set():
-                    self._launch_queued_prefetches()
-
-                if self.state != State.RUNNING:
-                    self._cancel_job(current)
-                    self._cancel_prefetch_jobs()
-                    current = None
-                    self._current_job = None
-                    self._synthesis_active.clear()
-                    continue
-
-                if not self._finish_job(current):
-                    continue
-                self._launch_queued_prefetches()
-                if not self._prefetch_jobs and not self._playback_ended(current):
-                    time.sleep(0.01)
-                    continue
-                current = None
-                self._current_job = None
-                if not self._prefetch_jobs and self.msgqueue.empty():
-                    self._synthesis_active.clear()
-        finally:
-            self._cancel_job(current)
-            self._current_job = None
-            self._cancel_prefetch_jobs()
-            self._close_synth_executor()
-            self._synthesis_active.clear()
-            logger.info("ttsreal thread stop")
+        return False
 
     def txt_to_audio(self, msg):
         self._synthesize_to_sink(msg, DirectFrameSink(self.parent), threading.Event())

@@ -30,8 +30,8 @@ def test_model_switch_keeps_the_same_complete_reply_contract(model):
     assert prompt.count(config.llm.reply_rules.activation) == 1
     assert prompt.index(config.llm.reply_rules.activation) > prompt.index('【口語與看板分工】')
     assert '一個流程裡的多個步驟' not in prompt  # Policy belongs to editable Rules.
-    assert '[[MODE:SIMPLE]]\n[[SPEECH]]\n' in prompt
-    assert '自然、簡短的回答。\n[[END]]' in prompt
+    assert '[[S]]\n' in prompt
+    assert '自然、簡短的回答。\n[[E]]' in prompt
     grammar = request['extra_body']['grammar']
     assert '(simple | board)' in grammar
     assert '{0,11}' in grammar

@@ -69,7 +69,7 @@ from src.knowledge.schemas import (
 )
 
 MAX_CHUNKS = 4
-MAX_CHUNK_CHARS = 800
+MAX_CHUNK_CHARS = 1000
 _REGISTRY_VERSION = 1
 _EDITABLE_EXTENSIONS = frozenset({".txt", ".md"})
 

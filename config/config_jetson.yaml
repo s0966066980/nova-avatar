@@ -94,7 +94,7 @@ vad:
   frame_ms: 0
   threshold: 0.5
   aggressiveness: 2
-  device: cuda
+  device: cpu
   model_path: ''
   use_onnx: false
   speech_start_ms: 100

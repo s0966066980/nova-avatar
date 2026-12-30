@@ -170,3 +170,31 @@ def test_offer_registers_cleanup_before_create_avatar_and_rechecks_switching_aft
         assert resp.status == 409
 
     asyncio.run(run())
+
+
+def test_connect_timeout_closes_stuck_connecting_peer_and_cancels_on_connected(rtc, monkeypatch):
+    monkeypatch.setattr(webrtc, 'CONNECT_TIMEOUT_SECONDS', 0.05)
+
+    async def run():
+        # 1. Peer stuck in "connecting" is closed and slot freed.
+        resp = await webrtc.offer(rtc.request())
+        assert resp.status == 200
+        peer = rtc.peers[-1]
+        peer.connectionState = 'connecting'
+        assert len(state.avatar_streams) == 1
+        await asyncio.sleep(0.12)
+        assert not state.avatar_streams
+        assert not state.voice_sessions
+        assert not state.session_cleanups
+
+        # 2. Transitioning to "connected" before timeout cancels deadline.
+        resp2 = await webrtc.offer(rtc.request())
+        assert resp2.status == 200
+        peer2 = rtc.peers[-1]
+        peer2.connectionState = 'connected'
+        await peer2.handlers['connectionstatechange']()
+        await asyncio.sleep(0.12)
+        assert len(state.avatar_streams) == 1
+        await webrtc.close_sessions()
+
+    asyncio.run(run())
