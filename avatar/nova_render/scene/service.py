@@ -22,6 +22,8 @@ from nova_core.utils.paths import get_data_dir
 IMAGE_EXTS = frozenset({".jpg", ".jpeg", ".png", ".webp"})
 VIDEO_EXTS = frozenset({".mp4", ".mov", ".webm"})
 GIF_EXTS = frozenset({".gif"})
+# Pillow picks a decoder from the content, not the name; keep its other decoders away from uploads.
+PILLOW_FORMATS = ("GIF", "JPEG", "PNG", "WEBP")
 BACKGROUND_EXTS = IMAGE_EXTS | VIDEO_EXTS | GIF_EXTS
 MAX_BACKGROUND_BYTES = 100 * 1024 * 1024
 MAX_BACKGROUND_PIXELS = 4096 * 4096
@@ -69,7 +71,7 @@ def _check_pixels(width: float, height: float) -> None:
 def _check_image_header(path: Path) -> None:
     """Read only the image header, so oversized images are never decoded."""
     try:
-        with Image.open(path) as image:
+        with Image.open(path, formats=PILLOW_FORMATS) as image:
             size = image.size
     except Image.DecompressionBombError as exc:
         raise SceneError(_TOO_LARGE) from exc
@@ -85,7 +87,7 @@ def _first_frame(path: Path, extension: str | None = None) -> np.ndarray:
         _check_image_header(path)
     if extension in GIF_EXTS:
         try:
-            with Image.open(path) as image:
+            with Image.open(path, formats=PILLOW_FORMATS) as image:
                 frame = cv2.cvtColor(np.asarray(image.convert("RGB")), cv2.COLOR_RGB2BGR)
         except (OSError, UnidentifiedImageError, ValueError, Image.DecompressionBombError) as exc:
             raise SceneError("無法讀取 GIF 背景") from exc
@@ -312,7 +314,7 @@ class _BackgroundSource:
 
     def _run_gif(self) -> None:
         try:
-            with Image.open(self.path) as image:
+            with Image.open(self.path, formats=PILLOW_FORMATS) as image:
                 while not self._stop.is_set():
                     for index in range(getattr(image, "n_frames", 1)):
                         if self._stop.is_set():

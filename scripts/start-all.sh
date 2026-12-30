@@ -118,11 +118,11 @@ cd "$PROJECT_ROOT"
 
 PROTOCOL=$(read_protocol "$CONFIG_FILE")
 BACKEND_URL="${PROTOCOL}://localhost:8010"
-NETWORK_IP=$(hostname -I 2>/dev/null | awk '{print $1}')
-if [ -z "$NETWORK_IP" ]; then
-    NETWORK_IP="localhost"
+# 只有設定檔開放 0.0.0.0 時，其他裝置才連得進來。
+NETWORK_IP=""
+if grep -Eq "^[[:space:]]*listenhost:[[:space:]]*[\"']?0\.0\.0\.0" "$CONFIG_FILE"; then
+    NETWORK_IP=$(hostname -I 2>/dev/null | awk '{print $1}')
 fi
-NETWORK_BACKEND_URL="${PROTOCOL}://${NETWORK_IP}:8010"
 mkdir -p "$PROJECT_ROOT/logs"
 BACKEND_LOG="$PROJECT_ROOT/logs/start-all-backend.log"
 
@@ -167,8 +167,10 @@ fi
 echo -e "${GREEN}✓${NC} 後端已就緒: $BACKEND_URL"
 echo ""
 echo -e "${GREEN}🌐 控制台 Local: ${NC}$BACKEND_URL"
-echo -e "${GREEN}🌐 控制台 Network: ${NC}$NETWORK_BACKEND_URL"
-echo -e "${YELLOW}   控制台沒有登入密碼，同一區網的任何人都能操作${NC}"
+if [ -n "$NETWORK_IP" ]; then
+    echo -e "${GREEN}🌐 控制台 Network: ${NC}${PROTOCOL}://${NETWORK_IP}:8010"
+    echo -e "${YELLOW}   控制台沒有登入密碼，同一區網的任何人都能操作${NC}"
+fi
 echo -e "${GREEN}🎭 數字人舞台 Local: ${NC}$BACKEND_URL/stage.html"
 echo -e "${YELLOW}   場域全螢幕請執行 bash scripts/start-kiosk.sh${NC}"
 echo -e "${YELLOW}控制台與舞台已分流，可同時連線；設定仍在控制台。按 Ctrl+C 停止全部服務${NC}"

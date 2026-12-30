@@ -1049,6 +1049,7 @@ export default {
   '說明（選填）': 'Description (optional)',
   '上傳中…請勿關閉頁面': 'Uploading… Do not close this page',
   '上傳權重': 'Upload weights',
+  '目前的 PyTorch 版本有安全漏洞，已停用網頁上傳。請在主機上將可信來源的檔案放進 models/musetalk/weights/。': 'Web upload is disabled because the installed PyTorch version has a security flaw. On the host, put files from a trusted source in models/musetalk/weights/.',
   '權重回收桶': 'Weights trash',
   '永久刪除 MuseTalk 權重': 'Permanently delete MuseTalk weights',
   '永久刪除「{0}」，無法復原。': 'Permanently delete “{0}”? This cannot be undone.',

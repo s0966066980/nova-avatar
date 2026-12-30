@@ -51,22 +51,33 @@ ENV/
 /logs/
 # MuseTalk runtime avatar cache (generated); the sibling models/ source is tracked
 /avatar/nova_render/musetalk/data/
-config/runtime_overrides.yaml
+config/runtime_overrides.yaml*
 config/knowledge_settings.yaml
-config/*.env
+config/*.env*
 # Listed explicitly on purpose: it holds the administrator password hash.
 config/admin.env
 !config/*.env.example
-config/*.json
+config/*.json*
 secrets/
 *service-account*.json
 *service_account*.json
 *-credentials.json
 *_credentials.json
 *-sa.json
-config/avatar_profiles.yaml
-config/avatar_profiles_active.yaml
-config/avatar_profiles.yaml.*.bak
+# Credential files other tools write, wherever they land
+credentials.json
+client_secret*.json
+token.json
+secrets.json
+secrets.y*ml
+id_rsa*
+id_ed25519*
+.netrc
+.npmrc
+.pypirc
+.htpasswd
+config/avatar_profiles.yaml*
+config/avatar_profiles_active.yaml*
 outputs/
 *.pt
 *.pth
@@ -78,15 +89,31 @@ outputs/
 # Local-only ADRs, project status and agent notes; never pushed
 docs/
 
+# Codex CLI working files
+.codex/
+
+# Personal Claude Code files; .mcp.json can hold tokens
+.claude/settings.local.json
+.claude/worktrees/
+CLAUDE.local.md
+.mcp.json
+
 # Certificates
 /ssl_certs/
 *.pem
 *.key
 *.crt
+*.p12
+*.pfx
+*.jks
 
 # Temporary files
 *.tmp
 *.log
+*.bak
+*.old
+*.orig
+*.save
 .cache/
 
 # Local CUDA toolkit (used when system nvcc is missing)

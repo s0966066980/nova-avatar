@@ -42,6 +42,7 @@ def running(anime, tmp_path, monkeypatch):
     avatars = Mock()
     avatars.list_musetalk_weights.side_effect = weights.list_weights
     avatars.list_archived_musetalk_weights.side_effect = weights.list_archived_weights
+    avatars.musetalk_uploads_allowed.return_value = True
     avatars.prepare_model.return_value = ("new", "frames")
     return config, avatars
 
@@ -171,6 +172,7 @@ def test_upload_adds_a_set_without_replacing_or_leaving_partial_files(running, m
     from nova_render.adapter import InProcessAvatarService
 
     monkeypatch.setattr(state, "avatar_service", InProcessAvatarService(), raising=False)
+    monkeypatch.setattr(weights, "version", lambda _name: "2.10.0+cu126")
     good = json.dumps(weights.INTERFACE).encode()
 
     def send(name, config=good):
@@ -181,6 +183,20 @@ def test_upload_adds_a_set_without_replacing_or_leaving_partial_files(running, m
     assert [item["id"] for item in weights.list_weights()] == ["", "anime", "real"]
     assert [send("anime"), send("../x"), send("bad", b"{}")] == [400, 400, 400]
     assert sorted(path.name for path in weights.weights_root().iterdir()) == ["anime", "real"]
+
+
+@pytest.mark.parametrize("torch_version, allowed", [
+    ("2.5.0+cu124", False), ("2.9.1", False), ("2.10.0", True), ("3.0.0", True)])
+def test_upload_needs_a_pytorch_that_loads_untrusted_weights_safely(running, monkeypatch, torch_version, allowed):
+    from nova_render.adapter import InProcessAvatarService
+
+    monkeypatch.setattr(state, "avatar_service", InProcessAvatarService(), raising=False)
+    monkeypatch.setattr(weights, "version", lambda _name: torch_version)
+    parts = [("name", b"real"), ("config", json.dumps(weights.INTERFACE).encode()), ("unet", b"weights")]
+    assert asyncio.run(settings.upload_musetalk_weights(_upload(parts))).status == (200 if allowed else 400)
+    assert sorted(path.name for path in weights.weights_root().iterdir()) == ["anime", "real"][:1 + allowed]
+    data = json.loads(asyncio.run(settings.get_musetalk_weights(None)).body)["data"]
+    assert data["can_upload"] is allowed
 
 
 def test_delete_moves_only_an_unused_set_to_the_recycle_bin(running, anime):

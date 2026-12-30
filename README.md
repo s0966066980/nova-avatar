@@ -2,7 +2,7 @@
 
 Nova Avatar 是即時對話數位人系統。瀏覽器透過 WebRTC 雙向傳輸音視訊，核心依序完成語音端點偵測（VAD）、語音辨識（STT）、角色路由與檢索、回答生成（LLM）、語音合成（TTS）與數位人嘴型渲染，將即時影音與字幕送回瀏覽器。
 
-**部署範圍**：僅供可信任的區網或 VPN 使用。控制台與數位人舞台皆免登入，任何能連到伺服器的人都能修改雲端金鑰、使用付費服務及永久刪除素材。請勿將服務直接公開到網際網路。
+**部署範圍**：預設只接受本機連線；需要時可[開放給可信任的區網或 VPN](#首次設定)。控制台與數位人舞台皆免登入，任何能連到伺服器的人都能修改雲端金鑰、使用付費服務及永久刪除素材。請勿將服務直接公開到網際網路。
 
 首次部署請從[安裝步驟](#安裝步驟)開始。已有環境可直接[啟動服務](#一鍵啟動)，再從[控制台與舞台入口](#控制台與舞台入口)驗證對話。
 
@@ -148,8 +148,9 @@ bash scripts/create_ssl_certs.sh
 
 ## 首次設定
 
-1. **區網 HTTPS 憑證信任（選用）**：使用 `mkcert` 簽發憑證時，於主機執行 `mkcert -install`，並將 `$(mkcert -CAROOT)/rootCA.pem` 匯入管理者裝置的受信任根憑證；若以主機名稱連入，請將名稱加入 `config/config.yaml` 的 `app.allowed_hosts`。
-2. **天氣與網頁搜尋金鑰（選用）**：
+1. **從其他裝置管理（選用）**：預設只有主機本身能連線。將 `config/config.yaml` 的 `app.listenhost` 改為 `0.0.0.0` 後重新啟動，並用防火牆只允許管理者的 VPN 或區網來源連到 TCP `8010`。控制台沒有登入，連得到的人都能操作。
+2. **區網 HTTPS 憑證信任（選用）**：使用 `mkcert` 簽發憑證時，於主機執行 `mkcert -install`，並將 `$(mkcert -CAROOT)/rootCA.pem` 匯入管理者裝置的受信任根憑證；若以主機名稱連入，請將名稱加入 `config/config.yaml` 的 `app.allowed_hosts`。
+3. **天氣與網頁搜尋金鑰（選用）**：
    - 中央氣象署 CWA：`uv run python services/llm/scripts/configure-cwa.py`
    - Brave Search API：`uv run python services/llm/scripts/configure-brave.py`
 
@@ -169,7 +170,7 @@ bash scripts/start-all.sh
 
 ### 控制台與舞台入口
 
-以下位址適用於場域主機。從其他裝置連線時，把 `localhost` 換成憑證涵蓋的主機名稱或 IP。控制台對話和舞台對話各自保有記憶與收音狀態。
+以下位址適用於場域主機。從其他裝置連線時，先依[首次設定](#首次設定)開放連線，再把 `localhost` 換成憑證涵蓋的主機名稱或 IP。控制台對話和舞台對話各自保有記憶與收音狀態。
 
 | 入口 | 預設位址 | 存取權限 |
 | --- | --- | --- |
@@ -186,7 +187,7 @@ bash scripts/start-all.sh
 | 想調整的項目 | 在控制台的操作 | 生效範圍 |
 | --- | --- | --- |
 | [臉部偵測器](avatar/README.md#選擇臉部偵測器) | 匯入影片時選 S3FD 或已下載的動漫臉偵測器 | 只影響本次製作。更換偵測器需重新匯入原影片 |
-| [MuseTalk 權重](avatar/README.md#切換-musetalk-權重) | 在「Avatar模型」上傳 `unet.pth` 與 `musetalk.json`，選取後按「套用權重」 | 所有 MuseTalk 人物共用。控制台與舞台都斷線後才切換 |
+| [MuseTalk 權重](avatar/README.md#切換-musetalk-權重) | 在主機放入 `unet.pth` 與 `musetalk.json`，再到「Avatar模型」選取並按「套用權重」 | 所有 MuseTalk 人物共用。控制台與舞台都斷線後才切換 |
 | 嘴部銳化、貼回插值 | 在數位人設定檔調整推論畫質 | 依各角色設定套用 |
 
 使用自訂權重時，UNet 改用 PyTorch 推論。要恢復原始 TensorRT UNet，請切回原始權重。

@@ -16,7 +16,7 @@ license = { text = "Apache-2.0" }
 maintainers = [{ name = "HongXian0903" }]
 dependencies = [
     "nova-contracts",
-    "aiohttp",
+    "aiohttp>=3.14.4",
     "ddgs==9.14.4",
     "haystack-ai",
     "openai",

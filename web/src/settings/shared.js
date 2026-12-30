@@ -47,7 +47,7 @@ export const runtime = reactive({
     avatar_id: ''
   },
   avatar_quality: QUALITY_DEFAULTS,
-  musetalk_weights: { selected: '', items: [], archived: [] },
+  musetalk_weights: { selected: '', items: [], archived: [], can_upload: false },
   face_detectors: [],
   characters: [],
   session_count: 0,

@@ -90,6 +90,11 @@ async def access_guard(request: web.Request, handler):
     return await handler(request)
 
 
+async def _refuse_framing(_request, response) -> None:
+    """Without a login, a page framing the console could steal an operator's clicks."""
+    response.headers["X-Frame-Options"] = "DENY"
+
+
 def install_access(app: web.Application, allowed_hosts=()) -> None:
     """Attach the guard's state to ``app``.
 
@@ -98,3 +103,4 @@ def install_access(app: web.Application, allowed_hosts=()) -> None:
     in the app's middlewares (create_app puts it first).
     """
     app[ALLOWED_HOSTS] = normalize_hosts(allowed_hosts)
+    app.on_response_prepare.append(_refuse_framing)

@@ -83,6 +83,9 @@ class InProcessAvatarService:
     def list_musetalk_weights(self) -> list[dict[str, Any]]:
         return weights.list_weights()
 
+    def musetalk_uploads_allowed(self) -> bool:
+        return weights.uploads_allowed()
+
     def musetalk_weights_staging(self) -> Path:
         return weights.staging_dir()
 

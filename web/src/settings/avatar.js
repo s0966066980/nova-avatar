@@ -37,7 +37,7 @@ export const applyingWeights = ref(false)
 export const weightsDirty = computed(() => selectedWeights.value !== runtime.musetalk_weights.selected)
 
 export function assignWeights(data) {
-  runtime.musetalk_weights = { selected: data?.selected || '', items: data?.items || [], archived: data?.archived || [] }
+  runtime.musetalk_weights = { selected: data?.selected || '', items: data?.items || [], archived: data?.archived || [], can_upload: data?.can_upload === true }
   selectedWeights.value = runtime.musetalk_weights.selected
 }
 

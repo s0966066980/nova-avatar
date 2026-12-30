@@ -108,6 +108,7 @@ def check_no_tracked_secrets(root: Path = ROOT) -> None:
         re.compile(r"\b(?:ghp|gho|ghu|ghs)_[0-9A-Za-z]{20,}\b"),
         re.compile(r"\bgithub_pat_[0-9A-Za-z_]{20,}\b"),
         re.compile(r"\bsk-[0-9A-Za-z]{20,}\b"),
+        re.compile(r"\bnvapi-[0-9A-Za-z_-]{20,}"),
     )
     for rel in tracked:
         norm = rel.replace("\\", "/")

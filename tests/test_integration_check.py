@@ -74,6 +74,29 @@ class IntegrationCheckTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "API key|私鑰"):
                 integration_check.check_no_tracked_secrets(root)
 
+            subprocess.run(["git", "rm", "-f", "leaked.py"], cwd=root, check=True, capture_output=True)
+            (root / "leaked.py").write_text('KEY = "nvapi-' + "x" * 64 + '"\n', encoding="utf-8")
+            subprocess.run(["git", "add", "leaked.py"], cwd=root, check=True, capture_output=True)
+            with self.assertRaisesRegex(RuntimeError, "API key"):
+                integration_check.check_no_tracked_secrets(root)
+
+    def test_gitignore_covers_credentials_and_their_backups(self):
+        import subprocess
+
+        secret = ["config/cwa.env", "config/cwa.env.bak", "config/llm_cloud.env.old", "config/llm_cloud.env.save",
+                  "config/.llm_cloud.env.abc123.tmp", "config/google-tts-sa.json.bak",
+                  "config/runtime_overrides.yaml.bak", "config/avatar_profiles.yaml.v1-1.bak",
+                  "credentials.json", "client_secret_1.json", "token.json", "secrets.yaml", "id_rsa", "id_ed25519",
+                  "cert.p12", "cert.pfx", "web/.npmrc", ".netrc", ".mcp.json", ".claude/settings.local.json"]
+        # Only this repository's own files count, not the developer's global excludes.
+        result = subprocess.run(
+            ["git", "-c", "core.excludesFile=/dev/null", "check-ignore", "-v", "--no-index",
+             *secret, "config/google_tts.env.example"],
+            cwd=ROOT, capture_output=True, text=True, check=False)
+        ignored = {line.split("\t")[1] for line in result.stdout.splitlines()
+                   if line.split(":")[0].endswith(".gitignore") and ":!" not in line.split("\t")[0]}
+        self.assertEqual(ignored, set(secret))
+
 
 if __name__ == "__main__":
     unittest.main()
