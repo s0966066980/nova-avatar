@@ -5,7 +5,7 @@
 
 The weather tool queries CWA for a place the handoff decision accepted and
 turns the result into the answer's tool facts. Its cache is shared by every
-conversation; the place itself belongs to one conversation (CONTEXT.md).
+conversation; the place itself belongs to one conversation (GLOSSARY.md).
 """
 from nova_llm.tools.weather import CwaWeather, WeatherQuery, weather_prompt
 
