@@ -134,9 +134,12 @@ class TurnMetrics:
         if self._prompt_accepted_at is None:
             self._prompt_accepted_at = self._clock()
 
-    def mark_first_audio(self) -> None:
-        if self._first_audio_at is None:
-            self._first_audio_at = self._clock()
+    def mark_first_audio(self) -> bool:
+        """Whether this frame is the first one of the turn."""
+        if self._first_audio_at is not None:
+            return False
+        self._first_audio_at = self._clock()
+        return True
 
     def mark_first_audible(self) -> None:
         """The first reply frame above ``AUDIBLE_PEAK`` is sent."""
