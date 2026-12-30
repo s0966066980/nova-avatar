@@ -77,5 +77,7 @@ export async function openSettingsState(page, state) {
   if (state.tab) await page.getByRole('tab', { name: state.tab }).click()
   for (const label of state.open || []) await page.getByRole('button', { name: label, exact: true }).click()
   for (const selector of state.click || []) await page.click(selector)
+  // Some tabs load on demand, which can outlast any fixed delay on a slow machine.
+  await page.locator(state.blocks).filter({ visible: true }).first().waitFor()
   await page.waitForTimeout(300)
 }
