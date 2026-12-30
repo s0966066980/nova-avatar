@@ -101,13 +101,17 @@ test('舞台在各種畫面比例與每個狀態下都不重疊、不出界、�
     await page.goto(`${origin}stage.html`)
     const say = (...events) => page.evaluate(list => window.say(...list), events)
     const check = async (label, expected) => {
-      // A slow machine loads the settings and shows the pictures later than the pause below.
-      if (expected.pictures) await page.waitForSelector('.ask-picture', { state: 'visible' }).catch(() => {})
-      await page.waitForTimeout(450)
-      const { problems, ...seen } = await page.evaluate(inspect)
       const where = `${label} @ ${viewport.width}×${viewport.height}`
-      if (problems.length) failures.push(`${where}: ${problems.join('; ')}`)
-      for (const [key, value] of Object.entries(expected)) if (seen[key] !== value) failures.push(`${where}: ${key} is ${seen[key]}, not ${value}`)
+      const deadline = Date.now() + 8000
+      let wrong
+      // A slow machine may still be loading the settings or fading: only what stays wrong is a failure.
+      do {
+        await page.waitForTimeout(450)
+        const { problems, ...seen } = await page.evaluate(inspect)
+        wrong = problems.length ? [`${where}: ${problems.join('; ')}`] : []
+        for (const [key, value] of Object.entries(expected)) if (seen[key] !== value) wrong.push(`${where}: ${key} is ${seen[key]}, not ${value}`)
+      } while (wrong.length && Date.now() < deadline)
+      failures.push(...wrong)
       if (screenshotDir) await page.screenshot({ path: path.join(screenshotDir, `${label}-${viewport.width}x${viewport.height}.png`) })
     }
 
