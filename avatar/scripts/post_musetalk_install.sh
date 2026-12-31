@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Derived from Kedreamix/Linly-Talker-Stream; Apache-2.0.
-# Rewritten by HongXian0903, 2026. See LICENSE and NOTICE.
+# Modified by HongXian0903, 2026. See LICENSE and NOTICE.
 #
 # mmdet 3.1.0 refuses mmcv 2.2.0 although it works; raise the version it accepts.
 # Only the project's own .venv is patched, never an active VIRTUAL_ENV or the system Python.

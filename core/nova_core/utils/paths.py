@@ -1,6 +1,6 @@
 # Derived from Kedreamix/Linly-Talker-Stream.
 # Licensed under the Apache License, Version 2.0.
-# Rewritten by HongXian0903, 2026. See LICENSE and NOTICE.
+# Modified by HongXian0903, 2026. See LICENSE and NOTICE.
 
 """Where the project keeps its models, data and settings."""
 from pathlib import Path

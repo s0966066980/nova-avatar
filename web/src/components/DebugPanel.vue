@@ -1,5 +1,5 @@
 <!-- Derived from Kedreamix/Linly-Talker-Stream; Apache-2.0.
-     Rewritten by HongXian0903, 2026. See LICENSE and NOTICE. -->
+     Modified by HongXian0903, 2026. See LICENSE and NOTICE. -->
 <template>
   <details class="debug-panel" open>
     <summary>{{ t('除錯資訊') }}</summary>

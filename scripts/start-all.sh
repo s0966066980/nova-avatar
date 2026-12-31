@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Derived from Kedreamix/Linly-Talker-Stream; Apache-2.0.
-# Rewritten by HongXian0903, 2026. See LICENSE and NOTICE.
+# Modified by HongXian0903, 2026. See LICENSE and NOTICE.
 #
 # 建置前端、啟動後端，等到可以使用再列出網址；結束時整組停止。
 # 用法: bash scripts/start-all.sh [設定檔]

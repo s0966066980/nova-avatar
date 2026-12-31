@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Derived from Kedreamix/Linly-Talker-Stream; Apache-2.0.
-# Rewritten by HongXian0903, 2026. See LICENSE and NOTICE.
+# Modified by HongXian0903, 2026. See LICENSE and NOTICE.
 #
 # 在前景啟動後端；控制台與舞台（web/dist）由它同源提供。
 # 用法: bash scripts/start-backend.sh [設定檔]

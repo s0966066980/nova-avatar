@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Derived from Kedreamix/Linly-Talker-Stream; Apache-2.0.
-# Rewritten by HongXian0903, 2026. See LICENSE and NOTICE.
+# Modified by HongXian0903, 2026. See LICENSE and NOTICE.
 #
 # 建立 Python 環境，安裝 MuseTalk／OpenMMLab 與前端依賴。可重跑：現有的 .venv 會保留。
 # 用法: bash scripts/setup-env.sh [musetalk]

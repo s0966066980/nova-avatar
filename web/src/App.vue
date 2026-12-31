@@ -3,7 +3,7 @@ Derived from Kedreamix/Linly-Talker-Stream.
 Copyright [Linly-talker-stream@kedreamix].
 Licensed under the Apache License, Version 2.0.
 
-Rewritten by HongXian0903, 2026.
+Substantially modified by HongXian0903, 2026.
 See LICENSE and NOTICE.
 -->
 <template>

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Derived from Kedreamix/Linly-Talker-Stream; Apache-2.0.
-# Rewritten by HongXian0903, 2026. See LICENSE and NOTICE.
+# Modified by HongXian0903, 2026. See LICENSE and NOTICE.
 #
 # 建置前端到 web/dist，由後端同源提供；--dev 改為啟動只綁本機的 Vite，僅供開發。
 # 用法: bash scripts/start-frontend.sh [--dev] [設定檔]

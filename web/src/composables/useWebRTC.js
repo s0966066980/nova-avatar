@@ -1,5 +1,5 @@
 // Derived from Kedreamix/Linly-Talker-Stream; Apache-2.0.
-// Rewritten by HongXian0903, 2026. See LICENSE and NOTICE.
+// Modified by HongXian0903, 2026. See LICENSE and NOTICE.
 
 // One peer connection carries avatar A/V, the microphone uplink and voice events.
 import { t } from './useI18n.js'

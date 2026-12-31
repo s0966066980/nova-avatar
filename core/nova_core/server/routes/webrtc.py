@@ -2,8 +2,9 @@
 # Copyright [Linly-talker-stream@kedreamix].
 # Licensed under the Apache License, Version 2.0.
 #
-# Rewritten by HongXian0903, 2026. See LICENSE and NOTICE for details.
-# Originally based on LiveTalking (C) 2024 LiveTalking@lipku https://github.com/lipku/LiveTalking (Apache-2.0).
+# Modified by HongXian0903, 2026.
+# See LICENSE and NOTICE for details.
+# Based on LiveTalking (C) 2024 LiveTalking@lipku https://github.com/lipku/LiveTalking (Apache-2.0).
 
 """Open one page's WebRTC session, and release everything it holds when it ends."""
 from __future__ import annotations
