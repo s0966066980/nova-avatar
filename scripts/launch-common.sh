@@ -64,15 +64,30 @@ nova_install_frontend() {
     done
 }
 
-# dist 是否比所有前端原始檔都新。目錄也算在內，刪除檔案才看得出來。
+# 前端原始檔與 dist 的內容雜湊。比對內容而非修改時間，才看得出保留舊時間的複製、
+# 刪除的檔案和殘缺的 dist。
+nova_hash_files() { LC_ALL=C sort -z | xargs -0r sha256sum | sha256sum; }
+nova_frontend_sources() {
+    (cd "$NOVA_WEB_DIR" && find . \( -name node_modules -o -name dist -o -name tests \) -prune \
+        -o -type f -print0 | nova_hash_files)
+}
+nova_frontend_output() {
+    (cd "$NOVA_WEB_DIR" && find . -name node_modules -prune -o -path './dist/*' -type f -print0 | nova_hash_files)
+}
+
+# 上次建置時記下的雜湊；放在 node_modules，不進 git 也不會被後端送出。
+NOVA_FRONTEND_STAMP="$NOVA_WEB_DIR/node_modules/.nova-frontend-build"
+
 nova_frontend_current() {
-    local built="$NOVA_WEB_DIR/dist/index.html"
-    [ -f "$built" ] && [ -f "$NOVA_WEB_DIR/dist/stage.html" ] || return 1
-    [ -z "$(cd "$NOVA_WEB_DIR" && find . \( -name node_modules -o -name dist -o -name tests \) -prune \
-        -o ! -path . -newer "$built" -print -quit)" ]
+    [ -f "$NOVA_FRONTEND_STAMP" ] || return 1
+    [ "$(cat "$NOVA_FRONTEND_STAMP")" = "$(nova_frontend_sources; nova_frontend_output)" ]
 }
 
 nova_build_frontend() {
+    local sources
+    # 建置前先算，建置途中的修改才會在下次觸發重建。
+    sources="$(nova_frontend_sources)"
     (cd "$NOVA_WEB_DIR" && npm --silent run build -- --logLevel warn)
+    printf '%s\n' "$sources" "$(nova_frontend_output)" > "$NOVA_FRONTEND_STAMP"
     nova_ok "前端已建置: $NOVA_WEB_DIR/dist"
 }

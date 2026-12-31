@@ -62,8 +62,6 @@ class OpenAILLM(BaseLLM):
         max_history: int = 10,
     ) -> None:
         super().__init__(config)
-        self._settings = getattr(config, "llm", None)
-        self.provider = getattr(self._settings, "provider", "")
         if not api_key and not cloud.is_cloud(self.provider):
             raise ValueError("api_key is required")
         self.api_key = api_key
@@ -86,6 +84,17 @@ class OpenAILLM(BaseLLM):
         self.max_tokens = response_token_budget(self.response_max_chars)
         self._client: Optional[OpenAI] = None
         logger.info("LLM initialized: model=%s, base_url=%s, extra_body=%s", model, base_url, self.extra_body)
+
+    # The session's engine outlives a change of language or model, so these follow
+    # the configuration of the current answer.
+
+    @property
+    def _settings(self) -> Any:
+        return getattr(self.config, "llm", None)
+
+    @property
+    def provider(self) -> str:
+        return getattr(self._settings, "provider", "")
 
     @property
     def client(self) -> OpenAI:

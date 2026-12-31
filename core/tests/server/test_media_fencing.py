@@ -542,6 +542,31 @@ class WebRTCMediaFenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(repeated, frame)
         track.stop()
 
+    async def test_interrupt_while_waiting_for_a_late_picture_keeps_the_video_track_alive(self):
+        from nova_core.server.webrtc_player import PlayerStreamTrack
+
+        generation = [1]
+        track = PlayerStreamTrack(
+            FakePlayer(), kind="video",
+            media_guard=lambda event, _stage: event["generation"] == generation[0])
+
+        def picture():
+            return SimpleNamespace(pts=None, time_base=None)
+
+        await track.enqueue(picture(), {"turn_id": "turn-1", "generation": 1})
+        await track.recv()
+        waiting = asyncio.create_task(track.recv())
+        await asyncio.sleep(0)
+        generation[0] = 2
+        track.discard_stale_media()
+        await asyncio.sleep(track._pacer.packet_time * 2)
+        self.assertFalse(waiting.done())
+        newest = picture()
+        await track.enqueue(newest, {"turn_id": "turn-2", "generation": 2})
+
+        self.assertIs(await asyncio.wait_for(waiting, timeout=0.5), newest)
+        track.stop()
+
     async def test_video_stall_cannot_rebase_the_audio_master_clock(self):
         from unittest.mock import AsyncMock, patch
 

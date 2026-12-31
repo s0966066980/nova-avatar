@@ -338,7 +338,9 @@ class PlayerStreamTrack(MediaStreamTrack):
         if self.kind == "video":
             if self._last_video_item is None:
                 return await self._queue.get()
-            return await self._dequeue(self._pacer.packet_time) or self._last_video_item
+            # An interrupt can drop the last picture during the wait.
+            return (await self._dequeue(self._pacer.packet_time) or self._last_video_item
+                    or await self._queue.get())
         # Opus encoding already used part of this packet's 20 ms. Silence keeps
         # the clock moving; queued speech is never dropped or reordered.
         due = self._pacer.next_due

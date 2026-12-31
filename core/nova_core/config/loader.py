@@ -97,14 +97,16 @@ def _known_only(kind: type, values: dict) -> Any:
 
 def _model_section(values: dict) -> ModelConfig:
     model = avatar_section.migrate_config(values)
-    quality = MuseTalkQualityConfig(**model.pop("musetalk", {}))
+    quality = MuseTalkQualityConfig(**(model.pop("musetalk", None) or {}))
     return ModelConfig(**model, musetalk=quality)
 
 
 def _llm_section(values: dict) -> LLMConfig:
     llm = llm_section.migrate_config(values)
     for name, kind in _LLM_PARTS.items():
-        if isinstance(llm.get(name), dict):
+        if llm.get(name) is None:
+            llm.pop(name, None)
+        elif isinstance(llm[name], dict):
             llm[name] = _known_only(kind, llm[name])
     config = LLMConfig(**llm)
     llm_section.validate_config(config)
