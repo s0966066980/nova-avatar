@@ -1,17 +1,27 @@
 // Derived from Kedreamix/Linly-Talker-Stream; Apache-2.0.
-// Modified by HongXian0903, 2026. See LICENSE and NOTICE.
+// Rewritten by HongXian0903, 2026. See LICENSE and NOTICE.
 
 // One peer connection carries avatar A/V, the microphone uplink and voice events.
 import { t } from './useI18n.js'
 import { canRoleInput } from '../roles/roleState.js'
+import { postJson } from '../api.js'
 
 const RECONNECT_DELAYS_MS = [500, 1000, 2000, 4000, 8000, 15000]
+const MICROPHONE = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }
 
-export function useWebRTC(options = {}) {
+const videoElement = () => document.getElementById('video')
+const noop = () => {}
+
+export function useWebRTC({
+  onNotification = noop,
+  onVoiceEvent = noop,
+  onConnectionState = noop,
+  onSessionId = noop,
+  onPlaybackState = noop
+} = {}) {
   let pc = null
   let eventChannel = null
   let microphoneStream = null
-  let sessionIdValue = 0
   let lastEventSequence = 0
   // A connection must never begin transmitting microphone audio by default.
   // The console's microphone control is the explicit user consent boundary.
@@ -22,18 +32,13 @@ export function useWebRTC(options = {}) {
   let shouldReconnect = false
   let startPromise = null
   const boardDisplayReceipts = new Set()
-  const { onNotification, onVoiceEvent, onConnectionState, onSessionId, onPlaybackState } = options
-
-  const notifyConnection = (state) => {
-    if (onConnectionState) onConnectionState(state)
-  }
 
   const scheduleReconnect = () => {
     if (!shouldReconnect || reconnectTimer) return
     const resumeCapture = captureRequested
     setCaptureEnabled(false)
     captureRequested = resumeCapture
-    notifyConnection('reconnecting')
+    onConnectionState('reconnecting')
     const attempt = reconnectAttempt++
     reconnectTimer = setTimeout(async () => {
       reconnectTimer = null
@@ -42,7 +47,7 @@ export function useWebRTC(options = {}) {
         await shareStart(() => startPlayOnce(captureRequested))
       } catch (error) {
         // One notice per outage; the status chip keeps showing the retries.
-        if (attempt === 0 && shouldReconnect && onNotification) {
+        if (attempt === 0 && shouldReconnect) {
           onNotification(t('語音通道重連失敗，將持續重試：{0}', error.message), 'error')
         }
         scheduleReconnect()
@@ -55,14 +60,7 @@ export function useWebRTC(options = {}) {
       throw new Error(t('此瀏覽器不支援麥克風存取'))
     }
     try {
-      return await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-          channelCount: 1
-        }
-      })
+      return await navigator.mediaDevices.getUserMedia({ audio: MICROPHONE })
     } catch (error) {
       if (error?.name === 'OverconstrainedError' || error?.name === 'TypeError') {
         return navigator.mediaDevices.getUserMedia({ audio: true })
@@ -82,22 +80,26 @@ export function useWebRTC(options = {}) {
   // Browsers may refuse sound before the visitor touches the page; the console then
   // offers a button that plays from that click.
   const resumePlayback = async () => {
-    const video = document.getElementById('video')
+    const video = videoElement()
     if (!video?.play) return
     try {
       await video.play()
-      if (onPlaybackState) onPlaybackState('playing')
+      onPlaybackState('playing')
     } catch (error) {
-      if (error.name === 'NotAllowedError' && onPlaybackState) onPlaybackState('blocked')
+      if (error.name === 'NotAllowedError') onPlaybackState('blocked')
     }
+  }
+
+  const gateMicrophone = () => {
+    microphoneStream?.getAudioTracks().forEach((track) => {
+      track.enabled = captureRequested && roleCaptureAllowed
+    })
   }
 
   const setCaptureEnabled = (enabled, { finalize = false } = {}) => {
     captureRequested = Boolean(enabled)
-    microphoneStream?.getAudioTracks().forEach((track) => {
-      track.enabled = Boolean(enabled) && roleCaptureAllowed
-    })
-    return sendControl({ type: 'capture', enabled: Boolean(enabled), finalize })
+    gateMicrophone()
+    return sendControl({ type: 'capture', enabled: captureRequested, finalize })
   }
 
   const interruptVoice = () => {
@@ -122,111 +124,89 @@ export function useWebRTC(options = {}) {
     return sent
   }
 
-  const startPlayOnce = async (initialCapture = false) => {
-    disposeConnection(false)
-    captureRequested = Boolean(initialCapture)
-    notifyConnection('preparing')
-    lastEventSequence = 0
-    roleCaptureAllowed = true
-
-    pc = new RTCPeerConnection({ iceServers: [] })
-
-    const remoteStream = new MediaStream()
-    const video = document.getElementById('video')
-    if (video) video.srcObject = remoteStream
-    pc.ontrack = (event) => {
-      if (!remoteStream.getTracks().some((track) => track.id === event.track.id)) {
-        remoteStream.addTrack(event.track)
-      }
-      resumePlayback()
+  const listenForVoiceEvents = (channel) => {
+    channel.onopen = () => {
+      sendControl({ type: 'capture', enabled: Boolean(microphoneStream) && captureRequested })
     }
-
-    pc.onconnectionstatechange = () => {
-      const state = pc?.connectionState || 'closed'
-      if (state === 'connected') reconnectAttempt = 0
-      notifyConnection(state)
-      if (state === 'failed' || state === 'disconnected') scheduleReconnect()
-    }
-    pc.oniceconnectionstatechange = () => {
-      if (pc?.iceConnectionState === 'failed') scheduleReconnect()
-    }
-
-    eventChannel = pc.createDataChannel('voice-events', { ordered: true })
-    eventChannel.onopen = () => {
-      sendControl({
-        type: 'capture',
-        enabled: Boolean(microphoneStream) && captureRequested
-      })
-    }
-    eventChannel.onmessage = (event) => {
+    channel.onmessage = ({ data }) => {
       try {
-        const message = JSON.parse(event.data)
+        const message = JSON.parse(data)
         if (!Number.isFinite(message.seq) || message.seq <= lastEventSequence) return
         lastEventSequence = message.seq
         if (message.type === 'role_state') {
           roleCaptureAllowed = canRoleInput(message, 'console')
-          microphoneStream?.getAudioTracks().forEach(track => {
-            track.enabled = captureRequested && roleCaptureAllowed
-          })
+          gateMicrophone()
         }
-        if (onVoiceEvent) onVoiceEvent(message)
+        onVoiceEvent(message)
       } catch (error) {
         console.warn('Ignored invalid voice event', error)
       }
     }
-    eventChannel.onclose = () => {
-      scheduleReconnect()
-    }
-    eventChannel.onerror = () => {
-      scheduleReconnect()
-    }
+    channel.onclose = scheduleReconnect
+    channel.onerror = scheduleReconnect
+  }
 
+  const playIncomingMedia = (peer) => {
+    const incoming = new MediaStream()
+    const video = videoElement()
+    if (video) video.srcObject = incoming
+    peer.ontrack = ({ track }) => {
+      if (!incoming.getTracks().some(({ id }) => id === track.id)) incoming.addTrack(track)
+      resumePlayback()
+    }
+  }
+
+  // Without a microphone the page still hears the avatar and can type.
+  const addMicrophone = async (peer) => {
     try {
       microphoneStream = await openMicrophone()
-      pc.addTrack(microphoneStream.getAudioTracks()[0], microphoneStream)
-      microphoneStream.getAudioTracks()[0].enabled = captureRequested
+      const [track] = microphoneStream.getAudioTracks()
+      peer.addTrack(track, microphoneStream)
+      gateMicrophone()
     } catch (error) {
       microphoneStream = null
-      pc.addTransceiver('audio', { direction: 'recvonly' })
-      if (onNotification) {
-        onNotification(t('麥克風無法使用，已切換為文字對話：{0}', error.message), 'warning')
-      }
-      notifyConnection('text_only')
+      peer.addTransceiver('audio', { direction: 'recvonly' })
+      onNotification(t('麥克風無法使用，已切換為文字對話：{0}', error.message), 'warning')
+      onConnectionState('text_only')
     }
-    pc.addTransceiver('video', { direction: 'recvonly' })
+  }
 
+  // Send this page's offer and apply the backend's answer; resolves the session id.
+  const negotiate = async (peer) => {
+    await peer.setLocalDescription(await peer.createOffer())
+    const { sdp, type } = peer.localDescription
+    const answer = await postJson('/offer', { client_role: 'console', sdp, type })
+    onSessionId(answer.sessionid)
+    const field = document.getElementById('sessionid')
+    if (field) field.value = answer.sessionid
+    await peer.setRemoteDescription(new RTCSessionDescription({ sdp: answer.sdp, type: answer.type }))
+    return answer.sessionid
+  }
+
+  const startPlayOnce = async (initialCapture = false) => {
+    disposeConnection(false)
+    captureRequested = Boolean(initialCapture)
+    onConnectionState('preparing')
+    lastEventSequence = 0
+    roleCaptureAllowed = true
+
+    const peer = pc = new RTCPeerConnection({ iceServers: [] })
+    playIncomingMedia(peer)
+    peer.onconnectionstatechange = () => {
+      const state = pc?.connectionState || 'closed'
+      if (state === 'connected') reconnectAttempt = 0
+      onConnectionState(state)
+      if (state === 'failed' || state === 'disconnected') scheduleReconnect()
+    }
+    peer.oniceconnectionstatechange = () => {
+      if (pc?.iceConnectionState === 'failed') scheduleReconnect()
+    }
+    eventChannel = peer.createDataChannel('voice-events', { ordered: true })
+    listenForVoiceEvents(eventChannel)
+    await addMicrophone(peer)
     try {
-      const offer = await pc.createOffer()
-      await pc.setLocalDescription(offer)
-      const response = await fetch('/offer', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          client_role: 'console',
-          sdp: pc.localDescription.sdp,
-          type: pc.localDescription.type
-        })
-      })
-      if (!response.ok) {
-        let message = `HTTP ${response.status}: ${response.statusText}`
-        try {
-          const payload = await response.json()
-          message = t(payload.msg) || message
-        } catch {
-          // Keep the HTTP fallback.
-        }
-        throw new Error(message)
-      }
-      const data = await response.json()
-      sessionIdValue = data.sessionid
-      if (onSessionId) onSessionId(sessionIdValue)
-      const sessionInput = document.getElementById('sessionid')
-      if (sessionInput) sessionInput.value = data.sessionid
-      await pc.setRemoteDescription(new RTCSessionDescription({
-        sdp: data.sdp,
-        type: data.type
-      }))
-      return sessionIdValue
+      peer.addTransceiver('video', { direction: 'recvonly' })
+      return await negotiate(peer)
     } catch (error) {
       disposeConnection(false)
       throw error
@@ -240,7 +220,7 @@ export function useWebRTC(options = {}) {
     try {
       return await startPlayOnce()
     } catch (error) {
-      if (shouldReconnect && onNotification) onNotification(t('WebRTC 連線失敗：{0}', error.message), 'error')
+      if (shouldReconnect) onNotification(t('WebRTC 連線失敗：{0}', error.message), 'error')
       stopPlay()
       throw error
     }
@@ -280,11 +260,10 @@ export function useWebRTC(options = {}) {
     }
     microphoneStream?.getTracks().forEach((track) => track.stop())
     microphoneStream = null
-    sessionIdValue = 0
-    const video = document.getElementById('video')
+    const video = videoElement()
     if (video) video.srcObject = null
-    if (onPlaybackState) onPlaybackState('idle')
-    notifyConnection('closed')
+    onPlaybackState('idle')
+    onConnectionState('closed')
   }
 
   function stopPlay() {

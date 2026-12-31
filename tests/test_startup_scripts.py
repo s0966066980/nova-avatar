@@ -74,7 +74,8 @@ def launcher(tmp_path):
         "services/llm/scripts", "services/tts/scripts", "core/nova_core/server",
     ):
         (project / directory).mkdir(parents=True)
-    for name in ("start-all.sh", "start-backend.sh", "start-frontend.sh", "process-control.sh"):
+    for name in ("start-all.sh", "start-backend.sh", "start-frontend.sh",
+                 "launch-common.sh", "process-control.sh"):
         shutil.copy2(ROOT / "scripts" / name, project / "scripts" / name)
     _write_fake_server(project / "core/nova_core/server/app.py")
     _write_fake_server(project / "web/node_modules/.bin/vite")
@@ -504,6 +505,28 @@ def test_start_all_keeps_current_frontend_dependencies(launcher, tmp_path):
     result, events = run()
     assert result.returncode == 0, result.stdout + result.stderr
     assert "npm install" not in events
+
+
+def test_start_all_builds_the_frontend_again_only_after_a_change(launcher):
+    state, run = launcher
+    web = run.project / "web"
+    (web / "src").mkdir()
+    for name in ("src/main.js", "index.html", "package.json", "package-lock.json"):
+        (web / name).write_text("{}")
+    (web / "node_modules/.package-lock.json").write_text("{}")
+    (web / "dist").mkdir()
+    for name in ("index.html", "stage.html"):
+        (web / "dist" / name).write_text("")
+        os.utime(web / "dist" / name, (time.time() + 60,) * 2)
+    result, events = run()
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert " run build" not in events
+    for mark in ("backend", "backend-probed"):
+        (state / mark).unlink()
+    os.utime(web / "src/main.js", (time.time() + 120,) * 2)
+    result, events = run()
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert " run build" in events
 
 
 def test_knowledge_embedding_script_uses_knowledge_model_path_without_ragflow_fallback():

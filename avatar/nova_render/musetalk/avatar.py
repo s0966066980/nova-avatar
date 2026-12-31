@@ -11,14 +11,13 @@ import numpy as np
 import os
 import time
 import cv2
-import glob
-import copy
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import queue
 from threading import Thread, Event
-import torch.multiprocessing as mp
 
-from nova_render.musetalk.myutil import get_image_blending
+from nova_render.mouth_paste import paste_mouth, paste_region
 from nova_render.mouth_quality import enhance_from_config
 from nova_render.musetalk.utils.utils import load_all_model
 from nova_render.musetalk.whisper.audio2feature import Audio2Feature
@@ -28,14 +27,15 @@ from nova_render.musetalk.audio_stream_handler import (
     MuseInferenceBatch,
 )
 from nova_render.asset_io import coords_present, load_avatar_tensors, load_coords
-from nova_render.base import BaseAvatar
+from nova_render.base import BaseAvatar, mirror_index
 
-from tqdm import tqdm
 from nova_core.utils.logging import logger
 
 MIN_VIDEO_BUFFER_FRAMES = 5
 MAX_TTS_AUDIO_WAIT_SECONDS = 0.20
 MOUTH_ACTIVITY_THRESHOLD = 1e-4
+# Decoding a picture releases the GIL; more threads than this gain little.
+IMAGE_READERS = min(8, os.cpu_count() or 1)
 
 
 def _result_audio_frames(item):
@@ -210,16 +210,36 @@ def load_avatar(avatar_id):
             f"--avatar_id {avatar_id} --file /path/to/silent_video.mp4"
         )
 
-    input_latent_list_cycle = load_avatar_tensors(latents_out_path)
-    coord_list_cycle = load_coords(avatar_path, "coords")
-    input_img_list = glob.glob(os.path.join(full_imgs_path, '*.[jpJP][pnPN]*[gG]'))
-    input_img_list = sorted(input_img_list, key=lambda x: int(os.path.splitext(os.path.basename(x))[0]))
-    frame_list_cycle = read_imgs(input_img_list)
-    mask_coords_list_cycle = load_coords(avatar_path, "mask_coords")
-    input_mask_list = glob.glob(os.path.join(mask_out_path, '*.[jpJP][pnPN]*[gG]'))
-    input_mask_list = sorted(input_mask_list, key=lambda x: int(os.path.splitext(os.path.basename(x))[0]))
-    mask_list_cycle = read_imgs(input_mask_list)
-    return frame_list_cycle,mask_list_cycle,coord_list_cycle,mask_coords_list_cycle,input_latent_list_cycle
+    frames, masks = read_images(full_imgs_path, mask_out_path)
+    return (
+        frames,
+        masks,
+        load_coords(avatar_path, "coords"),
+        load_coords(avatar_path, "mask_coords"),
+        load_avatar_tensors(latents_out_path),
+    )
+
+
+def _read_image(path: Path) -> np.ndarray:
+    image = cv2.imread(str(path))
+    if image is None:
+        raise OSError(f"無法讀取人物素材圖片: {path}")
+    return image
+
+
+def read_images(*folders) -> list[list[np.ndarray]]:
+    """The numbered pictures of each folder in order, decoded in parallel."""
+    started = time.perf_counter()
+    listed = [
+        sorted((path for path in Path(folder).iterdir() if path.suffix.lower() in {".png", ".jpg", ".jpeg"}),
+               key=lambda path: int(path.stem))
+        for folder in folders
+    ]
+    with ThreadPoolExecutor(IMAGE_READERS, thread_name_prefix="avatar-images") as readers:
+        images = [list(readers.map(_read_image, paths)) for paths in listed]
+    logger.info("讀取人物素材 %d 張，%.2f 秒", sum(map(len, images)), time.perf_counter() - started)
+    return images
+
 
 @torch.no_grad()
 def warm_up(batch_size,model):
@@ -244,23 +264,6 @@ def warm_up(batch_size,model):
             encoder_hidden_states=pe(audio_feature_batch),
         ).sample
         vae.decode_latents(pred_latents)
-
-def read_imgs(img_list):
-    frames = []
-    logger.info('reading images...')
-    for img_path in tqdm(img_list):
-        frame = cv2.imread(img_path)
-        frames.append(frame)
-    return frames
-
-def __mirror_index(size, index):
-    #size = len(self.coord_list_cycle)
-    turn = index // size
-    res = index % size
-    if turn % 2 == 0:
-        return res
-    else:
-        return size - res - 1 
 
 @torch.no_grad()
 def inference(quit_event,batch_size,input_latent_list_cycle,audio_feat_queue,audio_out_queue,res_frame_queue,
@@ -340,7 +343,7 @@ def inference(quit_event,batch_size,input_latent_list_cycle,audio_feat_queue,aud
                     if on_stale_drop is not None:
                         on_stale_drop("musetalk_result", "stale_generation")
                     break
-                result = (None, __mirror_index(length, index), paired_audio)
+                result = (None, mirror_index(length, index), paired_audio)
                 if asset_epoch is not None:
                     result = (*result, asset_epoch)
                 if _is_unscoped_idle_result(result) and res_frame_queue.full():
@@ -358,7 +361,7 @@ def inference(quit_event,batch_size,input_latent_list_cycle,audio_feat_queue,aud
             whisper_batch = np.stack(whisper_chunks)
             latent_batch = []
             for i in range(effective_batch_size):
-                idx = __mirror_index(length,index+i)
+                idx = mirror_index(length, index + i)
                 latent = input_latent_list_cycle[idx]
                 latent_batch.append(latent)
             latent_batch = torch.cat(latent_batch, dim=0)
@@ -408,7 +411,7 @@ def inference(quit_event,batch_size,input_latent_list_cycle,audio_feat_queue,aud
                     if any(frame_type == 0 for _, frame_type, _ in paired_audio)
                     else None
                 )
-                result = (output_frame, __mirror_index(length,index), paired_audio)
+                result = (output_frame, mirror_index(length, index), paired_audio)
                 if asset_epoch is not None:
                     result = (*result, asset_epoch)
                 if not put_result_frame(
@@ -444,10 +447,10 @@ class MuseTalkAvatar(BaseAvatar):
         self._install_assets(avatar, config)
         self.audio_stream = MuseAudioStreamHandler(config, self, self.audio_processor)
         self.audio_stream.warm_up()
-        self.render_event = mp.Event()
 
     def _install_assets(self, avatar, config):
         self.frame_list_cycle,self.mask_list_cycle,self.coord_list_cycle,self.mask_coords_list_cycle, self.input_latent_list_cycle = avatar
+        self._paste_regions = {}
         from .mouth_continuity import MouthContinuityController
         from .avatar_transition import AvatarTransitionController
 
@@ -522,64 +525,25 @@ class MuseTalkAvatar(BaseAvatar):
             self._install_assets(avatar, config)
             self.idx = 0
 
-    # def __del__(self):
-    #     logger.info(f'musereal({self.sessionid}) delete')
-    
+    def _paste_region(self, idx: int):
+        """The picture's paste region, worked out the first time the picture speaks."""
+        if idx not in self._paste_regions:
+            self._paste_regions[idx] = paste_region(
+                self.coord_list_cycle[idx], self.mask_list_cycle[idx], self.mask_coords_list_cycle[idx])
+        return self._paste_regions[idx]
 
-    def __mirror_index(self, index):
-        size = len(self.coord_list_cycle)
-        turn = index // size
-        res = index % size
-        if turn % 2 == 0:
-            return res
-        else:
-            return size - res - 1  
+    def paste_back_frame(self, pred_frame, idx: int):
+        face_box = self.coord_list_cycle[idx]
+        x1, y1, x2, y2 = face_box
+        face = enhance_from_config(pred_frame, (x2 - x1, y2 - y1), self.config)
+        return paste_mouth(self.frame_list_cycle[idx], face, face_box, self._paste_region(idx))
 
-    def __warm_up(self): 
-        self.audio_stream.run_step()
-        whisper_chunks = self.audio_stream.get_next_feat()
-        whisper_batch = np.stack(whisper_chunks)
-        latent_batch = []
-        for i in range(self.batch_size):
-            idx = self.__mirror_index(self.idx+i)
-            latent = self.input_latent_list_cycle[idx]
-            latent_batch.append(latent)
-        latent_batch = torch.cat(latent_batch, dim=0)
-        logger.info('infer=======')
-        # for i, (whisper_batch,latent_batch) in enumerate(gen):
-        audio_feature_batch = torch.from_numpy(whisper_batch)
-        audio_feature_batch = audio_feature_batch.to(device=self.unet.device,
-                                                        dtype=self.unet.model.dtype)
-        audio_feature_batch = self.pe(audio_feature_batch)
-        latent_batch = latent_batch.to(dtype=self.unet.model.dtype)
-
-        pred_latents = self.unet.model(latent_batch, 
-                                    self.timesteps, 
-                                    encoder_hidden_states=audio_feature_batch).sample
-        self.vae.decode_latents(pred_latents)
-      
-
-    def paste_back_frame(self,pred_frame,idx:int):
-        bbox = self.coord_list_cycle[idx]
-        ori_frame = copy.deepcopy(self.frame_list_cycle[idx])
-        x1, y1, x2, y2 = bbox
-
-        res_frame = enhance_from_config(
-            pred_frame, (x2 - x1, y2 - y1), self.config
-        )
-        mask = self.mask_list_cycle[idx]
-        mask_crop_box = self.mask_coords_list_cycle[idx]
-
-        combine_frame = get_image_blending(ori_frame,res_frame,bbox,mask,mask_crop_box)
-        return combine_frame
-            
     def render(self,quit_event,loop=None,audio_track=None,video_track=None):
         #if self.opt.asr:
         #     self.audio_stream.warm_up()
 
         self.audio_stream.quit_event = quit_event
         
-        #self.render_event.set() #start infer process render
         infer_quit_event = Event()
         process_quit_event = Event()
         workers = []

@@ -2,74 +2,82 @@
 # Copyright [Linly-talker-stream@kedreamix].
 # Licensed under the Apache License, Version 2.0.
 #
-# Modified by HongXian0903, 2026.
-# See LICENSE and NOTICE for details.
-# Based on LiveTalking (C) 2024 LiveTalking@lipku https://github.com/lipku/LiveTalking (Apache-2.0).
+# Rewritten by HongXian0903, 2026. See LICENSE and NOTICE for details.
+# Originally based on LiveTalking (C) 2024 LiveTalking@lipku https://github.com/lipku/LiveTalking (Apache-2.0).
+
+"""Play a renderer's media on one peer's audio and video tracks.
+
+The renderer runs on its own thread and queues frames on two tracks; aiortc
+pulls them with ``recv``. Audio is the clock the visitor hears, so both tracks
+share one wall-clock origin and only audio may move it. Every queued frame can
+carry an event saying which reply it belongs to; ``media_guard`` decides, up to
+the moment of release, whether that reply is still the current one.
+"""
+from __future__ import annotations
 
 import asyncio
+import fractions
 import math
 import threading
 import time
-from typing import Tuple, Optional, Set, Union
-from av.frame import Frame
-from av.packet import Packet
-from av import AudioFrame
-import fractions
-import numpy as np
+from typing import Any, Callable, NamedTuple, Optional
 
-AUDIO_PTIME = 0.020  # 20ms audio packetization
-VIDEO_CLOCK_RATE = 90000
-VIDEO_PTIME = 0.040 #1 / 25  # 30fps
-VIDEO_TIME_BASE = fractions.Fraction(1, VIDEO_CLOCK_RATE)
+import numpy as np
+from aiortc import MediaStreamTrack
+from av import AudioFrame
+
+from nova_core.utils.logging import logger
+
+AUDIO_PTIME = 0.020
+VIDEO_PTIME = 0.040
 SAMPLE_RATE = 16000
+VIDEO_CLOCK_RATE = 90000
 AUDIO_TIME_BASE = fractions.Fraction(1, SAMPLE_RATE)
+VIDEO_TIME_BASE = fractions.Fraction(1, VIDEO_CLOCK_RATE)
 # Video may skip late frames after this stall. Audio does not use this
 # threshold to catch up: any overdue audio frame rebases the wall clock.
 MAX_PACING_LAG = 0.100
 # Ignore tiny clock noise so every frame does not rebase, but never large
 # enough to swallow a full 20 ms audio packet.
 AUDIO_PACING_JITTER = 0.002
-# Keep one paired video frame of idle runway.  A larger runway makes the first
+MAX_MEDIA_BUFFER_SECONDS = 0.240
+# Keep one paired video frame of idle runway. A larger runway makes the first
 # spoken PCM packet wait behind silence; zero runway risks an audio underrun
 # while the matching video frame is pasted back.
-MAX_MEDIA_BUFFER_SECONDS = 0.240
 SPEECH_START_RUNWAY_SECONDS = VIDEO_PTIME
+# Audio and video released this close together describe the same moment.
+COINCIDENT_RELEASE_SECONDS = 0.05
+DRIFT_LOG_SECONDS = 5.0
+FPS_LOG_FRAMES = 100
+# Upper bound for waiting on a renderer after its quit event is set. The wait
+# runs off the event loop, so a slow or wedged renderer only delays cleanup.
+RENDER_THREAD_JOIN_TIMEOUT = 5.0
 
 # Renderer-only markers that idle frames carry; they do not make a frame part
 # of a reply.
 IDLE_MEDIA_MARKER_KEYS = frozenset({"avatar_epoch"})
 
 
-def _is_reply_metadata(eventpoint) -> bool:
-    """Return whether queued media carries reply metadata, not only idle markers."""
-    if eventpoint is None:
-        return False
-    if not isinstance(eventpoint, dict):
-        return True
-    return not eventpoint.keys() <= IDLE_MEDIA_MARKER_KEYS
+def _is_reply_metadata(eventpoint: Any) -> bool:
+    """Whether queued media carries reply metadata, not only idle markers."""
+    if isinstance(eventpoint, dict):
+        return not eventpoint.keys() <= IDLE_MEDIA_MARKER_KEYS
+    return eventpoint is not None
 
 
-#from aiortc.contrib.media import MediaPlayer, MediaRelay
-#from aiortc.rtcrtpsender import RTCRtpSender
-from aiortc import (
-    MediaStreamTrack,
-)
-
-from nova_core.utils.logging import logger
-
+# --------------------------------------------------------------------- pacing
 
 
 class _MediaPacingClock:
-    """Shared wall-clock origin for one player's audio and video RTP tracks."""
+    """The wall-clock origin one player's audio and video share."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._start: Optional[float] = None
         self.rebase_count = 0
 
-    def ensure_started(self, now: float) -> float:
+    def ensure_started(self, now: float) -> None:
         if self._start is None:
             self._start = now
-        return self._start
 
     @property
     def start(self) -> float:
@@ -82,50 +90,157 @@ class _MediaPacingClock:
         self.rebase_count += 1
 
 
-class PlayerStreamTrack(MediaStreamTrack):
-    """
-    A video track that returns an animated flag.
-    """
+class _Pacer:
+    """Release one track's packets on time; ``pts`` is the last one's RTP timestamp."""
 
-    def __init__(
-        self,
-        player,
-        kind,
-        pacing_clock=None,
-        media_guard=None,
-        on_stale_drop=None,
-    ):
-        super().__init__()  # don't forget this!
+    kind: str
+    packet_time: float
+    clock_rate: int
+    time_base: fractions.Fraction
+
+    def __init__(self, clock: _MediaPacingClock) -> None:
+        self.clock = clock
+        self.started = False
+        self.pts = 0
+        self.packet_ticks = round(self.packet_time * self.clock_rate)
+        self._released_at = 0.0
+
+    def due(self, pts: int) -> float:
+        return self.clock.start + pts / self.clock_rate
+
+    @property
+    def next_due(self) -> Optional[float]:
+        return self.due(self.pts + self.packet_ticks) if self.started else None
+
+    async def advance(self) -> int:
+        """Wait until the next packet is due and return its timestamp."""
+        now = time.monotonic()
+        first = not self.started
+        if first:
+            self.clock.ensure_started(now)
+            self.started = True
+            logger.info("%s start:%f", self.kind, self.clock.start)
+        else:
+            self.pts += self.packet_ticks
+            wait = self._release_time(now) - now
+            if wait > 0:
+                await asyncio.sleep(wait)
+        released = time.monotonic()
+        self._on_release(released, None if first else released - self._released_at)
+        self._released_at = released
+        return self.pts
+
+    def _release_time(self, now: float) -> float:
+        raise NotImplementedError
+
+    def _on_release(self, now: float, interval: Optional[float]) -> None:
+        """Note a release at ``now``, ``interval`` seconds after the previous one."""
+        raise NotImplementedError
+
+
+class _AudioPacer(_Pacer):
+    """Never skips: late audio plays at once and moves the shared clock instead."""
+
+    kind, packet_time, clock_rate, time_base = "audio", AUDIO_PTIME, SAMPLE_RATE, AUDIO_TIME_BASE
+
+    def __init__(self, clock: _MediaPacingClock) -> None:
+        super().__init__(clock)
+        self.lag_seconds = 0.0
+        self.min_interval_seconds: Optional[float] = None
+        self.catch_up_burst_count = 0
+        self._late = self._previous_late = False
+
+    def _release_time(self, now: float) -> float:
+        due = self.due(self.pts)
+        self.lag_seconds = now - due
+        self._late = self.lag_seconds > AUDIO_PACING_JITTER
+        if not self._late:
+            return due
+        # The next frame is then due 20 ms after this one. Timestamps stay
+        # monotonic; video must never do this.
+        self.clock.rebase(self.lag_seconds)
+        if self.lag_seconds > MAX_PACING_LAG:
+            logger.warning("[AVSync] audio pacing stalled %.0fms; rebased audio clock", self.lag_seconds * 1000)
+        return now
+
+    def _on_release(self, now: float, interval: Optional[float]) -> None:
+        if interval is not None:
+            if self.min_interval_seconds is None or interval < self.min_interval_seconds:
+                self.min_interval_seconds = interval
+            if self._previous_late and interval < AUDIO_PACING_JITTER:
+                self.catch_up_burst_count += 1
+        self._previous_late = self._late
+
+    def report(self) -> dict[str, Any]:
+        return {
+            "lag_seconds": self.lag_seconds,
+            "rebase_count": self.clock.rebase_count,
+            "min_release_interval_seconds": self.min_interval_seconds,
+            "catch_up_burst_count": self.catch_up_burst_count,
+        }
+
+
+class _VideoPacer(_Pacer):
+    """Follows the shared clock, skipping timestamps after a long stall."""
+
+    kind, packet_time, clock_rate, time_base = "video", VIDEO_PTIME, VIDEO_CLOCK_RATE, VIDEO_TIME_BASE
+
+    def _release_time(self, now: float) -> float:
+        lag = now - self.due(self.pts)
+        if lag > MAX_PACING_LAG:
+            skipped = max(1, math.ceil(lag / self.packet_time))
+            self.pts += skipped * self.packet_ticks
+            logger.warning("[AVSync] video pacing stalled %.0fms; skipped %d late frames", lag * 1000, skipped)
+        # Late frames released back to back look like a speed-up or a shake, so
+        # pictures stay a full interval apart even while timestamps catch up.
+        return max(self.due(self.pts), self._released_at + self.packet_time)
+
+    def _on_release(self, now: float, interval: Optional[float]) -> None:
+        # Keep real release jitter in the timestamp instead of letting it add
+        # up against an ideal counter and skip RTP slots now and then.
+        self.pts = max(self.pts, round((now - self.clock.start) * self.clock_rate))
+
+
+# --------------------------------------------------------------------- tracks
+
+
+def _silence_frame() -> AudioFrame:
+    frame = AudioFrame(format="s16", layout="mono", samples=round(AUDIO_PTIME * SAMPLE_RATE))
+    frame.planes[0].update(bytes(frame.planes[0].buffer_size))
+    frame.sample_rate = SAMPLE_RATE
+    return frame
+
+
+def _peak(frame: Any) -> float:
+    """The largest int16 magnitude in an audio frame."""
+    samples = frame.to_ndarray()
+    return float(max(int(samples.max()), -int(samples.min()))) if samples.size else 0.0
+
+
+class PlayerStreamTrack(MediaStreamTrack):
+    """One of the player's two tracks: a bounded queue released at a steady pace."""
+
+    def __init__(self, player, kind, pacing_clock=None, media_guard=None, on_stale_drop=None):
+        super().__init__()
         self.kind = kind
         self._player = player
         self._pacing_clock = pacing_clock or _MediaPacingClock()
+        self._pacer = (_VideoPacer if kind == "video" else _AudioPacer)(self._pacing_clock)
         self._media_guard = media_guard
         self._on_stale_drop = on_stale_drop
-        packet_time = VIDEO_PTIME if kind == "video" else AUDIO_PTIME
-        self._packet_time = packet_time
-        self._queue = asyncio.Queue(
-            maxsize=max(1, round(MAX_MEDIA_BUFFER_SECONDS / packet_time))
-        )
-        self.timelist = [] #記錄最近包的時間戳
-        self.current_frame_count = 0
-        self._last_video_item = None
-        self.last_eventpoint = None
-        self._last_video_release_at: Optional[float] = None
-        self._last_audio_release_at: Optional[float] = None
-        self._audio_late_release = False
-        self.catch_up_burst_count = 0
-        self.last_audio_lag_seconds = 0.0
-        self.min_audio_release_interval_seconds: Optional[float] = None
-        if self.kind == 'video':
-            self.framecount = 0
-            self.lasttime = time.perf_counter()
-            self.totaltime = 0
-    
-    _timestamp: int
+        self._queue: asyncio.Queue = asyncio.Queue(
+            maxsize=max(1, round(MAX_MEDIA_BUFFER_SECONDS / self._pacer.packet_time)))
+        # Shown again when the renderer has no newer picture.
+        self._last_video_item: Optional[tuple] = None
+        self._drift_logged_at = 0.0
+        self._fps_since: Optional[float] = None
+        self._fps_frames = 0
+
+    # Queue state.
 
     @property
-    def _start(self) -> float:
-        return self._pacing_clock.start
+    def queued_frames(self) -> int:
+        return self._queue.qsize()
 
     @property
     def max_buffer_frames(self) -> int:
@@ -133,18 +248,22 @@ class PlayerStreamTrack(MediaStreamTrack):
 
     @property
     def max_buffer_duration(self) -> float:
-        return self.max_buffer_frames * self._packet_time
+        return self.max_buffer_frames * self._pacer.packet_time
 
     @property
     def buffered_duration(self) -> float:
-        return self._queue.qsize() * self._packet_time
+        return self.queued_frames * self._pacer.packet_time
+
+    @property
+    def catch_up_burst_count(self) -> int:
+        return self._pacer.catch_up_burst_count
+
+    # Which reply a frame belongs to.
 
     def _event_is_current(self, eventpoint, stage: str) -> bool:
-        if not (
-            isinstance(eventpoint, dict)
-            and (eventpoint.get("turn_id") or "avatar_epoch" in eventpoint)
-            and self._media_guard is not None
-        ):
+        if self._media_guard is None or not isinstance(eventpoint, dict):
+            return True
+        if not eventpoint.get("turn_id") and "avatar_epoch" not in eventpoint:
             return True
         try:
             return bool(self._media_guard(eventpoint, stage))
@@ -156,16 +275,16 @@ class PlayerStreamTrack(MediaStreamTrack):
         if self._on_stale_drop is not None:
             self._on_stale_drop(f"webrtc_{self.kind}", reason)
 
+    # In: the renderer's side.
+
     async def enqueue(self, frame, eventpoint=None) -> bool:
-        """Apply media backpressure instead of accumulating stale idle frames."""
+        """Queue a frame. Audio waits for room; video replaces the oldest picture."""
         if not self._event_is_current(eventpoint, f"webrtc_{self.kind}_enqueue"):
             self._record_stale_drop()
             return False
         if self.kind == "video" and self._queue.full():
             self._queue.get_nowait()
             self._record_stale_drop("late_video")
-            self._queue.put_nowait((frame, eventpoint))
-            return True
         await self._queue.put((frame, eventpoint))
         return True
 
@@ -174,494 +293,270 @@ class PlayerStreamTrack(MediaStreamTrack):
             await self._player.prepare_speech_start()
 
     def discard_stale_media(self) -> int:
-        """Synchronously drain queued generations invalidated by cancellation."""
-        kept = []
+        """Drop queued frames of cancelled replies, keeping the rest in order."""
+        queued = [self._queue.get_nowait() for _ in range(self.queued_frames)]
         discarded = 0
-        while not self._queue.empty():
-            item = self._queue.get_nowait()
-            if self._event_is_current(
-                item[1],
-                f"webrtc_{self.kind}_interrupt_drain",
-            ):
-                kept.append(item)
+        for item in queued:
+            if self._event_is_current(item[1], f"webrtc_{self.kind}_interrupt_drain"):
+                self._queue.put_nowait(item)
             else:
                 discarded += 1
                 self._record_stale_drop()
-        for item in kept:
-            self._queue.put_nowait(item)
-        if (
-            self.kind == "video"
-            and self._last_video_item is not None
-            and not self._event_is_current(
-                self._last_video_item[1],
-                "webrtc_video_repeat",
-            )
-        ):
+        if self._last_video_item is not None and not self._event_is_current(
+                self._last_video_item[1], "webrtc_video_repeat"):
             self._last_video_item = None
         return discarded
 
-    async def next_timestamp(self) -> Tuple[int, fractions.Fraction]:
+    # Out: aiortc's side.
+
+    async def next_timestamp(self) -> tuple[int, fractions.Fraction]:
+        """Wait for the next packet's turn; its timestamp and time base."""
         if self.readyState != "live":
-            raise Exception
+            raise RuntimeError(f"{self.kind} track has ended")
+        pts = await self._pacer.advance()
+        if self.kind == "audio" and self._player is not None:
+            self._player.notify_audio_pacing(**self._pacer.report())
+        return pts, self._pacer.time_base
 
-        if self.kind == "video":
-            packet_time = VIDEO_PTIME
-            clock_rate = VIDEO_CLOCK_RATE
-            time_base = VIDEO_TIME_BASE
-        else:
-            packet_time = AUDIO_PTIME
-            clock_rate = SAMPLE_RATE
-            time_base = AUDIO_TIME_BASE
-
-        now = time.monotonic()
-        late_release = False
-        if hasattr(self, "_timestamp"):
-            self._timestamp += int(packet_time * clock_rate)
-            self.current_frame_count += 1
-            # Preserve actual video release jitter rather than accumulating
-            # it against an ideal counter and periodically skipping RTP slots.
-            media_time = (
-                self._timestamp / clock_rate
-                if self.kind == "video"
-                else self.current_frame_count * packet_time
-            )
-            deadline = self._start + media_time
-            lag = now - deadline
-            if self.kind == "audio":
-                self.last_audio_lag_seconds = lag
-                if lag > AUDIO_PACING_JITTER:
-                    # Overdue audio is released immediately, then the shared
-                    # wall-clock origin moves so the next frame is 20 ms later.
-                    # RTP PTS stay monotonic; video must not call rebase().
-                    self._pacing_clock.rebase(lag)
-                    deadline = now
-                    late_release = True
-                    if lag > MAX_PACING_LAG:
-                        logger.warning(
-                            "[AVSync] audio pacing stalled %.0fms; rebased audio clock",
-                            lag * 1000.0,
-                        )
-            elif lag > MAX_PACING_LAG:
-                skipped = max(1, math.ceil(lag / packet_time))
-                ticks = int(packet_time * clock_rate)
-                self.current_frame_count += skipped
-                self._timestamp += skipped * ticks
-                deadline = self._start + self._timestamp / clock_rate
-                logger.warning(
-                    "[AVSync] video pacing stalled %.0fms; skipped %d late frames",
-                    lag * 1000.0,
-                    skipped,
-                )
-            if self.kind == "video" and self._last_video_release_at is not None:
-                # A short event-loop or inference stall used to leave video up
-                # to 100 ms late.  Consecutive recv() calls then escaped with
-                # no sleep and appeared as a brief speed-up / shake.  Keep a
-                # hard wall-clock floor between displayed video frames even
-                # when RTP timestamps need to catch up or skip.
-                deadline = max(deadline, self._last_video_release_at + packet_time)
-            wait = deadline - now
-            if wait > 0:
-                await asyncio.sleep(wait)
-        else:
-            self._pacing_clock.ensure_started(now)
-            self._timestamp = 0
-            self.timelist.append(self._start)
-            logger.info("%s start:%f", self.kind, self._start)
-
-        if self.kind == "video":
-            self._last_video_release_at = time.monotonic()
-            self._timestamp = max(
-                self._timestamp,
-                round((self._last_video_release_at - self._start) * clock_rate),
-            )
-
-        if self.kind == "audio":
-            released_at = time.monotonic()
-            if self._last_audio_release_at is not None:
-                interval = released_at - self._last_audio_release_at
-                if (
-                    self.min_audio_release_interval_seconds is None
-                    or interval < self.min_audio_release_interval_seconds
-                ):
-                    self.min_audio_release_interval_seconds = interval
-                if self._audio_late_release and interval < AUDIO_PACING_JITTER:
-                    self.catch_up_burst_count += 1
-            self._last_audio_release_at = released_at
-            self._audio_late_release = late_release
-            notify_pacing = getattr(self._player, "notify_audio_pacing", None)
-            if callable(notify_pacing):
-                notify_pacing(
-                    lag_seconds=self.last_audio_lag_seconds,
-                    rebase_count=self._pacing_clock.rebase_count,
-                    min_release_interval_seconds=self.min_audio_release_interval_seconds,
-                    catch_up_burst_count=self.catch_up_burst_count,
-                )
-
-        return self._timestamp, time_base
-
-    async def _dequeue_with_timeout(self):
-        # Explicitly own the queue task: wait_for can lose cancellation when
-        # cancellation and queue completion race on Python 3.10/3.11.
+    async def _dequeue(self, timeout: float) -> Optional[tuple]:
+        """The next queued item, or None once ``timeout`` has passed."""
+        if self.queued_frames:
+            return self._queue.get_nowait()
+        # Own the queue task explicitly: wait_for can lose a cancellation that
+        # races with the queue completing on Python 3.10/3.11.
         pending = asyncio.create_task(self._queue.get())
         try:
-            timeout = self._packet_time
-            if self.kind == "audio" and hasattr(self, "_timestamp"):
-                # Opus encoding already consumed some of the 20 ms budget.
-                deadline = self._start + (self.current_frame_count + 1) * AUDIO_PTIME
-                timeout = max(0.0, deadline - time.monotonic())
             done, _ = await asyncio.wait({pending}, timeout=timeout)
-            if not done:
-                raise asyncio.TimeoutError
-            return pending.result()
+            return pending.result() if done else None
         finally:
             if not pending.done():
                 pending.cancel()
                 await asyncio.gather(pending, return_exceptions=True)
 
-    async def recv(self) -> Union[Frame, Packet]:
-        self._player._start(self)
+    async def _next_item(self) -> tuple:
+        """What to play next: the queue, or a stand-in when the renderer is late."""
+        if self.kind == "video":
+            if self._last_video_item is None:
+                return await self._queue.get()
+            return await self._dequeue(self._pacer.packet_time) or self._last_video_item
+        # Opus encoding already used part of this packet's 20 ms. Silence keeps
+        # the clock moving; queued speech is never dropped or reordered.
+        due = self._pacer.next_due
+        timeout = AUDIO_PTIME if due is None else max(0.0, due - time.monotonic())
+        return await self._dequeue(timeout) or (_silence_frame(), None)
 
+    def _still_current(self, item: tuple) -> bool:
+        if self._event_is_current(item[1], f"webrtc_{self.kind}_commit"):
+            return True
+        self._record_stale_drop()
+        if item is self._last_video_item:
+            self._last_video_item = None
+        return False
+
+    async def recv(self):
+        self._player._start(self)
         while True:
-            try:
-                if self.kind == "video" and self._last_video_item is not None:
-                    frame,eventpoint = await self._dequeue_with_timeout()
-                elif self.kind == "audio":
-                    frame,eventpoint = await self._dequeue_with_timeout()
-                else:
-                    frame,eventpoint = await self._queue.get()
-            except asyncio.TimeoutError:
-                if self.kind == "audio":
-                    # Keep the authoritative clock moving through renderer
-                    # gaps. Queued speech is never dropped or reordered.
-                    frame = AudioFrame(format="s16", layout="mono", samples=320)
-                    frame.planes[0].update(bytes(640))
-                    frame.sample_rate = SAMPLE_RATE
-                    eventpoint = None
-                else:
-                    frame,eventpoint = self._last_video_item
-            if not self._event_is_current(eventpoint, f"webrtc_{self.kind}_commit"):
-                self._record_stale_drop()
-                if self.kind == "video" and self._last_video_item == (frame, eventpoint):
-                    self._last_video_item = None
+            item = await self._next_item()
+            if not self._still_current(item):
                 continue
+            frame, eventpoint = item
             if frame is None:
                 self.stop()
-                raise Exception
-            pts, time_base = await self.next_timestamp()
-            # Pacing is an await boundary: an interrupt can advance the
-            # generation after dequeue validation but before playback commit.
-            if self._event_is_current(eventpoint, f"webrtc_{self.kind}_commit"):
+                raise RuntimeError(f"{self.kind} source has ended")
+            frame.pts, frame.time_base = await self.next_timestamp()
+            # Pacing waits, and an interrupt can arrive meanwhile.
+            if self._still_current(item):
                 break
-            self._record_stale_drop()
-            if self.kind == "video" and self._last_video_item == (frame, eventpoint):
-                self._last_video_item = None
-        frame.pts = pts
-        frame.time_base = time_base
         if self.kind == "video":
-            self._last_video_item = (frame, eventpoint)
-
-        # 每 5 秒回報一次「媒體時間 vs 牆鐘」。任一軌若在 _queue.get() 上餓死，
-        # current_frame_count 會停住而牆鐘照走，該軌的 pts 就永久落後真實時間。
-        # 把兩軌的 drift 相減，就是實際的音影像不同步量與方向。
-        now = time.monotonic()
-        if now - getattr(self, "_drift_logged_at", 0.0) >= 5.0:
-            self._drift_logged_at = now
-            rate = VIDEO_CLOCK_RATE if self.kind == "video" else SAMPLE_RATE
-            media_s = pts / rate
-            elapsed = now - self._start
-            logger.info(
-                "[AVSync] %-5s media=%8.3fs wall=%8.3fs drift=%+7.0fms qsize=%d",
-                self.kind, media_s, elapsed, (elapsed - media_s) * 1000.0,
-                self._queue.qsize(),
-            )
-        if eventpoint and self._player is not None:
-            self._player.notify(eventpoint)
+            self._last_video_item = item
+        self._log_drift(frame.pts)
         if self._player is not None:
-            rate = VIDEO_CLOCK_RATE if self.kind == "video" else SAMPLE_RATE
-            self._player.notify_media_timing(self.kind, pts / rate, eventpoint)
-        if self.kind == 'audio' and self._player is not None:
-            try:
-                samples = frame.to_ndarray().astype(np.float32, copy=False)
-                peak = float(np.max(np.abs(samples))) if samples.size else 0.0
-            except Exception:
-                peak = 0.0
-            active = peak > 0.0
-            notify_audio_frame = getattr(self._player, "notify_audio_frame", None)
-            if callable(notify_audio_frame):
-                notify_audio_frame(eventpoint, active)
-            self._player.notify_audio_activity(active, peak)
-        if self.kind == 'video':
-            notify_video_frame = getattr(self._player, "notify_video_frame", None)
-            if callable(notify_video_frame):
-                notify_video_frame(eventpoint)
-            self.totaltime += (time.perf_counter() - self.lasttime)
-            self.framecount += 1
-            self.lasttime = time.perf_counter()
-            if self.framecount==100:
-                logger.info(f"------actual avg final fps:{self.framecount/self.totaltime:.4f}")
-                self.framecount = 0
-                self.totaltime=0
-        self.last_eventpoint = eventpoint
+            self._report(frame, eventpoint)
         return frame
-    
+
+    def _report(self, frame, eventpoint) -> None:
+        """Tell the player what was just released."""
+        player = self._player
+        if eventpoint:
+            player.notify(eventpoint)
+        player.notify_media_timing(self.kind, frame.pts / self._pacer.clock_rate, eventpoint)
+        if self.kind == "video":
+            player.notify_video_frame(eventpoint)
+            self._log_fps()
+            return
+        peak = _peak(frame)
+        player.notify_audio_frame(eventpoint, peak > 0)
+        player.notify_audio_activity(peak > 0, peak)
+
+    def _log_drift(self, pts: int) -> None:
+        """Media time against the wall clock, now and then.
+
+        A track starved by the renderer stops counting while the clock runs on,
+        so the difference between the two tracks' drifts is the real A/V offset.
+        """
+        now = time.monotonic()
+        if now - self._drift_logged_at < DRIFT_LOG_SECONDS:
+            return
+        self._drift_logged_at = now
+        media = pts / self._pacer.clock_rate
+        elapsed = now - self._pacing_clock.start
+        logger.info("[AVSync] %-5s media=%8.3fs wall=%8.3fs drift=%+7.0fms qsize=%d",
+                    self.kind, media, elapsed, (elapsed - media) * 1000, self.queued_frames)
+
+    def _log_fps(self) -> None:
+        now = time.monotonic()
+        if self._fps_since is None:
+            self._fps_since = now
+            return
+        self._fps_frames += 1
+        if self._fps_frames == FPS_LOG_FRAMES:
+            logger.info("[AVSync] video output fps:%.4f", self._fps_frames / max(now - self._fps_since, 1e-9))
+            self._fps_since, self._fps_frames = now, 0
+
     def stop(self):
         super().stop()
-        # Drain & delete remaining frames
         while not self._queue.empty():
-            item = self._queue.get_nowait()
-            del item
+            self._queue.get_nowait()
         self._last_video_item = None
         if self._player is not None:
             self._player._stop(self)
             self._player = None
 
-def player_worker_thread(
-    quit_event,
-    loop,
-    container,
-    audio_track,
-    video_track
-):
-    container.render(quit_event,loop,audio_track,video_track)
+
+# --------------------------------------------------------------------- player
 
 
-# Upper bound for waiting on a renderer after its quit event is set. The wait
-# runs off the event loop, so a slow or wedged renderer only delays cleanup.
-RENDER_THREAD_JOIN_TIMEOUT = 5.0
-_render_joins: Set["asyncio.Task[None]"] = set()
+_render_joins: set["asyncio.Task[None]"] = set()
 
 
-def _warn_if_alive(thread: threading.Thread) -> None:
-    if thread.is_alive():
-        logger.warning(
-            "render thread %s still running %.1fs after stop; abandoning it",
-            thread.name, RENDER_THREAD_JOIN_TIMEOUT,
-        )
-
-
-def _join_render_thread(thread: threading.Thread) -> "Optional[asyncio.Future[None]]":
+def _join_render_thread(thread: threading.Thread) -> "Optional[asyncio.Task[None]]":
     """Join a stopped renderer without blocking the event loop."""
     timeout = RENDER_THREAD_JOIN_TIMEOUT
+
+    def join() -> None:
+        thread.join(timeout)
+        if thread.is_alive():
+            logger.warning("render thread %s still running %.1fs after stop; abandoning it", thread.name, timeout)
+
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
-        thread.join(timeout)
-        _warn_if_alive(thread)
+        join()
         return None
-
-    async def join() -> None:
-        await asyncio.to_thread(thread.join, timeout)
-        _warn_if_alive(thread)
-
-    task = loop.create_task(join())
+    task = loop.create_task(asyncio.to_thread(join))
+    # The loop keeps only weak references to tasks.
     _render_joins.add(task)
     task.add_done_callback(_render_joins.discard)
     return task
 
 
+class _Release(NamedTuple):
+    """The last frame a track released."""
+
+    media_seconds: float
+    at: float
+    key: Optional[tuple[str, int, int]]
+
+
+def _media_event_key(eventpoint) -> Optional[tuple[str, int, int]]:
+    """The identity a reply's audio and video frame share, never the event itself."""
+    if not isinstance(eventpoint, dict) or not eventpoint.get("turn_id"):
+        return None
+    try:
+        return str(eventpoint["turn_id"]), int(eventpoint["generation"]), int(eventpoint["media_sequence"])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _ignore(*_args: Any, **_kwargs: Any) -> None:
+    """Stands in for a report nobody asked for."""
+
+
 class HumanPlayer:
+    """One peer's audio and video, rendered by ``avatar_stream`` on its own thread.
+
+    The thread starts when aiortc first pulls a frame and stops with the last track.
+    """
 
     def __init__(
-        self, avatar_stream, format=None, options=None, timeout=None, loop=False, decode=True,
-        on_audio_activity=None,
-        on_audio_frame=None,
-        on_video_frame=None,
-        on_media_timing=None,
-        on_audio_pacing=None,
-        media_guard=None,
-        on_stale_drop=None,
-    ):
-        self.__thread: Optional[threading.Thread] = None
-        self.__thread_quit: Optional[threading.Event] = None
-        # Completes once the stopped renderer thread has exited (or was abandoned).
-        self.render_stopped: Optional[asyncio.Future[None]] = None
-
-        # examine streams
-        self.__started: Set[PlayerStreamTrack] = set()
-        self.__audio: Optional[PlayerStreamTrack] = None
-        self.__video: Optional[PlayerStreamTrack] = None
-
-        pacing_clock = _MediaPacingClock()
-        self.__audio = PlayerStreamTrack(
-            self,
-            kind="audio",
-            pacing_clock=pacing_clock,
-            media_guard=media_guard,
-            on_stale_drop=on_stale_drop,
-        )
-        self.__video = PlayerStreamTrack(
-            self,
-            kind="video",
-            pacing_clock=pacing_clock,
-            media_guard=media_guard,
-            on_stale_drop=on_stale_drop,
-        )
-
-        self.__container = avatar_stream
-        self.__on_audio_activity = on_audio_activity
-        self.__on_audio_frame = on_audio_frame
-        self.__on_video_frame = on_video_frame
-        self.__on_media_timing = on_media_timing
-        self.__on_audio_pacing = on_audio_pacing
-        self.__media_positions = {}
-        self.__media_update_times = {}
-        self.__media_event_keys = {}
-
-    def notify_audio_pacing(
         self,
+        avatar_stream,
         *,
-        lag_seconds: float,
-        rebase_count: int,
-        min_release_interval_seconds: Optional[float],
-        catch_up_burst_count: int,
-    ) -> None:
-        if self.__on_audio_pacing is None:
-            return
-        self.__on_audio_pacing(
-            lag_seconds=lag_seconds,
-            rebase_count=rebase_count,
-            min_release_interval_seconds=min_release_interval_seconds,
-            catch_up_burst_count=catch_up_burst_count,
-        )
+        on_audio_activity: Optional[Callable] = None,
+        on_audio_frame: Optional[Callable] = None,
+        on_video_frame: Optional[Callable] = None,
+        on_media_timing: Optional[Callable] = None,
+        on_audio_pacing: Optional[Callable] = None,
+        media_guard: Optional[Callable] = None,
+        on_stale_drop: Optional[Callable] = None,
+    ):
+        self._avatar_stream = avatar_stream
+        self.notify_audio_activity = on_audio_activity or _ignore
+        self.notify_audio_frame = on_audio_frame or _ignore
+        self.notify_video_frame = on_video_frame or _ignore
+        self.notify_audio_pacing = on_audio_pacing or _ignore
+        self._on_media_timing = on_media_timing
+        self._releases: dict[str, _Release] = {}
 
-    def notify_audio_activity(self, active: bool, peak: Optional[float] = None):
-        """Report each sent audio frame; ``peak`` is its int16 peak magnitude."""
-        if self.__on_audio_activity is not None:
-            self.__on_audio_activity(active, peak)
+        clock = _MediaPacingClock()
+        self.audio, self.video = (
+            PlayerStreamTrack(self, kind=kind, pacing_clock=clock,
+                              media_guard=media_guard, on_stale_drop=on_stale_drop)
+            for kind in ("audio", "video"))
+        self._playing: set[PlayerStreamTrack] = set()
+        self._thread: Optional[threading.Thread] = None
+        self._thread_quit = threading.Event()
+        # Completes once the stopped renderer thread has exited (or was abandoned).
+        self.render_stopped: "Optional[asyncio.Task[None]]" = None
 
-    def notify_audio_frame(self, eventpoint, active: bool) -> None:
-        if self.__on_audio_frame is not None:
-            self.__on_audio_frame(eventpoint, active)
-
-    def notify_video_frame(self, eventpoint) -> None:
-        if self.__on_video_frame is not None:
-            self.__on_video_frame(eventpoint)
-
-    @staticmethod
-    def _media_event_key(eventpoint) -> Optional[tuple[str, int, int]]:
-        """Return the paired media identity, never the event payload itself."""
-        if not isinstance(eventpoint, dict) or not eventpoint.get("turn_id"):
-            return None
-        try:
-            return (
-                str(eventpoint["turn_id"]),
-                int(eventpoint["generation"]),
-                int(eventpoint["media_sequence"]),
-            )
-        except (KeyError, TypeError, ValueError):
-            return None
+    def notify(self, eventpoint) -> None:
+        if self._avatar_stream is not None:
+            self._avatar_stream.notify(eventpoint)
 
     def notify_media_timing(self, kind: str, media_seconds: float, eventpoint=None) -> None:
-        """Report queue debt and A/V offset only for one paired media unit."""
-        self.__media_positions[kind] = media_seconds
-        self.__media_update_times[kind] = time.monotonic()
-        self.__media_event_keys[kind] = self._media_event_key(eventpoint)
-        if self.__on_media_timing is None:
+        """Report queued audio, and the A/V offset when both tracks played the same unit."""
+        self._releases[kind] = _Release(media_seconds, time.monotonic(), _media_event_key(eventpoint))
+        if self._on_media_timing is None:
             return
-        audio_seconds = self.__media_positions.get("audio")
-        video_seconds = self.__media_positions.get("video")
-        av_offset = None
-        updates_are_coincident = (
-            audio_seconds is not None
-            and video_seconds is not None
-            and abs(
-                self.__media_update_times["audio"]
-                - self.__media_update_times["video"]
-            )
-            <= 0.05
-            and self.__media_event_keys.get("audio") is not None
-            and self.__media_event_keys.get("audio")
-            == self.__media_event_keys.get("video")
-        )
-        if updates_are_coincident and audio_seconds is not None and video_seconds is not None:
-            av_offset = round(video_seconds - audio_seconds, 6)
-        self.__on_media_timing(
-            media_debt_seconds=round(self.__audio.buffered_duration, 6),
-            av_offset_seconds=av_offset,
-        )
-
-    def notify(self,eventpoint):
-        if self.__container is not None:
-            self.__container.notify(eventpoint)
+        audio, video = self._releases.get("audio"), self._releases.get("video")
+        offset = None
+        if (audio and video and audio.key is not None and audio.key == video.key
+                and abs(audio.at - video.at) <= COINCIDENT_RELEASE_SECONDS):
+            offset = round(video.media_seconds - audio.media_seconds, 6)
+        self._on_media_timing(
+            media_debt_seconds=round(self.audio.buffered_duration, 6), av_offset_seconds=offset)
 
     async def prepare_speech_start(self) -> None:
-        """Trim only paired idle media before releasing the first spoken pair."""
-        discarded_pairs = 0
-        while (
-            self.__audio.buffered_duration > SPEECH_START_RUNWAY_SECONDS
-            and self.__video.buffered_duration > SPEECH_START_RUNWAY_SECONDS
-            and self.__audio._queue.qsize() >= 2
-            and self.__video._queue.qsize() >= 1
-        ):
-            first_audio = self.__audio._queue._queue[0]
-            second_audio = self.__audio._queue._queue[1]
-            if _is_reply_metadata(first_audio[1]) or _is_reply_metadata(
-                second_audio[1]
-            ):
+        """Drop idle media queued ahead of a new reply, always one picture with its two audio frames."""
+        audio, video = self.audio, self.video
+        trimmed = 0
+        while min(audio.buffered_duration, video.buffered_duration) > SPEECH_START_RUNWAY_SECONDS:
+            if any(_is_reply_metadata(event) for _frame, event in list(audio._queue._queue)[:2]):
                 break
-            self.__audio._queue.get_nowait()
-            self.__audio._queue.get_nowait()
-            self.__video._queue.get_nowait()
-            discarded_pairs += 1
-        if discarded_pairs:
-            logger.info(
-                "[AVSync] speech start trimmed %d paired idle frames; audio=%.0fms video=%.0fms",
-                discarded_pairs,
-                self.__audio.buffered_duration * 1000.0,
-                self.__video.buffered_duration * 1000.0,
-            )
+            for queued in (audio._queue, audio._queue, video._queue):
+                queued.get_nowait()
+            trimmed += 1
+        logger.info("[AVSync] speech start trimmed %d paired idle frames; audio=%.0fms video=%.0fms",
+                    trimmed, audio.buffered_duration * 1000, video.buffered_duration * 1000)
 
     def discard_stale_media(self) -> dict[str, int]:
-        return {
-            "audio": self.__audio.discard_stale_media(),
-            "video": self.__video.discard_stale_media(),
-        }
-
-    @property
-    def audio(self) -> MediaStreamTrack:
-        """
-        A :class:`aiortc.MediaStreamTrack` instance if the file contains audio.
-        """
-        return self.__audio
-
-    @property
-    def video(self) -> MediaStreamTrack:
-        """
-        A :class:`aiortc.MediaStreamTrack` instance if the file contains video.
-        """
-        return self.__video
+        return {"audio": self.audio.discard_stale_media(), "video": self.video.discard_stale_media()}
 
     def _start(self, track: PlayerStreamTrack) -> None:
-        self.__started.add(track)
-        if self.__thread is None:
-            self.__log_debug("Starting worker thread")
-            self.__thread_quit = threading.Event()
-            self.__thread = threading.Thread(
-                name="media-player",
-                target=player_worker_thread,
-                args=(
-                    self.__thread_quit,
-                    asyncio.get_event_loop(),
-                    self.__container,
-                    self.__audio,
-                    self.__video                   
-                ),
-            )
-            self.__thread.start()
+        self._playing.add(track)
+        if self._thread is None:
+            self._thread_quit = threading.Event()
+            self._thread = threading.Thread(
+                name="media-player", target=self._avatar_stream.render,
+                args=(self._thread_quit, asyncio.get_running_loop(), self.audio, self.video))
+            self._thread.start()
 
     def _stop(self, track: PlayerStreamTrack) -> None:
-        self.__started.discard(track)
-
-        if not self.__started and self.__thread is not None:
-            self.__log_debug("Stopping worker thread")
-            thread, self.__thread = self.__thread, None
-            if self.__thread_quit is not None:
-                self.__thread_quit.set()
+        self._playing.discard(track)
+        if self._playing:
+            return
+        if self._thread is not None:
+            thread, self._thread = self._thread, None
+            self._thread_quit.set()
             self.render_stopped = _join_render_thread(thread)
-
-        if not self.__started and self.__container is not None:
-            #self.__container.close()
-            self.__container = None
-
-    def __log_debug(self, msg: str, *args) -> None:
-        logger.debug(f"HumanPlayer {msg}", *args)
+        self._avatar_stream = None

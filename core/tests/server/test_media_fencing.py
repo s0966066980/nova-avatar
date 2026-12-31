@@ -130,7 +130,7 @@ class MuseTalkEnvelopePropagationTests(unittest.TestCase):
         handler.put_audio_frame(np.ones(320, dtype=np.float32), eventpoint)
         valid[0] = False
 
-        frame, frame_type, committed_event = handler.get_audio_frame()
+        frame, frame_type, committed_event = handler.get_audio_frames(1)[0]
 
         self.assertTrue(np.array_equal(frame, np.zeros(320, dtype=np.float32)))
         self.assertEqual(frame_type, 1)
@@ -475,7 +475,7 @@ class DirectAudioFanoutTests(unittest.IsolatedAsyncioTestCase):
 
         avatar = BaseAvatar.__new__(BaseAvatar)
         avatar.audio_stream = AudioStream()
-        avatar.recording = False
+        avatar.record_audio_data = lambda _pcm: None
         avatar.configure_media_fence(
             media_guard=lambda _event, _stage: True,
             on_stale_drop=lambda _stage, _reason: None,
@@ -556,11 +556,11 @@ class WebRTCMediaFenceTests(unittest.IsolatedAsyncioTestCase):
         ):
             await player.audio.next_timestamp()
             await player.video.next_timestamp()
-            audio_clock_start = player.audio._start
+            audio_clock_start = player.audio._pacing_clock.start
             now[0] += 1.0
             await player.video.next_timestamp()
 
-        self.assertEqual(player.audio._start, audio_clock_start)
+        self.assertEqual(player.audio._pacing_clock.start, audio_clock_start)
         player.audio.stop()
         player.video.stop()
 

@@ -1,89 +1,108 @@
 # Derived from Kedreamix/Linly-Talker-Stream.
 # Licensed under the Apache License, Version 2.0.
-# Modified by HongXian0903, 2026. See LICENSE and NOTICE.
+# Rewritten by HongXian0903, 2026. See LICENSE and NOTICE.
 
-"""Avatar 工廠類"""
-from typing import Any
+"""The avatar engines a configuration may name, and how each loads and renders.
+
+An engine's modules import torch and its models, so they are loaded only when
+that engine is used.
+"""
+from __future__ import annotations
+
 from copy import deepcopy
-from .base import BaseAvatar
-from .catalog import FAKE_ENGINE
+from typing import Any
+
+from nova_render.base import BaseAvatar
+from nova_render.catalog import FAKE_ENGINE
 
 
-def create_avatar(config: Any, model: Any, avatar: Any, sessionid: int) -> BaseAvatar:
-    """
-    根據配置建立對應的 Avatar 例項
-    
-    Args:
-        config: 配置物件
-        model: 載入的模型
-        avatar: avatar 資料(幀列表、座標等)
-        sessionid: 會話 ID
-    
-    Returns:
-        BaseAvatar: Avatar 例項
-    """
-    model_type = config.model.type
-    # 每個 session 使用獨立 config，避免併發會話互相汙染（sessionid 等）
-    session_config = deepcopy(config)
-    session_config.sessionid = sessionid
-    
-    # 延遲匯入，避免啟動時載入全部模型依賴
-    if model_type == 'musetalk':
-        from .musetalk.avatar import MuseTalkAvatar
-        return MuseTalkAvatar(session_config, model, avatar)
-    elif model_type == FAKE_ENGINE:
-        from .fake import FakeAvatarRenderer
-        return FakeAvatarRenderer(session_config, model, avatar)
-    else:
-        raise ValueError(f"Unknown model type: {model_type}")
+class _MuseTalk:
+    @staticmethod
+    def load_model(config: Any) -> Any:
+        from nova_render.musetalk.avatar import load_model
 
+        settings = config.model.musetalk
+        options = {name: path for name in ("unet_engine_path", "vae_engine_path")
+                   if (path := getattr(settings, name, ""))}
+        if weights_id := getattr(settings, "weights", ""):
+            from nova_render.weights import weights_files
 
-def prepare_avatar_model(config: Any):
-    """
-    預載入 Avatar 模型
-    
-    Args:
-        config: 配置物件
-    
-    Returns:
-        tuple: (model, avatar) 模型和 avatar 資料
-    """
-    model_type = config.model.type
-    
-    if model_type == 'musetalk':
-        from .musetalk.avatar import load_model, load_avatar, warm_up
-        acceleration = {
-            name: getattr(config.model.musetalk, name, "")
-            for name in ("unet_engine_path", "vae_engine_path")
-            if getattr(config.model.musetalk, name, "")
-        }
-        weights_id = getattr(config.model.musetalk, "weights", "")
-        if weights_id:
-            from .weights import weights_files
             # The TensorRT UNet engine contains the original weights.
-            acceleration.pop("unet_engine_path", None)
-            acceleration["unet_files"] = weights_files(weights_id)
-        model = load_model(**acceleration)
-        avatar = load_avatar(config.model.avatar_id)
-        if getattr(getattr(config, "app", None), "prewarm", True):
-            warm_up(config.model.batch_size, model)
-        return model, avatar
-    elif model_type == FAKE_ENGINE:
-        from .fake import load_avatar, load_model
-        return load_model(), load_avatar(config.model.avatar_id)
-    else:
-        raise ValueError(f"Unknown model type: {model_type}")
+            options.pop("unet_engine_path", None)
+            options["unet_files"] = weights_files(weights_id)
+        return load_model(**options)
 
+    @staticmethod
+    def load_assets(avatar_id: str) -> Any:
+        from nova_render.musetalk.avatar import load_avatar
 
-def load_avatar_data(config: Any):
-    """只過載角色素材，不重新載入引擎權重。"""
-    model_type = config.model.type
-    avatar_id = config.model.avatar_id
-
-    if model_type == "musetalk":
-        from .musetalk.avatar import load_avatar
         return load_avatar(avatar_id)
-    if model_type == FAKE_ENGINE:
-        from .fake import load_avatar
+
+    @staticmethod
+    def warm_up(config: Any, model: Any) -> None:
+        from nova_render.musetalk.avatar import warm_up
+
+        warm_up(config.model.batch_size, model)
+
+    @staticmethod
+    def renderer(config: Any, model: Any, assets: Any) -> BaseAvatar:
+        from nova_render.musetalk.avatar import MuseTalkAvatar
+
+        return MuseTalkAvatar(config, model, assets)
+
+
+class _Fake:
+    @staticmethod
+    def load_model(config: Any) -> Any:
+        from nova_render.fake import load_model
+
+        return load_model()
+
+    @staticmethod
+    def load_assets(avatar_id: str) -> Any:
+        from nova_render.fake import load_avatar
+
         return load_avatar(avatar_id)
-    raise ValueError(f"Unknown model type: {model_type}")
+
+    @staticmethod
+    def warm_up(config: Any, model: Any) -> None:
+        """Nothing to warm."""
+
+    @staticmethod
+    def renderer(config: Any, model: Any, assets: Any) -> BaseAvatar:
+        from nova_render.fake import FakeAvatarRenderer
+
+        return FakeAvatarRenderer(config, model, assets)
+
+
+_ENGINES: dict[str, Any] = {"musetalk": _MuseTalk, FAKE_ENGINE: _Fake}
+
+
+def _engine(config: Any) -> Any:
+    try:
+        return _ENGINES[config.model.type]
+    except KeyError:
+        raise ValueError(f"Unknown model type: {config.model.type}") from None
+
+
+def prepare_avatar_model(config: Any) -> tuple[Any, Any]:
+    """Load the configured engine and avatar, and warm the engine unless prewarm is off."""
+    engine = _engine(config)
+    model = engine.load_model(config)
+    assets = engine.load_assets(config.model.avatar_id)
+    if getattr(getattr(config, "app", None), "prewarm", True):
+        engine.warm_up(config, model)
+    return model, assets
+
+
+def load_avatar_data(config: Any) -> Any:
+    """Load the configured avatar for an engine that is already loaded."""
+    return _engine(config).load_assets(config.model.avatar_id)
+
+
+def create_avatar(config: Any, model: Any, assets: Any, sessionid: int) -> BaseAvatar:
+    """One session's renderer, with a configuration of its own."""
+    engine = _engine(config)
+    config = deepcopy(config)
+    config.sessionid = sessionid
+    return engine.renderer(config, model, assets)

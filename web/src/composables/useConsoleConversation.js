@@ -1,14 +1,18 @@
 // Copyright (c) 2026 HongXian0903
 // SPDX-License-Identifier: Apache-2.0
-// Derived from Kedreamix/Linly-Talker-Stream (Apache-2.0); split out of web/src/App.vue.
-// Modified by HongXian0903, 2026. See LICENSE and NOTICE.
+// Derived from Kedreamix/Linly-Talker-Stream (Apache-2.0).
+// Rewritten by HongXian0903, 2026. See LICENSE and NOTICE.
 
 // Console conversation state: chat messages, per-turn RAG / web-search results,
 // caption epoch and history clearing. Dependencies are injected by App.vue.
 import { t } from './useI18n.js'
+import { postJson } from '../api.js'
 import { computed, nextTick, reactive, ref } from 'vue'
 import { webSearchState } from '../webSearchState.js'
 import { stripProtocolMarkers } from '../markdown.js'
+
+// The caption under the avatar shows the end of a long answer.
+const CAPTION_CHARS = 80
 
 export function useConsoleConversation({ roleRuntime, historyProfile, sessionId, isConnected, messagesRef, showNotification }) {
   const chatMessages = ref([])
@@ -23,22 +27,18 @@ export function useConsoleConversation({ roleRuntime, historyProfile, sessionId,
   const assistantStreamState = new Map()
 
   const stageCaptionText = computed(() => {
-    const lastAi = [...chatMessages.value].reverse().find(m => m.type === 'ai' && m.captionEpoch === captionEpoch.value)
-    if (!lastAi || !lastAi.text) return ''
-    const clean = stripProtocolMarkers(lastAi.text)
-    return clean.length > 80 ? clean.slice(-80) : clean
+    const answer = chatMessages.value.findLast(m => m.type === 'ai' && m.captionEpoch === captionEpoch.value)
+    return answer?.text ? stripProtocolMarkers(answer.text).slice(-CAPTION_CHARS) : ''
   })
 
   function getCurrentTime() {
-    const now = new Date()
-    return `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`
+    return new Date().toTimeString().slice(0, 5)
   }
 
   const scrollMessagesToEnd = () => {
     nextTick(() => {
-      if (messagesRef.value) {
-        messagesRef.value.scrollTop = messagesRef.value.scrollHeight
-      }
+      const box = messagesRef.value
+      if (box) box.scrollTop = box.scrollHeight
     })
   }
 
@@ -54,7 +54,6 @@ export function useConsoleConversation({ roleRuntime, historyProfile, sessionId,
     scrollMessagesToEnd()
   }
 
-  // 清空對話歷史
   const resetChatMessages = () => {
     chatMessages.value = []
     Object.keys(ragByTurn).forEach(key => delete ragByTurn[key])
@@ -69,25 +68,7 @@ export function useConsoleConversation({ roleRuntime, historyProfile, sessionId,
     }
 
     try {
-      const response = await fetch('/clear_history', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sessionid: sessionId.value
-        })
-      })
-
-      let payload = {}
-      try {
-        payload = await response.json()
-      } catch {
-        payload = {}
-      }
-
-      if (!response.ok || payload.code === -1) {
-        throw new Error(t(payload.msg) || `HTTP ${response.status}`)
-      }
-
+      await postJson('/clear_history', { sessionid: sessionId.value })
       resetChatMessages()
       showNotification(t('對話歷史已清空'), 'success')
     } catch (error) {

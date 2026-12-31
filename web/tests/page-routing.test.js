@@ -20,7 +20,7 @@ test('整合啟動建置前端時，Vite 設定可安靜載入', () => {
     new URL('../vite.config.js', import.meta.url),
     'utf8'
   )
-  assert.match(viteConfig, /process\.env\.VITE_CONFIG_QUIET/)
+  assert.doesNotMatch(viteConfig, /console\.log/)
 })
 
 test('舞台字幕只接受播放提交事件，取消時立即清除', () => {

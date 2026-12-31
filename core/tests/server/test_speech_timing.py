@@ -225,7 +225,7 @@ class WebRTCPacingTests(unittest.IsolatedAsyncioTestCase):
             now[0] += 0.08
             await video.next_timestamp()
 
-        self.assertAlmostEqual(audio._start, video._start, places=6)
+        self.assertAlmostEqual(audio._pacing_clock.start, video._pacing_clock.start, places=6)
         pacing_logger.warning.assert_called_once()
         audio.stop()
         video.stop()

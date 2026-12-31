@@ -1,23 +1,20 @@
 # Derived from Kedreamix/Linly-Talker-Stream.
 # Licensed under the Apache License, Version 2.0.
-# Modified by HongXian0903, 2026. See LICENSE and NOTICE.
+# Rewritten by HongXian0903, 2026. See LICENSE and NOTICE.
 
-"""
-ASR 引擎基類
-所有 ASR 引擎的統一抽象介面
-"""
-
+"""What every speech recognizer shares: one-time loading, warm-up and the entry point."""
 from __future__ import annotations
 
 import os
 import tempfile
 import time
+from abc import ABC, abstractmethod
+from io import BytesIO
 from threading import RLock
+from typing import Any
+
 import numpy as np
 import soundfile as sf
-from io import BytesIO
-from typing import Dict, Any
-from abc import ABC, abstractmethod
 
 from nova_core.utils.logging import logger
 
@@ -25,117 +22,41 @@ from nova_core.utils.logging import logger
 # own. Visitors switch language within one conversation, so speech turns detect
 # rather than follow the locale (Q24).
 SPEECH_LANGUAGES = ("zh", "en")
+WARM_UP_SAMPLE_RATE = 16000
+
+
+def silent_wav(seconds: float = 1.0) -> bytes:
+    """A silent recording to run inference on before anyone speaks."""
+    wav = BytesIO()
+    sf.write(wav, np.zeros(round(seconds * WARM_UP_SAMPLE_RATE), dtype=np.float32), WARM_UP_SAMPLE_RATE,
+             format="WAV", subtype="PCM_16")
+    return wav.getvalue()
 
 
 class BaseASR(ABC):
+    """A recognizer. Engines implement ``_load_model`` and ``_transcribe``.
+
+    Results are dictionaries with ``text`` and, when known, ``language`` and
+    ``confidence``.
     """
-    所有 ASR 引擎的基類
-    
-    統一介面：
-    - transcribe: 識別音訊位元組資料
-    """
-    
-    def __init__(self):
-        """初始化 ASR 引擎"""
-        self.language = "zh"  # 預設中文
+
+    # Whether ``_transcribe`` takes ``language`` and ``conversation_language``.
+    supports_language_options = False
+
+    def __init__(self) -> None:
+        self.language = "zh"
         self._initialized = False
-        self._ready_lock = RLock()
         self._prewarmed = False
-        
-        logger.info(f'[ASR] 初始化 {self.__class__.__name__}')
-    
-    @abstractmethod
-    def _load_model(self):
-        """載入 ASR 模型（子類實現）"""
-        pass
-    
-    @abstractmethod
-    def _transcribe(self, audio_path: str) -> Dict[str, Any]:
-        """
-        識別音訊檔案（子類實現）
-        
-        Args:
-            audio_path: 音訊檔案路徑
-            
-        Returns:
-            Dict 包含:
-                - text: 識別的文本
-                - language: 檢測到的語言（可選）
-                - confidence: 置信度（可選）
-        """
-        pass
-    
-    def transcribe(self, audio_bytes: bytes, *, language: str | None = None,
-                   conversation_language: str = "zh") -> Dict[str, Any]:
-        """
-        識別音訊位元組資料（統一入口）
-        
-        Args:
-            audio_bytes: 音訊檔案的位元組資料
-            
-        Returns:
-            Dict 包含識別結果
-        """
-        # 延遲載入模型，避免啟動時耗時/佔用視訊記憶體
-        self.ensure_ready()
-        
-        options = ({"language": language, "conversation_language": conversation_language}
-                   if getattr(self, "supports_language_options", False) else {})
-        result = self._transcribe_bytes(audio_bytes, **options)
-        logger.info(
-            "[ASR] transcription completed language=%s",
-            result.get("language", "unknown"),
-        )
-        return result
+        self._ready_lock = RLock()
+        logger.info("[ASR] 初始化 %s", type(self).__name__)
 
-    def _transcribe_bytes(self, audio_bytes: bytes, **options) -> Dict[str, Any]:
-        """Recognize encoded audio; engines that decode in memory override this."""
-        # 統一轉成臨時檔案，方便不同引擎複用檔案介面
-        temp_audio_path = None
-        try:
-            temp_audio_path = self._save_temp_audio(audio_bytes)
-            return self._transcribe(temp_audio_path, **options)
-        finally:
-            # 清理臨時檔案
-            if temp_audio_path and os.path.exists(temp_audio_path):
-                try:
-                    os.unlink(temp_audio_path)
-                except Exception as e:
-                    logger.warning(f'[ASR] 清理臨時檔案失敗: {e}')
-    
-    def _save_temp_audio(self, audio_bytes: bytes) -> str:
-        """
-        儲存臨時音訊檔案並轉換為 wav 格式
-        
-        Args:
-            audio_bytes: 音訊位元組資料
-            
-        Returns:
-            臨時檔案路徑
-        """
-        try:
-            # 嘗試讀取音訊並轉換為 wav
-            audio_stream = BytesIO(audio_bytes)
-            data, samplerate = sf.read(audio_stream)
-            
-            # 建立臨時 wav 檔案
-            temp_fd, temp_path = tempfile.mkstemp(suffix='.wav')
-            os.close(temp_fd)
-            
-            sf.write(temp_path, data, samplerate)
-            logger.debug(f'[ASR] 音訊已儲存: {temp_path}, 取樣率: {samplerate}Hz')
-            return temp_path
+    @abstractmethod
+    def _load_model(self) -> None:
+        """Load the model; called once."""
 
-        except Exception as e:
-            logger.warning(f'[ASR] 音訊格式轉換失敗，儲存原始格式: {e}')
-            # 如果轉換失敗，直接儲存原始位元組
-            temp_fd, temp_path = tempfile.mkstemp(suffix='.webm')
-            os.close(temp_fd)
-            
-            with open(temp_path, 'wb') as f:
-                f.write(audio_bytes)
-            
-            return temp_path
+    @abstractmethod
+    def _transcribe(self, audio_path: str, **options: Any) -> dict[str, Any]:
+        """Recognize one audio file."""
 
     def ensure_ready(self) -> None:
         """Load the recognizer once so connection setup can fail before listening starts."""
@@ -154,14 +75,49 @@ class BaseASR(ABC):
             self._warm_up()
             # Failed warmups remain retryable at session preparation.
             self._prewarmed = True
-            logger.info('[ASR] inference prewarm ready engine=%s elapsed=%.3fs',
+            logger.info("[ASR] inference prewarm ready engine=%s elapsed=%.3fs",
                         type(self).__name__, time.perf_counter() - started)
 
     def _warm_up(self) -> None:
-        wav = BytesIO()
-        sf.write(wav, np.zeros(16000, dtype=np.float32), 16000,
-                 format="WAV", subtype="PCM_16")
-        self.transcribe(wav.getvalue())
+        self.transcribe(silent_wav())
+
+    def transcribe(self, audio_bytes: bytes, *, language: str | None = None,
+                   conversation_language: str = "zh") -> dict[str, Any]:
+        """Recognize one encoded recording."""
+        self.ensure_ready()
+        options: dict[str, Any] = {}
+        if self.supports_language_options:
+            options = {"language": language, "conversation_language": conversation_language}
+        result = self._transcribe_bytes(audio_bytes, **options)
+        logger.info("[ASR] transcription completed language=%s", result.get("language", "unknown"))
+        return result
+
+    def _transcribe_bytes(self, audio_bytes: bytes, **options: Any) -> dict[str, Any]:
+        """Through a temporary file; engines that decode in memory override this."""
+        path = self._save_temp_audio(audio_bytes)
+        try:
+            return self._transcribe(path, **options)
+        finally:
+            try:
+                os.unlink(path)
+            except FileNotFoundError:
+                pass
+            except OSError as exc:
+                logger.warning("[ASR] 清理臨時檔案失敗: %s", exc)
+
+    @staticmethod
+    def _save_temp_audio(audio_bytes: bytes) -> str:
+        """Write the recording as WAV, or unchanged when libsndfile cannot read it."""
+        try:
+            samples, sample_rate = sf.read(BytesIO(audio_bytes))
+        except Exception as exc:
+            logger.warning("[ASR] 音訊格式轉換失敗，儲存原始格式: %s", exc)
+            with tempfile.NamedTemporaryFile(suffix=".webm", delete=False) as file:
+                file.write(audio_bytes)
+            return file.name
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as file:
+            sf.write(file, samples, sample_rate, format="WAV")
+        return file.name
 
 
 __all__ = ["BaseASR", "SPEECH_LANGUAGES"]

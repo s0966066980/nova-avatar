@@ -1,43 +1,37 @@
 # Derived from Kedreamix/Linly-Talker-Stream.
 # Licensed under the Apache License, Version 2.0.
-# Modified by HongXian0903, 2026. See LICENSE and NOTICE.
+# Rewritten by HongXian0903, 2026. See LICENSE and NOTICE.
 
 """Whole-sentence fragmenting for replies that are not turn-aware."""
+from __future__ import annotations
 
-# 只在完整句尾切給 TTS。逗號與冒號屬於句內停頓，拆開合成會重置韻律，
-# 也會讓 Avatar 在相鄰 TTS 請求之間提前填入靜音幀。
+import re
+from typing import Callable
+
+# Only sentence ends start a new TTS request. Commas and colons are pauses inside
+# a sentence: splitting there resets the prosody and lets idle frames slip in
+# between two requests.
 SENTENCE_DELIMITERS = ".!?;。！？；"
 MIN_SENTENCE_LENGTH = 24
 
 
 class TextStreamProcessor:
-    """文本流處理器，負責分句和緩衝"""
+    """Collects streamed text and passes on sentences of at least ``min_length``."""
 
     def __init__(self, delimiters: str = SENTENCE_DELIMITERS, min_length: int = MIN_SENTENCE_LENGTH):
-        self.delimiters = delimiters
         self.min_length = min_length
         self.buffer = ""
+        self._sentence_end = re.compile(f"(?<=[{re.escape(delimiters)}])")
 
-    def process_chunk(self, text: str, callback) -> None:
-        if not text:
-            return
+    def process_chunk(self, text: str, callback: Callable[[str], None]) -> None:
+        *ended, rest = self._sentence_end.split(text)
+        for part in ended:
+            self.buffer += part
+            if len(self.buffer) >= self.min_length:
+                self.flush(callback)
+        self.buffer += rest
 
-        # 以標點為分隔符，儘量保持語義完整再發給 TTS
-        last_pos = 0
-        for i, char in enumerate(text):
-            if char in self.delimiters:
-                sentence = self.buffer + text[last_pos:i + 1]
-                last_pos = i + 1
-
-                if len(sentence) >= self.min_length:
-                    callback(sentence)
-                    self.buffer = ""
-                else:
-                    self.buffer = sentence
-
-        self.buffer += text[last_pos:]
-
-    def flush(self, callback) -> None:
-        if self.buffer:
-            callback(self.buffer)
-            self.buffer = ""
+    def flush(self, callback: Callable[[str], None]) -> None:
+        text, self.buffer = self.buffer, ""
+        if text:
+            callback(text)

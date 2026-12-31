@@ -213,9 +213,9 @@ class InProcessAvatarService:
         return FrameSize(width=width, height=height)
 
     def records_dir(self) -> Path:
-        from nova_render import base
+        from nova_render import recording
 
-        return base.RECORDS_DIR
+        return recording.RECORDS_DIR
 
     # Stage scene (green-screen backgrounds).
 

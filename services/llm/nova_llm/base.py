@@ -1,8 +1,8 @@
 # Derived from Kedreamix/Linly-Talker-Stream.
 # Licensed under the Apache License, Version 2.0.
-# Modified by HongXian0903, 2026. See LICENSE and NOTICE.
+# Rewritten by HongXian0903, 2026. See LICENSE and NOTICE.
 
-"""LLM 基類模組"""
+"""What every dialogue engine shares: its prompt, its board and one answer as reply events."""
 
 from __future__ import annotations
 
@@ -47,14 +47,12 @@ MAX_RESPONSE_MAX_CHARS = 2000
 
 
 def validate_response_max_chars(value) -> int:
-    """驗證並正規化使用者可調整的約略回覆字數。"""
-    if isinstance(value, bool):
-        raise ValueError("回覆字數必須是整數")
+    """The administrator's approximate answer length, as a whole number in range."""
     try:
         normalized = int(value)
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, OverflowError) as exc:
         raise ValueError("回覆字數必須是整數") from exc
-    if isinstance(value, float) and not value.is_integer():
+    if isinstance(value, bool) or (isinstance(value, float) and value != normalized):
         raise ValueError("回覆字數必須是整數")
     if not MIN_RESPONSE_MAX_CHARS <= normalized <= MAX_RESPONSE_MAX_CHARS:
         raise ValueError(
@@ -70,18 +68,28 @@ def response_token_budget(max_chars: int) -> int:
 
 
 def with_response_length_instruction(system_prompt: str, max_chars: int) -> str:
-    """加入隱藏的柔性長度指令，不污染使用者可編輯的 Prompt。"""
+    """The prompt with a hidden length instruction, which the administrator's own prompt never shows."""
     prompt = (system_prompt or DEFAULT_SYSTEM_PROMPT).rstrip()
-    length_prompt = (
+    return (
         f"{prompt}\n\n【回覆長度】每次回答必須是結構完整的短答，總長度約 {max_chars} 個字。"
         "先在限制內把話說完；不要開一個無法在限制內結束的長句或列表。"
         "禁止在句子或條目中途停止。"
     )
-    return length_prompt
+
+
+def _requested_mode(reply_mode: Optional[ReplyMode | str], report_mode: bool) -> ReplyMode:
+    """The mode the parser starts in; AUTO lets the model choose, so the caller must report it."""
+    name = str(reply_mode.value if isinstance(reply_mode, ReplyMode) else reply_mode or "")
+    name = name.lower().removeprefix("replymode.")
+    if name == "board":
+        return ReplyMode.BOARD
+    if name == "simple" or (reply_mode is None and not report_mode):
+        return ReplyMode.SIMPLE
+    return ReplyMode.AUTO
 
 
 def load_system_prompt(config=None) -> str:
-    """取得控制台 profile 的 Prompt；只保留中性的技術 fallback。"""
+    """The console profile's prompt; without one, only a neutral technical fallback."""
     llm_config = getattr(config, "llm", None) if config is not None else None
     profile = getattr(llm_config, "assistant_profile", None)
     configured_prompt = getattr(profile, "system_prompt", "") or ""
@@ -97,17 +105,14 @@ def load_system_prompt(config=None) -> str:
 
 
 class BaseLLM(ABC):
-    """所有 LLM 引擎的基類"""
-    
+    """One session's dialogue engine; an engine implements ``chat_stream``."""
+
     def __init__(self, config):
         self.config = config
-        self.system_prompt = self._load_system_prompt()
+        self.system_prompt = load_system_prompt(config)
         self._last_board: Optional[SessionBoardContext] = None
         self._pending_boards: dict[str, SessionBoardContext] = {}
         self._pending_board_receipts: dict[str, set[int]] = {}
-    
-    def _load_system_prompt(self) -> str:
-        return load_system_prompt(self.config)
 
     def get_last_board(self) -> Optional[SessionBoardContext]:
         """Return the most recent board context for this LLM instance."""
@@ -155,12 +160,11 @@ class BaseLLM(ABC):
             summary=pending.summary,
             items=displayed,
         )
-    
+
     @abstractmethod
     def chat_stream(self, message: str, system_prompt: Optional[str] = None) -> Generator[str, None, None]:
-        """流式呼叫 LLM，子類必須實現"""
-        raise NotImplementedError("子類必須實現 chat_stream 方法")
-    
+        """Stream one answer's text."""
+
     def reply_events(
         self,
         message: str,
@@ -183,21 +187,7 @@ class BaseLLM(ABC):
         History is neither begun nor committed here.
         """
         start_time = time.perf_counter()
-        pref_str = (
-            reply_mode.value.lower()
-            if isinstance(reply_mode, ReplyMode)
-            else str(reply_mode or "").lower()
-        )
-        if reply_mode == ReplyMode.BOARD or pref_str in ("board", "replymode.board"):
-            norm_mode = ReplyMode.BOARD
-        elif (
-            reply_mode == ReplyMode.SIMPLE
-            or pref_str in ("simple", "replymode.simple")
-            or (reply_mode is None and not report_mode)
-        ):
-            norm_mode = ReplyMode.SIMPLE
-        else:
-            norm_mode = ReplyMode.AUTO
+        norm_mode = _requested_mode(reply_mode, report_mode)
 
         max_items = 8
         llm_cfg = getattr(self.config, "llm", None) if self.config is not None else None
@@ -319,7 +309,6 @@ class BaseLLM(ABC):
 
         chunks = None
         try:
-            # 記錄首包延遲，方便定位 LLM 響應瓶頸
             first_chunk = True
             if identity_policy.refuse_request:
                 # A prohibited self-disclosure has a known answer. Do not ask
@@ -338,8 +327,7 @@ class BaseLLM(ABC):
                 # The core may cancel here, before this chunk is used.
                 yield ModelChunk(llm_sequence=sequence)
                 if first_chunk:
-                    first_chunk_time = time.perf_counter()
-                    logger.info(f"Time to first chunk: {first_chunk_time - start_time:.3f}s")
+                    logger.info("Time to first chunk: %.3fs", time.perf_counter() - start_time)
                     first_chunk = False
 
                 full_response += chunk
