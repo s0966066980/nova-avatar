@@ -366,10 +366,13 @@ async def test_engine_switch_releases_the_old_engine(field, monkeypatch):
 
     new_model, new_assets = _Engine(), _Engine()
     target = _switch_setup(field, monkeypatch, lambda config: (new_model, new_assets))
+    # As in a running server: the model has reference cycles and startup froze the heap.
+    field.state.model.itself = field.state.model
+    gc.freeze()
     old_model, old_avatar = weakref.ref(field.state.model), weakref.ref(field.state.avatar)
     collected = []
     real_collect = gc.collect
-    monkeypatch.setattr("nova_core.profiles.coordinator.gc.collect", lambda: collected.append(1) or real_collect())
+    monkeypatch.setattr("nova_core.utils.memory.gc.collect", lambda: collected.append(1) or real_collect())
 
     await field.apply(target)
 

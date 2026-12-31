@@ -162,7 +162,7 @@ def resize_generated_mouth(
     flag = INTERPOLATION_FLAGS.get(
         str(interpolation).strip().lower(), cv2.INTER_LANCZOS4
     )
-    return cv2.resize(image.astype(np.uint8), (width, height), interpolation=flag)
+    return cv2.resize(image.astype(np.uint8, copy=False), (width, height), interpolation=flag)
 
 
 def sharpen_mouth(image: np.ndarray, amount: float) -> np.ndarray:
@@ -171,8 +171,8 @@ def sharpen_mouth(image: np.ndarray, amount: float) -> np.ndarray:
         return image
     value = min(value, 2.0)
     blurred = cv2.GaussianBlur(image, (0, 0), sigmaX=1.0)
-    sharp = cv2.addWeighted(image, 1.0 + value, blurred, -value, 0)
-    return np.clip(sharp, 0, 255).astype(np.uint8)
+    # uint8 in, uint8 out: OpenCV saturates the result itself.
+    return cv2.addWeighted(image, 1.0 + value, blurred, -value, 0)
 
 
 def enhance_generated_mouth(
@@ -191,12 +191,13 @@ def enhance_from_config(
     size: tuple[int, int],
     config: Any,
 ) -> np.ndarray:
-    quality = quality_from_model(getattr(config, "model", None))
+    # Read per frame: the console changes both while a session is running.
+    model = getattr(config, "model", None)
     return enhance_generated_mouth(
         frame,
         size,
-        interpolation=quality["paste_interpolation"],
-        sharpen=quality["mouth_sharpen"],
+        interpolation=getattr(model, "paste_interpolation", DEFAULT_PASTE_INTERPOLATION),
+        sharpen=getattr(model, "mouth_sharpen", DEFAULT_MOUTH_SHARPEN),
     )
 
 

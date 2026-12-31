@@ -136,6 +136,15 @@ class FakePlayer:
     def notify_audio_activity(self, _active, _peak=None):
         pass
 
+    def notify_audio_frame(self, _eventpoint, _active):
+        pass
+
+    def notify_video_frame(self, _eventpoint):
+        pass
+
+    def notify_audio_pacing(self, **_report):
+        pass
+
 
 def picture():
     output = BytesIO()

@@ -74,7 +74,8 @@ def launcher(tmp_path):
         "services/llm/scripts", "services/tts/scripts", "core/nova_core/server",
     ):
         (project / directory).mkdir(parents=True)
-    for name in ("start-all.sh", "start-backend.sh", "start-frontend.sh", "process-control.sh"):
+    for name in ("start-all.sh", "start-backend.sh", "start-frontend.sh",
+                 "launch-common.sh", "process-control.sh"):
         shutil.copy2(ROOT / "scripts" / name, project / "scripts" / name)
     _write_fake_server(project / "core/nova_core/server/app.py")
     _write_fake_server(project / "web/node_modules/.bin/vite")
@@ -185,6 +186,10 @@ def launcher(tmp_path):
             time.sleep(0.2)
         elif command == "npm":
             (state / "npm-config").write_text(os.environ.get("CONFIG_FILE", ""))
+            if "build" in args:
+                Path("dist/assets").mkdir(parents=True, exist_ok=True)
+                for name in ("index.html", "stage.html", "assets/app.js"):
+                    (Path("dist") / name).write_text("built")
             mark("frontend")
         elif command == "lsof":
             port = next(arg.rsplit(":", 1)[1] for arg in args if ":" in arg)
@@ -504,6 +509,38 @@ def test_start_all_keeps_current_frontend_dependencies(launcher, tmp_path):
     result, events = run()
     assert result.returncode == 0, result.stdout + result.stderr
     assert "npm install" not in events
+
+
+def _edit_keeping_an_old_time(web):
+    (web / "src/main.js").write_text("changed")
+    os.utime(web / "src/main.js", (1_000_000_000,) * 2)
+
+
+@pytest.mark.parametrize("change", [
+    _edit_keeping_an_old_time,
+    lambda web: (web / "public.txt").unlink(),
+    lambda web: (web / "dist/assets/app.js").unlink(),
+], ids=["older-copy", "deleted-source", "missing-asset"])
+def test_start_all_builds_the_frontend_again_only_after_a_change(launcher, change):
+    state, run = launcher
+    web = run.project / "web"
+    (web / "src").mkdir()
+    for name in ("src/main.js", "public.txt", "package.json", "package-lock.json"):
+        (web / name).write_text("{}")
+    (web / "node_modules/.package-lock.json").write_text("{}")
+
+    def builds():
+        for mark in ("backend", "backend-probed"):
+            (state / mark).unlink(missing_ok=True)
+        result, events = run()
+        assert result.returncode == 0, result.stdout + result.stderr
+        return events.count(" run build")
+
+    assert builds() == 1
+    assert builds() == 1
+    change(web)
+    assert builds() == 2
+    assert builds() == 2
 
 
 def test_knowledge_embedding_script_uses_knowledge_model_path_without_ragflow_fallback():

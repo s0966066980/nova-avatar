@@ -1,7 +1,7 @@
 // Copyright (c) 2026 HongXian0903
 // SPDX-License-Identifier: Apache-2.0
-// Derived from Kedreamix/Linly-Talker-Stream (Apache-2.0); split out of web/src/App.vue.
-// Modified by HongXian0903, 2026. See LICENSE and NOTICE.
+// Derived from Kedreamix/Linly-Talker-Stream (Apache-2.0).
+// Rewritten by HongXian0903, 2026. See LICENSE and NOTICE.
 import { t } from '../composables/useI18n.js'
 import { ref, watch } from 'vue'
 import { downloadMedia } from '../mediaDownload.js'
@@ -9,7 +9,7 @@ import { downloadMedia } from '../mediaDownload.js'
 // Server-side recording of the current session plus download of the last file.
 export function useRecording({ sessionId, showNotification }) {
   const isRecording = ref(false)
-  const lastRecordFile = ref(null)  // 最後一次錄製的檔案資訊
+  const lastRecordFile = ref(null)
 
   let pending = null
 

@@ -7,7 +7,6 @@ from __future__ import annotations
 import asyncio
 from contextlib import contextmanager
 from copy import deepcopy
-import gc
 from pathlib import Path
 import time
 from uuid import uuid4
@@ -30,6 +29,7 @@ from nova_core.profiles.store import ProfileError, ProfileStore, profile_config
 from nova_tts import config_section as tts_section
 from nova_core.utils.async_work import settle_thread_mutation
 from nova_core.utils.logging import logger
+from nova_core.utils.memory import settle_heap
 
 # Upper bound on one handoff decision, local or cloud; on expiry the current
 # role answers the turn.
@@ -446,7 +446,7 @@ class ConversationRoles:
 
 def _release_gpu_memory() -> None:
     """Collect released engine objects and return their CUDA cache; a no-op without torch or CUDA."""
-    gc.collect()
+    settle_heap()
     try:
         import torch
 

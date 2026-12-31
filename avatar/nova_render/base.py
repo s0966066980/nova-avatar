@@ -2,159 +2,152 @@
 # Copyright [Linly-talker-stream@kedreamix].
 # Licensed under the Apache License, Version 2.0.
 #
-# Modified by HongXian0903, 2026.
-# See LICENSE and NOTICE for details.
-# Based on LiveTalking (C) 2024 LiveTalking@lipku https://github.com/lipku/LiveTalking (Apache-2.0).
+# Rewritten by HongXian0903, 2026. See LICENSE and NOTICE for details.
+# Originally based on LiveTalking (C) 2024 LiveTalking@lipku https://github.com/lipku/LiveTalking (Apache-2.0).
 
-import numpy as np
+"""What every avatar engine shares: the reply-PCM entry and the picture output loop.
 
-import subprocess
-import shutil
-import tempfile
-import time
-import cv2
-from datetime import datetime
-from pathlib import Path
+An engine produces results on its own threads into ``res_frame_queue`` as
+``(prediction, index, audio_frames[, asset_epoch])``: one picture and the two
+20 ms audio frames that belong to it. ``process_frames`` turns each result into
+WebRTC media. The core owns TTS and turn state (ADR 0027); the engine asks it
+through the media fence whether a frame still belongs to the current reply.
+"""
+from __future__ import annotations
 
 import queue
-from threading import Event, RLock
-
-import asyncio
+import time
 from contextlib import nullcontext
-from concurrent.futures import TimeoutError as FutureTimeoutError
-from av import AudioFrame, VideoFrame
+from threading import Event, RLock
+from typing import Any, NamedTuple, Optional
 
+import cv2
+import numpy as np
+from av import VideoFrame
 
 from nova_core.utils.logging import logger
+from nova_render.media_queue import (
+    SAMPLE_RATE,
+    audio_frame,
+    drain_media_queue,
+    enqueue_media_frame,
+    to_pcm16,
+    wait_media_coroutine,
+)
+from nova_render.recording import SessionRecorder
 from nova_render.video_output import limit_video_height
 
-# Finished recordings; /download serves files from here.
-RECORDS_DIR = Path('data/records')
-RECORD_STOP_TIMEOUT_SECONDS = 30.0
-RECORD_MERGE_TIMEOUT_SECONDS = 120.0
+SPEECH = 0
+WATERMARK = "Nova Avatar"
+# Turns whose media numbering is remembered; only the current one is accepted.
+REMEMBERED_TURNS = 8
 
 
-async def _run_ffmpeg(*arguments: str, timeout: float = RECORD_MERGE_TIMEOUT_SECONDS) -> int:
-    """Run ffmpeg with an argv list (no shell) and wait without blocking the loop."""
-    process = await asyncio.create_subprocess_exec(
-        'ffmpeg', *arguments,
-        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-    )
-    try:
-        return await asyncio.wait_for(process.wait(), timeout)
-    except BaseException:
-        # Timed out, or the request was cancelled: do not leave ffmpeg running.
-        if process.returncode is None:
-            process.kill()
-            await process.wait()
-        raise
+def is_reply_event(eventpoint: Any) -> bool:
+    return isinstance(eventpoint, dict) and bool(eventpoint.get("turn_id"))
 
 
-def wait_media_coroutine(coroutine, loop, quit_event) -> bool:
-    future = asyncio.run_coroutine_threadsafe(coroutine, loop)
-    while not quit_event.is_set():
-        try:
-            future.result(timeout=0.1)
-            return True
-        except FutureTimeoutError:
-            continue
-        except Exception as exc:
-            logger.warning("media queue stopped: %s", exc)
-            return False
-    future.cancel()
-    return False
+def mirror_index(size: int, index: int) -> int:
+    """Play ``size`` pictures forwards, then backwards, and so on without a jump."""
+    lap, position = divmod(index, size)
+    return position if lap % 2 == 0 else size - 1 - position
 
 
-def enqueue_media_frame(track, frame, eventpoint, loop, quit_event) -> bool:
-    """Queue one frame from the renderer thread while honoring WebRTC backpressure."""
-    enqueue = getattr(track, "enqueue", None)
-    coroutine = (
-        enqueue(frame, eventpoint)
-        if callable(enqueue)
-        else track._queue.put((frame, eventpoint))
-    )
-    return wait_media_coroutine(coroutine, loop, quit_event)
+class _Picture(NamedTuple):
+    """One engine result and its paired audio."""
+
+    prediction: Any
+    index: int
+    audio: list
+    epoch: Optional[int] = None
+
+    @property
+    def reply_events(self) -> list[dict]:
+        return [event for _samples, _kind, event in self.audio if is_reply_event(event)]
+
+    @property
+    def speaks(self) -> bool:
+        return any(kind == SPEECH for _samples, kind, _event in self.audio)
+
+    @property
+    def starts_speech(self) -> bool:
+        return any(isinstance(event, dict) and event.get("status") == "start"
+                   for _samples, _kind, event in self.audio)
 
 
-def put_until_quit(target, item, quit_event, poll: float = 0.1) -> bool:
-    """Bounded put so a producer thread can stop once its consumer is gone."""
-    while not quit_event.is_set():
-        try:
-            target.put(item, block=True, timeout=poll)
-            return True
-        except queue.Full:
-            continue
-    return False
+class _Outputs(NamedTuple):
+    """Where one render run sends its media."""
 
+    quit_event: Any
+    loop: Any
+    audio: Any
+    video: Any
 
-def drain_media_queue(target) -> None:
-    mutex = getattr(target, "mutex", None)
-    storage = getattr(target, "queue", None)
-    if mutex is not None and storage is not None:
-        with mutex:
-            storage.clear()
-            not_full = getattr(target, "not_full", None)
-            if not_full is not None:
-                not_full.notify_all()
-        return
-    while True:
-        try:
-            target.get_nowait()
-        except queue.Empty:
-            return
+    def send(self, track, frame, eventpoint) -> bool:
+        return enqueue_media_frame(track, frame, eventpoint, self.loop, self.quit_event)
 
 
 class BaseAvatar:
-    # How long the frame processor waits for a result before it checks for quit.
+    """One conversation's renderer; engines add inference and the mouth paste."""
+
+    # How long the output loop waits for a result before it checks for quit.
     result_poll_seconds = 1.0
 
+    # Optional collaborators. ``None`` means the feature is off.
+    recorder: Optional[SessionRecorder] = None
+    _pending_audio = None
+    _media_guard = None
+    _on_stale_drop = None
+    _on_stage_end = None
+    _media_sequences: Optional[dict] = None
+    _direct_audio_track = None
+    _direct_audio_loop = None
+    # Visual-only seams installed by the engine; neither touches media timing.
+    _mouth_continuity = None
+    _avatar_transition = None
+    # The stage canvas of role composition; the core turns it on or off.
+    _role_presentation = None
+    _green_screen = False
+    _asset_epoch = 0
+    _assets_lock: Any = nullcontext()
+
     def __init__(self, config):
-        self.config = config
         from nova_render.catalog import avatar_uses_green_screen
 
+        self.config = config
+        self.sessionid = config.sessionid
+        self.sample_rate = SAMPLE_RATE
+        self.chunk = SAMPLE_RATE // config.audio.fps
+        self.speaking = False
+        self.recorder = SessionRecorder(self.sessionid)
         # The asset's own flag decides, whatever engine renders it.
         self._green_screen = avatar_uses_green_screen(getattr(config.model, "avatar_id", ""))
-        self.sample_rate = 16000
-        # 每個音訊塊對應一幀影片（例如 50fps 音訊 -> 20ms 一個 chunk）
-        self.chunk = self.sample_rate // config.audio.fps
-        self.sessionid = self.config.sessionid
-
-        # The core owns TTS and feeds PCM through put_audio_frame (ADR 0027);
-        # it also answers whether more reply PCM is on the way.
-        self._pending_audio = None
-        self.speaking = False
-
-        # 錄製相關狀態
-        self.width = self.height = 0
-        self.current_record_file = None  # 當前錄製的檔名
-        self._init_recording_state()
-
-        self._media_guard = None
-        self._on_stale_drop = None
-        self._on_stage_end = None
-        self._direct_audio_track = None
-        self._direct_audio_loop = None
         self._direct_audio_quit = Event()
         self._media_sequence_lock = RLock()
         self._media_sequences = {}
-        # Optional visual-only seam installed by model-specific avatars.
-        self._mouth_continuity = None
-        self._avatar_transition = None
-        # The stage canvas of role composition; the core turns it on or off.
-        self._role_presentation = None
 
-    def configure_media_fence(
-        self,
-        *,
-        media_guard,
-        on_stale_drop,
-        on_stage_end=None,
-    ):
+    # What an engine implements.
+
+    def render(self, quit_event, loop=None, audio_track=None, video_track=None):
+        """Render into the tracks until ``quit_event`` is set."""
+        raise NotImplementedError
+
+    def bind_profile(self, config, avatar):
+        """Swap to another avatar's assets in place."""
+        raise NotImplementedError
+
+    def paste_back_frame(self, prediction, index: int) -> np.ndarray:
+        """The full picture ``index`` with the generated mouth in it."""
+        raise NotImplementedError
+
+    # What the core connects.
+
+    def configure_media_fence(self, *, media_guard, on_stale_drop, on_stage_end=None):
         """Attach the voice session's generation authority to media boundaries."""
         self._media_guard = media_guard
         self._on_stale_drop = on_stale_drop
         self._on_stage_end = on_stage_end
-        if not hasattr(self, "_media_sequence_lock"):
+        if self._media_sequences is None:
             self._media_sequence_lock = RLock()
             self._media_sequences = {}
 
@@ -162,188 +155,238 @@ class BaseAvatar:
         """Let the core report whether more reply PCM is on the way."""
         self._pending_audio = probe
 
-    def has_pending_audio(self) -> bool:
-        probe = getattr(self, "_pending_audio", None)
-        return bool(probe()) if callable(probe) else False
-
     def configure_audio_output(self, audio_track, loop) -> None:
-        """Attach an optional direct PCM fan-out for low-latency playback.
+        """Send reply PCM straight to WebRTC instead of behind inference.
 
-        TTS producers run independently of avatar inference.  When configured,
-        PCM is sent to WebRTC as soon as it is produced while the renderer keeps
-        the same frames only for MuseTalk's mouth-pose alignment.
+        The renderer still gets the same frames, for the mouth pose only.
         """
         self._direct_audio_track = audio_track
         self._direct_audio_loop = loop
         self._direct_audio_quit = Event()
 
+    def has_pending_audio(self) -> bool:
+        return self._pending_audio is not None and bool(self._pending_audio())
+
+    def is_speaking(self) -> bool:
+        return self.speaking
+
     @property
     def direct_audio_enabled(self) -> bool:
-        return (
-            getattr(self, "_direct_audio_track", None) is not None
-            and getattr(self, "_direct_audio_loop", None) is not None
-        )
+        return self._direct_audio_track is not None and self._direct_audio_loop is not None
 
-    def _enqueue_direct_audio(self, audio_chunk, eventpoint: dict) -> bool:
-        if not self.direct_audio_enabled:
-            return True
-        frame = np.asarray(audio_chunk, dtype=np.float32)
-        pcm = (frame * 32767).astype(np.int16)
-        new_frame = AudioFrame(format="s16", layout="mono", samples=pcm.shape[0])
-        new_frame.planes[0].update(pcm.tobytes())
-        new_frame.sample_rate = 16000
-        if eventpoint.get("status") == "start":
-            prepare = getattr(self._direct_audio_track, "prepare_speech_start", None)
-            if callable(prepare) and not wait_media_coroutine(
-                prepare(), self._direct_audio_loop, self._direct_audio_quit
-            ):
-                return False
-        queued = enqueue_media_frame(
-            self._direct_audio_track,
-            new_frame,
-            eventpoint,
-            self._direct_audio_loop,
-            self._direct_audio_quit,
-        )
-        if queued:
-            self.record_audio_data(pcm)
-            if eventpoint.get("turn_id"):
-                self.mark_stage_end("webrtc_audio_enqueue")
-            if eventpoint.get("fragment_end"):
-                # Edge's final PCM may itself be non-silent. Add one tagged
-                # silence frame so the playback clock can emit speaking_end
-                # and close the turn without waiting for renderer idle output.
-                silence = np.zeros(self.chunk, dtype=np.int16)
-                silence_frame = AudioFrame(
-                    format="s16", layout="mono", samples=silence.shape[0]
-                )
-                silence_frame.planes[0].update(silence.tobytes())
-                silence_frame.sample_rate = 16000
-                queued = enqueue_media_frame(
-                    self._direct_audio_track,
-                    silence_frame,
-                    eventpoint,
-                    self._direct_audio_loop,
-                    self._direct_audio_quit,
-                )
-        return queued
+    @property
+    def asset_epoch(self) -> int:
+        return self._asset_epoch
 
     def mark_stage_end(self, stage: str) -> None:
-        if getattr(self, "_on_stage_end", None) is not None:
+        if self._on_stage_end is not None:
             self._on_stage_end(stage)
-
-    def accepts_media(self, eventpoint, stage: str) -> bool:
-        if isinstance(eventpoint, dict) and "avatar_epoch" in eventpoint:
-            if eventpoint["avatar_epoch"] != getattr(self, "_asset_epoch", 0):
-                return False
-        if not (isinstance(eventpoint, dict) and eventpoint.get("turn_id")):
-            return True
-        if self._media_guard is None:
-            return True
-        return bool(self._media_guard(eventpoint, stage))
 
     def record_stale_drop(self, stage: str, reason: str) -> None:
         if self._on_stale_drop is not None:
             self._on_stale_drop(stage, reason)
 
-    def put_audio_frame(self,audio_chunk,datainfo:dict={}): #16khz 20ms pcm
-        # 直接把音訊塊推給音訊流（用於 WebRTC / 錄製）
+    def accepts_media(self, eventpoint, stage: str) -> bool:
+        """Whether a frame still belongs to the shown avatar and the current reply."""
+        if isinstance(eventpoint, dict) and eventpoint.get("avatar_epoch", self._asset_epoch) != self._asset_epoch:
+            return False
+        if self._media_guard is None or not is_reply_event(eventpoint):
+            return True
+        return bool(self._media_guard(eventpoint, stage))
+
+    # Reply PCM in.
+
+    def put_audio_frame(self, audio_chunk, datainfo: Optional[dict] = None) -> bool:
+        """Take one 20 ms frame of 16 kHz reply PCM from the TTS."""
         eventpoint = dict(datainfo or {})
         if not self.accepts_media(eventpoint, "avatar_audio_enqueue"):
             self.record_stale_drop("avatar_audio_enqueue", "stale_generation")
             return False
-        if (
-            eventpoint.get("turn_id")
-            and eventpoint.get("generation") is not None
-            and eventpoint.get("fragment_sequence") is not None
-        ):
-            key = (eventpoint["turn_id"], int(eventpoint["generation"]))
-            with self._media_sequence_lock:
-                sequence = self._media_sequences.get(key)
-                if sequence is None:
-                    # Only the current turn's media is accepted; forget old
-                    # turns so a long-running session does not grow per turn.
-                    sequence = 0
-                    while len(self._media_sequences) >= 8:
-                        del self._media_sequences[next(iter(self._media_sequences))]
-                self._media_sequences[key] = sequence + 1
-            eventpoint["fragment_media_sequence"] = int(
-                eventpoint.get("media_sequence", 0)
-            )
-            eventpoint["media_sequence"] = sequence
-        accepted = self.audio_stream.put_audio_frame(audio_chunk,eventpoint)
-        if not accepted:
+        self._number_media(eventpoint)
+        if not self.audio_stream.put_audio_frame(audio_chunk, eventpoint):
             return False
-        return self._enqueue_direct_audio(audio_chunk, eventpoint)
+        return not self.direct_audio_enabled or self._send_direct_audio(audio_chunk, eventpoint)
+
+    def _number_media(self, eventpoint: dict) -> None:
+        """Number a reply's frames across fragments; each fragment counts from zero itself."""
+        if not is_reply_event(eventpoint) or None in (
+                eventpoint.get("generation"), eventpoint.get("fragment_sequence")):
+            return
+        key = (eventpoint["turn_id"], int(eventpoint["generation"]))
+        with self._media_sequence_lock:
+            sequence = self._media_sequences.get(key, 0)
+            if key not in self._media_sequences:
+                while len(self._media_sequences) >= REMEMBERED_TURNS:
+                    del self._media_sequences[next(iter(self._media_sequences))]
+            self._media_sequences[key] = sequence + 1
+        eventpoint["fragment_media_sequence"] = int(eventpoint.get("media_sequence", 0))
+        eventpoint["media_sequence"] = sequence
+
+    def _send_direct_audio(self, audio_chunk, eventpoint: dict) -> bool:
+        track = self._direct_audio_track
+        outputs = _Outputs(self._direct_audio_quit, self._direct_audio_loop, track, None)
+        if eventpoint.get("status") == "start" and not self._prepare_speech_start(outputs):
+            return False
+        pcm = to_pcm16(audio_chunk)
+        if not outputs.send(track, audio_frame(pcm), eventpoint):
+            return False
+        self.record_audio_data(pcm)
+        if is_reply_event(eventpoint):
+            self.mark_stage_end("webrtc_audio_enqueue")
+        if not eventpoint.get("fragment_end"):
+            return True
+        # The last PCM of a fragment may be audible. One tagged silent frame
+        # lets the playback clock end the turn without waiting for idle output.
+        return outputs.send(track, audio_frame(np.zeros(self.chunk, np.int16)), eventpoint)
 
     def flush_talk(self):
-        # 清空音訊流與已推理的影格，快速打斷當前發聲（TTS 由核心先清空）
+        """Barge-in: drop queued audio and rendered pictures (the core stops TTS first)."""
         self.audio_stream.flush_talk()
-        result_queue = getattr(self, "res_frame_queue", None)
-        if result_queue is not None:
-            drain_media_queue(result_queue)
+        results = getattr(self, "res_frame_queue", None)
+        if results is not None:
+            drain_media_queue(results)
         with self._media_sequence_lock:
             self._media_sequences.clear()
-        mouth_continuity = getattr(self, "_mouth_continuity", None)
-        if mouth_continuity is not None:
-            mouth_continuity.reset()
-        transition = getattr(self, "_avatar_transition", None)
-        if transition is not None:
-            transition.reset()
+        for controller in (self._mouth_continuity, self._avatar_transition):
+            if controller is not None:
+                controller.reset()
 
-    def _compose_mouth_continuity(
-        self,
-        frame,
-        *,
-        index: int,
-        is_speech: bool,
-        eventpoint: dict | None,
-    ):
-        """Apply the model-owned mouth transition without touching media timing."""
-        controller = getattr(self, "_mouth_continuity", None)
-        if controller is None:
-            return frame
+    # Pictures out.
+
+    def process_frames(self, quit_event, loop=None, audio_track=None, video_track=None):
+        """Turn engine results into WebRTC media until ``quit_event`` is set (blocking)."""
+        logger.info("[幀處理] 執行緒啟動, sessionid=%s", self.config.sessionid)
         try:
-            return controller.compose(
-                frame,
-                index=index,
-                is_speech=is_speech,
-                eventpoint=eventpoint,
-            )
-        except Exception as exc:
-            # A visual enhancement must never stop the audio/video pipeline.
-            logger.warning("mouth continuity fallback: %s", exc)
-            self._mouth_continuity = None
-            return frame
+            while not quit_event.is_set():
+                try:
+                    self._process_frames_loop(quit_event, loop, audio_track, video_track)
+                    break
+                except Exception:
+                    # One bad picture must not leave the avatar stuck in the
+                    # speaking state or silently end the session's video.
+                    logger.exception("[幀處理] 幀處理失敗，結束說話狀態")
+                    self.speaking = False
+                    time.sleep(0.04)
+        finally:
+            self.speaking = False
+            logger.info("[幀處理] 執行緒結束, sessionid=%s", self.config.sessionid)
 
-    def _compose_avatar_transition(self, frame, *, index: int, is_speech: bool,
-                                   eventpoint: dict | None):
-        controller = getattr(self, "_avatar_transition", None)
-        if controller is None:
-            return self._compose_mouth_continuity(frame, index=index, is_speech=is_speech, eventpoint=eventpoint)
-        try:
-            return controller.compose(frame, index=index, is_speech=is_speech, eventpoint=eventpoint)
-        except Exception as exc:
-            logger.warning("avatar transition fallback: %s", exc)
-            self._avatar_transition = None
-            return self._compose_mouth_continuity(frame, index=index, is_speech=is_speech, eventpoint=eventpoint)
+    def _process_frames_loop(self, quit_event, loop, audio_track, video_track):
+        outputs = _Outputs(quit_event, loop, audio_track, video_track)
+        while not quit_event.is_set():
+            try:
+                picture = _Picture(*self.res_frame_queue.get(timeout=self.result_poll_seconds))
+            except queue.Empty:
+                continue
+            if not self._show(picture, outputs):
+                return
 
-    def is_speaking(self)->bool:
-        return self.speaking
+    def _show(self, picture: _Picture, outputs: _Outputs) -> bool:
+        """Send one picture and its audio; False once the tracks take no more media."""
+        if picture.epoch is not None:
+            if picture.epoch != self._asset_epoch:
+                return True
+            picture = picture._replace(audio=[
+                (samples, kind, {**(event or {}), "avatar_epoch": picture.epoch})
+                for samples, kind, event in picture.audio])
+        replies = picture.reply_events
+        if not all(self.accepts_media(event, "musetalk_result_consume") for event in replies):
+            self.record_stale_drop("musetalk_result_consume", "stale_generation")
+            return True
 
-    def render(self, quit_event, loop=None, audio_track=None, video_track=None):
-        """Render into the tracks until ``quit_event`` is set; engines implement it."""
-        raise NotImplementedError
+        # Audio is the clock the visitor hears: queue it before the paste and
+        # the encoder, so the first PCM never waits behind a picture.
+        if picture.starts_speech and not self._prepare_speech_start(outputs):
+            return False
+        if not (self.direct_audio_enabled and picture.speaks):
+            refused = self._send_audio(picture, outputs)
+            if refused is not None:
+                return not self.accepts_media(refused[0], "renderer_audio_retry")
+        if self.direct_audio_enabled and getattr(outputs.audio, "queued_frames", 1) == 0:
+            # Do not advance the visual transition for a picture that cannot
+            # follow directly played audio yet.
+            return True
 
-    def bind_profile(self, config, avatar):
-        """Swap to another avatar's assets in place; engines implement it."""
-        raise NotImplementedError
+        eventpoint = dict(replies[0]) if replies else (
+            None if picture.epoch is None else {"avatar_epoch": picture.epoch})
+        composed = self._compose(picture, eventpoint)
+        if composed is None:
+            return True
+        image, eventpoint = composed
+        if not outputs.send(outputs.video, VideoFrame.from_ndarray(image, format="bgr24"), eventpoint):
+            return not self.accepts_media(eventpoint, "renderer_video_retry")
+        # Idle pictures carry only an avatar_epoch; they complete no reply's video stage.
+        if replies:
+            self.mark_stage_end("webrtc_video_enqueue")
+        self.record_video_data(image)
+        return True
 
-    @property
-    def asset_epoch(self) -> int:
-        return getattr(self, "_asset_epoch", 0)
+    @staticmethod
+    def _prepare_speech_start(outputs: _Outputs) -> bool:
+        """Let the player trim idle media that a new reply would wait behind."""
+        prepare = getattr(outputs.audio, "prepare_speech_start", None)
+        if prepare is None:
+            return True
+        return wait_media_coroutine(prepare(), outputs.loop, outputs.quit_event)
 
-    # Role presentation: the core directs it, every video frame passes it.
+    def _send_audio(self, picture: _Picture, outputs: _Outputs) -> Optional[tuple]:
+        """Queue the picture's audio; the refused frame's event in a tuple, or None."""
+        for samples, kind, event in picture.audio:
+            pcm = to_pcm16(samples)
+            if not outputs.send(outputs.audio, audio_frame(pcm), event):
+                return (event,)
+            self.record_audio_data(pcm)
+            if kind == SPEECH:
+                self.mark_stage_end("webrtc_audio_enqueue")
+        return None
+
+    def _compose(self, picture: _Picture, eventpoint: Optional[dict]) -> Optional[tuple]:
+        """The finished picture and its event, or None when it cannot be shown."""
+        with self._assets_lock:
+            if picture.epoch is not None and picture.epoch != self._asset_epoch:
+                return None
+            self.speaking = picture.speaks
+            if self.speaking:
+                try:
+                    image = self.paste_back_frame(picture.prediction, picture.index)
+                except Exception as exc:
+                    logger.warning("paste_back_frame error: %s", exc)
+                    return None
+                self.mark_stage_end("avatar_pasteback_done")
+            else:
+                image = self.frame_list_cycle[picture.index]
+            image = self._smooth(image, picture.index, eventpoint)
+            image, eventpoint = self._present_frame(image, eventpoint)
+        cv2.putText(image, WATERMARK, (10, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.3, (128, 128, 128), 1)
+        return image, eventpoint
+
+    def _smooth(self, image, index: int, eventpoint: Optional[dict]):
+        """Blend across speech and idle; a failing controller is dropped, never the picture."""
+        for name in ("_avatar_transition", "_mouth_continuity"):
+            controller = getattr(self, name)
+            if controller is None:
+                continue
+            try:
+                return controller.compose(image, index=index, is_speech=self.speaking, eventpoint=eventpoint)
+            except Exception as exc:
+                logger.warning("%s fallback: %s", name.strip("_").replace("_", " "), exc)
+                setattr(self, name, None)
+        return image
+
+    def _present_frame(self, frame, eventpoint):
+        """Put the picture on the stage: role canvas or green-screen scene."""
+        presentation = self._role_presentation
+        if presentation is not None:
+            frame = presentation.compose(frame, green_screen=self._green_screen)
+            return frame, {**(eventpoint or {}), **presentation.marker}
+        frame = limit_video_height(frame, getattr(getattr(self.config, "video", None), "max_height", 0))
+        if self._green_screen:
+            from nova_render.scene.service import scene_service
+
+            frame = scene_service.compose(frame, green_screen=True)
+        return frame, eventpoint
+
+    # Role presentation: the core directs it, every picture passes it.
 
     def reset_role_presentation(self, enabled: bool) -> None:
         from nova_render.scene.role_presentation import RolePresentation
@@ -351,7 +394,7 @@ class BaseAvatar:
         self._role_presentation = RolePresentation() if enabled else None
 
     def ensure_role_presentation(self) -> None:
-        if getattr(self, "_role_presentation", None) is None:
+        if self._role_presentation is None:
             self.reset_role_presentation(True)
 
     def begin_role_transition(self, transition_id, edge, *, clip, started_at) -> None:
@@ -363,371 +406,53 @@ class BaseAvatar:
             presentation.transition["started"] = started_at
 
     def close_role_transition(self) -> None:
-        presentation = getattr(self, "_role_presentation", None)
-        if presentation:
-            presentation.close()
+        if self._role_presentation is not None:
+            self._role_presentation.close()
 
-    def _present_frame(self, frame, eventpoint):
-        """Compose a rendered frame onto the stage: role canvas or green-screen scene."""
-        presentation = getattr(self, "_role_presentation", None)
-        if presentation is not None:
-            frame = presentation.compose(frame, green_screen=self._green_screen)
-            return frame, {**(eventpoint or {}), **presentation.marker}
-        frame = limit_video_height(
-            frame, getattr(getattr(self.config, "video", None), "max_height", 0))
-        if getattr(self, "_green_screen", False):
-            from nova_render.scene.service import scene_service
-            frame = scene_service.compose(frame, green_screen=True)
-        return frame, eventpoint
-    
-    def notify(self,eventpoint):
+    # Playback events.
+
+    def notify(self, eventpoint) -> None:
+        """Log a played boundary: speech start or end, fragment start or end."""
         if not isinstance(eventpoint, dict):
             return
-        if not (
-            eventpoint.get("status")
-            or eventpoint.get("fragment_start")
-            or eventpoint.get("fragment_end")
-        ):
+        if not any(eventpoint.get(name) for name in ("status", "fragment_start", "fragment_end")):
             return
         logger.info(
             "media boundary status=%s generation=%s fragment=%s media=%s start=%s end=%s",
-            eventpoint.get("status"),
-            eventpoint.get("generation"),
-            eventpoint.get("fragment_sequence"),
-            eventpoint.get("media_sequence"),
-            bool(eventpoint.get("fragment_start")),
-            bool(eventpoint.get("fragment_end")),
+            eventpoint.get("status"), eventpoint.get("generation"),
+            eventpoint.get("fragment_sequence"), eventpoint.get("media_sequence"),
+            bool(eventpoint.get("fragment_start")), bool(eventpoint.get("fragment_end")),
         )
 
-    def mirror_index(self,size, index):
-        # 通過映象索引實現正反往返播放
-        #size = len(self.coord_list_cycle)
-        turn = index // size
-        res = index % size
-        if turn % 2 == 0:
-            return res
-        else:
-            return size - res - 1 
-    
-    def process_frames(self,quit_event,loop=None,audio_track=None,video_track=None):
-        logger.info(f'[幀處理] process_frames 執行緒啟動, sessionid={self.config.sessionid}')
-        try:
-            while not quit_event.is_set():
-                try:
-                    self._process_frames_loop(quit_event, loop, audio_track, video_track)
-                    break
-                except Exception:
-                    # One bad frame must not leave the avatar stuck in the
-                    # speaking state or silently kill video for the session.
-                    logger.exception('[幀處理] 幀處理失敗，結束說話狀態')
-                    self.speaking = False
-                    time.sleep(0.04)
-        finally:
-            self.speaking = False
-            logger.info('basereal process_frames thread stop')
+    # Recording.
 
-    def _process_frames_loop(self, quit_event, loop, audio_track, video_track):
-        while not quit_event.is_set():
-            try:
-                result = self.res_frame_queue.get(block=True, timeout=self.result_poll_seconds)
-                res_frame,idx,audio_frames = result[:3]
-                asset_epoch = result[3] if len(result) > 3 else None
-            except queue.Empty:
-                continue
-            if asset_epoch is not None:
-                if asset_epoch != getattr(self, "_asset_epoch", 0):
-                    continue
-                audio_frames = [(frame, kind, {**(eventpoint or {}), "avatar_epoch": asset_epoch})
-                                for frame, kind, eventpoint in audio_frames]
-            turn_events = [
-                eventpoint
-                for _frame, _frame_type, eventpoint in audio_frames
-                if isinstance(eventpoint, dict) and eventpoint.get("turn_id")
-            ]
-            if turn_events and not all(
-                self.accepts_media(eventpoint, "musetalk_result_consume")
-                for eventpoint in turn_events
-            ):
-                self.record_stale_drop(
-                    "musetalk_result_consume",
-                    "stale_generation",
-                )
-                continue
-            video_eventpoint = dict(turn_events[0]) if turn_events else (
-                {"avatar_epoch": asset_epoch} if asset_epoch is not None else None)
+    @property
+    def recording(self) -> bool:
+        return self.recorder.recording
 
-            # Audio is the user-visible clock. Enqueue it before the potentially
-            # expensive paste-back/encode path so the first PCM frame is not
-            # blocked behind video compositing.
-            speech_starts = any(
-                isinstance(audio_frame[2], dict)
-                and audio_frame[2].get("status") == "start"
-                for audio_frame in audio_frames
-            )
-            prepare_speech_start = getattr(
-                audio_track, "prepare_speech_start", None
-            )
-            if speech_starts and callable(prepare_speech_start):
-                logger.info(
-                    "[AVSync] speech start queued audio=%d video=%d",
-                    getattr(audio_track, "_queue", None).qsize()
-                    if getattr(audio_track, "_queue", None) is not None
-                    else -1,
-                    getattr(video_track, "_queue", None).qsize()
-                    if getattr(video_track, "_queue", None) is not None
-                    else -1,
-                )
-                if not wait_media_coroutine(
-                    prepare_speech_start(), loop, quit_event
-                ):
-                    break
-            direct_batch_contains_speech = any(
-                frame_type == 0 for _frame, frame_type, _eventpoint in audio_frames
-            )
-            if not self.direct_audio_enabled or not direct_batch_contains_speech:
-                audio_enqueue_failed = False
-                for audio_frame in audio_frames:
-                    frame, type, eventpoint = audio_frame
-                    frame = (frame * 32767).astype(np.int16)
-                    new_audio_frame = AudioFrame(
-                        format="s16", layout="mono", samples=frame.shape[0]
-                    )
-                    new_audio_frame.planes[0].update(frame.tobytes())
-                    new_audio_frame.sample_rate = 16000
-                    if not enqueue_media_frame(
-                        audio_track, new_audio_frame, eventpoint, loop, quit_event
-                    ):
-                        audio_enqueue_failed = True
-                        break
-                    self.record_audio_data(frame)
-                    if type == 0:
-                        self.mark_stage_end("webrtc_audio_enqueue")
-                if audio_enqueue_failed:
-                    if not self.accepts_media(eventpoint, "renderer_audio_retry"):
-                        continue
-                    break
-            
-            # Do not advance visual transition state for a frame that cannot
-            # be queued behind direct-audio playback yet.
-            if self.direct_audio_enabled:
-                audio_queue = getattr(audio_track, "_queue", None)
-                if audio_queue is not None and audio_queue.qsize() == 0:
-                    continue
-            with getattr(self, "_assets_lock", nullcontext()):
-                if asset_epoch is not None and asset_epoch != getattr(self, "_asset_epoch", 0):
-                    continue
-                if audio_frames[0][1] != 0 and audio_frames[1][1] != 0:
-                    self.speaking = False
-                    combine_frame = self.frame_list_cycle[idx]
-                else:
-                    self.speaking = True
-                    try:
-                        combine_frame = self.paste_back_frame(res_frame, idx)
-                        self.mark_stage_end("avatar_pasteback_done")
-                    except Exception as e:
-                        logger.warning(f"paste_back_frame error: {e}")
-                        continue
-                combine_frame = self._compose_avatar_transition(
-                    combine_frame, index=idx, is_speech=self.speaking,
-                    eventpoint=video_eventpoint)
-                combine_frame, video_eventpoint = self._present_frame(combine_frame, video_eventpoint)
-            cv2.putText(combine_frame, "Nova Avatar", (10, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.3, (128,128,128), 1)
-           
-            image = combine_frame
-            new_frame = VideoFrame.from_ndarray(image, format="bgr24")
-            # 子執行緒推送到 WebRTC 佇列
-            if not enqueue_media_frame(
-                video_track, new_frame, video_eventpoint, loop, quit_event
-            ):
-                if not self.accepts_media(video_eventpoint, "renderer_video_retry"):
-                    continue
-                break
-            # Idle frames carry an avatar_epoch eventpoint; only frames of a
-            # reply batch complete the reply's video stage.
-            if turn_events:
-                self.mark_stage_end("webrtc_video_enqueue")
-            self.record_video_data(combine_frame)
+    @property
+    def width(self) -> int:
+        return self.recorder.width
 
+    @property
+    def height(self) -> int:
+        return self.recorder.height
 
-    def _init_recording_state(self):
-        self.recording = False
-        self._record_video_pipe = None
-        self._record_audio_pipe = None
-        self._record_dir = None
-        # Render threads write frames while HTTP handlers start and stop.
-        self._record_lock = RLock()
+    @property
+    def current_record_file(self) -> Optional[str]:
+        return self.recorder.current_file
 
-    def _record_paths(self):
-        return self._record_dir / 'video.mp4', self._record_dir / 'audio.aac'
+    def start_recording(self) -> None:
+        self.recorder.start()
 
-    def start_recording(self):
-        """開始錄製影片"""
-        logger.info(f'[錄製] start_recording 被呼叫, sessionid={self.config.sessionid}')
-        with self._record_lock:
-            if self.recording:
-                logger.warning(f'[錄製] 已經在錄製中，忽略本次呼叫')
-                return
-            self._record_dir = Path(tempfile.mkdtemp(prefix=f'nova-record-{self.config.sessionid}-'))
-            self.recording = True
-            # 等到首幀拿到真實尺寸後再啟動 ffmpeg
-            if self.width == 0 or self.height == 0:
-                logger.info(f'[錄製] 影片尺寸未初始化，將在第一幀資料到達時啟動 ffmpeg 程式')
-                return
-            self._init_recording_pipes()
+    async def stop_recording(self) -> Optional[str]:
+        return await self.recorder.stop()
 
-    def _init_recording_pipes(self):
-        """初始化錄製管道（需要在 width/height 已知後、持有 _record_lock 時呼叫）"""
-        if self._record_video_pipe is not None:
-            return  # 已經初始化過了
+    async def discard_recording(self) -> None:
+        await self.recorder.discard()
 
-        logger.info(f'[錄製] 初始化 ffmpeg 程式，影片尺寸: {self.width}x{self.height}')
-        video_file, audio_file = self._record_paths()
-        command = ['ffmpeg',
-                    '-y', '-an',
-                    '-f', 'rawvideo',
-                    '-vcodec','rawvideo',
-                    '-pix_fmt', 'bgr24', #畫素格式
-                    '-s', "{}x{}".format(self.width, self.height),
-                    '-r', str(25),
-                    '-i', '-',
-                    '-pix_fmt', 'yuv420p', 
-                    '-vcodec', "h264",
-                    #'-f' , 'flv',                  
-                    str(video_file)]
-        logger.info(f'[錄製] 啟動影片錄製程式: {" ".join(command)}')
-        self._record_video_pipe = subprocess.Popen(
-            command, shell=False, stdin=subprocess.PIPE,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    def record_video_data(self, image) -> None:
+        self.recorder.write_video(image)
 
-        acommand = ['ffmpeg',
-                    '-y', '-vn',
-                    '-f', 's16le',
-                    #'-acodec','pcm_s16le',
-                    '-ac', '1',
-                    '-ar', '16000',
-                    '-i', '-',
-                    '-acodec', 'aac',
-                    #'-f' , 'wav',                  
-                    str(audio_file)]
-        logger.info(f'[錄製] 啟動音訊錄製程式: {" ".join(acommand)}')
-        self._record_audio_pipe = subprocess.Popen(
-            acommand, shell=False, stdin=subprocess.PIPE,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        logger.info(f'[錄製] ffmpeg 程式初始化完成')
-
-    def _write_recording(self, pipe_name: str, data) -> None:
-        if not self.recording:
-            return
-        with self._record_lock:
-            if not self.recording:
-                return
-            if pipe_name == '_record_video_pipe' and self._record_video_pipe is None:
-                self._init_recording_pipes()
-            pipe = getattr(self, pipe_name)
-            if pipe is None:
-                return
-            try:
-                pipe.stdin.write(data.tobytes())
-            except (OSError, ValueError) as e:
-                logger.warning(f'[錄製] 寫入 ffmpeg 失敗，停止寫入: {e}')
-                setattr(self, pipe_name, None)
-                self._close_recording_pipes((pipe,))
-
-    def record_video_data(self,image):
-        # 首幀到來時寫入真實尺寸
-        if self.width == 0:
-            self.height,self.width,_ = image.shape
-        self._write_recording('_record_video_pipe', image)
-
-    def record_audio_data(self,frame):
-        self._write_recording('_record_audio_pipe', frame)
-
-    def _detach_recording(self):
-        """End the recording; return its ffmpeg processes and temporary directory."""
-        with self._record_lock:
-            if not self.recording and self._record_dir is None:
-                return None
-            self.recording = False
-            pipes = (self._record_video_pipe, self._record_audio_pipe)
-            self._record_video_pipe = self._record_audio_pipe = None
-            directory, self._record_dir = self._record_dir, None
-            return pipes, directory
-
-    @staticmethod
-    def _close_recording_pipes(pipes, timeout: float = None):
-        """Close ffmpeg's stdin and wait for it to finish (blocking); kill it if it hangs."""
-        timeout = RECORD_STOP_TIMEOUT_SECONDS if timeout is None else timeout
-        for pipe in pipes:
-            if pipe is None:
-                continue
-            try:
-                pipe.stdin.close()
-            except (OSError, ValueError) as e:
-                logger.warning(f'[錄製] 關閉 ffmpeg 輸入失敗: {e}')
-            try:
-                pipe.wait(timeout=timeout)
-            except subprocess.TimeoutExpired:
-                logger.error(f'[錄製] ffmpeg 未在 {timeout:g} 秒內結束，強制終止')
-                pipe.kill()
-                pipe.wait()
-
-    @staticmethod
-    async def _remove_recording_dir(directory) -> None:
-        if directory is not None:
-            await asyncio.to_thread(shutil.rmtree, directory, ignore_errors=True)
-
-    def _reserve_recording(self) -> Path:
-        RECORDS_DIR.mkdir(parents=True, exist_ok=True)
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        prefix = f'record_{timestamp}_session{self.config.sessionid}_'
-        with tempfile.NamedTemporaryFile(
-            dir=RECORDS_DIR, prefix=prefix, suffix='.mp4', delete=False
-        ) as file:
-            return Path(file.name)
-
-    async def stop_recording(self):
-        """停止錄製並合併音影片；回傳輸出檔路徑，失敗時為 None。"""
-        logger.info(f'[錄製] stop_recording 被呼叫, sessionid={self.config.sessionid}')
-        detached = await asyncio.to_thread(self._detach_recording)
-        if detached is None:
-            logger.warning(f'[錄製] 當前未在錄製狀態，忽略停止請求')
-            return None
-        pipes, directory = detached
-        self.current_record_file = None
-        try:
-            await asyncio.to_thread(self._close_recording_pipes, pipes)
-            video_file, audio_file = directory / 'video.mp4', directory / 'audio.aac'
-            if not video_file.is_file() or not audio_file.is_file():
-                logger.error(f'[錄製] ffmpeg 未產生暫存檔（可能尚未收到第一幀資料）')
-                return None
-            output_file = await asyncio.to_thread(self._reserve_recording)
-            try:
-                # -y replaces only our exclusively created empty file.
-                returncode = await _run_ffmpeg(
-                    '-y', '-i', str(audio_file), '-i', str(video_file),
-                    '-c:v', 'copy', '-c:a', 'copy', str(output_file),
-                )
-                if returncode != 0 or not output_file.stat().st_size:
-                    logger.error(f'[錄製] ✗ 合併失敗 returncode={returncode}: {output_file}')
-                    output_file.unlink(missing_ok=True)
-                    return None
-            except BaseException:
-                output_file.unlink(missing_ok=True)
-                raise
-            logger.info(f'[錄製] ✓ 錄製完成! 輸出檔案: {output_file}')
-            self.current_record_file = str(output_file)
-            return self.current_record_file
-        finally:
-            await self._remove_recording_dir(directory)
-
-    async def discard_recording(self):
-        """Stop an unfinished recording without keeping it (the session is closing)."""
-        detached = await asyncio.to_thread(self._detach_recording)
-        if detached is None:
-            return
-        pipes, directory = detached
-        logger.info(f'[錄製] 工作階段關閉，捨棄未完成的錄製 sessionid={self.config.sessionid}')
-        try:
-            await asyncio.to_thread(self._close_recording_pipes, pipes)
-        finally:
-            await self._remove_recording_dir(directory)
+    def record_audio_data(self, pcm) -> None:
+        self.recorder.write_audio(pcm)

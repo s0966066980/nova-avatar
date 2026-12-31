@@ -1,7 +1,8 @@
 # Derived from Kedreamix/Linly-Talker-Stream.
 # Licensed under the Apache License, Version 2.0.
-# Modified by HongXian0903, 2026. See LICENSE and NOTICE.
+# Rewritten by HongXian0903, 2026. See LICENSE and NOTICE.
 
+"""The project's logger, writing one file per day."""
 import logging
 import os
 import re
@@ -63,12 +64,14 @@ class DailyFileHandler(logging.FileHandler):
         super().emit(record)
 
 
-# 配置日誌器
-logger = logging.getLogger(__name__)
-logger.setLevel(logging.DEBUG)
-formatter = logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+def _project_logger() -> logging.Logger:
+    to_file = DailyFileHandler(LOG_DIR)
+    to_file.setLevel(logging.INFO)
+    to_file.setFormatter(logging.Formatter("%(asctime)s - %(name)s - %(levelname)s - %(message)s"))
+    project = logging.getLogger(__name__)
+    project.setLevel(logging.DEBUG)
+    project.addHandler(to_file)
+    return project
 
-fhandler = DailyFileHandler(LOG_DIR)
-fhandler.setFormatter(formatter)
-fhandler.setLevel(logging.INFO)
-logger.addHandler(fhandler)
+
+logger = _project_logger()

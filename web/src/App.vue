@@ -3,7 +3,7 @@ Derived from Kedreamix/Linly-Talker-Stream.
 Copyright [Linly-talker-stream@kedreamix].
 Licensed under the Apache License, Version 2.0.
 
-Substantially modified by HongXian0903, 2026.
+Rewritten by HongXian0903, 2026.
 See LICENSE and NOTICE.
 -->
 <template>
@@ -479,6 +479,7 @@ import { useRecording } from './console/useRecording.js'
 import { useConsoleConnection } from './console/useConsoleConnection.js'
 import { useConsolePreferences } from './console/useConsolePreferences.js'
 import { renderMarkdown } from './markdown.js'
+import { postJson } from './api.js'
 import { useBackendHealth } from './console/useBackendHealth.js'
 
 const { roleRuntime, roleLibrary, roleRequest, roleEvent } = useRoles()
@@ -664,6 +665,10 @@ const { handleVoiceEvent, handleVoiceTestStarted, handleVoiceTestFinished } = cr
 })
 
 const replyPlaybackState = ref('idle')
+// A state that is not listed, such as 'closed', leaves the status to the console's own controls.
+const STATUS_OF_CONNECTION = {
+  connected: 'connected', failed: 'disconnected', preparing: 'connecting', reconnecting: 'reconnecting'
+}
 
 const webrtc = useWebRTC({
   onNotification: showNotification,
@@ -675,12 +680,9 @@ const webrtc = useWebRTC({
     sessionId.value = id
   },
   onConnectionState: (state) => {
-    if (state === 'connected') connectionStatus.value = 'connected'
-    if (state === 'failed') connectionStatus.value = 'disconnected'
-    if (state === 'preparing' || state === 'reconnecting') {
-      connectionStatus.value = state === 'reconnecting' ? 'reconnecting' : 'connecting'
-      voiceState.value = 'reconnecting'
-    }
+    const status = STATUS_OF_CONNECTION[state]
+    if (status) connectionStatus.value = status
+    if (state === 'preparing' || state === 'reconnecting') voiceState.value = 'reconnecting'
     if (state === 'text_only') voiceState.value = 'degraded'
   }
 })
@@ -734,35 +736,18 @@ const sendChatMessage = async (message) => {
   return composer.send(message)
 }
 
+const READ_NOTICE_CHARS = 50
 const sendTTSMessage = async () => {
-  if (!ttsInput.value.trim()) return
-  if (!roleInputAllowed.value) return
-  
-  // 檢查是否已連線
+  const text = ttsInput.value
+  if (!text.trim() || !roleInputAllowed.value) return
   if (!isConnected.value) {
     showNotification(t('請先啟動連線'), 'warning')
     return
   }
-  
-  const message = ttsInput.value
-  
   try {
-    const response = await fetch('/human', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        text: message,
-        type: 'echo',
-        interrupt: true,
-        sessionid: sessionId.value
-      })
-    })
-    const data = await response.json().catch(() => ({}))
-    if (!response.ok || data.code === -1) {
-      throw new Error(t(data.msg) || `HTTP ${response.status}`)
-    }
-    
-    addMessage(t('已傳送朗讀請求：{0}{1}', message.substring(0, 50), message.length > 50 ? '...' : ''), 'system')
+    await postJson('/human', { type: 'echo', text, interrupt: true, sessionid: sessionId.value })
+    const rest = text.length > READ_NOTICE_CHARS ? '...' : ''
+    addMessage(t('已傳送朗讀請求：{0}{1}', text.slice(0, READ_NOTICE_CHARS), rest), 'system')
     ttsInput.value = ''
   } catch (error) {
     console.error('Failed to send TTS message:', error)
@@ -776,12 +761,8 @@ onUnmounted(() => {
   detachConsoleBoard()
 })
 
-
-onMounted(async () => {
+onMounted(() => {
   roleRequest().catch(error => showNotification(error.message, 'error'))
-  console.log('✅ Vue 應用已掛載')
-  console.log('後端 API 地址: /offer (通過 Vite proxy 轉發到 localhost:8010)')
-  
   attachConsoleBoard(videoWrapperRef.value)
 
   // The VAD settings decide whether the microphone button is hands-free or push-to-talk.
@@ -789,8 +770,6 @@ onMounted(async () => {
     console.warn('讀取 VAD 設定失敗，沿用預設的免持聆聽:', error.message)
   })
   void loadSpeechSettings?.().catch(() => {})
-
-  // 開始輪詢檢查後端是否就緒
   startBackendHealth()
 })
 </script>

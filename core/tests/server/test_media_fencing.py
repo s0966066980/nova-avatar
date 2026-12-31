@@ -130,7 +130,7 @@ class MuseTalkEnvelopePropagationTests(unittest.TestCase):
         handler.put_audio_frame(np.ones(320, dtype=np.float32), eventpoint)
         valid[0] = False
 
-        frame, frame_type, committed_event = handler.get_audio_frame()
+        frame, frame_type, committed_event = handler.get_audio_frames(1)[0]
 
         self.assertTrue(np.array_equal(frame, np.zeros(320, dtype=np.float32)))
         self.assertEqual(frame_type, 1)
@@ -475,7 +475,7 @@ class DirectAudioFanoutTests(unittest.IsolatedAsyncioTestCase):
 
         avatar = BaseAvatar.__new__(BaseAvatar)
         avatar.audio_stream = AudioStream()
-        avatar.recording = False
+        avatar.record_audio_data = lambda _pcm: None
         avatar.configure_media_fence(
             media_guard=lambda _event, _stage: True,
             on_stale_drop=lambda _stage, _reason: None,
@@ -542,6 +542,31 @@ class WebRTCMediaFenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(repeated, frame)
         track.stop()
 
+    async def test_interrupt_while_waiting_for_a_late_picture_keeps_the_video_track_alive(self):
+        from nova_core.server.webrtc_player import PlayerStreamTrack
+
+        generation = [1]
+        track = PlayerStreamTrack(
+            FakePlayer(), kind="video",
+            media_guard=lambda event, _stage: event["generation"] == generation[0])
+
+        def picture():
+            return SimpleNamespace(pts=None, time_base=None)
+
+        await track.enqueue(picture(), {"turn_id": "turn-1", "generation": 1})
+        await track.recv()
+        waiting = asyncio.create_task(track.recv())
+        await asyncio.sleep(0)
+        generation[0] = 2
+        track.discard_stale_media()
+        await asyncio.sleep(track._pacer.packet_time * 2)
+        self.assertFalse(waiting.done())
+        newest = picture()
+        await track.enqueue(newest, {"turn_id": "turn-2", "generation": 2})
+
+        self.assertIs(await asyncio.wait_for(waiting, timeout=0.5), newest)
+        track.stop()
+
     async def test_video_stall_cannot_rebase_the_audio_master_clock(self):
         from unittest.mock import AsyncMock, patch
 
@@ -556,11 +581,11 @@ class WebRTCMediaFenceTests(unittest.IsolatedAsyncioTestCase):
         ):
             await player.audio.next_timestamp()
             await player.video.next_timestamp()
-            audio_clock_start = player.audio._start
+            audio_clock_start = player.audio._pacing_clock.start
             now[0] += 1.0
             await player.video.next_timestamp()
 
-        self.assertEqual(player.audio._start, audio_clock_start)
+        self.assertEqual(player.audio._pacing_clock.start, audio_clock_start)
         player.audio.stop()
         player.video.stop()
 

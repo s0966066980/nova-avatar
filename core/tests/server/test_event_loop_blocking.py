@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from nova_render import base as avatar_base
+from nova_render import recording
 from nova_render.adapter import create_avatar_service
 from nova_render.base import BaseAvatar
 from nova_core.config.schema import Config
@@ -86,9 +86,7 @@ def bare_avatar(tmp_path: Path | None = None) -> BaseAvatar:
     avatar.sessionid = SESSION
     avatar.sample_rate = 16000
     avatar.chunk = 320
-    avatar.width = avatar.height = 0
-    avatar.current_record_file = None
-    avatar._init_recording_state()
+    avatar.recorder = recording.SessionRecorder(SESSION)
     avatar.frames = []
     avatar.put_audio_frame = lambda chunk, _info=None: avatar.frames.append(chunk)
     return avatar
@@ -122,14 +120,14 @@ class FakePipe:
 
 def recording_avatar(tmp_path, monkeypatch, wait=None):
     avatar = bare_avatar()
-    monkeypatch.setattr(avatar_base, "RECORDS_DIR", tmp_path / "records")
-    monkeypatch.setattr(avatar_base.tempfile, "tempdir", str(tmp_path))
-    monkeypatch.setattr(avatar_base.subprocess, "Popen", lambda *_a, **_k: FakePipe(wait))
+    monkeypatch.setattr(recording, "RECORDS_DIR", tmp_path / "records")
+    monkeypatch.setattr(recording.tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(recording.subprocess, "Popen", lambda *_a, **_k: FakePipe(wait))
     monkeypatch.setattr(os, "system", forbid)
     avatar.start_recording()
     avatar.record_video_data(np.zeros((4, 6, 3), np.uint8))
     avatar.record_audio_data(np.zeros(320, np.int16))
-    temporary = avatar._record_dir
+    temporary = avatar.recorder._directory
     for name in ("video.mp4", "audio.aac"):
         (temporary / name).write_bytes(b"media")
     return avatar, temporary
@@ -148,7 +146,7 @@ def fake_merge(monkeypatch):
         process.wait = wait
         return process
 
-    monkeypatch.setattr(avatar_base.asyncio, "create_subprocess_exec", create_subprocess_exec)
+    monkeypatch.setattr(recording.asyncio, "create_subprocess_exec", create_subprocess_exec)
     return commands
 
 
@@ -186,8 +184,9 @@ def test_record_route_waits_for_ffmpeg_off_the_loop(tmp_path, monkeypatch, serve
 
 def test_discarding_a_recording_stops_ffmpeg_and_clears_temporaries(tmp_path, monkeypatch):
     avatar, temporary = recording_avatar(tmp_path, monkeypatch)
-    pipes = (avatar._record_video_pipe, avatar._record_audio_pipe)
-    monkeypatch.setattr(avatar_base.asyncio, "create_subprocess_exec", forbid)
+    pipes = tuple(avatar.recorder._encoders.values())
+    assert len(pipes) == 2
+    monkeypatch.setattr(recording.asyncio, "create_subprocess_exec", forbid)
     asyncio.run(avatar.discard_recording())
     assert all(pipe.stdin.closed for pipe in pipes)
     assert not temporary.exists()
@@ -208,7 +207,7 @@ def test_stopped_ffmpeg_that_hangs_is_killed():
         return -9
     pipe = FakePipe()
     pipe.wait = wait
-    BaseAvatar._close_recording_pipes((pipe, None), timeout=0.01)
+    recording.close_encoders((pipe,), timeout=0.01)
     assert pipe.killed and pipe.stdin.closed
     assert waits == [0.01, None]
 
@@ -250,8 +249,8 @@ def test_switching_the_avatar_does_not_block_the_loop(server, monkeypatch):
 
 
 def test_recordings_finished_in_same_second_keep_both_files(tmp_path, monkeypatch):
-    now = avatar_base.datetime.now()
-    monkeypatch.setattr(avatar_base, "datetime", SimpleNamespace(now=lambda: now))
+    now = recording.datetime.now()
+    monkeypatch.setattr(recording, "datetime", SimpleNamespace(now=lambda: now))
     first, _ = recording_avatar(tmp_path, monkeypatch)
     second, _ = recording_avatar(tmp_path, monkeypatch)
     fake_merge(monkeypatch)
@@ -265,7 +264,7 @@ def test_recordings_finished_in_same_second_keep_both_files(tmp_path, monkeypatc
 
 def test_record_route_reports_missing_frames_instead_of_reusing_previous_file(server):
     avatar = bare_avatar()
-    avatar.current_record_file = "old.mp4"
+    avatar.recorder.current_file = "old.mp4"
     state.avatar_streams[SESSION] = session_avatar(avatar)
 
     async def run():
@@ -286,6 +285,6 @@ def test_merge_failure_removes_incomplete_output(tmp_path, monkeypatch):
     async def fail(*args):
         return 1
 
-    monkeypatch.setattr(avatar_base, "_run_ffmpeg", fail)
+    monkeypatch.setattr(recording, "run_ffmpeg", fail)
     assert asyncio.run(avatar.stop_recording()) is None
     assert not list((tmp_path / "records").iterdir())

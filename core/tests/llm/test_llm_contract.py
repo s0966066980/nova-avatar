@@ -4,6 +4,8 @@
 """The LLM layer's contract: its DTOs and the in-process adapter behind LlmService."""
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
@@ -64,6 +66,8 @@ from nova_contracts.llm import (  # noqa: E402
 )
 from nova_llm.adapter import InProcessLlmService  # noqa: E402
 from nova_llm.engines import OpenAILLM  # noqa: E402
+from nova_llm.service import LlmSessions  # noqa: E402
+from nova_core.config.schema import LLMConfig  # noqa: E402
 from nova_core.server.reply_streaming.llm_reply import stream_reply  # noqa: E402
 from nova_core.server.reply_streaming.speech import ReplySpeech  # noqa: E402
 
@@ -125,6 +129,41 @@ def test_a_reply_without_streamed_speech_returns_the_spoken_section():
 
     assert outcome.text == "好的。"
     assert outcome.turn_id  # named by the layer
+
+
+@pytest.mark.parametrize("before, after, hinted", [("en-US", "zh-TW", False), ("zh-TW", "en-US", True)])
+def test_a_language_changed_mid_conversation_applies_to_the_next_answer(before, after, hinted):
+    engines, requests = [], []
+
+    def create(**settings):
+        engine = OpenAILLM(**settings)
+        engine._client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(
+            create=lambda **request: requests.append(request) or iter(()))))
+        engines.append(engine)
+        return engine
+
+    sessions = LlmSessions(create_engine=create)
+    for locale in (before, after):
+        config = LLMConfig(api_key="test")
+        config.assistant_profile.output_locale = locale
+        llm, _ = sessions.prepare_reply(7, SimpleNamespace(llm=config))
+        list(llm.chat_stream("嗨", "提示"))
+
+    assert len(engines) == 1  # the conversation keeps its engine, and so its history
+    assert ("Answer in English" in requests[-1]["messages"][-1]["content"]) is hinted
+
+
+def test_a_cloud_model_and_key_changed_mid_conversation_apply_to_the_next_answer(monkeypatch):
+    sent = []
+    monkeypatch.setattr("nova_llm.cloud.stream",
+                        lambda llm, *_: sent.append((llm.model, llm.api_key)) or iter(()))
+    sessions = LlmSessions(create_engine=OpenAILLM)
+    for model, key in (("gemini-a", "key-1"), ("gemini-b", "key-2")):
+        config = LLMConfig(provider="gemini", endpoint="cloud", model=model, api_key=key)
+        llm, _ = sessions.prepare_reply(7, SimpleNamespace(llm=config))
+        list(llm.chat_stream("嗨", "提示"))
+
+    assert sent == [("gemini-a", "key-1"), ("gemini-b", "key-2")]
 
 
 def test_the_fragment_review_withholds_a_restricted_self_disclosure_without_keeping_state():

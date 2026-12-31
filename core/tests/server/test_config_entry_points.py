@@ -143,3 +143,14 @@ def test_an_old_config_file_with_a_custom_video_section_still_loads(tmp_path, mo
 
     assert config.video.fps == 30
     assert not hasattr(config, "custom_video")
+
+
+@pytest.mark.parametrize("section, name", [
+    ("model", "musetalk"), ("llm", "board"), ("llm", "reply_rules"), ("llm", "assistant_profile"),
+])
+def test_a_nested_section_left_empty_uses_the_defaults(section, name):
+    from nova_core.config import loader
+
+    empty = loader.dict_to_config({section: {name: None}})
+
+    assert getattr(empty, section) == getattr(loader.dict_to_config({}), section)

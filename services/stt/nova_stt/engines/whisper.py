@@ -14,7 +14,7 @@ import numpy as np
 import soundfile as sf
 
 from nova_core.utils.logging import logger
-from nova_stt.base import SPEECH_LANGUAGES, BaseASR
+from nova_stt.base import SPEECH_LANGUAGES, BaseASR, silent_wav
 
 WHISPER_SAMPLE_RATE = 16000
 
@@ -31,67 +31,45 @@ def _decoded_audio(audio_bytes: bytes) -> BinaryIO | np.ndarray:
     return BytesIO(audio_bytes)
 
 
+def _available_device() -> str:
+    try:
+        import torch
+    except ImportError:
+        return "cpu"
+    return "cuda" if torch.cuda.is_available() else "cpu"
+
+
 class WhisperASR(BaseASR):
-    """
-    Whisper ASR 引擎
-    
-    The public class name remains ``WhisperASR`` for configuration compatibility,
-    while inference is provided exclusively by faster-whisper/CTranslate2.
-    """
-    
+    """Whisper through faster-whisper/CTranslate2."""
+
     supports_language_options = True
 
     def __init__(self, model_size: str = "base", device: str = "auto"):
-        """
-        初始化 Whisper ASR
-
-        Args:
-            model_size: 模型大小 ('tiny', 'base', 'small', 'medium', 'large')
-            device: 'auto' | 'cpu' | 'cuda'
-        """
+        """``device`` is "cpu", "cuda", or "auto" for the GPU when there is one."""
         super().__init__()
-
         self.model_size = model_size
-        configured_device = device
-        if configured_device == "auto":
-            try:
-                import torch
-                configured_device = "cuda" if torch.cuda.is_available() else "cpu"
-            except ImportError:
-                configured_device = "cpu"
-        self.device = configured_device
+        self.device = _available_device() if device == "auto" else device
         self.compute_type = "float16" if self.device == "cuda" else "int8"
         self.model = None
-        
-        logger.info(f'[Whisper] 模型大小: {model_size}, 裝置: {self.device}')
-    
+        logger.info('[Whisper] 模型大小: %s, 裝置: %s', model_size, self.device)
+
     def _load_model(self):
-        """載入 Whisper 模型"""
         try:
             from faster_whisper import WhisperModel
         except ImportError as exc:
             raise ImportError('請安裝 faster-whisper：uv pip install "faster-whisper>=1.1"') from exc
 
-        logger.info(
-            f'[Whisper] 正在載入 faster-whisper: {self.model_size} '
-            f'({self.device}/{self.compute_type})'
-        )
+        logger.info('[Whisper] 正在載入 faster-whisper: %s (%s/%s)',
+                    self.model_size, self.device, self.compute_type)
         local_name = {'small': 'whisper-small', 'turbo': 'whisper-large-v3-turbo'}.get(self.model_size)
         local = Path(__file__).resolve().parents[4] / 'models' / (local_name or '')
         model_path = str(local) if local_name and (local / 'model.bin').is_file() else self.model_size
-        self.model = WhisperModel(
-            model_path,
-            device=self.device,
-            compute_type=self.compute_type,
-        )
+        self.model = WhisperModel(model_path, device=self.device, compute_type=self.compute_type)
         logger.info('[Whisper] faster-whisper 模型載入成功')
-    
+
     def _warm_up(self) -> None:
         # Speech turns detect the language, so the warmup runs detection too.
-        wav = BytesIO()
-        sf.write(wav, np.zeros(WHISPER_SAMPLE_RATE, dtype=np.float32), WHISPER_SAMPLE_RATE,
-                 format="WAV", subtype="PCM_16")
-        self.transcribe(wav.getvalue(), language="auto")
+        self.transcribe(silent_wav(), language="auto")
 
     def _transcribe_bytes(self, audio_bytes: bytes, **options) -> Dict[str, Any]:
         """Decode in memory; a per-turn temp file costs latency and touches disk."""

@@ -1,122 +1,135 @@
 # Derived from Kedreamix/Linly-Talker-Stream.
 # Licensed under the Apache License, Version 2.0.
-# Modified by HongXian0903, 2026. See LICENSE and NOTICE.
+# Rewritten by HongXian0903, 2026. See LICENSE and NOTICE.
 
-"""聊天相關路由"""
+"""Talk to a session by text, interrupt it, or make it forget the conversation."""
+from __future__ import annotations
+
+import asyncio
+from functools import wraps
+from typing import Any, Awaitable, Callable
+
 from aiohttp import web
 
 from nova_contracts.llm import SessionRef
-from nova_core.utils.logging import logger
 from nova_core.server.state import state
+from nova_core.utils.logging import logger
+
+MAX_REQUEST_ID_LENGTH = 64
 
 
-async def human(request):
-    """處理文本對話請求"""
+def _dialogue_route(handler: Callable[[dict], Awaitable[dict]]):
+    """Give ``handler`` the JSON body and answer ``{"code": 0, ...}``.
+
+    The pages read a refusal from ``code`` and ``msg``, so an unexpected error is
+    still an HTTP 200; handlers raise ``HTTPException`` for the statuses they mean.
+    """
+    @wraps(handler)
+    async def respond(request: web.Request) -> web.Response:
+        try:
+            return web.json_response({"code": 0, **await handler(await request.json())})
+        except web.HTTPException:
+            raise
+        except Exception as exc:
+            logger.exception("%s failed", handler.__name__)
+            return web.json_response({"code": -1, "msg": str(exc)})
+    return respond
+
+
+def _require_event_sink(voice: Any) -> None:
+    if not getattr(voice, "event_sink_ready", True):
+        raise web.HTTPConflict(text="回覆事件通道尚未就緒，請稍後再試")
+
+
+async def _speak(voice: Any, params: dict) -> dict:
+    """Say a text as given. It is a turn too, so that it cannot end the one being answered."""
+    if voice is None:
+        raise web.HTTPConflict(text="回覆事件通道尚未就緒，請稍後再試")
+    _require_event_sink(voice)
+    return await voice.start_text_turn(params["text"], interrupt=bool(params.get("interrupt")), _speak_only=True)
+
+
+async def _selected_attachments(voice: Any, params: dict) -> dict:
+    """The validated ``attachments`` argument of the turn, when the session keeps any."""
+    store = getattr(voice, "attachments", None)
+    selection = params.get("attachments", store.selection if store else [])
     try:
-        params = await request.json()
-        sessionid = params.get('sessionid', 0)
-        avatar_stream = state.avatar_streams.get(sessionid)
+        if store:
+            store.validate_selection(selection)
+        elif selection:
+            raise ValueError("missing_attachment")
+    except ValueError as exc:
+        raise web.HTTPBadRequest(text=str(exc)) from exc
+    if selection:
+        from nova_core.server.attachments import vision_ready
 
-        if params['type'] == 'echo':
-            if avatar_stream is None:
-                raise KeyError(sessionid)
-            # Speech outside a turn would end the turn that is still being answered.
-            voice = state.voice_sessions.get(sessionid)
-            if voice is None or not voice.event_sink_ready:
-                raise web.HTTPConflict(text="回覆事件通道尚未就緒，請稍後再試")
-            started = await voice.start_text_turn(params['text'],
-                interrupt=bool(params.get('interrupt')), _speak_only=True)
-            return web.json_response({'code': 0, 'msg': 'accepted', **started})
-        elif params['type'] == 'chat':
-            voice_session = state.voice_sessions.get(sessionid)
-            if voice_session is None or avatar_stream is None:
-                raise web.HTTPConflict(text="語音工作階段尚未連線")
-            if not getattr(voice_session, "event_sink_ready", True):
-                raise web.HTTPConflict(text="回覆事件通道尚未就緒，請稍後再試")
-            if getattr(voice_session, '_presenter', 'console') == 'stage' and not getattr(state.config.stage, 'composer_enabled', False):
-                raise web.HTTPConflict(text='composer_disabled')
-            store = getattr(voice_session, 'attachments', None)
-            selection = params.get('attachments', store.selection if store else [])
-            try:
-                if store:
-                    store.validate_selection(selection)
-                elif selection:
-                    raise ValueError('missing_attachment')
-            except ValueError as exc:
-                raise web.HTTPBadRequest(text=str(exc)) from exc
-            if selection:
-                import asyncio
-                from nova_core.server.attachments import vision_ready
-                if not await asyncio.to_thread(vision_ready, voice_session.config):
-                    raise web.HTTPConflict(text='vision_unavailable')
-            request_id = params.get('request_id')
-            if request_id is not None and (not isinstance(request_id, str) or not 1 <= len(request_id) <= 64):
-                raise web.HTTPBadRequest(text='invalid_request')
-            started = await voice_session.start_text_turn(
-                params.get('text', ''),
-                interrupt=bool(params.get('interrupt')),
-                **({'attachments': selection} if store else {}),
-                **({'request_id': request_id} if request_id else {}),
-            )
-            response_payload = {
-                "code": 0,
-                "msg": "accepted",
-                **started,
-            }
-        else:
-            raise web.HTTPBadRequest(text="不支援的訊息類型")
-
-        return web.json_response(response_payload)
-    except web.HTTPException:
-        raise
-    except Exception as e:
-        logger.exception('exception:')
-        return web.json_response({"code": -1, "msg": str(e)})
+        if not await asyncio.to_thread(vision_ready, voice.config):
+            raise web.HTTPConflict(text="vision_unavailable")
+    return {"attachments": selection} if store else {}
 
 
-async def interrupt_talk(request):
-    """中斷當前對話"""
-    try:
-        params = await request.json()
-        sessionid = params.get('sessionid', 0)
-        voice_session = state.voice_sessions.get(sessionid)
-        if voice_session is not None:
-            roles = getattr(state, 'roles', None)
-            if roles is not None and not roles.input_allowed(voice_session):
-                raise ValueError("目前角色正在轉場，請稍候")
-            if params.get('request_id'):
-                await voice_session.cancel_text_request(params['request_id'])
-            else:
-                await voice_session.interrupt()
-        else:
-            state.avatar_streams[sessionid].flush_talk()
-        
-        return web.json_response({"code": 0, "msg": "ok"})
-    except Exception as e:
-        logger.exception('exception:')
-        return web.json_response({"code": -1, "msg": str(e)})
+async def _ask(voice: Any, params: dict) -> dict:
+    """Start a visitor turn from typed text."""
+    if voice is None:
+        raise web.HTTPConflict(text="語音工作階段尚未連線")
+    _require_event_sink(voice)
+    if getattr(voice, "_presenter", "console") == "stage" and not getattr(
+            state.config.stage, "composer_enabled", False):
+        raise web.HTTPConflict(text="composer_disabled")
+    options = await _selected_attachments(voice, params)
+    request_id = params.get("request_id")
+    if request_id is not None:
+        if not isinstance(request_id, str) or not 1 <= len(request_id) <= MAX_REQUEST_ID_LENGTH:
+            raise web.HTTPBadRequest(text="invalid_request")
+        options["request_id"] = request_id
+    return await voice.start_text_turn(params.get("text", ""), interrupt=bool(params.get("interrupt")), **options)
 
 
-async def clear_history(request):
-    """清空對話歷史"""
-    try:
-        params = await request.json()
-        sessionid = params.get('sessionid', 0)
-        
-        voice_session = state.voice_sessions.get(sessionid)
-        if voice_session is not None:
-            capture, paused = voice_session._capture_requested, voice_session._manual_pause
-            try:
-                await voice_session.interrupt()
-                voice_session.reset_conversation(return_to_main=False)
-            finally:
-                voice_session._capture_requested, voice_session._manual_pause = capture, paused
-                voice_session._refresh_gate()
-        else:
-            if state.llm is not None:
-                state.llm.clear_history(SessionRef(session_id=sessionid))
-        
-        return web.json_response({"code": 0, "msg": "對話歷史已清空"})
-    except Exception as e:
-        logger.exception('清空歷史失敗:')
-        return web.json_response({"code": -1, "msg": str(e)})
+@_dialogue_route
+async def human(params: dict) -> dict:
+    """``{"type": "chat"}`` asks a question; ``{"type": "echo"}`` speaks the text itself."""
+    sessionid = params.get("sessionid", 0)
+    avatar, voice = state.avatar_streams.get(sessionid), state.voice_sessions.get(sessionid)
+    if params["type"] == "echo":
+        if avatar is None:
+            raise KeyError(sessionid)
+        started = await _speak(voice, params)
+    elif params["type"] == "chat":
+        started = await _ask(voice if avatar is not None else None, params)
+    else:
+        raise web.HTTPBadRequest(text="不支援的訊息類型")
+    return {"msg": "accepted", **started}
+
+
+@_dialogue_route
+async def interrupt_talk(params: dict) -> dict:
+    """Stop the reply being spoken, or only the text request named by ``request_id``."""
+    sessionid = params.get("sessionid", 0)
+    voice = state.voice_sessions.get(sessionid)
+    if voice is None:
+        state.avatar_streams[sessionid].flush_talk()
+    elif state.roles is not None and not state.roles.input_allowed(voice):
+        raise ValueError("目前角色正在轉場，請稍候")
+    elif params.get("request_id"):
+        await voice.cancel_text_request(params["request_id"])
+    else:
+        await voice.interrupt()
+    return {"msg": "ok"}
+
+
+@_dialogue_route
+async def clear_history(params: dict) -> dict:
+    """Forget the conversation; the microphone stays as the visitor left it."""
+    sessionid = params.get("sessionid", 0)
+    voice = state.voice_sessions.get(sessionid)
+    if voice is not None:
+        listening = voice._capture_requested, voice._manual_pause
+        try:
+            await voice.interrupt()
+            voice.reset_conversation(return_to_main=False)
+        finally:
+            voice._capture_requested, voice._manual_pause = listening
+            voice._refresh_gate()
+    elif state.llm is not None:
+        state.llm.clear_history(SessionRef(session_id=sessionid))
+    return {"msg": "對話歷史已清空"}

@@ -1,19 +1,16 @@
 # Derived from Kedreamix/Linly-Talker-Stream.
 # Licensed under the Apache License, Version 2.0.
-# Modified by HongXian0903, 2026. See LICENSE and NOTICE.
+# Rewritten by HongXian0903, 2026. See LICENSE and NOTICE.
 
-"""TTS 工廠類
-
-統一根據字串型別建立不同的 TTS 引擎例項。
-"""
-
-from typing import Type
+"""Build the synthesizer a voice names."""
+from typing import Any
 
 from nova_contracts.tts import AudioSink
-from .engines import BaseTTS, EdgeTTS, FakeTTS, GoogleCloudTTS, MagpieTTS
+from nova_tts.base import BaseTTS
+from nova_tts.engines import EdgeTTS, FakeTTS, GoogleCloudTTS, MagpieTTS
 
 # Keep in step with nova_tts.voice_catalog.CONFIGURABLE_TTS_ENGINES.
-_ENGINE_MAP: dict[str, Type[BaseTTS]] = {
+ENGINES: dict[str, type[BaseTTS]] = {
     "edgetts": EdgeTTS,
     "googletts": GoogleCloudTTS,
     "magpietts": MagpieTTS,
@@ -21,12 +18,8 @@ _ENGINE_MAP: dict[str, Type[BaseTTS]] = {
 }
 
 
-def create_tts_engine(tts_type: str, config, sink: AudioSink) -> BaseTTS:
-    """
-    根據型別建立 TTS 引擎
-    """
-    # 統一入口，便於擴充套件不同 TTS 提供方
-    engine_cls = _ENGINE_MAP.get(tts_type)
-    if engine_cls is None:
+def create_tts_engine(tts_type: str, config: Any, sink: AudioSink) -> BaseTTS:
+    """One channel's synthesizer, speaking into ``sink``."""
+    if tts_type not in ENGINES:
         raise ValueError(f"未知的 TTS 型別: {tts_type!r}")
-    return engine_cls(config, sink)
+    return ENGINES[tts_type](config, sink)

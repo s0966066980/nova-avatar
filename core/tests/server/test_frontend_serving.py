@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import subprocess
 from pathlib import Path
 
@@ -47,12 +48,12 @@ def test_lan_visitor_gets_the_console_page_and_nothing_outside_the_build():
 
 def test_vite_build_emits_the_stage_page():
     config = (PROJECT_ROOT / "web" / "vite.config.js").read_text(encoding="utf-8")
-    assert 'stage: path.resolve(__dirname, "stage.html")' in config
+    assert re.search(r"input: \{[^}]*stage: \w+\('stage\.html'\)", config)
 
 
 def test_vite_dev_server_binds_loopback_by_default():
     config = (PROJECT_ROOT / "web" / "vite.config.js").read_text(encoding="utf-8")
-    assert "let webHost = '127.0.0.1'" in config
+    assert "host: app.web?.host || '127.0.0.1'" in config
     assert "'0.0.0.0'" not in config
     for name in Path(PROJECT_ROOT / "config").glob("config*.yaml"):
         text = name.read_text(encoding="utf-8")

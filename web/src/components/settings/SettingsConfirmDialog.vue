@@ -2,31 +2,20 @@
 Copyright (c) 2026 HongXian0903
 SPDX-License-Identifier: Apache-2.0
 
-Derived from Kedreamix/Linly-Talker-Stream (Apache-2.0); split out of web/src/components/SettingsPanel.vue.
-Modified by HongXian0903, 2026. See LICENSE and NOTICE.
+Derived from Kedreamix/Linly-Talker-Stream (Apache-2.0).
+Rewritten by HongXian0903, 2026. See LICENSE and NOTICE.
 -->
 <template>
   <transition name="fade">
     <div v-if="open" class="confirm-dialog-overlay" @click="emit('cancel')">
-      <div class="confirm-dialog" @click.stop role="dialog" aria-modal="true">
-        <div class="confirm-header">
-          <i class="bi bi-exclamation-triangle"></i>
-          <h4>{{ title }}</h4>
-        </div>
-        <div class="confirm-body">
-          {{ message }}
-        </div>
-        <div class="confirm-footer">
+      <section class="confirm-dialog" role="dialog" aria-modal="true" :aria-label="title" @click.stop>
+        <h4><i class="bi bi-exclamation-triangle" aria-hidden="true"></i>{{ title }}</h4>
+        <p>{{ message }}</p>
+        <footer>
           <button type="button" class="btn-secondary" @click="emit('cancel')">{{ t('取消') }}</button>
-          <button
-            type="button"
-            :class="danger ? 'btn-danger' : 'btn-primary'"
-            @click="emit('confirm')"
-          >
-            {{ t('確定') }}
-          </button>
-        </div>
-      </div>
+          <button type="button" :class="danger ? 'btn-danger' : 'btn-primary'" @click="emit('confirm')">{{ t('確定') }}</button>
+        </footer>
+      </section>
     </div>
   </transition>
 </template>
@@ -46,53 +35,10 @@ const emit = defineEmits(['confirm', 'cancel'])
 
 <style scoped src="./settingsButtons.css"></style>
 <style scoped>
-.confirm-dialog-overlay {
-  position: fixed;
-  inset: 0;
-  background: var(--scrim);
-  backdrop-filter: blur(4px);
-  z-index: 9999;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.confirm-dialog {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-lg);
-  padding: 24px;
-  max-width: 440px;
-  width: 90%;
-  box-shadow: var(--shadow-lg);
-}
-
-.confirm-header {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 12px;
-  color: var(--warning);
-  font-size: 18px;
-}
-
-.confirm-header h4 {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--text-primary);
-}
-
-.confirm-body {
-  font-size: 13.5px;
-  color: var(--text-secondary);
-  line-height: 1.5;
-  margin-bottom: 20px;
-}
-
-.confirm-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-}
+.confirm-dialog-overlay { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; background: var(--scrim); backdrop-filter: blur(4px); }
+.confirm-dialog { width: min(90%, 440px); padding: 24px; border: 1px solid var(--border-default); border-radius: var(--radius-lg); background: var(--bg-surface); box-shadow: var(--shadow-lg); }
+h4 { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; color: var(--text-primary); font-size: 16px; font-weight: 700; }
+h4 i { color: var(--warning); font-size: 18px; }
+p { margin: 0 0 20px; color: var(--text-secondary); font-size: 13.5px; line-height: 1.5; }
+footer { display: flex; justify-content: flex-end; gap: 10px; }
 </style>

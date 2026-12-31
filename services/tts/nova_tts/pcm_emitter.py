@@ -20,6 +20,8 @@ FRAME_SECONDS = 0.01
 MAX_PREROLL_SECONDS = 0.16
 SILENCE_GUARD_SECONDS = 0.04
 TRAILING_PAUSE_SECONDS = 0.12
+# A text event with these belongs to a reply whose playback the core tracks.
+TURN_KEYS = frozenset({"turn_id", "generation", "fragment_sequence"})
 
 
 class DirectFrameSink:
@@ -76,7 +78,8 @@ class StreamingSilenceTrimmer:
         self.max_preroll_frames = max(1, round(max_preroll_seconds / FRAME_SECONDS))
         self.trailing_frames = max(0, round(trailing_pause_seconds / FRAME_SECONDS))
         self._remainder = np.empty(0, dtype=np.float32)
-        self._preroll: deque[np.ndarray] = deque()
+        # Frames before the first audible one, each with its loudness.
+        self._preroll: deque[tuple[np.ndarray, float]] = deque()
         self._trailing: list[np.ndarray] = []
         self._started = False
         self.retained_preroll_samples = 0
@@ -89,30 +92,30 @@ class StreamingSilenceTrimmer:
     def threshold(self) -> float:
         return self.activity_threshold
 
-    def _frame_rms(self, block: np.ndarray) -> float:
-        return float(np.sqrt(np.mean(np.square(block, dtype=np.float64))))
+    @staticmethod
+    def _rms(blocks: np.ndarray) -> np.ndarray:
+        """The loudness of each row of samples."""
+        return np.sqrt(np.mean(np.square(blocks, dtype=np.float64), axis=-1))
 
     def _trim_preroll(self) -> None:
         while len(self._preroll) > self.max_preroll_frames:
             self._preroll.popleft()
         leading_padding = 0
-        for frame in self._preroll:
-            if self._frame_rms(frame) <= self.onset_threshold:
-                leading_padding += 1
-            else:
+        for _frame, rms in self._preroll:
+            if rms > self.onset_threshold:
                 break
+            leading_padding += 1
         drop = max(0, leading_padding - self.silence_guard_frames)
         for _ in range(drop):
             self._preroll.popleft()
 
     def _flush_preroll(self) -> list[np.ndarray]:
-        output = list(self._preroll)
+        output = [frame for frame, _rms in self._preroll]
         self.retained_preroll_samples = sum(frame.size for frame in output)
         self._preroll.clear()
         return output
 
-    def _process_block(self, block: np.ndarray) -> list[np.ndarray]:
-        rms = self._frame_rms(block)
+    def _process_block(self, block: np.ndarray, rms: float) -> list[np.ndarray]:
         output = []
         if not self._started:
             if rms > self.activity_threshold:
@@ -120,7 +123,7 @@ class StreamingSilenceTrimmer:
                 output.extend(self._flush_preroll())
                 output.append(block)
             else:
-                self._preroll.append(block)
+                self._preroll.append((block, rms))
                 self._trim_preroll()
             return output
 
@@ -139,8 +142,9 @@ class StreamingSilenceTrimmer:
         complete = (samples.size // self.frame_size) * self.frame_size
         self._remainder = samples[complete:].copy()
         output = []
-        for offset in range(0, complete, self.frame_size):
-            output.extend(self._process_block(samples[offset : offset + self.frame_size]))
+        blocks = samples[:complete].reshape(-1, self.frame_size)
+        for block, rms in zip(blocks, self._rms(blocks)):
+            output.extend(self._process_block(block, rms))
         return (
             np.concatenate(output)
             if output
@@ -157,7 +161,7 @@ class StreamingSilenceTrimmer:
                 self._remainder,
                 (0, self.frame_size - self._remainder.size),
             )
-            output.extend(self._process_block(partial_block))
+            output.extend(self._process_block(partial_block, self._rms(partial_block)))
             self._remainder = np.empty(0, dtype=np.float32)
         if self._started:
             output.extend(self._trailing[: self.trailing_frames])
@@ -213,25 +217,17 @@ class TurnPCMEmitter:
         if self.chunk_guard is not None and not self.chunk_guard(self.media_sequence):
             self.cancelled = True
             return
-        turn_aware = {
-            "turn_id",
-            "generation",
-            "fragment_sequence",
-        }.issubset(self.textevent)
+        turn_aware = TURN_KEYS <= self.textevent.keys()
         eventpoint = dict(self.textevent) if turn_aware else {}
         if turn_aware:
             eventpoint["media_sequence"] = self.media_sequence
             eventpoint["fragment_start"] = not self.start_event_sent
             eventpoint["fragment_end"] = final
-        if not self.start_event_sent:
-            eventpoint.update({"status": "start"})
+        if final or not self.start_event_sent:
+            eventpoint["status"] = "end" if self.start_event_sent else "start"
             if not turn_aware:
                 eventpoint.update({"text": self.text, **self.textevent})
             self.start_event_sent = True
-        elif final:
-            eventpoint.update({"status": "end"})
-            if not turn_aware:
-                eventpoint.update({"text": self.text, **self.textevent})
         first_fragment = self.textevent.get("fragment_sequence", 0) == 0
         mark_stage = getattr(self.owner.sink, "mark_stage_end", None)
         if (

@@ -1,109 +1,67 @@
 <!-- Derived from Kedreamix/Linly-Talker-Stream; Apache-2.0.
-     Modified by HongXian0903, 2026. See LICENSE and NOTICE. -->
+     Rewritten by HongXian0903, 2026. See LICENSE and NOTICE. -->
 <template>
-  <div v-if="showDebug" class="debug-panel">
-    <div class="debug-header" @click="toggleCollapse">
-      <i class="bi" :class="collapsed ? 'bi-chevron-down' : 'bi-chevron-up'"></i>
-      {{ t('除錯資訊') }}
-    </div>
-    <div v-show="!collapsed" class="debug-content">
-      <div class="debug-item">
-        <strong>{{ t('後端協議:') }}</strong>
-        <span class="text-success">{{ t('即時影音') }}</span>
-      </div>
-      <div class="debug-item">
-        <strong>{{ t('連線狀態:') }}</strong> {{ connectionStatus }}
-      </div>
-      <div class="debug-item">
-        <strong>{{ t('會話ID:') }}</strong> {{ sessionId }}
-      </div>
-      <div class="debug-item">
-        <strong>{{ t('後端API:') }}</strong> localhost:8010
-      </div>
-      <div class="debug-item">
-        <strong>{{ t('Video元素:') }}</strong>
-        <span :class="videoExists ? 'text-success' : 'text-danger'">
-          {{ videoExists ? t('✅ 存在') : t('❌ 不存在') }}
-        </span>
-      </div>
-      <div class="debug-item">
-        <strong>{{ t('瀏覽器:') }}</strong> {{ userAgent }}
-      </div>
-    </div>
-  </div>
+  <details class="debug-panel" open>
+    <summary>{{ t('除錯資訊') }}</summary>
+    <dl>
+      <template v-for="[label, value, tone] in rows" :key="label">
+        <dt>{{ t(label) }}</dt>
+        <dd :class="tone">{{ value }}</dd>
+      </template>
+    </dl>
+  </details>
 </template>
 
 <script setup>
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { t } from '../composables/useI18n.js'
-import { ref, onMounted } from 'vue'
 
-defineProps({
-  connectionStatus: String,
-  sessionId: Number
+const VIDEO_CHECK_MS = 1000
+
+const props = defineProps({
+  connectionStatus: { type: String, default: '' },
+  sessionId: { type: Number, default: 0 }
 })
 
-const showDebug = ref(true)
-const collapsed = ref(false)
-const videoExists = ref(false)
-const userAgent = ref('')
+const hasVideo = ref(false)
+let videoCheck = 0
 
-const toggleCollapse = () => {
-  collapsed.value = !collapsed.value
-}
+const rows = computed(() => [
+  ['後端協議:', t('即時影音'), 'ok'],
+  ['連線狀態:', props.connectionStatus],
+  ['會話ID:', props.sessionId],
+  ['後端API:', location.host],
+  ['Video元素:', hasVideo.value ? t('✅ 存在') : t('❌ 不存在'), hasVideo.value ? 'ok' : 'bad'],
+  ['瀏覽器:', navigator.userAgent.split(' ').slice(-2).join(' ')]
+])
 
 onMounted(() => {
-  userAgent.value = navigator.userAgent.split(' ').slice(-2).join(' ')
-  
-  setInterval(() => {
-    videoExists.value = document.getElementById('video') !== null
-  }, 1000)
+  const check = () => { hasVideo.value = Boolean(document.getElementById('video')) }
+  check()
+  videoCheck = setInterval(check, VIDEO_CHECK_MS)
 })
+onUnmounted(() => clearInterval(videoCheck))
 </script>
 
 <style scoped>
+/* Always dark: it lies over the avatar's picture in both themes. */
 .debug-panel {
   position: fixed;
-  bottom: 20px;
-  right: 20px;
-  background: rgba(0, 0, 0, 0.9);
-  color: white;
-  border-radius: 8px;
-  padding: 0;
-  min-width: 300px;
-  font-size: 12px;
+  inset: auto 20px 20px auto;
   z-index: 9999;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  width: min(320px, calc(100vw - 40px));
+  overflow: hidden;
+  border-radius: 8px;
+  background: rgb(0 0 0 / 90%);
+  color: #fff;
+  font-size: 12px;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 30%);
 }
-
-.debug-header {
-  padding: 10px 15px;
-  background: #333;
-  border-radius: 8px 8px 0 0;
-  cursor: pointer;
-  font-weight: bold;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.debug-header:hover {
-  background: #444;
-}
-
-.debug-content {
-  padding: 15px;
-}
-
-.debug-item {
-  margin-bottom: 8px;
-  line-height: 1.6;
-}
-
-.text-success {
-  color: #4ade80;
-}
-
-.text-danger {
-  color: #f87171;
-}
+summary { padding: 10px 15px; background: #333; font-weight: 700; cursor: pointer; }
+summary:hover { background: #444; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 6px; margin: 0; padding: 15px; }
+dt { font-weight: 700; }
+dd { margin: 0; overflow-wrap: anywhere; }
+.ok { color: #4ade80; }
+.bad { color: #f87171; }
 </style>

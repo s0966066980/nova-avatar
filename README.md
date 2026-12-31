@@ -166,7 +166,7 @@ bash scripts/create_ssl_certs.sh
 bash scripts/start-all.sh
 ```
 
-此指令會建置前端（`web/dist`）並啟動核心服務（預設埠 `8010`，日誌寫入 `logs/start-all-backend.log`，按 `Ctrl+C` 優雅停止）；若 `models/knowledge/` 已備妥嵌入權重，核心會自動以 `Owned llama-server` 拉起 `127.0.0.1:11437`。
+此指令會在前端有變更時重新建置（`web/dist`）並啟動核心服務（預設埠 `8010`，日誌寫入 `logs/start-all-backend.log`，按 `Ctrl+C` 優雅停止）；若 `models/knowledge/` 已備妥嵌入權重，核心會自動以 `Owned llama-server` 拉起 `127.0.0.1:11437`。
 
 ### 控制台與舞台入口
 

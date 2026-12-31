@@ -18,7 +18,7 @@ const appSource = readFileSync(
 
 test('WebRTC 同時承載麥克風上行與語音事件', () => {
   assert.match(source, /getUserMedia/)
-  assert.match(source, /pc\.addTrack\(microphoneStream\.getAudioTracks\(\)\[0\]/)
+  assert.match(source, /peer\.addTrack\(track, microphoneStream\)/)
   assert.match(source, /createDataChannel\('voice-events'/)
 })
 
@@ -29,9 +29,9 @@ test('麥克風請求啟用瀏覽器迴音與噪音處理', () => {
 })
 
 test('資料通道失效時會關閉收音並進入重連狀態', () => {
-  assert.match(source, /eventChannel\.onclose/)
+  assert.match(source, /channel\.onclose = scheduleReconnect/)
   assert.match(source, /setCaptureEnabled\(false\)/)
-  assert.match(source, /notifyConnection\('reconnecting'\)/)
+  assert.match(source, /onConnectionState\('reconnecting'\)/)
 })
 
 test('控制台連線後維持收音關閉，需由麥克風按鈕手動開啟', () => {
